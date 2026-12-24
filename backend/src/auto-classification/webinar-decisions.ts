@@ -12,7 +12,7 @@ const names: Record<string, string> = {
   שכירות: 'שכירות משרד', מנויים: 'תוכנות', תקשורת: 'אינטרנט', שירותים: 'הנהלת חשבונות',
   חשמל: 'חשמל', הפקה: 'ספקים', ציוד: 'הוצאות משרד', תשתיות: 'תוכנות',
   'קבלני משנה': 'ספקים', נסיעות: 'תחבורה ציבורית', משלוח: 'שליחויות',
-  דיור: 'שכירות', חשבונות: 'חשמל', בריאות: 'פארם', ספורט: 'ספורט', פנאי: 'בילויים',
+  דיור: 'שכירות', חשבונות: 'מים', בריאות: 'פארם', ספורט: 'ספורט', פנאי: 'בילויים',
   מזון: 'סופרמרקט', תחבורה: 'תחבורה ציבורית', מסעדות: 'מסעדות', בית: 'כללי', ילדים: 'חוגים',
   'ספרות וקריאה': 'ספרות וקריאה', קניות: 'כללי',
 };
@@ -48,7 +48,7 @@ export function webinarDecision(
   const row = byId.get(cache.externalTransactionId);
   const transactionId = cache.id;
   const manual = { transactionId, manualEvidenceReview: true };
-  if (!row || !row.id.startsWith(key === 'exempt' ? 'T' : 'A') ||
+  if (!row || !row.id.startsWith(key === 'exempt' ? 'AV' : 'TA') ||
       row.amount >= 0 || Number(cache.amount) !== row.amount || row.merchant !== cache.merchantName ||
       row.source !== cache.paymentIdentifier || cache.currency !== 'ILS' || row.classification === 'ידני')
     return manual;
@@ -62,7 +62,7 @@ export function webinarDecision(
       } } };
     }
     const home = /פרטי|לבית|משפח|אישי|לילד/.test(answer);
-    const work = /עסק|למשרד|לעבודה|פיתוח|סטודיו|הגהות|לקוח|תחנת עגינה/.test(answer);
+    const work = /עסק|למשרד|לעבודה|עריכה|אדריכלות|שרטוט|תוכניות|תכניות|סטודיו|לקוח|תחנת עגינה/.test(answer);
     if (home === work || /(^|\s)(לא|אולי|ספק|איני|גם|מעורב|חלק|אין)(\s|$)/.test(answer)) return manual;
     purpose = home ? 'private' : 'business';
     if (home && row.kind !== 'פרטי') name = 'כללי';

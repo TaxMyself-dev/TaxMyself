@@ -1,5 +1,5 @@
 import { rehearsal, rehearsalSources, businessPurchases, familyPurchases } from './webinar-audit.fixture';
-import { waitingOnboardingFixture } from '../demo-data/onboarding/registration.fixture';
+import { webinarSources } from '../demo-data/onboarding/registration.fixture';
 import { CHART_ACCOUNTS } from '../bookkeeping/chart.seed';
 import { transactionClassification } from '../bookkeeping/pending-classification';
 import * as access from '../demo-data/onboarding/access';
@@ -385,10 +385,13 @@ suite('automatic classifier on disposable real MySQL', () => {
     try {
       await registerOwner(uid, number, key);
       const sources = new Map<string, { billId: number; sourceRecordId: number }>();
-      for (const [i, input] of waitingOnboardingFixture(key).sources.entries()) {
+      const accounts = new Map<string, number>();
+      for (const [i, input] of webinarSources(key).entries()) {
         const usageType = rehearsalSources[input.sourceName];
         const account = { userId: uid, businessNumber: number, billName: usageType, usageType };
-        const id = i ? (await seed(Bill, account)).id : billId;
+        if (!i) await db.getRepository(Bill).update(billId, { usageType: key === 'exempt' ? 'mixed' : 'business' });
+        const id = accounts.get(usageType) ?? (i ? (await seed(Bill, account)).id : billId);
+        accounts.set(usageType, id);
         const data = { userId: uid, sourceName: input.sourceName, sourceType: input.sourceType,
           connectionRole: input.connectionRole ?? 'primary', bill: { id } };
         if (!i) await db.getRepository(Source).update(sourceId, { sourceName: input.sourceName, sourceType: input.sourceType });
@@ -433,7 +436,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       expect(initial.importedCount).toBe(rows.length);
       expect(initial.pending).toBe(0);
       expect(initial.respondedOutgoingCount).toBe(rows.filter(row => row.amount < 0).length);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 114 : 165);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 111 : 165);
       expect((await db.getRepository(SlimTransaction).findOneBy({userId: uid, externalTransactionId: linked.id})).matchedDocumentId).toBe(43);
       const waiting = await db.query("SELECT id, external_id FROM agent_auto_items WHERE owner_uid=? AND state='waiting'", [uid]);
       expect(waiting).toHaveLength(3);
@@ -445,14 +448,14 @@ suite('automatic classifier on disposable real MySQL', () => {
       }
       await service.tick(uid);
       expect(await db.query("SELECT id FROM agent_auto_items WHERE state='waiting' OR state='pending'")).toEqual([]);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 117 : 168);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 114 : 168);
       expect(await db.getRepository(ClassifiedTransactions).count()).toBe(0);
       const stored = await db.getRepository(SlimTransaction).findBy({ userId: uid });
       const cache = await db.getRepository(FullTransactionCache).findBy({ userId: uid });
       expect(cache).toHaveLength(rows.length);
       const mismatches = [];
-      const clients = key === 'exempt' ? ['אורן מדיה','קפה ברוש','הוצאת שביל'] :
-        ['מערכות גליל','סטודיו קוד','מרכז אופק','מרפאת גפן','משכורת מיכל'];
+      const clients = key === 'exempt' ? ['אורן מדיה','הפקות ברוש','ערוץ שביל','משכורת עמית – חצי משרה'] :
+        ['בוני הגליל','סטודיו קשת','מרכז אופק','מרפאת גפן','משפחת ארז'];
       for (const month of ['09','10','11']) {
         expect(rows.filter(t => t.amount > 0 && t.date.slice(5,7) === month)
           .map(t => t.merchant).sort()).toEqual([...clients].sort());
@@ -468,9 +471,9 @@ suite('automatic classifier on disposable real MySQL', () => {
         if (purpose !== 'mixed') expect(personal).toBe(purpose === 'home');
         if (row.amount > 0) {
           expect(slim).toBeUndefined();
-          expect(row.source).toBe(personal ? '99420002' : key === 'exempt' ? '99410001' : '99420001');
-          if (personal) expect(row.amount).toBe(10600);
-          expect(personal).toBe(row.merchant === 'משכורת מיכל');
+          expect(row.source).toBe(key === 'exempt' ? '99410001' : '99420001');
+          if (personal) expect(row.amount).toBe(5300);
+          expect(personal).toBe(row.merchant === 'משכורת עמית – חצי משרה');
           continue;
         }
         const expected = Object.entries(personal ? familyPurchases : businessPurchases)

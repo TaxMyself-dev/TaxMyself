@@ -37,7 +37,7 @@ export function webinarSummary(
     item.net += value;
     const info = evidence.get(row.id);
     if (value >= 0) {
-      if (row.merchant === 'משכורת מיכל') item.householdIn += value;
+      if (row.merchant === 'משכורת עמית – חצי משרה') item.householdIn += value;
       else item.businessIn += value;
     } else if (row.state === 'unclassified') item.unclassifiedOut -= value;
     else if (info?.personal) item.householdOut -= value;
@@ -45,12 +45,13 @@ export function webinarSummary(
       item.businessOut -= value;
       if (
         [
-          'Adobe',
-          'Canva',
+          'Adobe Premiere Pro',
+          'After Effects',
+          'Artlist',
           'גיבוי ענן',
-          'GitHub',
-          'JetBrains',
-          'ניטור שרתים',
+          'AutoCAD',
+          'SketchUp',
+          'Adobe Acrobat',
         ].includes(row.merchant)
       )
         item.subscriptions -= value;

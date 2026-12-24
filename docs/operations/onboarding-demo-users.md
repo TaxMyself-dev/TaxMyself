@@ -1,44 +1,63 @@
 # Admin webinar walkthrough
 
-Use **Admin panel → Demo data → תמר / עמית**. Create a missing profile or reset an existing one before the first rehearsal of this version. Reset retains registration and removes the old 20-payment scenario. Open the owner tab from the admin card. No additional webinar environment flag is needed. Close stale demo tabs before starting another rehearsal.
+Use **Admin panel → Demo data → תמר / עמית**. Create a missing profile or reset an existing one before the first rehearsal of this version. Reset keeps the login identifiers, replaces the profile details and clears the previous rehearsal. Open the owner tab from the admin card. No additional webinar environment flag is needed. Close stale demo tabs before starting another rehearsal.
 
 The two profiles require the existing `demo_connection_attempt` table and the regular application onboarding, classification, billing and chat schemas. The admin list checks for the demo table. If it is absent, coordinate the existing `2026-12-02_onboarding_demo.sql` definition with the authorized database release owner before enabling this flow. No startup DDL, production checks or live data changes are part of local development. The legacy private CLI remains development-only.
 
-## Rehearsal
+## Rehearsal — תמר ועמית
 
-Use one business. Describe Tamar as a freelance graphic designer with a rented studio, or Amit as a software developer with a rented office. For both profiles, answer **כן** to “האם יש לך רכב שמשמש אותך?” and **עסקי ופרטי** to “מה השימוש העיקרי ברכב?”. Tamar drives to print shops and clients, Amit to client meetings. Both also drive for personal errands. Complete the ordinary introduction and confirm the business summary and classification consent. Select all simulated bank and Max sources. Assign 99410001 and 9411 to Tamar’s business, 9412 to mixed. For Amit use 99420001 and 9421 for work, 99420002 and 9422 for home and 9423 for mixed. For partial selections, expect only the corresponding payments.
+סגרו לשוניות ישנות. באדמין בחרו **אפס משתמש** לכל דמו קיים לפני הכניסה הראשונה לגרסה זו. מזהי הכניסה נשארו לפי סוג העוסק, והדמו המורשה הוא עכשיו תמר. האיפוס מחליף את הפרטים והנתונים הקודמים. אם הדמו לא קיים בחרו **צור משתמש**. היכנסו דרך הכרטיס של הדמות.
 
-### Rehearsal answers
+| לפי סדר ההיכרות | תמר · אדריכלית · עוסק מורשה | עמית · עורך וידאו · עוסק פטור |
+| --- | --- | --- |
+| פעילות | אדריכלות ותכנון מבנים | עריכת וידאו והפקת סרטונים |
+| מקום עבודה | גם וגם | מהבית |
+| יש רכב | כן | כן |
+| שימוש ברכב | עסקי ופרטי | עסקי ופרטי |
+| רכישת מוצרים או חומרי גלם | כן | כן |
+| פירוט | נייר לתוכניות, ציוד שרטוט ולוחות | כבלים ואביזרים לעמדת העריכה |
+| עובדים | לא | לא |
+| מקום עסק בתשלום | כן | לא |
+| נסיעות עסקיות לחו״ל | לא | לא |
+| פרילנסרים או ספקי משנה | כן | לא |
+| יבוא | לא | לא |
+| עמלות או הוצאות שמקוזזות מהתקבולים | לא | לא |
+| דיווח מע״מ | דו־חודשי | השאלה לא מופיעה |
+| מה עוד חשוב שנדע על העסק שלך? | אני שוכרת משרד לחלק מהשבוע ועובדת גם בבית. נעזרת במהנדסים, מודדים ויועצים. | אני עובד מהבית בלבד וגם שכיר בחצי משרה. המשכורת והתקבולים נכנסים לאותו חשבון. |
 
-For both owners choose office, paid premises, a car for both work and personal trips, purchases of supplies, and subcontractors. Neither has employees, business travel abroad, direct imports or commissions withheld from customer payments. Tamar buys proof paper and display boards and uses a print supplier. Amit buys development accessories, rents cloud capacity and outsources testing. Use the demo's two-month VAT period for Amit only.
+אשרו את הסיכום והסיווג. התשובות מותאמות לנתונים הקבועים. שינוי תשובה בשאלון לא יוצר תנועות חדשות או משנה את הסיווגים האוטומטיים.
 
-Tamar's café client קפה ברוש pays for design. Café purchases on her mixed card are personal. Apartment rent and home electricity are private, while the studio rent and studio electricity are business purchases. For Amit the household card covers family parking and מונית העיר. The business card covers client trips with מוניות העיר. Michal's salary belongs to the household. These examples describe scripted choices for the rehearsal. Answers do not dynamically change the automatic labels.
+### חיבור חשבונות
 
-| Three full months after review | Tamar | Amit |
+- תמר משלמת 1,850 ₪ בחודש למשרד משותף בנמל. חברו את 99420001 וכרטיס 9421 לחשבון העסקי. חברו את 99420002 וכרטיס 9423 לחשבון המעורב. השוו את עלויות אופק מדידות, לב הנדסה ויועצי נגישות כרמל לאורך שלושה חודשים.
+- עמית מקבל 5,300 ₪ בחודש כשכיר בחצי משרה לצד תקבולים משלושה לקוחות. חברו את 99410001 וכרטיס 9412 לאותו חשבון מעורב. השוו את עלויות חוות הרינדור למנויים הקבועים.
+- בשני הדמואים שכר הדירה בבית פרטי. חשמל ואינטרנט בבית משמשים לעבודה, וכל שש קבלות פז מסווגות כדלק באותו רכב בשימוש מעורב. הנתונים מציגים תשלומים בפועל. ההכרה לצורכי מס מחושבת בנפרד.
+
+### הפעמון והמסמכים
+
+1. אחרי חיבור הבנק עקבו אחר ההתקדמות ובדקו את המקורות בהגדרות. על סופר פארם ענו ״קנייה לבית״. על קרביץ של תמר ענו ״נייר להדפסת תוכניות ללקוח״ ועל KSP של עמית ״כבל למסך בעמדת העריכה״. את הקנייה מה־24 סווגו ידנית כהוצאות משרד.
+2. חברו Gmail או Outlook. אצל תמר אשרו את אופק מדידות ולב הנדסה (TAD23 ו־TAD25). שייכו את קרביץ בסך 349 ₪ (TAD44) ל־23 בחודש האחרון. השאירו את הדפסות תוכנית (TAD45) ללא תשלום.
+3. אצל עמית אשרו את חוות הרינדור (AVD18). שייכו את KSP בסך 160 ₪ (AVD29) ל־23 בחודש האחרון. השאירו את מעבדת סאונד (AVD30) ללא תשלום. בשני המקרים לקנייה מה־24 חסרה קבלה.
+4. נסו חיבור תיבה שנייה ובדקו שאין כפילויות. לאחר איפוס אפשר להדגים חיבור מייל לפני הבנק, ביטול ורענון באמצע הקליטה.
+
+### מה לשאול בצ׳אט
+
+שאלו ״כמה שילמתי על דלק בשלושת החודשים המלאים האחרונים?״, ״כמה עולים לי המנויים הקבועים לתוכנות בחודש?״ ו״לאיזו הוצאה עדיין חסרה קבלה?״. המספרים מתייחסים לבחירת כל המקורות ולסיום הטיפול לפי התסריט.
+
+| שלושה חודשים, בשקלים | תמר | עמית |
 | --- | ---: | ---: |
-| Business receipts | 22,500 | 65,100 |
-| Business payments | 9,229 | 20,302 |
-| Household receipts | 0 | 31,800 |
-| Household payments | 15,845 | 27,009 |
-| Cash change (ILS) | −2,574 | +49,589 |
-
-| Full scenario | Tamar | Amit |
-| --- | ---: | ---: |
-| Transactions, including receipts of money | 126 | 183 |
-| Incoming payments | 9 | 15 |
-| Automatic outgoing decisions | 114 | 165 |
-| Questions plus manual classification | 2 + 1 | 2 + 1 |
-| Unique synthetic documents | 36 | 51 |
-| Automatic matches | 33 | 47 |
-| Manual confirmations including ambiguous pairs | 2 | 3 |
-| Unpaid invoices | 1 | 1 |
-
-Each owner drives one vehicle for work and personal trips. All six פז purchases use that owner’s mixed card and the same רכב ותחבורה / דלק classification. Each has an automatically matched receipt (TD31–TD36 or AD46–AD51). Ask “כמה שילמתי על דלק בשלושת החודשים המלאים האחרונים?” Tamar paid ₪1,047 and Amit paid ₪1,519. These are gross cash payments. The existing catalog and business rules determine recognition separately. Changing a questionnaire answer does not regenerate the demo.
-
-1. Show the empty account. Connect the bank, watch batches appear and check Settings. In the bell answer the first equipment question with “נייר להגהות של הספר” or “ציוד לעמדת הפיתוח”. Use “קנייה לבית” for the pharmacy. Classify the second purchase on the 24th manually as equipment for work.
-2. Connect Gmail or Outlook. Open the PDF for TD29 (קרביץ, ₪160) or AD44 (KSP, ₪349). Select the 23rd. Confirm TD18 or AD23 and AD25. The 24th still needs evidence. Leave TD30 or AD45 unpaid. Connecting another mailbox should add no duplicates.
-3. Ask about the three preceding calendar months. Tamar’s monthly business subscriptions total ₪212. Her last month has ₪7,800 of receipts, ₪3,399 of business spending and ₪5,309 of household spending, a net decrease of ₪908. Amit’s cloud spend grows from ₪540 to ₪1,540. His last month includes ₪24,600 of business receipts and a separate ₪10,600 salary for Michal. These figures describe cash flow with the expected choices, not booked profit. Manual edits change the answers.
-4. Reset from admin. Reopen and try mail before banking, a canceled attempt, refresh mid-collection and a second mailbox. The generation changes on reset and old collection attempts cannot resume.
+| תנועות | 183 | 126 |
+| תקבולי העסק | 73,000 | 22,500 |
+| הוצאות העסק | 27,675 | 6,656 |
+| משכורת | 0 | 15,900 |
+| הוצאות פרטיות | 26,219 | 15,039 |
+| שינוי בתזרים | 19,106 | 16,705 |
+| דלק | 1,519 | 1,047 |
+| מנויי תוכנה לחודש | 722 | 362 |
+| מסמכים | 51 | 36 |
+| התאמות אוטומטיות | 47 | 33 |
+| אישור או בחירה ידנית | 3 | 2 |
+| ללא תנועה | 1 | 1 |
 
 ## Boundaries and diagnostics
 

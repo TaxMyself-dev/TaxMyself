@@ -50,7 +50,7 @@ describe('webinar synthetic decisions', () => {
       expect([row.id, saved.result?.decision.purpose]).toEqual([row.id, row.kind === 'פרטי' ? 'private' : 'business']);
       expect(saved.result?.decision.classification?.status).toBe('selected');
     }
-    expect(counts).toEqual({ manual: 1, question: 2, automatic: key === 'exempt' ? 114 : 165 });
+    expect(counts).toEqual({ manual: 1, question: 2, automatic: key === 'exempt' ? 111 : 165 });
   });
 
   it('routes missing catalog, other owner, unknown row or changed purchase to manual review', () => {

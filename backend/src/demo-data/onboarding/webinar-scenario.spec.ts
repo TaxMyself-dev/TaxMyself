@@ -1,6 +1,6 @@
 import scenarios = require('./webinar.json');
 import { webinar, webinarMonth, batch } from './webinar-scenario';
-import { waitingOnboardingFixture } from './registration.fixture';
+import { webinarSources } from './registration.fixture';
 describe('webinar date and input boundaries', () => {
   it.each(['licensed', 'exempt'] as const)(
     'projects only raw purchases for %s',
@@ -46,7 +46,7 @@ describe('webinar date and input boundaries', () => {
       expect(new Set(f.payments.map((p) => p.fixtureId)).size).toBe(
         fixture_key === 'licensed' ? 183 : 126,
       );
-      const sources = waitingOnboardingFixture(fixture_key).sources.map(
+      const sources = webinarSources(fixture_key).map(
         (s) => s.sourceName,
       );
       for (const p of f.payments) {

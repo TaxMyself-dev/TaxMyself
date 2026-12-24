@@ -2,7 +2,7 @@ import { onboardingEnabled, onboardingDemoKey } from './onboarding/access';
 import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.interface';
 import { OnboardingService } from 'src/agent-onboarding/onboarding.service';
 import { OnboardingDemoConnections } from './onboarding/connection.service';
-import { ONBOARDING_IDENTITIES, OnboardingDemoKey, onboardingRegistration, waitingOnboardingFixture } from './onboarding/registration.fixture';
+import { ONBOARDING_IDENTITIES, OnboardingDemoKey, onboardingRegistration, waitingOnboardingFixture, webinarSources, WEBINAR_NAMES } from './onboarding/registration.fixture';
 import { randomBytes } from 'node:crypto';
 import {
   ConflictException,
@@ -261,7 +261,8 @@ export class DemoDataService {
         });
         if (businesses.length !== 1 || businesses[0].businessNumber !== root.business_number)
           throw new ConflictException('DEMO_BUSINESS_OWNERSHIP_MISMATCH');
-        const allowedSources = waitingOnboardingFixture(root.fixture_key).sources;
+        // Also admit the previous synthetic source layout for explicit admin resets.
+        const allowedSources = [...webinarSources(root.fixture_key), ...waitingOnboardingFixture(root.fixture_key).sources];
         const currentSources = await m.find(Source, {
           where: { userId: uid },
         });
@@ -332,12 +333,16 @@ export class DemoDataService {
         ]);
         // Keep registration, subscription and business keys in place during reset.
         await this.purgeUserData(m, uid, dbRowsReset, true);
+        const registration = onboardingRegistration(root.fixture_key, randomBytes(24).toString('base64url'));
+        const { fName, gender, employmentStatus, familyStatus } = registration.user;
         await m.update(User, { firebaseId: uid }, {
+          fName, gender, employmentStatus, familyStatus,
+          spouseFName: null, spouseLName: null, spouseId: null, spouseGender: null,
+          spouseDateOfBirth: null, spousePhone: null, spouseEmail: null, spouseEmploymentStatus: null,
           hasOpenBanking: false,
           directCardNoticeDismissed: false,
           excludeDirectCardBankTransactionsFromCashflow: false,
         });
-        const registration = onboardingRegistration(root.fixture_key, randomBytes(24).toString('base64url'));
         await m.update(Business, { firebaseId: uid, businessNumber: root.business_number }, {
           businessName: registration.businesses[0].businessName,
         });
@@ -484,6 +489,8 @@ export class DemoDataService {
     const request = this.onboardingOwnerRequest(key);
     const connections = new OnboardingDemoConnections(this.dataSource);
     return connections.withOwner(request, async (_manager, _root, user) => {
+      if (user.fName !== WEBINAR_NAMES[key])
+        throw new ConflictException('התרחיש השתנה. יש לבחור ״אפס משתמש״ לפני הכניסה.');
       const account = await admin.auth().getUser(request.user.firebaseId);
       this.assertOnboardingAccount(account, request.user.firebaseId, user.email);
       return { token: await admin.auth().createCustomToken(account.uid) };
@@ -521,7 +528,9 @@ export class DemoDataService {
         id: p.id,
         ...(onboarding && { onboardingOwnerLogin: true }),
         label: p.label,
-        description: p.description,
+        description: onboarding && existing && existing.fName !== p.user.fName
+          ? 'תרחיש חדש. יש לבחור ״אפס משתמש״ לפני הכניסה הראשונה. ' + p.description
+          : p.description,
         email: p.email,
         password: p.password,
         exists: !!existing,

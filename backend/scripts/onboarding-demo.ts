@@ -193,8 +193,8 @@ async function smoke(
     );
     const sources =
       entry.key === 'exempt'
-        ? ['99410001', '9411','9412']
-        : ['99420001', '9421', '99420002', '9422', '9423'];
+        ? ['99410001', '9412']
+        : ['99420001', '9421', '99420002', '9423'];
     const pending = await connections.start(req, {
       provider: 'bank',
       origin: 'onboarding',

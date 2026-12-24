@@ -1,3 +1,6 @@
+import { prepareAccounts } from '../../agent-onboarding/setup-accounts';
+import { rehearsalSources } from '../../auto-classification/webinar-audit.fixture';
+import { EmploymentType } from '../../enum';
 import { DataSource, Table } from 'typeorm';
 import { join } from 'path';
 import { readFileSync } from 'fs';
@@ -13,7 +16,7 @@ import { OnboardingDemoConnections } from './connection.service';
 import { OnboardingDemoMail } from './mail.service';
 import {
   ONBOARDING_IDENTITIES,
-  waitingOnboardingFixture,
+  webinarSources,
 } from './registration.fixture';
 import { DemoDataService } from '../demo-data.service';
 import { webinar } from './webinar-scenario';
@@ -202,7 +205,7 @@ suite('webinar on isolated, socket-only MySQL', () => {
           origin: 'onboarding',
           requestId: randomUUID(),
         });
-      const selection = waitingOnboardingFixture(key).sources.map(
+      const selection = webinarSources(key).map(
         (s) => s.sourceName,
       );
       const count = () =>
@@ -244,13 +247,22 @@ suite('webinar on isolated, socket-only MySQL', () => {
         await bank.outcome(req, b.id, { outcome: 'pending', selection });
         await bank.completeVerification(req, b.id);
         expect(await count()).toBe(0);
-        const bill = await db.getRepository(Bill).save({
-          userId: uid,
-          businessNumber,
-          billName: 'demo',
-          usageType: 'mixed',
-        });
-        await db.getRepository(Source).update({ userId: uid }, { bill });
+        const user = await db.getRepository(User).findOneByOrFail({ firebaseId: uid });
+        expect(user).toMatchObject({ fName: a ? 'תמר' : 'עמית', spouseId: null,
+          employmentStatus: a ? EmploymentType.SELF_EMPLOYED : EmploymentType.BOTH });
+        const business = await db.getRepository(Business).findOneByOrFail({ firebaseId: uid });
+        expect(business.businessName).toContain(a ? 'אדריכלות' : 'עריכת וידאו');
+        await db.transaction(m => prepareAccounts(m, uid, [business], user.fName));
+        const bills = await db.getRepository(Bill).findBy({userId: uid});
+        expect(bills.map(b => b.usageType).sort()).toEqual(a ? ['business','mixed'] : ['mixed']);
+        const sources = await db.getRepository(Source).findBy({ userId: uid });
+        expect(sources).toHaveLength(a ? 4 : 2);
+        for (const source of sources) {
+          expect(source.connectionRole).toBe('primary');
+          const bill = bills.find(b => b.usageType === rehearsalSources[source.sourceName]);
+          expect(bill).toBeDefined();
+          await db.getRepository(Source).update({userId: uid, id: source.id}, {bill});
+        }
         let run = await bank.collectBank(req, b.id);
         expect(run.progress.completed).toBe(15);
         expect((await bank.status(req, b.id)).progress).toEqual(run.progress);
@@ -306,6 +318,13 @@ suite('webinar on isolated, socket-only MySQL', () => {
           (await mail.document(req, ambiguous.id)).subarray(0, 4).toString(),
         ).toBe('%PDF');
         await expect(controller.reset(req, profile)).rejects.toThrow();
+        if (!generation) {
+          await db.getRepository(User).update({ firebaseId: uid }, {
+            fName: a ? 'עמית' : 'תמר', spouseId: a ? '999410038' : null,
+          });
+          await expect(controller.onboardingLogin(actor, profile)).rejects.toThrow('אפס משתמש');
+          if (a) await db.getRepository(Source).update({userId: uid, sourceName: '99420002'}, {connectionRole: 'spouse'});
+        }
         await controller.reset(actor, profile);
         expect(
           await db.query(

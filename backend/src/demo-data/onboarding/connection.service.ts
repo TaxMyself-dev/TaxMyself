@@ -26,7 +26,7 @@ import { SourceType } from 'src/enum';
 import {
   ONBOARDING_IDENTITIES,
   OnboardingDemoKey,
-  selectedBankFixture,
+  selectedWebinarSources,
 } from './registration.fixture';
 import {
   assertDemoIdentity,
@@ -214,7 +214,7 @@ export class OnboardingDemoConnections {
         if (payload.provider === 'bank') {
           if (!Array.isArray(body.selection))
             throw new BadRequestException('SELECT_DEMO_SOURCES');
-          selectedBankFixture(root.fixture_key, body.selection);
+          selectedWebinarSources(root.fixture_key, body.selection);
           payload.selection = body.selection;
         } else {
           if (!['primary', 'additional'].includes(body.mailboxKey))
@@ -294,7 +294,7 @@ export class OnboardingDemoConnections {
     deferImport = false,
   ) {
     await this.assertBankAccess(m, root);
-    const fixture = selectedBankFixture(root.fixture_key, payload.selection);
+    const fixture = selectedWebinarSources(root.fixture_key, payload.selection);
     const selected=webinar(root).payments.filter(p=>payload.selection.includes(p.paymentIdentifier));
     const start=payload.progress?.completed??0;
     const progress=batch(selected.length,start);

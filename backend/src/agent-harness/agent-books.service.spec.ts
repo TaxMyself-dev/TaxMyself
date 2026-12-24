@@ -384,7 +384,7 @@ describe('AgentBooksService.queryTransactions', () => {
     const demo = { ...owner, firebaseId: userId, actorFirebaseId: userId };
     const cache = {
       expenses: [
-        cacheRow({ userId, id: 1, webinarHasDocument: true, name: 'Adobe', sum: '-100' }),
+        cacheRow({ userId, id: 1, webinarHasDocument: true, name: 'Adobe Premiere Pro', sum: '-100' }),
         cacheRow({ userId, id: 2, name: 'מכולת', category: 'מזון', subCategory: 'סופרמרקט', sum: '-50' }),
         cacheRow({ userId, id: 3, name: 'קרביץ', sum: '-160' }),
         cacheRow({ userId, id: 4, businessNumber: '999999999' }),

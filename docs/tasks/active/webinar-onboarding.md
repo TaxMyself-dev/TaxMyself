@@ -74,3 +74,23 @@ node_modules/.bin/jest --runInBand --testNamePattern='webinar' --runTestsByPath 
 The previous worker test used a single business card, a generic home profile and a constant software classification stub. The webinar cases now exercise the scripted setup answers, source ownership and account purposes, system category and chart seeds and the shared transactionClassification function. Authorization, billing and catalog lookup remain isolated doubles. The test compares stored decisions and cache mirrors with an independent merchant list. Positive receipts are checked separately from expense classification.
 
 The first diagnostic run found 30 private purchases with overly broad or incorrect subcategories across both profiles. The final run using the mixed vehicle command above passed 13/13 selected tests across five suites with 14 unrelated cases excluded. It checked 285 outgoing purchases, 24 incoming payments, recurring groups, 87 document fixtures, automatic links, review and reset. No live customer, production, model or accounting-policy changes. The local rehearsal viewer was checked for both totals and category filters. Existing saved classifications are unchanged until an explicit reset and replay.
+
+## 2026-12-24 — architecture and video editing (supersedes previous stories)
+
+Based on 7a0b9a90. Use the current rehearsal in docs/operations/onboarding-demo-users.md. Existing demo logins keep their identifiers by business type. Reset each old profile through admin before opening it. No live accounts were changed. Tamar uses business and mixed accounts. Amit uses one mixed account including his part-time salary. The 20-payment diagnostic fixture remains separate.
+
+Final focused checks on these implementation changes passed 146 unit tests and four webinar MySQL tests. The filter excluded 14 unrelated classifier tests. MySQL ran on a disposable socket with mocked Firebase. No browser session, production access, deployment or live model calls. Commands from the feature root:
+
+```bash
+cd backend && node_modules/.bin/jest --runInBand --runTestsByPath src/agent-onboarding/setup.controller.spec.ts src/agent-harness/agent-books.service.spec.ts src/demo-data/demo-data.service.webinar-admin.spec.ts src/demo-data/demo-data.service.webinar-reset.spec.ts src/demo-data/onboarding/registration.fixture.spec.ts src/demo-data/onboarding/account-scenario.fixture.spec.ts src/demo-data/onboarding/connection.service.spec.ts src/demo-data/onboarding/connection.domain.spec.ts src/demo-data/onboarding/webinar-scenario.spec.ts src/auto-classification/webinar-decisions.spec.ts src/agent-harness/webinar-summary.spec.ts
+# Start in the feature root again for the isolated tests.
+cd backend && export MYSQL_BASEDIR=/tmp/wb-mysql-local/usr LD_LIBRARY_PATH=/tmp/wb-mysql-local/usr/lib/x86_64-linux-gnu
+(
+source <(sed '/^node_modules\/\.bin\/jest/,$d' scripts/test-webinar-mysql.sh)
+export AUTO_CLASSIFICATION_TEST_MYSQL_URL=mysql://root@localhost/auto_classification_test AUTO_CLASSIFICATION_TEST_MYSQL_SOCKET="$WEBINAR_TEST_SOCKET"
+node - <<'JS'
+const mysql=require('mysql2/promise'); (async()=>{const socketPath=process.env.WEBINAR_TEST_SOCKET;const c=await mysql.createConnection({user:'root',socketPath});const [[row]]=await c.query('SELECT @@datadir dir, @@skip_networking isolated');if(row.dir!==socketPath.replace('test.sock','')||!row.isolated)throw Error('unexpected database');await c.query('CREATE DATABASE auto_classification_test');await c.end()})()
+JS
+node_modules/.bin/jest --runInBand --testNamePattern='webinar' --runTestsByPath src/auto-classification/auto-classification.mysql.spec.ts src/demo-data/onboarding/webinar.mysql.spec.ts
+)
+```

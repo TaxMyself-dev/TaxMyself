@@ -1,4 +1,4 @@
-import { BusinessType, FamilyStatus, UserRole } from 'src/enum';
+import { BusinessType, EmploymentType, FamilyStatus, UserRole } from 'src/enum';
 import {
   onboardingRegistration,
   ONBOARDING_IDENTITIES,
@@ -35,14 +35,15 @@ describe('isolated onboarding waiting fixtures', () => {
       );
     },
   );
-  it('has separate identities, one spouse and no spouse business', () => {
+  it('registers a salaried freelance editor and a self-employed architect', () => {
     const a = onboardingRegistration('exempt', password),
       b = onboardingRegistration('licensed', password);
     expect(a.email).not.toBe(b.email);
     expect(a.user.id).not.toBe(b.user.id);
     expect(a.spouse).toBeUndefined();
-    expect(b.user.familyStatus).toBe(FamilyStatus.MARRIED);
-    expect(b.spouse.id).not.toBe(b.businesses[0].businessNumber);
+    expect(b.spouse).toBeUndefined();
+    expect(a.user).toMatchObject({ fName: 'עמית', employmentStatus: EmploymentType.BOTH });
+    expect(b.user).toMatchObject({ fName: 'תמר', employmentStatus: EmploymentType.SELF_EMPLOYED, familyStatus: FamilyStatus.SINGLE });
   });
   it.each(['exempt', 'licensed'] as const)(
     '%s has stable, unassigned provenance and partial document coverage',

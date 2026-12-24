@@ -294,7 +294,7 @@ export class SetupController {
             ?.vatReportingType,
         ),
       ],
-      accountsNeedSetup: accountPlan(scope.directory, bills, owner?.fName).some(target => target.needed),
+      accountsNeedSetup: accountPlan(scope.directory, bills, owner?.fName, scope.owner).some(target => target.needed),
       bills: bills.map((b) => ({
         id: b.id,
         name: b.billName,

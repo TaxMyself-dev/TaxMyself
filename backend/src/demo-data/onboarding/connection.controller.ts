@@ -16,7 +16,7 @@ import {
   decodeDemoPayload,
 } from './connection.service';
 import { OnboardingDemoMail } from './mail.service';
-import { waitingOnboardingFixture } from './registration.fixture';
+import { webinarSources } from './registration.fixture';
 
 @Controller('demo-data/onboarding')
 @UseGuards(FirebaseAuthGuard)
@@ -50,7 +50,7 @@ export class OnboardingDemoController {
       return payload.provider === 'bank'
         ? {
             synthetic: true,
-            sources: waitingOnboardingFixture(root.fixture_key).sources,
+            sources: webinarSources(root.fixture_key),
           }
         : {
             synthetic: true,

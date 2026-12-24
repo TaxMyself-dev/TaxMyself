@@ -1,22 +1,22 @@
 [
   {
-    "name": "תמר",
+    "name": "עמית",
     "transactions": [
       {
-        "id": "T1-04",
+        "id": "AV1-04",
         "date": "2026-09-01",
-        "merchant": "סטודיו נייר",
-        "amount": -1250,
+        "merchant": "Adobe Premiere Pro",
+        "amount": -149,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
-        "category": "שכירות",
+        "account": "מעורב",
+        "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "99410001",
-        "document": "TD01"
+        "source": "9412",
+        "document": "AVD01"
       },
       {
-        "id": "T1-20",
+        "id": "AV1-20",
         "date": "2026-09-01",
         "merchant": "שופרסל",
         "amount": -195,
@@ -29,7 +29,7 @@
         "document": null
       },
       {
-        "id": "T1-14",
+        "id": "AV1-14",
         "date": "2026-09-02",
         "merchant": "שכר דירה בבית",
         "amount": -3100,
@@ -38,24 +38,24 @@
         "category": "דיור",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9412",
+        "source": "99410001",
         "document": null
       },
       {
-        "id": "T1-05",
+        "id": "AV1-05",
         "date": "2026-09-03",
-        "merchant": "Adobe",
-        "amount": -118,
+        "merchant": "After Effects",
+        "amount": -95,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD02"
+        "source": "9412",
+        "document": "AVD02"
       },
       {
-        "id": "T1-38",
+        "id": "AV1-38",
         "date": "2026-09-03",
         "merchant": "לחם וחמאה",
         "amount": -35,
@@ -68,20 +68,20 @@
         "document": null
       },
       {
-        "id": "T1-06",
+        "id": "AV1-06",
         "date": "2026-09-04",
-        "merchant": "Canva",
-        "amount": -55,
+        "merchant": "Artlist",
+        "amount": -79,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD03"
+        "source": "9412",
+        "document": "AVD03"
       },
       {
-        "id": "T1-33",
+        "id": "AV1-33",
         "date": "2026-09-04",
         "merchant": "שוק הפרחים",
         "amount": -47,
@@ -94,20 +94,20 @@
         "document": null
       },
       {
-        "id": "T1-01",
+        "id": "AV1-01",
         "date": "2026-09-05",
         "merchant": "אורן מדיה",
         "amount": 3200,
         "kind": "הכנסה עסקית",
-        "account": "עסקי",
-        "category": "שירותי עיצוב",
+        "account": "מעורב",
+        "category": "עריכת וידאו",
         "recurring": "חודשי קבוע",
         "classification": "תקבול",
         "source": "99410001",
         "document": null
       },
       {
-        "id": "T1-28",
+        "id": "AV1-28",
         "date": "2026-09-05",
         "merchant": "רב קו",
         "amount": -47,
@@ -120,20 +120,20 @@
         "document": null
       },
       {
-        "id": "T1-07",
+        "id": "AV1-07",
         "date": "2026-09-06",
         "merchant": "גיבוי ענן",
         "amount": -39,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD04"
+        "source": "9412",
+        "document": "AVD04"
       },
       {
-        "id": "T1-23",
+        "id": "AV1-23",
         "date": "2026-09-06",
         "merchant": "קפה נחל",
         "amount": -37,
@@ -146,33 +146,33 @@
         "document": null
       },
       {
-        "id": "T1-08",
+        "id": "AV1-08",
         "date": "2026-09-07",
-        "merchant": "סיב לעסק",
+        "merchant": "סיב ביתי",
         "amount": -99,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD05"
+        "source": "9412",
+        "document": "AVD05"
       },
       {
-        "id": "T1-09",
+        "id": "AV1-09",
         "date": "2026-09-08",
         "merchant": "הנהלת חשבונות",
         "amount": -220,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "שירותים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "99410001",
-        "document": "TD06"
+        "document": "AVD06"
       },
       {
-        "id": "T1-36",
+        "id": "AV1-36",
         "date": "2026-09-09",
         "merchant": "בית מרקחת",
         "amount": -69,
@@ -185,20 +185,20 @@
         "document": null
       },
       {
-        "id": "T1-10",
+        "id": "AV1-10",
         "date": "2026-09-10",
-        "merchant": "חשמל בסטודיו",
-        "amount": -126,
+        "merchant": "חשמל בבית",
+        "amount": -348,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "חשמל",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
         "source": "99410001",
-        "document": "TD07"
+        "document": "AVD07"
       },
       {
-        "id": "T1-31",
+        "id": "AV1-31",
         "date": "2026-09-10",
         "merchant": "קולנוע אור",
         "amount": -66,
@@ -211,20 +211,20 @@
         "document": null
       },
       {
-        "id": "T1-15",
+        "id": "AV1-15",
         "date": "2026-09-11",
-        "merchant": "חשמל בבית",
-        "amount": -260,
-        "kind": "פרטי",
+        "merchant": "משכורת עמית – חצי משרה",
+        "amount": 5300,
+        "kind": "הכנסה פרטית",
         "account": "מעורב",
-        "category": "חשבונות",
-        "recurring": "חודשי משתנה",
-        "classification": "אוטומטי",
-        "source": "9412",
+        "category": "שכר",
+        "recurring": "חודשי קבוע",
+        "classification": "תקבול",
+        "source": "99410001",
         "document": null
       },
       {
-        "id": "T1-26",
+        "id": "AV1-26",
         "date": "2026-09-11",
         "merchant": "מכולת צור",
         "amount": -94,
@@ -237,20 +237,20 @@
         "document": null
       },
       {
-        "id": "T1-02",
+        "id": "AV1-02",
         "date": "2026-09-12",
-        "merchant": "קפה ברוש",
+        "merchant": "הפקות ברוש",
         "amount": 1800,
         "kind": "הכנסה עסקית",
-        "account": "עסקי",
-        "category": "שירותי עיצוב",
+        "account": "מעורב",
+        "category": "עריכת וידאו",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99410001",
         "document": null
       },
       {
-        "id": "T1-21",
+        "id": "AV1-21",
         "date": "2026-09-12",
         "merchant": "מאפיית השדרה",
         "amount": -27,
@@ -263,7 +263,7 @@
         "document": null
       },
       {
-        "id": "T1-16",
+        "id": "AV1-16",
         "date": "2026-09-13",
         "merchant": "טלפון אישי",
         "amount": -59,
@@ -276,20 +276,20 @@
         "document": null
       },
       {
-        "id": "T1-11",
+        "id": "AV1-11",
         "date": "2026-09-14",
-        "merchant": "דפוס אור",
+        "merchant": "חוות רינדור",
         "amount": -280,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
-        "category": "הפקה",
+        "account": "מעורב",
+        "category": "תשתיות",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD08"
+        "source": "9412",
+        "document": "AVD08"
       },
       {
-        "id": "T1-39",
+        "id": "AV1-39",
         "date": "2026-09-14",
         "merchant": "מעדני העמק",
         "amount": -71,
@@ -302,7 +302,7 @@
         "document": null
       },
       {
-        "id": "T1-17",
+        "id": "AV1-17",
         "date": "2026-09-15",
         "merchant": "ביטוח בריאות",
         "amount": -145,
@@ -311,11 +311,11 @@
         "category": "בריאות",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9412",
+        "source": "99410001",
         "document": null
       },
       {
-        "id": "T1-34",
+        "id": "AV1-34",
         "date": "2026-09-15",
         "merchant": "סופר שכונתי",
         "amount": -126,
@@ -328,7 +328,20 @@
         "document": null
       },
       {
-        "id": "T1-18",
+        "id": "AV1-41",
+        "date": "2026-09-15",
+        "merchant": "פז",
+        "amount": -185,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": "AVD31"
+      },
+      {
+        "id": "AV1-18",
         "date": "2026-09-16",
         "merchant": "מועדון ספורט",
         "amount": -159,
@@ -341,7 +354,7 @@
         "document": null
       },
       {
-        "id": "T1-29",
+        "id": "AV1-29",
         "date": "2026-09-16",
         "merchant": "ספרי העיר",
         "amount": -67,
@@ -354,7 +367,7 @@
         "document": null
       },
       {
-        "id": "T1-24",
+        "id": "AV1-24",
         "date": "2026-09-17",
         "merchant": "ירקניית השוק",
         "amount": -77,
@@ -367,7 +380,7 @@
         "document": null
       },
       {
-        "id": "T1-19",
+        "id": "AV1-19",
         "date": "2026-09-18",
         "merchant": "מוזיקה",
         "amount": -22,
@@ -380,20 +393,20 @@
         "document": null
       },
       {
-        "id": "T1-03",
+        "id": "AV1-03",
         "date": "2026-09-20",
-        "merchant": "הוצאת שביל",
+        "merchant": "ערוץ שביל",
         "amount": 1600,
         "kind": "הכנסה עסקית",
-        "account": "עסקי",
-        "category": "שירותי עיצוב",
+        "account": "מעורב",
+        "category": "עריכת וידאו",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99410001",
         "document": null
       },
       {
-        "id": "T1-37",
+        "id": "AV1-37",
         "date": "2026-09-20",
         "merchant": "חנות הבית",
         "amount": -80,
@@ -406,7 +419,7 @@
         "document": null
       },
       {
-        "id": "T1-32",
+        "id": "AV1-32",
         "date": "2026-09-21",
         "merchant": "פלאפל השוק",
         "amount": -30,
@@ -419,7 +432,7 @@
         "document": null
       },
       {
-        "id": "T1-27",
+        "id": "AV1-27",
         "date": "2026-09-22",
         "merchant": "פיצה בכיכר",
         "amount": -72,
@@ -432,9 +445,9 @@
         "document": null
       },
       {
-        "id": "T1-12",
+        "id": "AV1-12",
         "date": "2026-09-23",
-        "merchant": "קרביץ",
+        "merchant": "KSP",
         "amount": -76,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -442,10 +455,10 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
-        "document": "TD09"
+        "document": "AVD09"
       },
       {
-        "id": "T1-22",
+        "id": "AV1-22",
         "date": "2026-09-23",
         "merchant": "רכבת ישראל",
         "amount": -42,
@@ -458,9 +471,9 @@
         "document": null
       },
       {
-        "id": "T1-13",
+        "id": "AV1-13",
         "date": "2026-09-24",
-        "merchant": "פוטו הדר",
+        "merchant": "אביזרי וידאו",
         "amount": -130,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -468,10 +481,10 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
-        "document": "TD10"
+        "document": "AVD10"
       },
       {
-        "id": "T1-40",
+        "id": "AV1-40",
         "date": "2026-09-25",
         "merchant": "גלידת גן",
         "amount": -38,
@@ -484,7 +497,7 @@
         "document": null
       },
       {
-        "id": "T1-35",
+        "id": "AV1-35",
         "date": "2026-09-26",
         "merchant": "קפה גן",
         "amount": -37,
@@ -497,7 +510,20 @@
         "document": null
       },
       {
-        "id": "T1-30",
+        "id": "AV1-42",
+        "date": "2026-09-26",
+        "merchant": "פז",
+        "amount": -146,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": "AVD34"
+      },
+      {
+        "id": "AV1-30",
         "date": "2026-09-27",
         "merchant": "המרכול",
         "amount": -189,
@@ -510,7 +536,7 @@
         "document": null
       },
       {
-        "id": "T1-25",
+        "id": "AV1-25",
         "date": "2026-09-28",
         "merchant": "סופר פארם",
         "amount": -71,
@@ -523,20 +549,20 @@
         "document": null
       },
       {
-        "id": "T2-04",
+        "id": "AV2-04",
         "date": "2026-10-01",
-        "merchant": "סטודיו נייר",
-        "amount": -1250,
+        "merchant": "Adobe Premiere Pro",
+        "amount": -149,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
-        "category": "שכירות",
+        "account": "מעורב",
+        "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "99410001",
-        "document": "TD11"
+        "source": "9412",
+        "document": "AVD11"
       },
       {
-        "id": "T2-35",
+        "id": "AV2-35",
         "date": "2026-10-01",
         "merchant": "קפה גן",
         "amount": -27,
@@ -549,7 +575,7 @@
         "document": null
       },
       {
-        "id": "T2-14",
+        "id": "AV2-14",
         "date": "2026-10-02",
         "merchant": "שכר דירה בבית",
         "amount": -3100,
@@ -558,11 +584,11 @@
         "category": "דיור",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9412",
+        "source": "99410001",
         "document": null
       },
       {
-        "id": "T2-30",
+        "id": "AV2-30",
         "date": "2026-10-02",
         "merchant": "המרכול",
         "amount": -179,
@@ -575,20 +601,20 @@
         "document": null
       },
       {
-        "id": "T2-05",
+        "id": "AV2-05",
         "date": "2026-10-03",
-        "merchant": "Adobe",
-        "amount": -118,
+        "merchant": "After Effects",
+        "amount": -95,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD12"
+        "source": "9412",
+        "document": "AVD12"
       },
       {
-        "id": "T2-25",
+        "id": "AV2-25",
         "date": "2026-10-03",
         "merchant": "סופר פארם",
         "amount": -61,
@@ -601,20 +627,20 @@
         "document": null
       },
       {
-        "id": "T2-06",
+        "id": "AV2-06",
         "date": "2026-10-04",
-        "merchant": "Canva",
-        "amount": -55,
+        "merchant": "Artlist",
+        "amount": -79,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD13"
+        "source": "9412",
+        "document": "AVD13"
       },
       {
-        "id": "T2-20",
+        "id": "AV2-20",
         "date": "2026-10-04",
         "merchant": "שופרסל",
         "amount": -202,
@@ -627,33 +653,33 @@
         "document": null
       },
       {
-        "id": "T2-01",
+        "id": "AV2-01",
         "date": "2026-10-05",
         "merchant": "אורן מדיה",
         "amount": 3200,
         "kind": "הכנסה עסקית",
-        "account": "עסקי",
-        "category": "שירותי עיצוב",
+        "account": "מעורב",
+        "category": "עריכת וידאו",
         "recurring": "חודשי קבוע",
         "classification": "תקבול",
         "source": "99410001",
         "document": null
       },
       {
-        "id": "T2-07",
+        "id": "AV2-07",
         "date": "2026-10-06",
         "merchant": "גיבוי ענן",
         "amount": -39,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD14"
+        "source": "9412",
+        "document": "AVD14"
       },
       {
-        "id": "T2-38",
+        "id": "AV2-38",
         "date": "2026-10-06",
         "merchant": "לחם וחמאה",
         "amount": -42,
@@ -666,20 +692,20 @@
         "document": null
       },
       {
-        "id": "T2-08",
+        "id": "AV2-08",
         "date": "2026-10-07",
-        "merchant": "סיב לעסק",
+        "merchant": "סיב ביתי",
         "amount": -99,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD15"
+        "source": "9412",
+        "document": "AVD15"
       },
       {
-        "id": "T2-33",
+        "id": "AV2-33",
         "date": "2026-10-07",
         "merchant": "שוק הפרחים",
         "amount": -54,
@@ -692,20 +718,20 @@
         "document": null
       },
       {
-        "id": "T2-09",
+        "id": "AV2-09",
         "date": "2026-10-08",
         "merchant": "הנהלת חשבונות",
         "amount": -220,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "שירותים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "99410001",
-        "document": "TD16"
+        "document": "AVD16"
       },
       {
-        "id": "T2-28",
+        "id": "AV2-28",
         "date": "2026-10-08",
         "merchant": "רב קו",
         "amount": -54,
@@ -718,7 +744,7 @@
         "document": null
       },
       {
-        "id": "T2-23",
+        "id": "AV2-23",
         "date": "2026-10-09",
         "merchant": "קפה נחל",
         "amount": -44,
@@ -731,46 +757,46 @@
         "document": null
       },
       {
-        "id": "T2-10",
+        "id": "AV2-10",
         "date": "2026-10-10",
-        "merchant": "חשמל בסטודיו",
-        "amount": -142,
+        "merchant": "חשמל בבית",
+        "amount": -390,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "חשמל",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
         "source": "99410001",
-        "document": "TD17"
+        "document": "AVD17"
       },
       {
-        "id": "T2-15",
+        "id": "AV2-15",
         "date": "2026-10-11",
-        "merchant": "חשמל בבית",
-        "amount": -244,
-        "kind": "פרטי",
+        "merchant": "משכורת עמית – חצי משרה",
+        "amount": 5300,
+        "kind": "הכנסה פרטית",
         "account": "מעורב",
-        "category": "חשבונות",
-        "recurring": "חודשי משתנה",
-        "classification": "אוטומטי",
-        "source": "9412",
+        "category": "שכר",
+        "recurring": "חודשי קבוע",
+        "classification": "תקבול",
+        "source": "99410001",
         "document": null
       },
       {
-        "id": "T2-02",
+        "id": "AV2-02",
         "date": "2026-10-12",
-        "merchant": "קפה ברוש",
+        "merchant": "הפקות ברוש",
         "amount": 2700,
         "kind": "הכנסה עסקית",
-        "account": "עסקי",
-        "category": "שירותי עיצוב",
+        "account": "מעורב",
+        "category": "עריכת וידאו",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99410001",
         "document": null
       },
       {
-        "id": "T2-36",
+        "id": "AV2-36",
         "date": "2026-10-12",
         "merchant": "בית מרקחת",
         "amount": -59,
@@ -783,7 +809,7 @@
         "document": null
       },
       {
-        "id": "T2-16",
+        "id": "AV2-16",
         "date": "2026-10-13",
         "merchant": "טלפון אישי",
         "amount": -59,
@@ -796,7 +822,7 @@
         "document": null
       },
       {
-        "id": "T2-31",
+        "id": "AV2-31",
         "date": "2026-10-13",
         "merchant": "קולנוע אור",
         "amount": -56,
@@ -809,20 +835,20 @@
         "document": null
       },
       {
-        "id": "T2-11",
+        "id": "AV2-11",
         "date": "2026-10-14",
-        "merchant": "דפוס אור",
+        "merchant": "חוות רינדור",
         "amount": -480,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
-        "category": "הפקה",
+        "account": "מעורב",
+        "category": "תשתיות",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD18"
+        "source": "9412",
+        "document": "AVD18"
       },
       {
-        "id": "T2-26",
+        "id": "AV2-26",
         "date": "2026-10-14",
         "merchant": "מכולת צור",
         "amount": -101,
@@ -835,7 +861,7 @@
         "document": null
       },
       {
-        "id": "T2-17",
+        "id": "AV2-17",
         "date": "2026-10-15",
         "merchant": "ביטוח בריאות",
         "amount": -145,
@@ -844,11 +870,11 @@
         "category": "בריאות",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9412",
+        "source": "99410001",
         "document": null
       },
       {
-        "id": "T2-21",
+        "id": "AV2-21",
         "date": "2026-10-15",
         "merchant": "מאפיית השדרה",
         "amount": -34,
@@ -861,7 +887,20 @@
         "document": null
       },
       {
-        "id": "T2-18",
+        "id": "AV2-41",
+        "date": "2026-10-15",
+        "merchant": "פז",
+        "amount": -204,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": "AVD32"
+      },
+      {
+        "id": "AV2-18",
         "date": "2026-10-16",
         "merchant": "מועדון ספורט",
         "amount": -159,
@@ -874,7 +913,7 @@
         "document": null
       },
       {
-        "id": "T2-39",
+        "id": "AV2-39",
         "date": "2026-10-17",
         "merchant": "מעדני העמק",
         "amount": -78,
@@ -887,7 +926,7 @@
         "document": null
       },
       {
-        "id": "T2-19",
+        "id": "AV2-19",
         "date": "2026-10-18",
         "merchant": "מוזיקה",
         "amount": -22,
@@ -900,7 +939,7 @@
         "document": null
       },
       {
-        "id": "T2-34",
+        "id": "AV2-34",
         "date": "2026-10-18",
         "merchant": "סופר שכונתי",
         "amount": -133,
@@ -913,7 +952,7 @@
         "document": null
       },
       {
-        "id": "T2-29",
+        "id": "AV2-29",
         "date": "2026-10-19",
         "merchant": "ספרי העיר",
         "amount": -57,
@@ -926,20 +965,20 @@
         "document": null
       },
       {
-        "id": "T2-03",
+        "id": "AV2-03",
         "date": "2026-10-20",
-        "merchant": "הוצאת שביל",
+        "merchant": "ערוץ שביל",
         "amount": 2200,
         "kind": "הכנסה עסקית",
-        "account": "עסקי",
-        "category": "שירותי עיצוב",
+        "account": "מעורב",
+        "category": "עריכת וידאו",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99410001",
         "document": null
       },
       {
-        "id": "T2-24",
+        "id": "AV2-24",
         "date": "2026-10-20",
         "merchant": "ירקניית השוק",
         "amount": -67,
@@ -952,9 +991,9 @@
         "document": null
       },
       {
-        "id": "T2-12",
+        "id": "AV2-12",
         "date": "2026-10-23",
-        "merchant": "קרביץ",
+        "merchant": "KSP",
         "amount": -92,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -962,10 +1001,10 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
-        "document": "TD19"
+        "document": "AVD19"
       },
       {
-        "id": "T2-37",
+        "id": "AV2-37",
         "date": "2026-10-23",
         "merchant": "חנות הבית",
         "amount": -87,
@@ -978,9 +1017,9 @@
         "document": null
       },
       {
-        "id": "T2-13",
+        "id": "AV2-13",
         "date": "2026-10-24",
-        "merchant": "פוטו הדר",
+        "merchant": "אביזרי וידאו",
         "amount": -245,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -988,10 +1027,10 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
-        "document": "TD20"
+        "document": "AVD20"
       },
       {
-        "id": "T2-32",
+        "id": "AV2-32",
         "date": "2026-10-24",
         "merchant": "פלאפל השוק",
         "amount": -37,
@@ -1004,7 +1043,7 @@
         "document": null
       },
       {
-        "id": "T2-27",
+        "id": "AV2-27",
         "date": "2026-10-25",
         "merchant": "פיצה בכיכר",
         "amount": -79,
@@ -1017,7 +1056,7 @@
         "document": null
       },
       {
-        "id": "T2-22",
+        "id": "AV2-22",
         "date": "2026-10-26",
         "merchant": "רכבת ישראל",
         "amount": -49,
@@ -1030,7 +1069,20 @@
         "document": null
       },
       {
-        "id": "T2-40",
+        "id": "AV2-42",
+        "date": "2026-10-26",
+        "merchant": "פז",
+        "amount": -162,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": "AVD35"
+      },
+      {
+        "id": "AV2-40",
         "date": "2026-10-28",
         "merchant": "גלידת גן",
         "amount": -45,
@@ -1043,20 +1095,20 @@
         "document": null
       },
       {
-        "id": "T3-04",
+        "id": "AV3-04",
         "date": "2026-11-01",
-        "merchant": "סטודיו נייר",
-        "amount": -1250,
+        "merchant": "Adobe Premiere Pro",
+        "amount": -149,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
-        "category": "שכירות",
+        "account": "מעורב",
+        "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "99410001",
-        "document": "TD21"
+        "source": "9412",
+        "document": "AVD21"
       },
       {
-        "id": "T3-22",
+        "id": "AV3-22",
         "date": "2026-11-01",
         "merchant": "רכבת ישראל",
         "amount": -39,
@@ -1069,7 +1121,7 @@
         "document": null
       },
       {
-        "id": "T3-14",
+        "id": "AV3-14",
         "date": "2026-11-02",
         "merchant": "שכר דירה בבית",
         "amount": -3100,
@@ -1078,24 +1130,24 @@
         "category": "דיור",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9412",
+        "source": "99410001",
         "document": null
       },
       {
-        "id": "T3-05",
+        "id": "AV3-05",
         "date": "2026-11-03",
-        "merchant": "Adobe",
-        "amount": -118,
+        "merchant": "After Effects",
+        "amount": -95,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD22"
+        "source": "9412",
+        "document": "AVD22"
       },
       {
-        "id": "T3-40",
+        "id": "AV3-40",
         "date": "2026-11-03",
         "merchant": "גלידת גן",
         "amount": -35,
@@ -1108,20 +1160,20 @@
         "document": null
       },
       {
-        "id": "T3-06",
+        "id": "AV3-06",
         "date": "2026-11-04",
-        "merchant": "Canva",
-        "amount": -55,
+        "merchant": "Artlist",
+        "amount": -79,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD23"
+        "source": "9412",
+        "document": "AVD23"
       },
       {
-        "id": "T3-35",
+        "id": "AV3-35",
         "date": "2026-11-04",
         "merchant": "קפה גן",
         "amount": -34,
@@ -1134,20 +1186,20 @@
         "document": null
       },
       {
-        "id": "T3-01",
+        "id": "AV3-01",
         "date": "2026-11-05",
         "merchant": "אורן מדיה",
         "amount": 3200,
         "kind": "הכנסה עסקית",
-        "account": "עסקי",
-        "category": "שירותי עיצוב",
+        "account": "מעורב",
+        "category": "עריכת וידאו",
         "recurring": "חודשי קבוע",
         "classification": "תקבול",
         "source": "99410001",
         "document": null
       },
       {
-        "id": "T3-30",
+        "id": "AV3-30",
         "date": "2026-11-05",
         "merchant": "המרכול",
         "amount": -186,
@@ -1160,20 +1212,20 @@
         "document": null
       },
       {
-        "id": "T3-07",
+        "id": "AV3-07",
         "date": "2026-11-06",
         "merchant": "גיבוי ענן",
         "amount": -39,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD24"
+        "source": "9412",
+        "document": "AVD24"
       },
       {
-        "id": "T3-25",
+        "id": "AV3-25",
         "date": "2026-11-06",
         "merchant": "סופר פארם",
         "amount": -68,
@@ -1187,20 +1239,20 @@
         "document": null
       },
       {
-        "id": "T3-08",
+        "id": "AV3-08",
         "date": "2026-11-07",
-        "merchant": "סיב לעסק",
+        "merchant": "סיב ביתי",
         "amount": -99,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD25"
+        "source": "9412",
+        "document": "AVD25"
       },
       {
-        "id": "T3-20",
+        "id": "AV3-20",
         "date": "2026-11-07",
         "merchant": "שופרסל",
         "amount": -209,
@@ -1213,20 +1265,20 @@
         "document": null
       },
       {
-        "id": "T3-09",
+        "id": "AV3-09",
         "date": "2026-11-08",
         "merchant": "הנהלת חשבונות",
         "amount": -220,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "שירותים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "99410001",
-        "document": "TD26"
+        "document": "AVD26"
       },
       {
-        "id": "T3-38",
+        "id": "AV3-38",
         "date": "2026-11-09",
         "merchant": "לחם וחמאה",
         "amount": -32,
@@ -1239,20 +1291,20 @@
         "document": null
       },
       {
-        "id": "T3-10",
+        "id": "AV3-10",
         "date": "2026-11-10",
-        "merchant": "חשמל בסטודיו",
-        "amount": -168,
+        "merchant": "חשמל בבית",
+        "amount": -425,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "חשמל",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
         "source": "99410001",
-        "document": "TD27"
+        "document": "AVD27"
       },
       {
-        "id": "T3-33",
+        "id": "AV3-33",
         "date": "2026-11-10",
         "merchant": "שוק הפרחים",
         "amount": -44,
@@ -1265,20 +1317,20 @@
         "document": null
       },
       {
-        "id": "T3-15",
+        "id": "AV3-15",
         "date": "2026-11-11",
-        "merchant": "חשמל בבית",
-        "amount": -302,
-        "kind": "פרטי",
+        "merchant": "משכורת עמית – חצי משרה",
+        "amount": 5300,
+        "kind": "הכנסה פרטית",
         "account": "מעורב",
-        "category": "חשבונות",
-        "recurring": "חודשי משתנה",
-        "classification": "אוטומטי",
-        "source": "9412",
+        "category": "שכר",
+        "recurring": "חודשי קבוע",
+        "classification": "תקבול",
+        "source": "99410001",
         "document": null
       },
       {
-        "id": "T3-28",
+        "id": "AV3-28",
         "date": "2026-11-11",
         "merchant": "רב קו",
         "amount": -44,
@@ -1291,20 +1343,20 @@
         "document": null
       },
       {
-        "id": "T3-02",
+        "id": "AV3-02",
         "date": "2026-11-12",
-        "merchant": "קפה ברוש",
+        "merchant": "הפקות ברוש",
         "amount": 1500,
         "kind": "הכנסה עסקית",
-        "account": "עסקי",
-        "category": "שירותי עיצוב",
+        "account": "מעורב",
+        "category": "עריכת וידאו",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99410001",
         "document": null
       },
       {
-        "id": "T3-23",
+        "id": "AV3-23",
         "date": "2026-11-12",
         "merchant": "קפה נחל",
         "amount": -34,
@@ -1317,7 +1369,7 @@
         "document": null
       },
       {
-        "id": "T3-16",
+        "id": "AV3-16",
         "date": "2026-11-13",
         "merchant": "טלפון אישי",
         "amount": -59,
@@ -1330,20 +1382,20 @@
         "document": null
       },
       {
-        "id": "T3-11",
+        "id": "AV3-11",
         "date": "2026-11-14",
-        "merchant": "דפוס אור",
+        "merchant": "חוות רינדור",
         "amount": -780,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
-        "category": "הפקה",
+        "account": "מעורב",
+        "category": "תשתיות",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
-        "source": "9411",
-        "document": "TD28"
+        "source": "9412",
+        "document": "AVD28"
       },
       {
-        "id": "T3-17",
+        "id": "AV3-17",
         "date": "2026-11-15",
         "merchant": "ביטוח בריאות",
         "amount": -145,
@@ -1352,11 +1404,11 @@
         "category": "בריאות",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9412",
+        "source": "99410001",
         "document": null
       },
       {
-        "id": "T3-36",
+        "id": "AV3-36",
         "date": "2026-11-15",
         "merchant": "בית מרקחת",
         "amount": -66,
@@ -1369,7 +1421,20 @@
         "document": null
       },
       {
-        "id": "T3-18",
+        "id": "AV3-41",
+        "date": "2026-11-15",
+        "merchant": "פז",
+        "amount": -192,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": "AVD33"
+      },
+      {
+        "id": "AV3-18",
         "date": "2026-11-16",
         "merchant": "מועדון ספורט",
         "amount": -159,
@@ -1382,7 +1447,7 @@
         "document": null
       },
       {
-        "id": "T3-31",
+        "id": "AV3-31",
         "date": "2026-11-16",
         "merchant": "קולנוע אור",
         "amount": -63,
@@ -1395,7 +1460,7 @@
         "document": null
       },
       {
-        "id": "T3-26",
+        "id": "AV3-26",
         "date": "2026-11-17",
         "merchant": "מכולת צור",
         "amount": -108,
@@ -1408,7 +1473,7 @@
         "document": null
       },
       {
-        "id": "T3-19",
+        "id": "AV3-19",
         "date": "2026-11-18",
         "merchant": "מוזיקה",
         "amount": -22,
@@ -1421,7 +1486,7 @@
         "document": null
       },
       {
-        "id": "T3-21",
+        "id": "AV3-21",
         "date": "2026-11-18",
         "merchant": "מאפיית השדרה",
         "amount": -24,
@@ -1434,20 +1499,20 @@
         "document": null
       },
       {
-        "id": "T3-03",
+        "id": "AV3-03",
         "date": "2026-11-20",
-        "merchant": "הוצאת שביל",
+        "merchant": "ערוץ שביל",
         "amount": 3100,
         "kind": "הכנסה עסקית",
-        "account": "עסקי",
-        "category": "שירותי עיצוב",
+        "account": "מעורב",
+        "category": "עריכת וידאו",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99410001",
         "document": null
       },
       {
-        "id": "T3-39",
+        "id": "AV3-39",
         "date": "2026-11-20",
         "merchant": "מעדני העמק",
         "amount": -68,
@@ -1460,7 +1525,7 @@
         "document": null
       },
       {
-        "id": "T3-34",
+        "id": "AV3-34",
         "date": "2026-11-21",
         "merchant": "סופר שכונתי",
         "amount": -123,
@@ -1473,7 +1538,7 @@
         "document": null
       },
       {
-        "id": "T3-29",
+        "id": "AV3-29",
         "date": "2026-11-22",
         "merchant": "ספרי העיר",
         "amount": -64,
@@ -1486,9 +1551,9 @@
         "document": null
       },
       {
-        "id": "T3-12",
+        "id": "AV3-12",
         "date": "2026-11-23",
-        "merchant": "קרביץ",
+        "merchant": "KSP",
         "amount": -160,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -1496,11 +1561,11 @@
         "recurring": "",
         "classification": "שאלת הבהרה",
         "source": "9412",
-        "answer": "נייר להגהות של הספר",
-        "document": "TD29"
+        "answer": "כבל למסך בעמדת העריכה",
+        "document": "AVD29"
       },
       {
-        "id": "T3-24",
+        "id": "AV3-24",
         "date": "2026-11-23",
         "merchant": "ירקניית השוק",
         "amount": -74,
@@ -1513,9 +1578,9 @@
         "document": null
       },
       {
-        "id": "T3-13",
+        "id": "AV3-13",
         "date": "2026-11-24",
-        "merchant": "קרביץ",
+        "merchant": "KSP",
         "amount": -160,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -1526,7 +1591,7 @@
         "document": null
       },
       {
-        "id": "T3-37",
+        "id": "AV3-37",
         "date": "2026-11-26",
         "merchant": "חנות הבית",
         "amount": -94,
@@ -1539,7 +1604,20 @@
         "document": null
       },
       {
-        "id": "T3-32",
+        "id": "AV3-42",
+        "date": "2026-11-26",
+        "merchant": "פז",
+        "amount": -158,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": "AVD36"
+      },
+      {
+        "id": "AV3-32",
         "date": "2026-11-27",
         "merchant": "פלאפל השוק",
         "amount": -44,
@@ -1552,7 +1630,7 @@
         "document": null
       },
       {
-        "id": "T3-27",
+        "id": "AV3-27",
         "date": "2026-11-28",
         "merchant": "פיצה בכיכר",
         "amount": -69,
@@ -1563,569 +1641,491 @@
         "classification": "אוטומטי",
         "source": "9412",
         "document": null
-      },
-      {
-        "id": "T1-41",
-        "date": "2026-09-15",
-        "merchant": "פז",
-        "amount": -185,
-        "kind": "הוצאה עסקית",
-        "account": "מעורב",
-        "category": "רכב ותחבורה",
-        "recurring": "",
-        "classification": "אוטומטי",
-        "source": "9412",
-        "document": "TD31"
-      },
-      {
-        "id": "T1-42",
-        "date": "2026-09-26",
-        "merchant": "פז",
-        "amount": -146,
-        "kind": "הוצאה עסקית",
-        "account": "מעורב",
-        "category": "רכב ותחבורה",
-        "recurring": "",
-        "classification": "אוטומטי",
-        "source": "9412",
-        "document": "TD34"
-      },
-      {
-        "id": "T2-41",
-        "date": "2026-10-15",
-        "merchant": "פז",
-        "amount": -204,
-        "kind": "הוצאה עסקית",
-        "account": "מעורב",
-        "category": "רכב ותחבורה",
-        "recurring": "",
-        "classification": "אוטומטי",
-        "source": "9412",
-        "document": "TD32"
-      },
-      {
-        "id": "T2-42",
-        "date": "2026-10-26",
-        "merchant": "פז",
-        "amount": -162,
-        "kind": "הוצאה עסקית",
-        "account": "מעורב",
-        "category": "רכב ותחבורה",
-        "recurring": "",
-        "classification": "אוטומטי",
-        "source": "9412",
-        "document": "TD35"
-      },
-      {
-        "id": "T3-41",
-        "date": "2026-11-15",
-        "merchant": "פז",
-        "amount": -192,
-        "kind": "הוצאה עסקית",
-        "account": "מעורב",
-        "category": "רכב ותחבורה",
-        "recurring": "",
-        "classification": "אוטומטי",
-        "source": "9412",
-        "document": "TD33"
-      },
-      {
-        "id": "T3-42",
-        "date": "2026-11-26",
-        "merchant": "פז",
-        "amount": -158,
-        "kind": "הוצאה עסקית",
-        "account": "מעורב",
-        "category": "רכב ותחבורה",
-        "recurring": "",
-        "classification": "אוטומטי",
-        "source": "9412",
-        "document": "TD36"
       }
     ],
     "documents": [
       {
-        "id": "TD01",
+        "id": "AVD01",
         "date": "2026-09-01",
-        "supplier": "סטודיו נייר",
-        "amount": 1250,
+        "supplier": "Adobe Premiere Pro",
+        "amount": 149,
         "status": "אוטומטי",
         "candidates": [
-          "T1-04"
+          "AV1-04"
         ],
-        "target": "T1-04",
+        "target": "AV1-04",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD02",
+        "id": "AVD02",
         "date": "2026-09-03",
-        "supplier": "Adobe",
-        "amount": 118,
+        "supplier": "After Effects",
+        "amount": 95,
         "status": "אוטומטי",
         "candidates": [
-          "T1-05"
+          "AV1-05"
         ],
-        "target": "T1-05",
+        "target": "AV1-05",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD03",
+        "id": "AVD03",
         "date": "2026-09-04",
-        "supplier": "Canva",
-        "amount": 55,
+        "supplier": "Artlist",
+        "amount": 79,
         "status": "אוטומטי",
         "candidates": [
-          "T1-06"
+          "AV1-06"
         ],
-        "target": "T1-06",
+        "target": "AV1-06",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD04",
+        "id": "AVD04",
         "date": "2026-09-06",
         "supplier": "גיבוי ענן",
         "amount": 39,
         "status": "אוטומטי",
         "candidates": [
-          "T1-07"
+          "AV1-07"
         ],
-        "target": "T1-07",
+        "target": "AV1-07",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD05",
+        "id": "AVD05",
         "date": "2026-09-07",
-        "supplier": "סיב לעסק",
+        "supplier": "סיב ביתי",
         "amount": 99,
         "status": "אוטומטי",
         "candidates": [
-          "T1-08"
+          "AV1-08"
         ],
-        "target": "T1-08",
+        "target": "AV1-08",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD06",
+        "id": "AVD06",
         "date": "2026-09-08",
         "supplier": "הנהלת חשבונות",
         "amount": 220,
         "status": "אוטומטי",
         "candidates": [
-          "T1-09"
+          "AV1-09"
         ],
-        "target": "T1-09",
+        "target": "AV1-09",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD07",
+        "id": "AVD07",
         "date": "2026-09-10",
-        "supplier": "חשמל בסטודיו",
-        "amount": 126,
+        "supplier": "חשמל בבית",
+        "amount": 348,
         "status": "אוטומטי",
         "candidates": [
-          "T1-10"
+          "AV1-10"
         ],
-        "target": "T1-10",
+        "target": "AV1-10",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD08",
+        "id": "AVD08",
         "date": "2026-09-14",
-        "supplier": "דפוס אור",
+        "supplier": "חוות רינדור",
         "amount": 280,
         "status": "אוטומטי",
         "candidates": [
-          "T1-11"
+          "AV1-11"
         ],
-        "target": "T1-11",
+        "target": "AV1-11",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD09",
-        "date": "2026-09-23",
-        "supplier": "קרביץ",
-        "amount": 76,
-        "status": "אוטומטי",
-        "candidates": [
-          "T1-12"
-        ],
-        "target": "T1-12",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD10",
-        "date": "2026-09-24",
-        "supplier": "פוטו הדר",
-        "amount": 130,
-        "status": "אוטומטי",
-        "candidates": [
-          "T1-13"
-        ],
-        "target": "T1-13",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD11",
-        "date": "2026-10-01",
-        "supplier": "סטודיו נייר",
-        "amount": 1250,
-        "status": "אוטומטי",
-        "candidates": [
-          "T2-04"
-        ],
-        "target": "T2-04",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD12",
-        "date": "2026-10-03",
-        "supplier": "Adobe",
-        "amount": 118,
-        "status": "אוטומטי",
-        "candidates": [
-          "T2-05"
-        ],
-        "target": "T2-05",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD13",
-        "date": "2026-10-04",
-        "supplier": "Canva",
-        "amount": 55,
-        "status": "אוטומטי",
-        "candidates": [
-          "T2-06"
-        ],
-        "target": "T2-06",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD14",
-        "date": "2026-10-06",
-        "supplier": "גיבוי ענן",
-        "amount": 39,
-        "status": "אוטומטי",
-        "candidates": [
-          "T2-07"
-        ],
-        "target": "T2-07",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD15",
-        "date": "2026-10-07",
-        "supplier": "סיב לעסק",
-        "amount": 99,
-        "status": "אוטומטי",
-        "candidates": [
-          "T2-08"
-        ],
-        "target": "T2-08",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD16",
-        "date": "2026-10-08",
-        "supplier": "הנהלת חשבונות",
-        "amount": 220,
-        "status": "אוטומטי",
-        "candidates": [
-          "T2-09"
-        ],
-        "target": "T2-09",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD17",
-        "date": "2026-10-10",
-        "supplier": "חשמל בסטודיו",
-        "amount": 142,
-        "status": "אוטומטי",
-        "candidates": [
-          "T2-10"
-        ],
-        "target": "T2-10",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD18",
-        "date": "2026-10-14",
-        "supplier": "דפוס אור",
-        "amount": 480,
-        "status": "אישור ידני",
-        "candidates": [
-          "T2-11"
-        ],
-        "target": "T2-11",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD19",
-        "date": "2026-10-23",
-        "supplier": "קרביץ",
-        "amount": 92,
-        "status": "אוטומטי",
-        "candidates": [
-          "T2-12"
-        ],
-        "target": "T2-12",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD20",
-        "date": "2026-10-24",
-        "supplier": "פוטו הדר",
-        "amount": 245,
-        "status": "אוטומטי",
-        "candidates": [
-          "T2-13"
-        ],
-        "target": "T2-13",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD21",
-        "date": "2026-11-01",
-        "supplier": "סטודיו נייר",
-        "amount": 1250,
-        "status": "אוטומטי",
-        "candidates": [
-          "T3-04"
-        ],
-        "target": "T3-04",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD22",
-        "date": "2026-11-03",
-        "supplier": "Adobe",
-        "amount": 118,
-        "status": "אוטומטי",
-        "candidates": [
-          "T3-05"
-        ],
-        "target": "T3-05",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD23",
-        "date": "2026-11-04",
-        "supplier": "Canva",
-        "amount": 55,
-        "status": "אוטומטי",
-        "candidates": [
-          "T3-06"
-        ],
-        "target": "T3-06",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD24",
-        "date": "2026-11-06",
-        "supplier": "גיבוי ענן",
-        "amount": 39,
-        "status": "אוטומטי",
-        "candidates": [
-          "T3-07"
-        ],
-        "target": "T3-07",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD25",
-        "date": "2026-11-07",
-        "supplier": "סיב לעסק",
-        "amount": 99,
-        "status": "אוטומטי",
-        "candidates": [
-          "T3-08"
-        ],
-        "target": "T3-08",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD26",
-        "date": "2026-11-08",
-        "supplier": "הנהלת חשבונות",
-        "amount": 220,
-        "status": "אוטומטי",
-        "candidates": [
-          "T3-09"
-        ],
-        "target": "T3-09",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD27",
-        "date": "2026-11-10",
-        "supplier": "חשמל בסטודיו",
-        "amount": 168,
-        "status": "אוטומטי",
-        "candidates": [
-          "T3-10"
-        ],
-        "target": "T3-10",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD28",
-        "date": "2026-11-14",
-        "supplier": "דפוס אור",
-        "amount": 780,
-        "status": "אוטומטי",
-        "candidates": [
-          "T3-11"
-        ],
-        "target": "T3-11",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD29",
-        "date": "2026-11-23",
-        "supplier": "קרביץ",
-        "amount": 160,
-        "status": "שתי אפשרויות",
-        "candidates": [
-          "T3-12",
-          "T3-13"
-        ],
-        "target": "T3-12",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TD30",
-        "date": "2026-11-27",
-        "supplier": "כריכיית רימון",
-        "amount": 215,
-        "status": "ללא תנועה",
-        "candidates": [],
-        "target": null,
-        "type": "חשבונית שטרם שולמה"
-      },
-      {
-        "id": "TD31",
+        "id": "AVD31",
         "date": "2026-09-15",
         "supplier": "פז",
         "amount": 185,
         "status": "אוטומטי",
         "candidates": [
-          "T1-41"
+          "AV1-41"
         ],
-        "target": "T1-41",
+        "target": "AV1-41",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD32",
-        "date": "2026-10-15",
-        "supplier": "פז",
-        "amount": 204,
+        "id": "AVD09",
+        "date": "2026-09-23",
+        "supplier": "KSP",
+        "amount": 76,
         "status": "אוטומטי",
         "candidates": [
-          "T2-41"
+          "AV1-12"
         ],
-        "target": "T2-41",
+        "target": "AV1-12",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD33",
-        "date": "2026-11-15",
-        "supplier": "פז",
-        "amount": 192,
+        "id": "AVD10",
+        "date": "2026-09-24",
+        "supplier": "אביזרי וידאו",
+        "amount": 130,
         "status": "אוטומטי",
         "candidates": [
-          "T3-41"
+          "AV1-13"
         ],
-        "target": "T3-41",
+        "target": "AV1-13",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD34",
+        "id": "AVD34",
         "date": "2026-09-26",
         "supplier": "פז",
         "amount": 146,
         "status": "אוטומטי",
         "candidates": [
-          "T1-42"
+          "AV1-42"
         ],
-        "target": "T1-42",
+        "target": "AV1-42",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD35",
+        "id": "AVD11",
+        "date": "2026-10-01",
+        "supplier": "Adobe Premiere Pro",
+        "amount": 149,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-04"
+        ],
+        "target": "AV2-04",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD12",
+        "date": "2026-10-03",
+        "supplier": "After Effects",
+        "amount": 95,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-05"
+        ],
+        "target": "AV2-05",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD13",
+        "date": "2026-10-04",
+        "supplier": "Artlist",
+        "amount": 79,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-06"
+        ],
+        "target": "AV2-06",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD14",
+        "date": "2026-10-06",
+        "supplier": "גיבוי ענן",
+        "amount": 39,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-07"
+        ],
+        "target": "AV2-07",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD15",
+        "date": "2026-10-07",
+        "supplier": "סיב ביתי",
+        "amount": 99,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-08"
+        ],
+        "target": "AV2-08",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD16",
+        "date": "2026-10-08",
+        "supplier": "הנהלת חשבונות",
+        "amount": 220,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-09"
+        ],
+        "target": "AV2-09",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD17",
+        "date": "2026-10-10",
+        "supplier": "חשמל בבית",
+        "amount": 390,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-10"
+        ],
+        "target": "AV2-10",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD18",
+        "date": "2026-10-14",
+        "supplier": "חוות רינדור",
+        "amount": 480,
+        "status": "אישור ידני",
+        "candidates": [
+          "AV2-11"
+        ],
+        "target": "AV2-11",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD32",
+        "date": "2026-10-15",
+        "supplier": "פז",
+        "amount": 204,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-41"
+        ],
+        "target": "AV2-41",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD19",
+        "date": "2026-10-23",
+        "supplier": "KSP",
+        "amount": 92,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-12"
+        ],
+        "target": "AV2-12",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD20",
+        "date": "2026-10-24",
+        "supplier": "אביזרי וידאו",
+        "amount": 245,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-13"
+        ],
+        "target": "AV2-13",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD35",
         "date": "2026-10-26",
         "supplier": "פז",
         "amount": 162,
         "status": "אוטומטי",
         "candidates": [
-          "T2-42"
+          "AV2-42"
         ],
-        "target": "T2-42",
+        "target": "AV2-42",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TD36",
+        "id": "AVD21",
+        "date": "2026-11-01",
+        "supplier": "Adobe Premiere Pro",
+        "amount": 149,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-04"
+        ],
+        "target": "AV3-04",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD22",
+        "date": "2026-11-03",
+        "supplier": "After Effects",
+        "amount": 95,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-05"
+        ],
+        "target": "AV3-05",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD23",
+        "date": "2026-11-04",
+        "supplier": "Artlist",
+        "amount": 79,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-06"
+        ],
+        "target": "AV3-06",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD24",
+        "date": "2026-11-06",
+        "supplier": "גיבוי ענן",
+        "amount": 39,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-07"
+        ],
+        "target": "AV3-07",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD25",
+        "date": "2026-11-07",
+        "supplier": "סיב ביתי",
+        "amount": 99,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-08"
+        ],
+        "target": "AV3-08",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD26",
+        "date": "2026-11-08",
+        "supplier": "הנהלת חשבונות",
+        "amount": 220,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-09"
+        ],
+        "target": "AV3-09",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD27",
+        "date": "2026-11-10",
+        "supplier": "חשמל בבית",
+        "amount": 425,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-10"
+        ],
+        "target": "AV3-10",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD28",
+        "date": "2026-11-14",
+        "supplier": "חוות רינדור",
+        "amount": 780,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-11"
+        ],
+        "target": "AV3-11",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD33",
+        "date": "2026-11-15",
+        "supplier": "פז",
+        "amount": 192,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-41"
+        ],
+        "target": "AV3-41",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD29",
+        "date": "2026-11-23",
+        "supplier": "KSP",
+        "amount": 160,
+        "status": "שתי אפשרויות",
+        "candidates": [
+          "AV3-12",
+          "AV3-13"
+        ],
+        "target": "AV3-12",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD36",
         "date": "2026-11-26",
         "supplier": "פז",
         "amount": 158,
         "status": "אוטומטי",
         "candidates": [
-          "T3-42"
+          "AV3-42"
         ],
-        "target": "T3-42",
+        "target": "AV3-42",
         "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD30",
+        "date": "2026-11-27",
+        "supplier": "מעבדת סאונד",
+        "amount": 215,
+        "status": "ללא תנועה",
+        "candidates": [],
+        "target": null,
+        "type": "חשבונית שטרם שולמה"
       }
     ]
   },
   {
-    "name": "עמית",
+    "name": "תמר",
     "transactions": [
       {
-        "id": "A1-05",
+        "id": "TA1-05",
         "date": "2026-09-01",
-        "merchant": "חדר עבודה בנמל",
-        "amount": -2100,
+        "merchant": "משרד משותף בנמל",
+        "amount": -1850,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "שכירות",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "AD01"
+        "document": "TAD01"
       },
       {
-        "id": "A1-27",
+        "id": "TA1-27",
         "date": "2026-09-01",
         "merchant": "שופרסל",
         "amount": -204,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-55",
+        "id": "TA1-55",
         "date": "2026-09-01",
         "merchant": "מונית העיר",
         "amount": -93,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-21",
+        "id": "TA1-21",
         "date": "2026-09-02",
         "merchant": "שכר דירה בבית",
         "amount": -4900,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "דיור",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -2133,98 +2133,98 @@
         "document": null
       },
       {
-        "id": "A1-50",
+        "id": "TA1-50",
         "date": "2026-09-02",
-        "merchant": "צעצועי עץ",
+        "merchant": "חנות העיצוב",
         "amount": -97,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "קניות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-06",
+        "id": "TA1-06",
         "date": "2026-09-03",
-        "merchant": "GitHub",
-        "amount": -75,
+        "merchant": "AutoCAD",
+        "amount": -390,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD02"
+        "document": "TAD02"
       },
       {
-        "id": "A1-45",
+        "id": "TA1-45",
         "date": "2026-09-03",
         "merchant": "לחם וחמאה",
         "amount": -44,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-07",
+        "id": "TA1-07",
         "date": "2026-09-04",
-        "merchant": "JetBrains",
-        "amount": -129,
+        "merchant": "SketchUp",
+        "amount": -175,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD03"
+        "document": "TAD03"
       },
       {
-        "id": "A1-40",
+        "id": "TA1-40",
         "date": "2026-09-04",
         "merchant": "שוק הפרחים",
         "amount": -56,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בית",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-01",
+        "id": "TA1-01",
         "date": "2026-09-05",
-        "merchant": "מערכות גליל",
+        "merchant": "בוני הגליל",
         "amount": 9800,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "חודשי קבוע",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A1-35",
+        "id": "TA1-35",
         "date": "2026-09-05",
         "merchant": "רב קו",
         "amount": -56,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-08",
+        "id": "TA1-08",
         "date": "2026-09-06",
         "merchant": "גיבוי ענן",
         "amount": -89,
@@ -2234,62 +2234,62 @@
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD04"
+        "document": "TAD04"
       },
       {
-        "id": "A1-30",
+        "id": "TA1-30",
         "date": "2026-09-06",
         "merchant": "קפה נחל",
         "amount": -46,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-58",
+        "id": "TA1-58",
         "date": "2026-09-06",
         "merchant": "קצביית השוק",
         "amount": -182,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-09",
+        "id": "TA1-09",
         "date": "2026-09-07",
-        "merchant": "סיב לעסק",
+        "merchant": "סיב ביתי",
         "amount": -149,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9421",
-        "document": "AD05"
+        "source": "9423",
+        "document": "TAD05"
       },
       {
-        "id": "A1-53",
+        "id": "TA1-53",
         "date": "2026-09-07",
         "merchant": "מסעדת חוף",
         "amount": -182,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-10",
+        "id": "TA1-10",
         "date": "2026-09-08",
         "merchant": "הנהלת חשבונות",
         "amount": -420,
@@ -2299,80 +2299,80 @@
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "AD06"
+        "document": "TAD06"
       },
       {
-        "id": "A1-48",
+        "id": "TA1-48",
         "date": "2026-09-08",
-        "merchant": "חוג שחייה",
+        "merchant": "בריכת הכרמל",
         "amount": -301,
         "kind": "פרטי",
-        "account": "בית",
-        "category": "ילדים",
+        "account": "מעורב",
+        "category": "ספורט",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-20",
+        "id": "TA1-20",
         "date": "2026-09-09",
-        "merchant": "משכורת מיכל",
-        "amount": 10600,
-        "kind": "הכנסה פרטית",
-        "account": "בית",
-        "category": "שכר",
-        "recurring": "חודשי קבוע",
+        "merchant": "משפחת ארז",
+        "amount": 1800,
+        "kind": "הכנסה עסקית",
+        "account": "עסקי",
+        "category": "שירותי אדריכלות",
+        "recurring": "לפי פרויקט",
         "classification": "תקבול",
-        "source": "99420002",
+        "source": "99420001",
         "document": null
       },
       {
-        "id": "A1-43",
+        "id": "TA1-43",
         "date": "2026-09-09",
         "merchant": "בית מרקחת",
         "amount": -78,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-11",
+        "id": "TA1-11",
         "date": "2026-09-10",
-        "merchant": "חשמל במשרד",
-        "amount": -210,
+        "merchant": "חשמל בבית",
+        "amount": -370,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "חשמל",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
-        "source": "99420001",
-        "document": "AD07"
+        "source": "99420002",
+        "document": "TAD07"
       },
       {
-        "id": "A1-38",
+        "id": "TA1-38",
         "date": "2026-09-10",
         "merchant": "קולנוע אור",
         "amount": -75,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "פנאי",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-22",
+        "id": "TA1-22",
         "date": "2026-09-11",
-        "merchant": "חשמל בבית",
-        "amount": -370,
+        "merchant": "מים בבית",
+        "amount": -109,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "חשבונות",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
@@ -2380,64 +2380,64 @@
         "document": null
       },
       {
-        "id": "A1-33",
+        "id": "TA1-33",
         "date": "2026-09-11",
         "merchant": "מכולת צור",
         "amount": -103,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-02",
+        "id": "TA1-02",
         "date": "2026-09-12",
-        "merchant": "סטודיו קוד",
+        "merchant": "סטודיו קשת",
         "amount": 4200,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "חודשי קבוע",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A1-28",
+        "id": "TA1-28",
         "date": "2026-09-12",
         "merchant": "מאפיית השדרה",
         "amount": -36,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-56",
+        "id": "TA1-56",
         "date": "2026-09-12",
         "merchant": "סופר פארם",
         "amount": -83,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-23",
+        "id": "TA1-23",
         "date": "2026-09-13",
         "merchant": "טלפון אישי",
         "amount": -59,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -2445,64 +2445,64 @@
         "document": null
       },
       {
-        "id": "A1-51",
+        "id": "TA1-51",
         "date": "2026-09-13",
         "merchant": "חניון העיר",
         "amount": -38,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-12",
+        "id": "TA1-12",
         "date": "2026-09-14",
-        "merchant": "ענן פסגה",
-        "amount": -540,
+        "merchant": "אופק מדידות",
+        "amount": -950,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
-        "category": "תשתיות",
-        "recurring": "חודשי משתנה",
+        "category": "קבלני משנה",
+        "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
-        "source": "9421",
-        "document": "AD08"
+        "source": "99420001",
+        "document": "TAD08"
       },
       {
-        "id": "A1-46",
+        "id": "TA1-46",
         "date": "2026-09-14",
         "merchant": "מעדני העמק",
         "amount": -80,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-13",
+        "id": "TA1-13",
         "date": "2026-09-15",
-        "merchant": "ניטור שרתים",
-        "amount": -110,
+        "merchant": "Adobe Acrobat",
+        "amount": -68,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD09"
+        "document": "TAD09"
       },
       {
-        "id": "A1-24",
+        "id": "TA1-24",
         "date": "2026-09-15",
         "merchant": "ביטוח בריאות",
         "amount": -235,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -2510,38 +2510,51 @@
         "document": null
       },
       {
-        "id": "A1-41",
+        "id": "TA1-41",
         "date": "2026-09-15",
         "merchant": "סופר שכונתי",
         "amount": -135,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-14",
+        "id": "TA1-61",
+        "date": "2026-09-15",
+        "merchant": "פז",
+        "amount": -232,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9423",
+        "document": "TAD46"
+      },
+      {
+        "id": "TA1-14",
         "date": "2026-09-16",
-        "merchant": "בדיקות תוכנה",
-        "amount": -780,
+        "merchant": "לב הנדסה",
+        "amount": -1700,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "קבלני משנה",
-        "recurring": "",
+        "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "AD10"
+        "document": "TAD10"
       },
       {
-        "id": "A1-25",
+        "id": "TA1-25",
         "date": "2026-09-16",
         "merchant": "מועדון ספורט",
         "amount": -159,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "ספורט",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -2549,20 +2562,20 @@
         "document": null
       },
       {
-        "id": "A1-36",
+        "id": "TA1-36",
         "date": "2026-09-16",
         "merchant": "ספרי העיר",
         "amount": -76,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "ספרות וקריאה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-15",
+        "id": "TA1-15",
         "date": "2026-09-17",
         "merchant": "מוניות העיר",
         "amount": -85,
@@ -2572,54 +2585,54 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD11"
+        "document": "TAD11"
       },
       {
-        "id": "A1-31",
+        "id": "TA1-31",
         "date": "2026-09-17",
         "merchant": "ירקניית השוק",
         "amount": -86,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-59",
+        "id": "TA1-59",
         "date": "2026-09-17",
         "merchant": "פירות העונה",
         "amount": -118,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-16",
+        "id": "TA1-16",
         "date": "2026-09-18",
-        "merchant": "שרת ניסוי",
-        "amount": -130,
+        "merchant": "יועצי נגישות כרמל",
+        "amount": -620,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
-        "category": "תשתיות",
-        "recurring": "",
+        "category": "קבלני משנה",
+        "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
-        "source": "9421",
-        "document": "AD12"
+        "source": "99420001",
+        "document": "TAD12"
       },
       {
-        "id": "A1-26",
+        "id": "TA1-26",
         "date": "2026-09-18",
         "merchant": "מוזיקה",
         "amount": -22,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "פנאי",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -2627,20 +2640,20 @@
         "document": null
       },
       {
-        "id": "A1-54",
+        "id": "TA1-54",
         "date": "2026-09-18",
         "merchant": "מחסן ספורט",
         "amount": -151,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "ספורט",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-17",
+        "id": "TA1-17",
         "date": "2026-09-19",
         "merchant": "שליח מהיר",
         "amount": -54,
@@ -2650,10 +2663,10 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD13"
+        "document": "TAD13"
       },
       {
-        "id": "A1-49",
+        "id": "TA1-49",
         "date": "2026-09-19",
         "merchant": "פז",
         "amount": -259,
@@ -2663,64 +2676,64 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
-        "document": "AD49"
+        "document": "TAD49"
       },
       {
-        "id": "A1-03",
+        "id": "TA1-03",
         "date": "2026-09-20",
         "merchant": "מרכז אופק",
         "amount": 3000,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A1-44",
+        "id": "TA1-44",
         "date": "2026-09-20",
         "merchant": "חנות הבית",
         "amount": -89,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בית",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-39",
+        "id": "TA1-39",
         "date": "2026-09-21",
         "merchant": "פלאפל השוק",
         "amount": -39,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-34",
+        "id": "TA1-34",
         "date": "2026-09-22",
         "merchant": "פיצה בכיכר",
         "amount": -81,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-18",
+        "id": "TA1-18",
         "date": "2026-09-23",
-        "merchant": "KSP",
+        "merchant": "קרביץ",
         "amount": -210,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -2728,38 +2741,38 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
-        "document": "AD14"
+        "document": "TAD14"
       },
       {
-        "id": "A1-29",
+        "id": "TA1-29",
         "date": "2026-09-23",
         "merchant": "רכבת ישראל",
         "amount": -51,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-57",
+        "id": "TA1-57",
         "date": "2026-09-23",
         "merchant": "מכולת גן",
         "amount": -134,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-19",
+        "id": "TA1-19",
         "date": "2026-09-24",
-        "merchant": "מחשבי פסגה",
+        "merchant": "ציוד שרטוט",
         "amount": -99,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -2767,132 +2780,132 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
-        "document": "AD15"
+        "document": "TAD15"
       },
       {
-        "id": "A1-52",
+        "id": "TA1-52",
         "date": "2026-09-24",
         "merchant": "מעדניית הנמל",
         "amount": -104,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-04",
+        "id": "TA1-04",
         "date": "2026-09-25",
         "merchant": "מרפאת גפן",
         "amount": 2100,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A1-47",
+        "id": "TA1-47",
         "date": "2026-09-25",
         "merchant": "גלידת גן",
         "amount": -47,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-42",
+        "id": "TA1-42",
         "date": "2026-09-26",
         "merchant": "קפה גן",
         "amount": -46,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-37",
+        "id": "TA1-37",
         "date": "2026-09-27",
         "merchant": "המרכול",
         "amount": -198,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-32",
+        "id": "TA1-32",
         "date": "2026-09-28",
         "merchant": "סופר פארם",
         "amount": -80,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A1-60",
+        "id": "TA1-60",
         "date": "2026-09-28",
         "merchant": "קפה שחר",
         "amount": -56,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-05",
+        "id": "TA2-05",
         "date": "2026-10-01",
-        "merchant": "חדר עבודה בנמל",
-        "amount": -2100,
+        "merchant": "משרד משותף בנמל",
+        "amount": -1850,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "שכירות",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "AD16"
+        "document": "TAD16"
       },
       {
-        "id": "A2-42",
+        "id": "TA2-42",
         "date": "2026-10-01",
         "merchant": "קפה גן",
         "amount": -36,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-21",
+        "id": "TA2-21",
         "date": "2026-10-02",
         "merchant": "שכר דירה בבית",
         "amount": -4900,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "דיור",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -2900,124 +2913,124 @@
         "document": null
       },
       {
-        "id": "A2-37",
+        "id": "TA2-37",
         "date": "2026-10-02",
         "merchant": "המרכול",
         "amount": -188,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-06",
+        "id": "TA2-06",
         "date": "2026-10-03",
-        "merchant": "GitHub",
-        "amount": -75,
+        "merchant": "AutoCAD",
+        "amount": -390,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD17"
+        "document": "TAD17"
       },
       {
-        "id": "A2-32",
+        "id": "TA2-32",
         "date": "2026-10-03",
         "merchant": "סופר פארם",
         "amount": -70,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-60",
+        "id": "TA2-60",
         "date": "2026-10-03",
         "merchant": "קפה שחר",
         "amount": -46,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-07",
+        "id": "TA2-07",
         "date": "2026-10-04",
-        "merchant": "JetBrains",
-        "amount": -129,
+        "merchant": "SketchUp",
+        "amount": -175,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD18"
+        "document": "TAD18"
       },
       {
-        "id": "A2-27",
+        "id": "TA2-27",
         "date": "2026-10-04",
         "merchant": "שופרסל",
         "amount": -211,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-55",
+        "id": "TA2-55",
         "date": "2026-10-04",
         "merchant": "מונית העיר",
         "amount": -83,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-01",
+        "id": "TA2-01",
         "date": "2026-10-05",
-        "merchant": "מערכות גליל",
+        "merchant": "בוני הגליל",
         "amount": 9800,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "חודשי קבוע",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A2-50",
+        "id": "TA2-50",
         "date": "2026-10-05",
-        "merchant": "צעצועי עץ",
+        "merchant": "חנות העיצוב",
         "amount": -104,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "קניות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-08",
+        "id": "TA2-08",
         "date": "2026-10-06",
         "merchant": "גיבוי ענן",
         "amount": -89,
@@ -3027,49 +3040,49 @@
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD19"
+        "document": "TAD19"
       },
       {
-        "id": "A2-45",
+        "id": "TA2-45",
         "date": "2026-10-06",
         "merchant": "לחם וחמאה",
         "amount": -51,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-09",
+        "id": "TA2-09",
         "date": "2026-10-07",
-        "merchant": "סיב לעסק",
+        "merchant": "סיב ביתי",
         "amount": -149,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9421",
-        "document": "AD20"
+        "source": "9423",
+        "document": "TAD20"
       },
       {
-        "id": "A2-40",
+        "id": "TA2-40",
         "date": "2026-10-07",
         "merchant": "שוק הפרחים",
         "amount": -63,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בית",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-10",
+        "id": "TA2-10",
         "date": "2026-10-08",
         "merchant": "הנהלת חשבונות",
         "amount": -420,
@@ -3079,93 +3092,93 @@
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "AD21"
+        "document": "TAD21"
       },
       {
-        "id": "A2-35",
+        "id": "TA2-35",
         "date": "2026-10-08",
         "merchant": "רב קו",
         "amount": -63,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-20",
+        "id": "TA2-20",
         "date": "2026-10-09",
-        "merchant": "משכורת מיכל",
-        "amount": 10600,
-        "kind": "הכנסה פרטית",
-        "account": "בית",
-        "category": "שכר",
-        "recurring": "חודשי קבוע",
+        "merchant": "משפחת ארז",
+        "amount": 2500,
+        "kind": "הכנסה עסקית",
+        "account": "עסקי",
+        "category": "שירותי אדריכלות",
+        "recurring": "לפי פרויקט",
         "classification": "תקבול",
-        "source": "99420002",
+        "source": "99420001",
         "document": null
       },
       {
-        "id": "A2-30",
+        "id": "TA2-30",
         "date": "2026-10-09",
         "merchant": "קפה נחל",
         "amount": -53,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-58",
+        "id": "TA2-58",
         "date": "2026-10-09",
         "merchant": "קצביית השוק",
         "amount": -189,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-11",
+        "id": "TA2-11",
         "date": "2026-10-10",
-        "merchant": "חשמל במשרד",
-        "amount": -245,
+        "merchant": "חשמל בבית",
+        "amount": -354,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "חשמל",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
-        "source": "99420001",
-        "document": "AD22"
+        "source": "99420002",
+        "document": "TAD22"
       },
       {
-        "id": "A2-53",
+        "id": "TA2-53",
         "date": "2026-10-10",
         "merchant": "מסעדת חוף",
         "amount": -172,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-22",
+        "id": "TA2-22",
         "date": "2026-10-11",
-        "merchant": "חשמל בבית",
-        "amount": -354,
+        "merchant": "מים בבית",
+        "amount": -122,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "חשבונות",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
@@ -3173,51 +3186,51 @@
         "document": null
       },
       {
-        "id": "A2-48",
+        "id": "TA2-48",
         "date": "2026-10-11",
-        "merchant": "חוג שחייה",
+        "merchant": "בריכת הכרמל",
         "amount": -291,
         "kind": "פרטי",
-        "account": "בית",
-        "category": "ילדים",
+        "account": "מעורב",
+        "category": "ספורט",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-02",
+        "id": "TA2-02",
         "date": "2026-10-12",
-        "merchant": "סטודיו קוד",
+        "merchant": "סטודיו קשת",
         "amount": 4200,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "חודשי קבוע",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A2-43",
+        "id": "TA2-43",
         "date": "2026-10-12",
         "merchant": "בית מרקחת",
         "amount": -68,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-23",
+        "id": "TA2-23",
         "date": "2026-10-13",
         "merchant": "טלפון אישי",
         "amount": -59,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -3225,64 +3238,64 @@
         "document": null
       },
       {
-        "id": "A2-38",
+        "id": "TA2-38",
         "date": "2026-10-13",
         "merchant": "קולנוע אור",
         "amount": -65,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "פנאי",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-12",
+        "id": "TA2-12",
         "date": "2026-10-14",
-        "merchant": "ענן פסגה",
-        "amount": -860,
+        "merchant": "אופק מדידות",
+        "amount": -1280,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
-        "category": "תשתיות",
-        "recurring": "חודשי משתנה",
+        "category": "קבלני משנה",
+        "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
-        "source": "9421",
-        "document": "AD23"
+        "source": "99420001",
+        "document": "TAD23"
       },
       {
-        "id": "A2-33",
+        "id": "TA2-33",
         "date": "2026-10-14",
         "merchant": "מכולת צור",
         "amount": -110,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-13",
+        "id": "TA2-13",
         "date": "2026-10-15",
-        "merchant": "ניטור שרתים",
-        "amount": -110,
+        "merchant": "Adobe Acrobat",
+        "amount": -68,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD24"
+        "document": "TAD24"
       },
       {
-        "id": "A2-24",
+        "id": "TA2-24",
         "date": "2026-10-15",
         "merchant": "ביטוח בריאות",
         "amount": -235,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -3290,51 +3303,64 @@
         "document": null
       },
       {
-        "id": "A2-28",
+        "id": "TA2-28",
         "date": "2026-10-15",
         "merchant": "מאפיית השדרה",
         "amount": -43,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-56",
+        "id": "TA2-56",
         "date": "2026-10-15",
         "merchant": "סופר פארם",
         "amount": -90,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-14",
+        "id": "TA2-61",
+        "date": "2026-10-15",
+        "merchant": "פז",
+        "amount": -248,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9423",
+        "document": "TAD47"
+      },
+      {
+        "id": "TA2-14",
         "date": "2026-10-16",
-        "merchant": "בדיקות תוכנה",
-        "amount": -950,
+        "merchant": "לב הנדסה",
+        "amount": -2250,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "קבלני משנה",
-        "recurring": "",
+        "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "AD25"
+        "document": "TAD25"
       },
       {
-        "id": "A2-25",
+        "id": "TA2-25",
         "date": "2026-10-16",
         "merchant": "מועדון ספורט",
         "amount": -159,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "ספורט",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -3342,20 +3368,20 @@
         "document": null
       },
       {
-        "id": "A2-51",
+        "id": "TA2-51",
         "date": "2026-10-16",
         "merchant": "חניון העיר",
         "amount": -45,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-15",
+        "id": "TA2-15",
         "date": "2026-10-17",
         "merchant": "מוניות העיר",
         "amount": -123,
@@ -3365,41 +3391,41 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD26"
+        "document": "TAD26"
       },
       {
-        "id": "A2-46",
+        "id": "TA2-46",
         "date": "2026-10-17",
         "merchant": "מעדני העמק",
         "amount": -87,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-16",
+        "id": "TA2-16",
         "date": "2026-10-18",
-        "merchant": "שרת ניסוי",
-        "amount": -185,
+        "merchant": "יועצי נגישות כרמל",
+        "amount": -820,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
-        "category": "תשתיות",
-        "recurring": "",
+        "category": "קבלני משנה",
+        "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
-        "source": "9421",
-        "document": "AD27"
+        "source": "99420001",
+        "document": "TAD27"
       },
       {
-        "id": "A2-26",
+        "id": "TA2-26",
         "date": "2026-10-18",
         "merchant": "מוזיקה",
         "amount": -22,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "פנאי",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -3407,20 +3433,20 @@
         "document": null
       },
       {
-        "id": "A2-41",
+        "id": "TA2-41",
         "date": "2026-10-18",
         "merchant": "סופר שכונתי",
         "amount": -142,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-17",
+        "id": "TA2-17",
         "date": "2026-10-19",
         "merchant": "שליח מהיר",
         "amount": -62,
@@ -3430,75 +3456,75 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD28"
+        "document": "TAD28"
       },
       {
-        "id": "A2-36",
+        "id": "TA2-36",
         "date": "2026-10-19",
         "merchant": "ספרי העיר",
         "amount": -66,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "ספרות וקריאה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-03",
+        "id": "TA2-03",
         "date": "2026-10-20",
         "merchant": "מרכז אופק",
         "amount": 5600,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A2-31",
+        "id": "TA2-31",
         "date": "2026-10-20",
         "merchant": "ירקניית השוק",
         "amount": -76,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-59",
+        "id": "TA2-59",
         "date": "2026-10-20",
         "merchant": "פירות העונה",
         "amount": -108,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-54",
+        "id": "TA2-54",
         "date": "2026-10-21",
         "merchant": "מחסן ספורט",
         "amount": -141,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "ספורט",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-49",
+        "id": "TA2-49",
         "date": "2026-10-22",
         "merchant": "פז",
         "amount": -249,
@@ -3508,12 +3534,12 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
-        "document": "AD50"
+        "document": "TAD50"
       },
       {
-        "id": "A2-18",
+        "id": "TA2-18",
         "date": "2026-10-23",
-        "merchant": "KSP",
+        "merchant": "קרביץ",
         "amount": -390,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -3521,25 +3547,25 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
-        "document": "AD29"
+        "document": "TAD29"
       },
       {
-        "id": "A2-44",
+        "id": "TA2-44",
         "date": "2026-10-23",
         "merchant": "חנות הבית",
         "amount": -96,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בית",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-19",
+        "id": "TA2-19",
         "date": "2026-10-24",
-        "merchant": "מחשבי פסגה",
+        "merchant": "ציוד שרטוט",
         "amount": -170,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -3547,145 +3573,145 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
-        "document": "AD30"
+        "document": "TAD30"
       },
       {
-        "id": "A2-39",
+        "id": "TA2-39",
         "date": "2026-10-24",
         "merchant": "פלאפל השוק",
         "amount": -46,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-04",
+        "id": "TA2-04",
         "date": "2026-10-25",
         "merchant": "מרפאת גפן",
         "amount": 1800,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A2-34",
+        "id": "TA2-34",
         "date": "2026-10-25",
         "merchant": "פיצה בכיכר",
         "amount": -88,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-29",
+        "id": "TA2-29",
         "date": "2026-10-26",
         "merchant": "רכבת ישראל",
         "amount": -58,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-57",
+        "id": "TA2-57",
         "date": "2026-10-26",
         "merchant": "מכולת גן",
         "amount": -141,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-52",
+        "id": "TA2-52",
         "date": "2026-10-27",
         "merchant": "מעדניית הנמל",
         "amount": -111,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A2-47",
+        "id": "TA2-47",
         "date": "2026-10-28",
         "merchant": "גלידת גן",
         "amount": -54,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-05",
+        "id": "TA3-05",
         "date": "2026-11-01",
-        "merchant": "חדר עבודה בנמל",
-        "amount": -2100,
+        "merchant": "משרד משותף בנמל",
+        "amount": -1850,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "שכירות",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "AD31"
+        "document": "TAD31"
       },
       {
-        "id": "A3-29",
+        "id": "TA3-29",
         "date": "2026-11-01",
         "merchant": "רכבת ישראל",
         "amount": -48,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-57",
+        "id": "TA3-57",
         "date": "2026-11-01",
         "merchant": "מכולת גן",
         "amount": -131,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-21",
+        "id": "TA3-21",
         "date": "2026-11-02",
         "merchant": "שכר דירה בבית",
         "amount": -4900,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "דיור",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -3693,98 +3719,98 @@
         "document": null
       },
       {
-        "id": "A3-52",
+        "id": "TA3-52",
         "date": "2026-11-02",
         "merchant": "מעדניית הנמל",
         "amount": -101,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-06",
+        "id": "TA3-06",
         "date": "2026-11-03",
-        "merchant": "GitHub",
-        "amount": -75,
+        "merchant": "AutoCAD",
+        "amount": -390,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD32"
+        "document": "TAD32"
       },
       {
-        "id": "A3-47",
+        "id": "TA3-47",
         "date": "2026-11-03",
         "merchant": "גלידת גן",
         "amount": -44,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-07",
+        "id": "TA3-07",
         "date": "2026-11-04",
-        "merchant": "JetBrains",
-        "amount": -129,
+        "merchant": "SketchUp",
+        "amount": -175,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD33"
+        "document": "TAD33"
       },
       {
-        "id": "A3-42",
+        "id": "TA3-42",
         "date": "2026-11-04",
         "merchant": "קפה גן",
         "amount": -43,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-01",
+        "id": "TA3-01",
         "date": "2026-11-05",
-        "merchant": "מערכות גליל",
+        "merchant": "בוני הגליל",
         "amount": 9800,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "חודשי קבוע",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A3-37",
+        "id": "TA3-37",
         "date": "2026-11-05",
         "merchant": "המרכול",
         "amount": -195,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-08",
+        "id": "TA3-08",
         "date": "2026-11-06",
         "merchant": "גיבוי ענן",
         "amount": -89,
@@ -3794,10 +3820,10 @@
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD34"
+        "document": "TAD34"
       },
       {
-        "id": "A3-32",
+        "id": "TA3-32",
         "date": "2026-11-06",
         "merchant": "סופר פארם",
         "amount": -77,
@@ -3811,59 +3837,59 @@
         "document": null
       },
       {
-        "id": "A3-60",
+        "id": "TA3-60",
         "date": "2026-11-06",
         "merchant": "קפה שחר",
         "amount": -53,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-09",
+        "id": "TA3-09",
         "date": "2026-11-07",
-        "merchant": "סיב לעסק",
+        "merchant": "סיב ביתי",
         "amount": -149,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
-        "source": "9421",
-        "document": "AD35"
+        "source": "9423",
+        "document": "TAD35"
       },
       {
-        "id": "A3-27",
+        "id": "TA3-27",
         "date": "2026-11-07",
         "merchant": "שופרסל",
         "amount": -218,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-55",
+        "id": "TA3-55",
         "date": "2026-11-07",
         "merchant": "מונית העיר",
         "amount": -90,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-10",
+        "id": "TA3-10",
         "date": "2026-11-08",
         "merchant": "הנהלת חשבונות",
         "amount": -420,
@@ -3873,80 +3899,80 @@
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "AD36"
+        "document": "TAD36"
       },
       {
-        "id": "A3-50",
+        "id": "TA3-50",
         "date": "2026-11-08",
-        "merchant": "צעצועי עץ",
+        "merchant": "חנות העיצוב",
         "amount": -111,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "קניות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-20",
+        "id": "TA3-20",
         "date": "2026-11-09",
-        "merchant": "משכורת מיכל",
-        "amount": 10600,
-        "kind": "הכנסה פרטית",
-        "account": "בית",
-        "category": "שכר",
-        "recurring": "חודשי קבוע",
+        "merchant": "משפחת ארז",
+        "amount": 3600,
+        "kind": "הכנסה עסקית",
+        "account": "עסקי",
+        "category": "שירותי אדריכלות",
+        "recurring": "לפי פרויקט",
         "classification": "תקבול",
-        "source": "99420002",
+        "source": "99420001",
         "document": null
       },
       {
-        "id": "A3-45",
+        "id": "TA3-45",
         "date": "2026-11-09",
         "merchant": "לחם וחמאה",
         "amount": -41,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-11",
+        "id": "TA3-11",
         "date": "2026-11-10",
-        "merchant": "חשמל במשרד",
-        "amount": -280,
+        "merchant": "חשמל בבית",
+        "amount": -412,
         "kind": "הוצאה עסקית",
-        "account": "עסקי",
+        "account": "מעורב",
         "category": "חשמל",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
-        "source": "99420001",
-        "document": "AD37"
+        "source": "99420002",
+        "document": "TAD37"
       },
       {
-        "id": "A3-40",
+        "id": "TA3-40",
         "date": "2026-11-10",
         "merchant": "שוק הפרחים",
         "amount": -53,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בית",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-22",
+        "id": "TA3-22",
         "date": "2026-11-11",
-        "merchant": "חשמל בבית",
-        "amount": -412,
+        "merchant": "מים בבית",
+        "amount": -115,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "חשבונות",
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
@@ -3954,64 +3980,64 @@
         "document": null
       },
       {
-        "id": "A3-35",
+        "id": "TA3-35",
         "date": "2026-11-11",
         "merchant": "רב קו",
         "amount": -53,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-02",
+        "id": "TA3-02",
         "date": "2026-11-12",
-        "merchant": "סטודיו קוד",
+        "merchant": "סטודיו קשת",
         "amount": 4200,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "חודשי קבוע",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A3-30",
+        "id": "TA3-30",
         "date": "2026-11-12",
         "merchant": "קפה נחל",
         "amount": -43,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-58",
+        "id": "TA3-58",
         "date": "2026-11-12",
         "merchant": "קצביית השוק",
         "amount": -179,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-23",
+        "id": "TA3-23",
         "date": "2026-11-13",
         "merchant": "טלפון אישי",
         "amount": -59,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -4019,64 +4045,64 @@
         "document": null
       },
       {
-        "id": "A3-53",
+        "id": "TA3-53",
         "date": "2026-11-13",
         "merchant": "מסעדת חוף",
         "amount": -179,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-12",
+        "id": "TA3-12",
         "date": "2026-11-14",
-        "merchant": "ענן פסגה",
-        "amount": -1540,
+        "merchant": "אופק מדידות",
+        "amount": -1650,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
-        "category": "תשתיות",
-        "recurring": "חודשי משתנה",
+        "category": "קבלני משנה",
+        "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
-        "source": "9421",
-        "document": "AD38"
+        "source": "99420001",
+        "document": "TAD38"
       },
       {
-        "id": "A3-48",
+        "id": "TA3-48",
         "date": "2026-11-14",
-        "merchant": "חוג שחייה",
+        "merchant": "בריכת הכרמל",
         "amount": -298,
         "kind": "פרטי",
-        "account": "בית",
-        "category": "ילדים",
+        "account": "מעורב",
+        "category": "ספורט",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-13",
+        "id": "TA3-13",
         "date": "2026-11-15",
-        "merchant": "ניטור שרתים",
-        "amount": -110,
+        "merchant": "Adobe Acrobat",
+        "amount": -68,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "מנויים",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD39"
+        "document": "TAD39"
       },
       {
-        "id": "A3-24",
+        "id": "TA3-24",
         "date": "2026-11-15",
         "merchant": "ביטוח בריאות",
         "amount": -235,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -4084,38 +4110,51 @@
         "document": null
       },
       {
-        "id": "A3-43",
+        "id": "TA3-43",
         "date": "2026-11-15",
         "merchant": "בית מרקחת",
         "amount": -75,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-14",
+        "id": "TA3-61",
+        "date": "2026-11-15",
+        "merchant": "פז",
+        "amount": -275,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9423",
+        "document": "TAD48"
+      },
+      {
+        "id": "TA3-14",
         "date": "2026-11-16",
-        "merchant": "בדיקות תוכנה",
-        "amount": -1550,
+        "merchant": "לב הנדסה",
+        "amount": -3150,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
         "category": "קבלני משנה",
-        "recurring": "",
+        "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "AD40"
+        "document": "TAD40"
       },
       {
-        "id": "A3-25",
+        "id": "TA3-25",
         "date": "2026-11-16",
         "merchant": "מועדון ספורט",
         "amount": -159,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "ספורט",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -4123,20 +4162,20 @@
         "document": null
       },
       {
-        "id": "A3-38",
+        "id": "TA3-38",
         "date": "2026-11-16",
         "merchant": "קולנוע אור",
         "amount": -72,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "פנאי",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-15",
+        "id": "TA3-15",
         "date": "2026-11-17",
         "merchant": "מוניות העיר",
         "amount": -94,
@@ -4146,41 +4185,41 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD41"
+        "document": "TAD41"
       },
       {
-        "id": "A3-33",
+        "id": "TA3-33",
         "date": "2026-11-17",
         "merchant": "מכולת צור",
         "amount": -117,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-16",
+        "id": "TA3-16",
         "date": "2026-11-18",
-        "merchant": "שרת ניסוי",
-        "amount": -240,
+        "merchant": "יועצי נגישות כרמל",
+        "amount": -1120,
         "kind": "הוצאה עסקית",
         "account": "עסקי",
-        "category": "תשתיות",
-        "recurring": "",
+        "category": "קבלני משנה",
+        "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
-        "source": "9421",
-        "document": "AD42"
+        "source": "99420001",
+        "document": "TAD42"
       },
       {
-        "id": "A3-26",
+        "id": "TA3-26",
         "date": "2026-11-18",
         "merchant": "מוזיקה",
         "amount": -22,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "פנאי",
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
@@ -4188,33 +4227,33 @@
         "document": null
       },
       {
-        "id": "A3-28",
+        "id": "TA3-28",
         "date": "2026-11-18",
         "merchant": "מאפיית השדרה",
         "amount": -33,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-56",
+        "id": "TA3-56",
         "date": "2026-11-18",
         "merchant": "סופר פארם",
         "amount": -97,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בריאות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-17",
+        "id": "TA3-17",
         "date": "2026-11-19",
         "merchant": "שליח מהיר",
         "amount": -72,
@@ -4224,77 +4263,77 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "AD43"
+        "document": "TAD43"
       },
       {
-        "id": "A3-51",
+        "id": "TA3-51",
         "date": "2026-11-19",
         "merchant": "חניון העיר",
         "amount": -35,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-03",
+        "id": "TA3-03",
         "date": "2026-11-20",
         "merchant": "מרכז אופק",
         "amount": 8200,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A3-46",
+        "id": "TA3-46",
         "date": "2026-11-20",
         "merchant": "מעדני העמק",
         "amount": -77,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-41",
+        "id": "TA3-41",
         "date": "2026-11-21",
         "merchant": "סופר שכונתי",
         "amount": -132,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-36",
+        "id": "TA3-36",
         "date": "2026-11-22",
         "merchant": "ספרי העיר",
         "amount": -73,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "ספרות וקריאה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-18",
+        "id": "TA3-18",
         "date": "2026-11-23",
-        "merchant": "KSP",
+        "merchant": "קרביץ",
         "amount": -349,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -4302,39 +4341,39 @@
         "recurring": "",
         "classification": "שאלת הבהרה",
         "source": "9423",
-        "answer": "ציוד לעמדת הפיתוח",
-        "document": "AD44"
+        "answer": "נייר להדפסת תוכניות ללקוח",
+        "document": "TAD44"
       },
       {
-        "id": "A3-31",
+        "id": "TA3-31",
         "date": "2026-11-23",
         "merchant": "ירקניית השוק",
         "amount": -83,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-59",
+        "id": "TA3-59",
         "date": "2026-11-23",
         "merchant": "פירות העונה",
         "amount": -115,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מזון",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-19",
+        "id": "TA3-19",
         "date": "2026-11-24",
-        "merchant": "KSP",
+        "merchant": "קרביץ",
         "amount": -349,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
@@ -4345,33 +4384,33 @@
         "document": null
       },
       {
-        "id": "A3-54",
+        "id": "TA3-54",
         "date": "2026-11-24",
         "merchant": "מחסן ספורט",
         "amount": -148,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "ספורט",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-04",
+        "id": "TA3-04",
         "date": "2026-11-25",
         "merchant": "מרפאת גפן",
         "amount": 2400,
         "kind": "הכנסה עסקית",
         "account": "עסקי",
-        "category": "שירותי פיתוח",
+        "category": "שירותי אדריכלות",
         "recurring": "לפי פרויקט",
         "classification": "תקבול",
         "source": "99420001",
         "document": null
       },
       {
-        "id": "A3-49",
+        "id": "TA3-49",
         "date": "2026-11-25",
         "merchant": "פז",
         "amount": -256,
@@ -4381,698 +4420,659 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
-        "document": "AD51"
+        "document": "TAD51"
       },
       {
-        "id": "A3-44",
+        "id": "TA3-44",
         "date": "2026-11-26",
         "merchant": "חנות הבית",
         "amount": -103,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "בית",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-39",
+        "id": "TA3-39",
         "date": "2026-11-27",
         "merchant": "פלאפל השוק",
         "amount": -53,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
       },
       {
-        "id": "A3-34",
+        "id": "TA3-34",
         "date": "2026-11-28",
         "merchant": "פיצה בכיכר",
         "amount": -78,
         "kind": "פרטי",
-        "account": "בית",
+        "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
+        "source": "9423",
         "document": null
-      },
-      {
-        "id": "A1-61",
-        "date": "2026-09-15",
-        "merchant": "פז",
-        "amount": -232,
-        "kind": "הוצאה עסקית",
-        "account": "מעורב",
-        "category": "רכב ותחבורה",
-        "recurring": "",
-        "classification": "אוטומטי",
-        "source": "9423",
-        "document": "AD46"
-      },
-      {
-        "id": "A2-61",
-        "date": "2026-10-15",
-        "merchant": "פז",
-        "amount": -248,
-        "kind": "הוצאה עסקית",
-        "account": "מעורב",
-        "category": "רכב ותחבורה",
-        "recurring": "",
-        "classification": "אוטומטי",
-        "source": "9423",
-        "document": "AD47"
-      },
-      {
-        "id": "A3-61",
-        "date": "2026-11-15",
-        "merchant": "פז",
-        "amount": -275,
-        "kind": "הוצאה עסקית",
-        "account": "מעורב",
-        "category": "רכב ותחבורה",
-        "recurring": "",
-        "classification": "אוטומטי",
-        "source": "9423",
-        "document": "AD48"
       }
     ],
     "documents": [
       {
-        "id": "AD01",
+        "id": "TAD01",
         "date": "2026-09-01",
-        "supplier": "חדר עבודה בנמל",
-        "amount": 2100,
+        "supplier": "משרד משותף בנמל",
+        "amount": 1850,
         "status": "אוטומטי",
         "candidates": [
-          "A1-05"
+          "TA1-05"
         ],
-        "target": "A1-05",
+        "target": "TA1-05",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD02",
+        "id": "TAD02",
         "date": "2026-09-03",
-        "supplier": "GitHub",
-        "amount": 75,
+        "supplier": "AutoCAD",
+        "amount": 390,
         "status": "אוטומטי",
         "candidates": [
-          "A1-06"
+          "TA1-06"
         ],
-        "target": "A1-06",
+        "target": "TA1-06",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD03",
+        "id": "TAD03",
         "date": "2026-09-04",
-        "supplier": "JetBrains",
-        "amount": 129,
+        "supplier": "SketchUp",
+        "amount": 175,
         "status": "אוטומטי",
         "candidates": [
-          "A1-07"
+          "TA1-07"
         ],
-        "target": "A1-07",
+        "target": "TA1-07",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD04",
+        "id": "TAD04",
         "date": "2026-09-06",
         "supplier": "גיבוי ענן",
         "amount": 89,
         "status": "אוטומטי",
         "candidates": [
-          "A1-08"
+          "TA1-08"
         ],
-        "target": "A1-08",
+        "target": "TA1-08",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD05",
+        "id": "TAD05",
         "date": "2026-09-07",
-        "supplier": "סיב לעסק",
+        "supplier": "סיב ביתי",
         "amount": 149,
         "status": "אוטומטי",
         "candidates": [
-          "A1-09"
+          "TA1-09"
         ],
-        "target": "A1-09",
+        "target": "TA1-09",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD06",
+        "id": "TAD06",
         "date": "2026-09-08",
         "supplier": "הנהלת חשבונות",
         "amount": 420,
         "status": "אוטומטי",
         "candidates": [
-          "A1-10"
+          "TA1-10"
         ],
-        "target": "A1-10",
+        "target": "TA1-10",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD07",
+        "id": "TAD07",
         "date": "2026-09-10",
-        "supplier": "חשמל במשרד",
-        "amount": 210,
+        "supplier": "חשמל בבית",
+        "amount": 370,
         "status": "אוטומטי",
         "candidates": [
-          "A1-11"
+          "TA1-11"
         ],
-        "target": "A1-11",
+        "target": "TA1-11",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD08",
+        "id": "TAD08",
         "date": "2026-09-14",
-        "supplier": "ענן פסגה",
-        "amount": 540,
-        "status": "אוטומטי",
-        "candidates": [
-          "A1-12"
-        ],
-        "target": "A1-12",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD09",
-        "date": "2026-09-15",
-        "supplier": "ניטור שרתים",
-        "amount": 110,
-        "status": "אוטומטי",
-        "candidates": [
-          "A1-13"
-        ],
-        "target": "A1-13",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD10",
-        "date": "2026-09-16",
-        "supplier": "בדיקות תוכנה",
-        "amount": 780,
-        "status": "אוטומטי",
-        "candidates": [
-          "A1-14"
-        ],
-        "target": "A1-14",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD11",
-        "date": "2026-09-17",
-        "supplier": "מוניות העיר",
-        "amount": 85,
-        "status": "אוטומטי",
-        "candidates": [
-          "A1-15"
-        ],
-        "target": "A1-15",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD12",
-        "date": "2026-09-18",
-        "supplier": "שרת ניסוי",
-        "amount": 130,
-        "status": "אוטומטי",
-        "candidates": [
-          "A1-16"
-        ],
-        "target": "A1-16",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD13",
-        "date": "2026-09-19",
-        "supplier": "שליח מהיר",
-        "amount": 54,
-        "status": "אוטומטי",
-        "candidates": [
-          "A1-17"
-        ],
-        "target": "A1-17",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD14",
-        "date": "2026-09-23",
-        "supplier": "KSP",
-        "amount": 210,
-        "status": "אוטומטי",
-        "candidates": [
-          "A1-18"
-        ],
-        "target": "A1-18",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD15",
-        "date": "2026-09-24",
-        "supplier": "מחשבי פסגה",
-        "amount": 99,
-        "status": "אוטומטי",
-        "candidates": [
-          "A1-19"
-        ],
-        "target": "A1-19",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD16",
-        "date": "2026-10-01",
-        "supplier": "חדר עבודה בנמל",
-        "amount": 2100,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-05"
-        ],
-        "target": "A2-05",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD17",
-        "date": "2026-10-03",
-        "supplier": "GitHub",
-        "amount": 75,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-06"
-        ],
-        "target": "A2-06",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD18",
-        "date": "2026-10-04",
-        "supplier": "JetBrains",
-        "amount": 129,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-07"
-        ],
-        "target": "A2-07",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD19",
-        "date": "2026-10-06",
-        "supplier": "גיבוי ענן",
-        "amount": 89,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-08"
-        ],
-        "target": "A2-08",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD20",
-        "date": "2026-10-07",
-        "supplier": "סיב לעסק",
-        "amount": 149,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-09"
-        ],
-        "target": "A2-09",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD21",
-        "date": "2026-10-08",
-        "supplier": "הנהלת חשבונות",
-        "amount": 420,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-10"
-        ],
-        "target": "A2-10",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD22",
-        "date": "2026-10-10",
-        "supplier": "חשמל במשרד",
-        "amount": 245,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-11"
-        ],
-        "target": "A2-11",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD23",
-        "date": "2026-10-14",
-        "supplier": "ענן פסגה",
-        "amount": 860,
-        "status": "אישור ידני",
-        "candidates": [
-          "A2-12"
-        ],
-        "target": "A2-12",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD24",
-        "date": "2026-10-15",
-        "supplier": "ניטור שרתים",
-        "amount": 110,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-13"
-        ],
-        "target": "A2-13",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD25",
-        "date": "2026-10-16",
-        "supplier": "בדיקות תוכנה",
+        "supplier": "אופק מדידות",
         "amount": 950,
-        "status": "אישור ידני",
-        "candidates": [
-          "A2-14"
-        ],
-        "target": "A2-14",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD26",
-        "date": "2026-10-17",
-        "supplier": "מוניות העיר",
-        "amount": 123,
         "status": "אוטומטי",
         "candidates": [
-          "A2-15"
+          "TA1-12"
         ],
-        "target": "A2-15",
+        "target": "TA1-12",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD27",
-        "date": "2026-10-18",
-        "supplier": "שרת ניסוי",
-        "amount": 185,
+        "id": "TAD09",
+        "date": "2026-09-15",
+        "supplier": "Adobe Acrobat",
+        "amount": 68,
         "status": "אוטומטי",
         "candidates": [
-          "A2-16"
+          "TA1-13"
         ],
-        "target": "A2-16",
+        "target": "TA1-13",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD28",
-        "date": "2026-10-19",
-        "supplier": "שליח מהיר",
-        "amount": 62,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-17"
-        ],
-        "target": "A2-17",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD29",
-        "date": "2026-10-23",
-        "supplier": "KSP",
-        "amount": 390,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-18"
-        ],
-        "target": "A2-18",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD30",
-        "date": "2026-10-24",
-        "supplier": "מחשבי פסגה",
-        "amount": 170,
-        "status": "אוטומטי",
-        "candidates": [
-          "A2-19"
-        ],
-        "target": "A2-19",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD31",
-        "date": "2026-11-01",
-        "supplier": "חדר עבודה בנמל",
-        "amount": 2100,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-05"
-        ],
-        "target": "A3-05",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD32",
-        "date": "2026-11-03",
-        "supplier": "GitHub",
-        "amount": 75,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-06"
-        ],
-        "target": "A3-06",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD33",
-        "date": "2026-11-04",
-        "supplier": "JetBrains",
-        "amount": 129,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-07"
-        ],
-        "target": "A3-07",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD34",
-        "date": "2026-11-06",
-        "supplier": "גיבוי ענן",
-        "amount": 89,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-08"
-        ],
-        "target": "A3-08",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD35",
-        "date": "2026-11-07",
-        "supplier": "סיב לעסק",
-        "amount": 149,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-09"
-        ],
-        "target": "A3-09",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD36",
-        "date": "2026-11-08",
-        "supplier": "הנהלת חשבונות",
-        "amount": 420,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-10"
-        ],
-        "target": "A3-10",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD37",
-        "date": "2026-11-10",
-        "supplier": "חשמל במשרד",
-        "amount": 280,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-11"
-        ],
-        "target": "A3-11",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD38",
-        "date": "2026-11-14",
-        "supplier": "ענן פסגה",
-        "amount": 1540,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-12"
-        ],
-        "target": "A3-12",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD39",
-        "date": "2026-11-15",
-        "supplier": "ניטור שרתים",
-        "amount": 110,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-13"
-        ],
-        "target": "A3-13",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD40",
-        "date": "2026-11-16",
-        "supplier": "בדיקות תוכנה",
-        "amount": 1550,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-14"
-        ],
-        "target": "A3-14",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD41",
-        "date": "2026-11-17",
-        "supplier": "מוניות העיר",
-        "amount": 94,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-15"
-        ],
-        "target": "A3-15",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD42",
-        "date": "2026-11-18",
-        "supplier": "שרת ניסוי",
-        "amount": 240,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-16"
-        ],
-        "target": "A3-16",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD43",
-        "date": "2026-11-19",
-        "supplier": "שליח מהיר",
-        "amount": 72,
-        "status": "אוטומטי",
-        "candidates": [
-          "A3-17"
-        ],
-        "target": "A3-17",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD44",
-        "date": "2026-11-23",
-        "supplier": "KSP",
-        "amount": 349,
-        "status": "שתי אפשרויות",
-        "candidates": [
-          "A3-18",
-          "A3-19"
-        ],
-        "target": "A3-18",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "AD45",
-        "date": "2026-11-27",
-        "supplier": "מעבדת ברק",
-        "amount": 460,
-        "status": "ללא תנועה",
-        "candidates": [],
-        "target": null,
-        "type": "חשבונית שטרם שולמה"
-      },
-      {
-        "id": "AD46",
+        "id": "TAD46",
         "date": "2026-09-15",
         "supplier": "פז",
         "amount": 232,
         "status": "אוטומטי",
         "candidates": [
-          "A1-61"
+          "TA1-61"
         ],
-        "target": "A1-61",
+        "target": "TA1-61",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD47",
-        "date": "2026-10-15",
-        "supplier": "פז",
-        "amount": 248,
+        "id": "TAD10",
+        "date": "2026-09-16",
+        "supplier": "לב הנדסה",
+        "amount": 1700,
         "status": "אוטומטי",
         "candidates": [
-          "A2-61"
+          "TA1-14"
         ],
-        "target": "A2-61",
+        "target": "TA1-14",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD48",
-        "date": "2026-11-15",
-        "supplier": "פז",
-        "amount": 275,
+        "id": "TAD11",
+        "date": "2026-09-17",
+        "supplier": "מוניות העיר",
+        "amount": 85,
         "status": "אוטומטי",
         "candidates": [
-          "A3-61"
+          "TA1-15"
         ],
-        "target": "A3-61",
+        "target": "TA1-15",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD49",
+        "id": "TAD12",
+        "date": "2026-09-18",
+        "supplier": "יועצי נגישות כרמל",
+        "amount": 620,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA1-16"
+        ],
+        "target": "TA1-16",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD13",
+        "date": "2026-09-19",
+        "supplier": "שליח מהיר",
+        "amount": 54,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA1-17"
+        ],
+        "target": "TA1-17",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD49",
         "date": "2026-09-19",
         "supplier": "פז",
         "amount": 259,
         "status": "אוטומטי",
         "candidates": [
-          "A1-49"
+          "TA1-49"
         ],
-        "target": "A1-49",
+        "target": "TA1-49",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD50",
+        "id": "TAD14",
+        "date": "2026-09-23",
+        "supplier": "קרביץ",
+        "amount": 210,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA1-18"
+        ],
+        "target": "TA1-18",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD15",
+        "date": "2026-09-24",
+        "supplier": "ציוד שרטוט",
+        "amount": 99,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA1-19"
+        ],
+        "target": "TA1-19",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD16",
+        "date": "2026-10-01",
+        "supplier": "משרד משותף בנמל",
+        "amount": 1850,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-05"
+        ],
+        "target": "TA2-05",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD17",
+        "date": "2026-10-03",
+        "supplier": "AutoCAD",
+        "amount": 390,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-06"
+        ],
+        "target": "TA2-06",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD18",
+        "date": "2026-10-04",
+        "supplier": "SketchUp",
+        "amount": 175,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-07"
+        ],
+        "target": "TA2-07",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD19",
+        "date": "2026-10-06",
+        "supplier": "גיבוי ענן",
+        "amount": 89,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-08"
+        ],
+        "target": "TA2-08",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD20",
+        "date": "2026-10-07",
+        "supplier": "סיב ביתי",
+        "amount": 149,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-09"
+        ],
+        "target": "TA2-09",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD21",
+        "date": "2026-10-08",
+        "supplier": "הנהלת חשבונות",
+        "amount": 420,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-10"
+        ],
+        "target": "TA2-10",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD22",
+        "date": "2026-10-10",
+        "supplier": "חשמל בבית",
+        "amount": 354,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-11"
+        ],
+        "target": "TA2-11",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD23",
+        "date": "2026-10-14",
+        "supplier": "אופק מדידות",
+        "amount": 1280,
+        "status": "אישור ידני",
+        "candidates": [
+          "TA2-12"
+        ],
+        "target": "TA2-12",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD24",
+        "date": "2026-10-15",
+        "supplier": "Adobe Acrobat",
+        "amount": 68,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-13"
+        ],
+        "target": "TA2-13",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD47",
+        "date": "2026-10-15",
+        "supplier": "פז",
+        "amount": 248,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-61"
+        ],
+        "target": "TA2-61",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD25",
+        "date": "2026-10-16",
+        "supplier": "לב הנדסה",
+        "amount": 2250,
+        "status": "אישור ידני",
+        "candidates": [
+          "TA2-14"
+        ],
+        "target": "TA2-14",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD26",
+        "date": "2026-10-17",
+        "supplier": "מוניות העיר",
+        "amount": 123,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-15"
+        ],
+        "target": "TA2-15",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD27",
+        "date": "2026-10-18",
+        "supplier": "יועצי נגישות כרמל",
+        "amount": 820,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-16"
+        ],
+        "target": "TA2-16",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD28",
+        "date": "2026-10-19",
+        "supplier": "שליח מהיר",
+        "amount": 62,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-17"
+        ],
+        "target": "TA2-17",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD50",
         "date": "2026-10-22",
         "supplier": "פז",
         "amount": 249,
         "status": "אוטומטי",
         "candidates": [
-          "A2-49"
+          "TA2-49"
         ],
-        "target": "A2-49",
+        "target": "TA2-49",
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AD51",
+        "id": "TAD29",
+        "date": "2026-10-23",
+        "supplier": "קרביץ",
+        "amount": 390,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-18"
+        ],
+        "target": "TA2-18",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD30",
+        "date": "2026-10-24",
+        "supplier": "ציוד שרטוט",
+        "amount": 170,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-19"
+        ],
+        "target": "TA2-19",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD31",
+        "date": "2026-11-01",
+        "supplier": "משרד משותף בנמל",
+        "amount": 1850,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-05"
+        ],
+        "target": "TA3-05",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD32",
+        "date": "2026-11-03",
+        "supplier": "AutoCAD",
+        "amount": 390,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-06"
+        ],
+        "target": "TA3-06",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD33",
+        "date": "2026-11-04",
+        "supplier": "SketchUp",
+        "amount": 175,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-07"
+        ],
+        "target": "TA3-07",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD34",
+        "date": "2026-11-06",
+        "supplier": "גיבוי ענן",
+        "amount": 89,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-08"
+        ],
+        "target": "TA3-08",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD35",
+        "date": "2026-11-07",
+        "supplier": "סיב ביתי",
+        "amount": 149,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-09"
+        ],
+        "target": "TA3-09",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD36",
+        "date": "2026-11-08",
+        "supplier": "הנהלת חשבונות",
+        "amount": 420,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-10"
+        ],
+        "target": "TA3-10",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD37",
+        "date": "2026-11-10",
+        "supplier": "חשמל בבית",
+        "amount": 412,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-11"
+        ],
+        "target": "TA3-11",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD38",
+        "date": "2026-11-14",
+        "supplier": "אופק מדידות",
+        "amount": 1650,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-12"
+        ],
+        "target": "TA3-12",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD39",
+        "date": "2026-11-15",
+        "supplier": "Adobe Acrobat",
+        "amount": 68,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-13"
+        ],
+        "target": "TA3-13",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD48",
+        "date": "2026-11-15",
+        "supplier": "פז",
+        "amount": 275,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-61"
+        ],
+        "target": "TA3-61",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD40",
+        "date": "2026-11-16",
+        "supplier": "לב הנדסה",
+        "amount": 3150,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-14"
+        ],
+        "target": "TA3-14",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD41",
+        "date": "2026-11-17",
+        "supplier": "מוניות העיר",
+        "amount": 94,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-15"
+        ],
+        "target": "TA3-15",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD42",
+        "date": "2026-11-18",
+        "supplier": "יועצי נגישות כרמל",
+        "amount": 1120,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-16"
+        ],
+        "target": "TA3-16",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD43",
+        "date": "2026-11-19",
+        "supplier": "שליח מהיר",
+        "amount": 72,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-17"
+        ],
+        "target": "TA3-17",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD44",
+        "date": "2026-11-23",
+        "supplier": "קרביץ",
+        "amount": 349,
+        "status": "שתי אפשרויות",
+        "candidates": [
+          "TA3-18",
+          "TA3-19"
+        ],
+        "target": "TA3-18",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD51",
         "date": "2026-11-25",
         "supplier": "פז",
         "amount": 256,
         "status": "אוטומטי",
         "candidates": [
-          "A3-49"
+          "TA3-49"
         ],
-        "target": "A3-49",
+        "target": "TA3-49",
         "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD45",
+        "date": "2026-11-27",
+        "supplier": "הדפסות תוכנית",
+        "amount": 460,
+        "status": "ללא תנועה",
+        "candidates": [],
+        "target": null,
+        "type": "חשבונית שטרם שולמה"
       }
     ]
   }
