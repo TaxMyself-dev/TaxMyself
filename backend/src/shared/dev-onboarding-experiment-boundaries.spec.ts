@@ -1,7 +1,10 @@
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
 import { FeezbackService } from '../feezback/feezback.service';
 import { SetupController } from '../agent-onboarding/setup.controller';
-import { OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
+import {
+  OnboardingAiGuard,
+  SetupOwnerGuard,
+} from '../agent-onboarding/onboarding.controller';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
@@ -43,8 +46,11 @@ describe('DEV timing integration boundaries', () => {
   it('keeps the owner and onboarding guard on experiment start, which is unavailable outside DEV', async () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, SetupController)).toEqual([
       FirebaseAuthGuard,
-      OnboardingAiGuard,
+      SetupOwnerGuard,
     ]);
+    expect(
+      Reflect.getMetadata(GUARDS_METADATA, SetupController.prototype.startExperiment),
+    ).toEqual([OnboardingAiGuard]);
     const controller = Object.create(SetupController.prototype);
     process.env.DB_DATABASE = 'keepintax-prod';
     await expect(
