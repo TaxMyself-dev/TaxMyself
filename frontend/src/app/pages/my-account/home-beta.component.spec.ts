@@ -4,7 +4,7 @@ import { HomeCalculationComponent } from './home-calculation.component';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { provideRouter, Router } from '@angular/router';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
-import { signal } from '@angular/core';
+import { ApplicationRef, signal } from '@angular/core';
 import { SetupCollectionJob, SetupCollectionService } from '../agent-setup/setup-collection.service';
 import { of } from 'rxjs';
 import { HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
@@ -21,7 +21,9 @@ describe('Home beta', () => {
     f.componentRef.setInput('mobile', true);
     const warning = jasmine.createSpy();
     f.componentInstance.mobileWarning.subscribe(warning);
-    overview.flush({...view, syncStatus:'partial_success', calculation: {...calculation(), estimateIds:['a']}});
+    overview.flush({...view, syncStatus:'partial_success', missing: 2,
+      rows: [...view.rows, {...view.rows[0], id: 'pending'}],
+      calculation: {...calculation(), estimateIds:['a']}});
     f.detectChanges();
     const host = f.nativeElement as HTMLElement;
     const get = (selector: string) => host.querySelector<HTMLElement>(selector)!;
@@ -52,17 +54,24 @@ describe('Home beta', () => {
     f.detectChanges();
     expect(f.componentInstance.query()).toBe('');
     expect(get('.transaction-search')).toBeNull();
+    f.componentInstance.tab.set('docs');
+    f.detectChanges();
+    const scroll = spyOn(HTMLElement.prototype, 'scrollIntoView');
     get('.estimate-link button').click();
     f.detectChanges();
-    expect(get('.filters').textContent).toContain('בהשלמת מסמכים');
-    expect(f.componentInstance.visible().map(r=>r.id)).toEqual(['a']);
+    TestBed.inject(ApplicationRef).tick(); // Flush the application-level afterNextRender callback.
+    expect(f.componentInstance.tab()).toBe('tx');
+    expect(get('.filters').textContent).toContain('ללא מסמך');
+    expect(get('.filters').textContent).not.toContain('בהשלמת מסמכים');
+    expect(scroll.calls.all().some(call => call.object === get('.filters'))).toBeTrue();
+    expect(f.componentInstance.visible().map(r=>r.id)).toEqual(['a', 'pending']);
     get('.filters button').click();
     f.detectChanges();
     const choices = document.querySelectorAll<HTMLButtonElement>('.menu-popup [role=menuitem]');
     expect(choices.length).toBe(7);
     choices[0].click();
     f.detectChanges();
-    expect(f.componentInstance.visible().length).toBe(2);
+    expect(f.componentInstance.visible().length).toBe(3);
     f.componentInstance.tab.set('docs');
     f.detectChanges();
     expect(get('.document-filters').textContent).toContain('כל המסמכים');
