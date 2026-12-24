@@ -28,5 +28,15 @@ assert.equal(studyFund(500000).deduction,13203);
 assert.equal(pension(100000).target,16500);
 assert.equal(pension(100000).creditBase,5500);
 assert.equal(pension(500000).mandatory.toFixed(2),'14044.38');
-assert.equal(calculateExpenseSavings({businessType:'authorized',expenses:1180,taxPercent:20,insurancePercent:18,vatEligible:true}).total,560);
+const example = {businessType:'authorized',expenses:1180,taxPercent:20,insurancePercent:18,vatEligible:true};
+assert.equal(calculateExpenseSavings(example).total.toFixed(2),'536.23');
+assert.equal(calculateExpenseSavings({...example,insurancePercent:0}).total,380);
+// Compare the marginal insurance savings against two profits in the same annual band.
+for (const [profit,insurancePercent] of [[60000,7.7],[180000,18]]) {
+  const before = annualInsurance(profit,0,20);
+  const after = annualInsurance(profit-1000,0,20);
+  const savings = calculateExpenseSavings({...example,insurancePercent});
+  assert.ok(Math.abs(before.base-after.base-savings.reduction)<1e-6);
+  assert.ok(Math.abs(before.total-after.total-savings.insurance)<0.13);
+}
 console.log('Shared calculator checks passed');
