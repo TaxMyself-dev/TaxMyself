@@ -1552,7 +1552,7 @@ export class AutoClassificationService {
     const classificationTarget = (entry: any, categories = catalog) => {
       const decision = entry.result?.decision;
       if (entry.status !== 200 || entry.result?.modelCalled !== true || decision?.classification?.status !== 'selected' ||
-          (decision.purpose !== 'business' && decision.purpose !== 'private')) return undefined;
+          (decision.purpose !== 'business' && decision.purpose !== 'private' && decision.purpose !== 'annual')) return undefined;
       const target = categories.find(category => category.id === decision.classification.subCategoryId);
       if (!target) return undefined;
       const mapped = target.account && target.approvalStatus === ApprovalStatus.APPROVED;
@@ -1561,7 +1561,7 @@ export class AutoClassificationService {
         mappingStatus: mapped && target.account?.isActive ? 'ready' : 'missing_mapping',
         reportScope: target.account?.reportScope ?? null,
         subCategoryName: target.name,
-      }, decision.purpose, true)) return undefined;
+      }, decision.purpose, true, true)) return undefined;
       return target;
     };
     const isClassification = (entry: any) => !!classificationTarget(entry);

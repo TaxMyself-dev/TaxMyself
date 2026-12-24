@@ -94,7 +94,7 @@ export async function reconcilePendingClassifications(
         // A rule's optional business wins; otherwise its bill supplies scope.
         // Never collapse rules belonging to different businesses into one law.
         for (const rule of rules.filter(r => r.category === pair.category && r.subCategory === pair.subCategory)) {
-          const rulePatch = rule.privateOverride ? { ...patch, ...PRIVATE_TREATMENT } : patch;
+          const rulePatch = rule.privateOverride ? { ...patch, ...NO_RECOGNITION } : patch;
           if (Object.entries(rulePatch).some(([k,v]) => String(rule[k]) !== String(v)))
             await manager.getRepository(ClassifiedTransactions).update({ id: rule.id, userId }, rulePatch);
         }
@@ -102,7 +102,7 @@ export async function reconcilePendingClassifications(
         for (const entity of [FullTransactionCache, SlimTransaction]) {
           const rows = entity === FullTransactionCache ? cachePending : pending;
           const ids = rows.filter(row => row.category === pair.category && row.subCategory === pair.subCategory &&
-            Object.entries(row.privateOverride ? { ...patch, ...PRIVATE_TREATMENT } : patch).some(([key, value]) => {
+            Object.entries(row.privateOverride ? { ...patch, ...NO_RECOGNITION } : patch).some(([key, value]) => {
               const actual = row[key];
               return typeof value === 'number' && actual != null ? Number(actual) !== value : actual !== value;
             })).map(row => row.id).sort((a, b) => a - b);

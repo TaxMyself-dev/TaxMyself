@@ -73,7 +73,6 @@ export interface PreviewRow {
   accountId: number | null;
   accountName: string | null;
   accountPurpose: string;
-  sourceType?: string;
   accountBusiness: string | null;
   currentCategory: string | null;
   currentSubCategory: string | null;
@@ -237,7 +236,6 @@ export class ClassificationPreviewService {
         accountId: r.accountId == null ? null : Number(r.accountId),
         accountName: r.accountName,
         accountPurpose: r.accountPurpose || 'unknown',
-        sourceType: r.sourceType,
         accountBusiness: r.accountBusiness,
         currentCategory: r.currentCategory,
         currentSubCategory: r.currentSubCategory,
