@@ -2496,6 +2496,33 @@ footer.nav {
     gap: 8px;
   }
 }
+.niLive #niStatus:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .5em;
+  padding: .35em .65em;
+  border-radius: 16px;
+  background: var(--mint);
+  color: var(--navy);
+  font-size: clamp(21px, min(2.4vw, 4vh), 42px);
+  font-weight: 900;
+  text-align: center;
+  line-height: 1.15;
+}
+.niLive #niStatus[data-qualified="false"] { background: #ffcc89; }
+.niLive #niStatus::before {
+  content: '✓';
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.3em;
+  height: 1.3em;
+  border-radius: 50%;
+  background: var(--navy);
+  color: white;
+  font-family: Arial, sans-serif;
+}
+.niLive #niStatus[data-qualified="false"]::before { content: '×'; }
 .niLive #niList {
   list-style: none;
   padding: 0;

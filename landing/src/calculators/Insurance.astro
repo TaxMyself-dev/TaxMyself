@@ -48,9 +48,10 @@ const { presenting = false } = Astro.props;
   <p class="fundError" id="niError" role="alert" hidden>
     הזינו רווח ושכר של אפס ומעלה עם עד שתי ספרות אחרי הנקודה, ובין 0 ל־168 שעות בשבוע.
   </p>
+  <div id="niStatus" role="status" aria-atomic="true" hidden></div>
   <div class="tipPair" aria-live="polite">
     <article>
-      <h3 id="niStatus">מעמד בביטוח לאומי</h3><p>מספיק לעמוד באחד מהתנאים</p>
+      <h3>מספיק לעמוד באחד מהתנאים</h3>
       <ul id="niList">
         <li>לפחות 20 שעות בשבוע</li><li>רווח שנתי של <bdi dir="ltr">₪&nbsp;82,620</bdi> ומעלה</li><li>
           לפחות 12 שעות בשבוע וגם רווח שנתי של <bdi dir="ltr">₪&nbsp;24,780</bdi> ומעלה

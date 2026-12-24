@@ -8,6 +8,23 @@ if (document.getElementById('niProfit')) {
   const profitField = get('niProfit'),
     hoursField = get('niHours'),
     salaryField = get('niSalary');
+  const status = get('niStatus');
+  let previousStatus;
+  function showStatus(qualifies) {
+    const changed = previousStatus !== undefined && previousStatus !== qualifies;
+    if (!changed && !status.hidden) return;
+    status.hidden = false;
+    status.dataset.qualified = String(qualifies);
+    status.textContent = qualifies ? 'עונה להגדרת עובד עצמאי' : 'לא עונה להגדרת עובד עצמאי';
+    previousStatus = qualifies;
+    if (changed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      status.getAnimations().forEach((animation) => animation.cancel());
+      status.animate(
+        [{ transform: 'scale(.97)' }, { transform: 'scale(1.025)', offset: .42 }, { transform: 'scale(1)' }],
+        { duration: 420, easing: 'ease-out' },
+      );
+    }
+  }
   function refreshNI() {
     const p = webinarAmount.read(profitField),
       h = hoursField.valueAsNumber;
@@ -27,14 +44,14 @@ if (document.getElementById('niProfit')) {
     ];
     Array.from(get('niList').children).forEach((item, i) => item.classList.toggle('met', ok && criteria[i]));
     if (!ok) {
-      get('niStatus').textContent = 'מעמד בביטוח לאומי';
+      status.hidden = true;
       get('niTotal').textContent = '—';
       for (const key of ['niCover', 'niBase', 'niRate', 'niDelta']) get(key).textContent = '';
       return;
     }
     const r = annualInsurance(p, salary, h),
       alone = annualInsurance(p, 0, h);
-    get('niStatus').textContent = r.qualifies ? 'עונה להגדרת עובד עצמאי' : 'לא עונה להגדרת עובד עצמאי';
+    showStatus(r.qualifies);
     get('niCover').textContent = r.qualifies
       ? ''
       : 'ההכנסה נחשבת להכנסה שלא מעבודה. אין כיסוי כעצמאי לפגיעה בעבודה או לדמי לידה בגין פעילות זו.';
