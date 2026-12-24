@@ -16,3 +16,4 @@ Slides 3-5: simplified introduction, VAT comparison and calculator. Presenter st
 - Shared expense calculator now uses one editable expense and whole-point rate sliders with shortcuts and decimal entry. Local Astro build passed. Slide 5 checked in browser for 7.7% preset, arrow adjustment, amount editing and reset.
 - Shared expense savings now includes the 52% NI-only adjustment. Verified landing/tests/calculators.mjs, additional non-work/custom split checks and slide 5 in browser (380 at 0%, 536 at 18%). Angular specs updated but not run in this worktree without frontend dependencies.
 - Replaced former slide 11 with an illustrated expense trail on slide 6. Updated navigation and contents. Local Astro build passed and checked 5 → 6 → 7 in browser.
+- Slide 7 shows sample transaction matches and a missing invoice. Local Astro build and 16-slide sequence passed, browser checked 6 to 7 to 8.

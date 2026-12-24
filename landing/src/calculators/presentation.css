@@ -1583,13 +1583,13 @@ footer.nav {
 .receipt-heading {
   font-size: 18px;
 }
-.slide[data-slide='10'] {
+.slide[data-slide='11'] {
   background: var(--mint);
 }
-.slide[data-slide='10'] .eyebrow:before {
+.slide[data-slide='11'] .eyebrow:before {
   background: var(--navy);
 }
-.slide[data-slide='10'] .eyebrow {
+.slide[data-slide='11'] .eyebrow {
   color: var(--navy);
 }
 .audience-grid {
@@ -1892,7 +1892,7 @@ footer.nav {
 .step-list {
   gap: 0;
 }
-.slide[data-slide='12'] {
+.slide[data-slide='13'] {
   background: linear-gradient(115deg, var(--paper) 0 67%, #d4f5df 67%);
 }
 .plan {
@@ -2166,7 +2166,7 @@ footer.nav {
   .tax-effect strong {
     font-size: 59px;
   }
-  .slide[data-slide='12'] {
+  .slide[data-slide='13'] {
     background: var(--paper);
   }
 }
