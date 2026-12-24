@@ -70,6 +70,7 @@ describe('Feezback reconnection preserves permanent sources', () => {
     };
     stateRepo.insert=jest.fn(async row=>{states.push({...row});});
     progress.manager.transaction=async callback=>callback({
+      query: jest.fn(),
       getRepository:entity=>entity===User?userRepo:entity===Source?sourceRepo:entity===UserSourceSyncState?stateRepo:progress,
       update:async(entity,where,patch)=>{
         if(entity===UserSourceSyncState)return stateRepo.update(where,patch);
@@ -202,7 +203,12 @@ describe('Feezback reconnection preserves permanent sources', () => {
       expect(sql).toContain('ON DUPLICATE KEY UPDATE');
       const update = sql.split('ON DUPLICATE KEY UPDATE')[1];
       expect(update).not.toMatch(/bill|resourceId|consentId|`id`|sourceName|connectionRole/);
-      expect(params).toHaveLength(6);
+      expect(sql).toContain('`metadataVerifiedAt`, `aspspCode`');
+      expect([null, true, false]).toContain(params[3]);
+      expect(params).toEqual([
+        uid, expect.any(String), expect.any(String), params[3],
+        expect.stringMatching(/^(primary|spouse)$/), expect.any(Date), null,
+      ]);
     }
   });
 

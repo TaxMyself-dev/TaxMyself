@@ -200,7 +200,7 @@ describe('saved AI recipient routing and same-file transfer (offline)', () => {
       ),
     }));
     await t.service.completeEmailRouting(t.work, 'token');
-    expect(t.work.email_work_state).toBe('AWAITING_APPROVAL');
+    expect(t.work.email_work_state).toBe('MOVE_PROCESSED');
   });
   it('AI overrides both mailbox and sender defaults and freezes a plan before any move', async () => {
     const t = fixture();
@@ -233,7 +233,7 @@ describe('saved AI recipient routing and same-file transfer (offline)', () => {
     expect(t.work).toMatchObject({
       business_number: '987654321',
       drive_file_id: 'same-file',
-      email_work_state: 'AWAITING_APPROVAL',
+      email_work_state: 'MOVE_PROCESSED',
     });
     expect(t.service.persistExtractedRows.mock.calls[0][6][0]).toMatchObject({
       tax_percent: 100,
@@ -258,7 +258,7 @@ describe('saved AI recipient routing and same-file transfer (offline)', () => {
     t.setFail(false);
     await t.service.completeEmailRouting(t.work, 'token');
     expect(t.drive.moveFile).toHaveBeenCalledTimes(1);
-    expect(t.work.email_work_state).toBe('AWAITING_APPROVAL');
+    expect(t.work.email_work_state).toBe('MOVE_PROCESSED');
   });
   it('retains the source and stops before moving for an edited claim, stale lease or foreign target', async () => {
     const edited = fixture();

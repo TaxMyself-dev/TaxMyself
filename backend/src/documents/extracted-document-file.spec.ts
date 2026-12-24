@@ -4,14 +4,13 @@ import { DocumentsController } from './documents.controller';
 describe('private extracted document files', () => {
   function subject() {
     const doc = { id: 42, userId: 7, businessNumber: 'business', driveFileId: 'private-file', driveFileName: 'חשבונית.pdf' };
-    const context = {
+    const context = Object.assign(Object.create(DocumentsService.prototype), {
       userRepo: { findOne: jest.fn().mockResolvedValue({ index: 7 }) },
       businessRepo: { findOne: jest.fn().mockResolvedValue({ id: 1 }) },
       extractedDocRepo: { findOne: jest.fn().mockResolvedValue(doc) },
       googleDriveService: { downloadFile: jest.fn().mockResolvedValue(Buffer.from('pdf')) },
-      assertBusinessOwnership: (DocumentsService.prototype as any).assertBusinessOwnership,
-    };
-    const load = () => DocumentsService.prototype.getExtractedDocumentFile.call(context, 'owner', 'business', 42);
+    });
+    const load = () => context.getExtractedDocumentFile('owner', 'business', 42);
     return { context, load };
   }
 

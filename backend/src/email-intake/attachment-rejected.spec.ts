@@ -18,7 +18,15 @@ function fixture() {
   const integrations:any={findOwnedByIdOrThrow:async()=>({status:'ACTIVE'}),finishManualSync:jest.fn()};
   const service=new EmailIntakeRunsService(store,reader,integrations,{} as any,storage);
   const warn=jest.spyOn((service as any).logger,'warn').mockImplementation(()=>{});
-  return {run,item,store,reader,storage,service,warn};
+  const failureLog = () => {
+    const entry = warn.mock.calls.find(([message]) =>
+      typeof message === 'string' && message.startsWith('{') &&
+      JSON.parse(message).event === 'email.intake.failure',
+    );
+    expect(entry).toBeDefined();
+    return JSON.parse(String(entry![0]));
+  };
+  return {run,item,store,reader,storage,service,failureLog};
 }
 describe('permanent attachment rejection and precise diagnostics',()=>{
  afterEach(()=>jest.restoreAllMocks());
@@ -27,7 +35,7 @@ describe('permanent attachment rejection and precise diagnostics',()=>{
   await t.service.step(t.run);await t.service.step(t.run);
   expect(t.reader.durableDownload).toHaveBeenCalledTimes(1);expect(t.storage.accept).toHaveBeenCalledTimes(1);
   expect(t.store.retryItem).not.toHaveBeenCalled();expect(t.store.finishItem).toHaveBeenCalledWith(t.run,'lease',t.item,'BLOCKED',undefined,code);
-  const data=JSON.parse(String(t.warn.mock.calls[0][0]));expect(data).toMatchObject({itemId:'source',attempt:1,stage:'store_attachment',category:'PERMANENT'});
+  const data=t.failureLog();expect(data).toMatchObject({itemId:'source',attempt:1,stage:'store_attachment',category:'PERMANENT'});
   expect(data.causes[0].code).toBe(code);expect(JSON.stringify(data)).not.toContain('private-message');
  });
  it.each(['download_attachment','store_attachment','finish_attachment'])('keeps retries for transient failures and identifies stage %s',async stage=>{
@@ -36,7 +44,7 @@ describe('permanent attachment rejection and precise diagnostics',()=>{
   if(stage==='store_attachment')t.storage.accept.mockRejectedValueOnce(error);
   if(stage==='finish_attachment')t.store.finishItem.mockRejectedValueOnce(error);
   await t.service.step(t.run);expect(t.store.retryItem).toHaveBeenCalledWith(t.run,'lease',t.item,'ATTACHMENT_RETRY',undefined);
-  const data=JSON.parse(String(t.warn.mock.calls[0][0]));expect(data).toMatchObject({stage,itemId:'source',category:'TRANSIENT'});expect(JSON.stringify(data)).not.toMatch(/private|secret|hidden|https|SQL/);
+  const data=t.failureLog();expect(data).toMatchObject({stage,itemId:'source',category:'TRANSIENT'});expect(JSON.stringify(data)).not.toMatch(/private|secret|hidden|https|SQL/);
   await t.service.step(t.run);expect(t.item.state).toBe('IMPORTED');
  });
  it.each([

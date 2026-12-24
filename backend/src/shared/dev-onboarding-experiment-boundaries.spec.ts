@@ -5,6 +5,13 @@ import { OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
+beforeEach(() => {
+  jest.useFakeTimers({ now: new Date('2027-01-15T12:00:00Z') });
+});
+afterEach(() => {
+  jest.useRealTimers();
+});
+
 describe('DEV timing integration boundaries', () => {
   const old = { ...process.env };
   beforeEach(() => {
@@ -67,7 +74,7 @@ describe('provider output filtering', () => {
       service.processEligibleTransactions = jest.fn(async () => ({
         newlySavedToCache: 1,
       }));
-      service.logger = { log: jest.fn() };
+      service.logger = { log: jest.fn(), error: jest.fn() };
       await service.processTransactionsWithDuplicateAlert(
         'timing-owner',
         [
@@ -77,6 +84,7 @@ describe('provider output filtering', () => {
         ],
         'test',
       );
+      expect(service.logger.error).not.toHaveBeenCalled();
       expect(service.processEligibleTransactions).toHaveBeenCalledWith(
         'timing-owner',
         [{ sourceRecordId: 7, transactionDate: '2026-11-03' }],

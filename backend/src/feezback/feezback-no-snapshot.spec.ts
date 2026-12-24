@@ -22,7 +22,8 @@ describe('Banking without a stored consent copy',()=>{
   it('records only operational fields and does not clear a connection on incomplete proof',async()=>{
     const users={findOne:jest.fn().mockResolvedValue({firebaseId:'owner',hasOpenBanking:true}),update:jest.fn()};
     const states={findOne:jest.fn().mockResolvedValue({lastSourcesRefreshAt:new Date('2026-01-01')}),upsert:jest.fn()};
-    const repo={manager:{transaction:async callback=>callback({getRepository:entity=>entity.name==='User'?users:entity.name==='UserSourceSyncState'?{findOne:async()=>null}:states})}};
+    const query = jest.fn();
+    const repo={manager:{transaction:async callback=>callback({query,getRepository:entity=>entity.name==='User'?users:entity.name==='UserSourceSyncState'?{findOne:async()=>null}:states})}};
     const service=new UserSyncStateService(repo as any,{findOne:jest.fn().mockResolvedValue(null)} as any,{} as any);
     const when=new Date('2026-02-01');const failureReason='OB-01|12345678-1234-1234-1234-123456789012';
     expect(await service.recordSourcesRefreshResult('owner',when,{connected:false,complete:false,failureReason})).toBe(true);
@@ -32,6 +33,10 @@ describe('Banking without a stored consent copy',()=>{
     await service.recordSourcesRefreshResult('owner',when,{connected:true,complete:true});
     expect(states.upsert).toHaveBeenLastCalledWith({userId:'owner',lastSourcesRefreshAttemptAt:when,sourcesRefreshFailureReason:null,lastSourcesRefreshAt:when},['userId']);
     expect(users.update).toHaveBeenCalledWith({firebaseId:'owner'},{hasOpenBanking:true});
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO feezback_first_connection'),
+      ['owner', '2026-02-01'],
+    );
     await service.recordSourcesRefreshResult('owner',when,{connected:false,complete:true,sourcesRefreshed:false});
     expect(states.upsert).toHaveBeenLastCalledWith({userId:'owner',lastSourcesRefreshAttemptAt:when,sourcesRefreshFailureReason:null},['userId']);
   });
