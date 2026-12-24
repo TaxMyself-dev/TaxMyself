@@ -1,6 +1,6 @@
 import { ButtonComponent } from './button/button.component';
 import { ButtonSize } from './button/button.enum';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BillingStateService } from '../services/billing-state.service';
 import { AuthService } from '../services/auth.service';
@@ -31,19 +31,42 @@ export class SubscriptionHistoryNoticeComponent {
   readonly size=ButtonSize;
   private readonly billing=inject(BillingStateService);
   private readonly auth=inject(AuthService);
-  private readonly dismissed=signal<number|null>(null);
-  readonly visible=computed(()=>{
-    const notice=this.billing.billingState()?.upgradeNotice;
-    if (!notice) return null;
-    const owner=this.auth.getCurrentAuthUser()?.uid;
-    if (!notice || !owner || this.billing.hasBillingOverride() || this.billing.effectiveStatus()!=='ACTIVE' ||
-      this.dismissed()===notice.id || localStorage.getItem('tm.upgradeGuidance.'+owner)===String(notice.id)) return null;
-    return notice;
-  });
-  dismiss() {
-    const notice=this.visible(), owner=this.auth.getCurrentAuthUser()?.uid;
-    if(!notice||!owner)return;
-    localStorage.setItem('tm.upgradeGuidance.'+owner,String(notice.id));
-    this.dismissed.set(notice.id);
+  private readonly active=signal<{id:number;bankIncluded:boolean}|null>(null);
+  readonly visible=this.active.asReadonly();
+  private activeOwner:string|null=null;
+  private closeTimer:ReturnType<typeof setTimeout>|undefined;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(()=>this.clearTimer());
+    effect(()=>{
+      const notice=this.billing.billingState()?.upgradeNotice;
+      const owner=this.auth.getCurrentAuthUser()?.uid;
+      const eligible=notice && owner && !this.billing.hasBillingOverride() && this.billing.effectiveStatus()==='ACTIVE';
+      untracked(()=>{
+        if(!eligible || !notice || !owner) { this.hide(); return; }
+        if(this.activeOwner===owner && this.active()?.id===notice.id) {
+          this.active.set(notice);
+          return;
+        }
+        this.hide();
+        const key='tm.upgradeGuidance.'+owner;
+        if(localStorage.getItem(key)===String(notice.id))return;
+        // Record exposure immediately so navigation/reload never repeats this event.
+        localStorage.setItem(key,String(notice.id));
+        this.activeOwner=owner;
+        this.active.set(notice);
+        this.closeTimer=setTimeout(()=>this.hide(),20_000);
+      });
+    });
   }
+  private clearTimer() {
+    if(this.closeTimer!==undefined)clearTimeout(this.closeTimer);
+    this.closeTimer=undefined;
+  }
+  private hide() {
+    this.clearTimer();
+    this.active.set(null);
+    this.activeOwner=null;
+  }
+  dismiss() { this.hide(); }
 }

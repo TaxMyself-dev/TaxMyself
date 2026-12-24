@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, tick, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SubscriptionHistoryNoticeComponent } from './subscription-history-notice.component';
 import { BillingStateService } from '../services/billing-state.service';
@@ -25,6 +25,24 @@ describe('subscription history guidance',()=>{
     expect(fixture.nativeElement.style.display).toBe('none');
     state.billingState.set({upgradeNotice:{id:13,bankIncluded:true}});fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('aside')).not.toBeNull();
+  });
+  it('closes automatically after twenty seconds and stays hidden on billing refresh',fakeAsync(()=>{
+    fixture.destroy();localStorage.removeItem('tm.upgradeGuidance.owner');
+    fixture=TestBed.createComponent(SubscriptionHistoryNoticeComponent);fixture.detectChanges();
+    tick(10_000);
+    state.billingState.set({upgradeNotice:{id:12,bankIncluded:true}});fixture.detectChanges();
+    tick(9_999);fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('aside')).not.toBeNull();
+    tick(1);fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('aside')).toBeNull();
+    state.billingState.set({upgradeNotice:{id:12,bankIncluded:true}});fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('aside')).toBeNull();
+  }));
+  it('records exposure before dismissal and suppresses a return visit',()=>{
+    expect(localStorage.getItem('tm.upgradeGuidance.owner')).toBe('12');
+    fixture.destroy();
+    fixture=TestBed.createComponent(SubscriptionHistoryNoticeComponent);fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('aside')).toBeNull();
   });
   it('does not promise bank history on a plan without banking',()=>{
     state.billingState.set({upgradeNotice:{id:12,bankIncluded:false}});fixture.detectChanges();

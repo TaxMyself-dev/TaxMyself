@@ -129,3 +129,16 @@ and data in place. No files were removed, no backup was required, and no storage
 reclaimed. Branch and commits are preserved. No push, deployment, database/schema
 application or provider pull was performed. Personal testing of current local main
 and separate explicit approval are still required before pushing main.
+
+
+## Follow-up: transient upgrade guidance
+
+After local-main integration, Elazar requested the guidance appear once rather than
+remain on Home. The component records exposure per owner/event immediately, closes
+automatically after 20 seconds, preserves manual dismissal and does not reset its timer
+on billing refresh. A later upgrade event can appear again. Timer is cleared on destroy.
+Focused Angular component/template tests: 6 passed, exit 0, using
+`ng test --ts-config tsconfig.notice-local.json --watch=false --browsers=ChromeHeadless --progress=false --source-map=false --include=src/app/components/subscription-history-notice.component.spec.ts`
+with the same isolated config as above (only this spec). Temporary config removed.
+No package build required for this isolated component change; no backend/data changes.
+Change remains on the feature branch pending separate main-integration approval.
