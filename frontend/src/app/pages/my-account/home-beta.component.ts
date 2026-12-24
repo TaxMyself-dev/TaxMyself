@@ -17,7 +17,6 @@ import { MenuButtonComponent } from '../../components/menu-button/menu-button.co
 import { MenuButtonItem } from '../../components/menu-button/menu-button.model';
 import { DocumentFilePreviewComponent } from '../../components/document-file-preview/document-file-preview.component';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
-import { canReconnectEmail, emailRunActivityMessage, emailSyncErrorMessage } from '../../services/email-sync-messages';
 import { SetupCollectionService } from '../agent-setup/setup-collection.service';
 import { ONBOARDING_PATH } from '../agent-onboarding/onboarding-navigation';
 import { GenericService } from '../../services/generic.service';
@@ -213,44 +212,10 @@ export class HomeBetaComponent {
     if(jobs.length && jobs.every(job=>job.mailActivity && ['STOPPED','CANCELLED','COMPLETE'].includes(job.mailActivity.phase) && !['running','pending'].includes(job.state)))return false;
     return this.collection.awaitingMailRun() || this.collection.mailActive() || !!this.mailRun()?.active;
   });
-  readonly mailDetailsOpen = signal(false);
-  readonly mailBubble = signal<{ message: string } | null>(null);
-  readonly mailFilePreview = signal<number | null>(null);
-  readonly mailRefreshFailed = signal(false);
-  readonly mailMatchedCount = computed(() => this.mailImportResults().filter(doc => doc.state === 'matched').length);
-
-  openMailDocument(document: HomeMailDocument): void {
-    if (document.id != null) this.preview.set(document.id);
-    else if (document.importId) this.mailFilePreview.set(document.importId);
-  }
-
   closeDocumentPreview(): void {
     this.preview.set(null);
-    this.mailFilePreview.set(null);
   }
-  private readonly dismissedMailRun = signal('');
-  private readonly mailStorageKey = computed(() =>
-    'keepintax.home.mail-dismissed:' + JSON.stringify([this.owner(), this.business()?.businessNumber]));
-  private readonly mailIdentity = computed(() =>
-    this.mailRunIds().join(',') || this.mailJobs().map(job => job.startedAt).sort().join(','));
-  private readonly mailDismissed = computed(() => {
-    const identity = this.mailIdentity();
-    if (!identity) return false;
-    const key = this.mailStorageKey();
-    if (this.dismissedMailRun() === key + identity) return true;
-    try { return localStorage.getItem(key) === identity; } catch { return false; }
-  });
-  readonly showMailBanner = computed(() => !this.mailDismissed() &&
-    (!!this.mailImportStatus() || this.mailImportResults().length > 0));
 
-  dismissMailRun(): void {
-    if (!this.mailIdentity() || this.mailImportActive()) return;
-    const key = this.mailStorageKey();
-    this.dismissedMailRun.set(key + this.mailIdentity());
-    this.mailDetailsOpen.set(false);
-    this.mailBubble.set(null);
-    try { localStorage.setItem(key, this.mailIdentity()); } catch {}
-  }
   private readonly onboardingBusiness = toSignal(this.route.queryParamMap.pipe(
     map(params => params.get('onboarding') === 'documents' ? params.get('businessNumber') : null)
   ), { initialValue: null });
@@ -259,71 +224,28 @@ export class HomeBetaComponent {
   ), { initialValue: false });
   private readonly showMailOutcome = computed(() => this.agent.onboardingContext() === this.owner() &&
     (this.onboardingMailArrival() || this.mailJobs().length > 0 || !!this.mailRun()));
-  readonly mailImportResults = computed<HomeMailDocument[]>(() => {
-    if (!this.showMailOutcome()) return [];
-    if (this.mailRunIds().length) return this.mailRun()?.documents ?? [];
-    const startedAt = Math.min(...this.mailJobs().map(job => Date.parse(job.startedAt)).filter(Number.isFinite));
-    const overview = this.data();
-    if (!Number.isFinite(startedAt) || !overview) return [];
+  readonly mailImportStatus = computed(() => {
+    if (!this.showMailOutcome() && !this.mailImportActive()) return null;
 
-    const matchedPayments = new Map<number, Payment>();
-    for (const payment of overview.rows) {
-      if (payment.kind === "business" && payment.evidence === "linked" && payment.documentId != null &&
-          !matchedPayments.has(payment.documentId)) matchedPayments.set(payment.documentId, payment);
-    }
-    return overview.documents
-      .filter(document => document.source === "EMAIL" && Date.parse(document.createdAt ?? "") >= startedAt)
-      .sort((left, right) => Date.parse(right.createdAt!) - Date.parse(left.createdAt!) || right.id - left.id)
-      .map(document => {
-        const payment = matchedPayments.get(document.id);
-        return {
-          key: String(document.id), id: document.id, name: document.name, hasFile: document.hasFile,
-          amount: payment ? Math.abs(payment.amount) : document.amount ?? null,
-          currency: payment?.currency || document.currency || 'ILS',
-          state: payment ? 'matched' : 'unmatched',
-        };
-      });
-  });
-  readonly mailImportStatus = computed<{message:string;busy:boolean;reconnect?:boolean;manage?:boolean}|null>(() => {
     const jobs = this.mailJobs();
-    const tracked=jobs.find(job=>job.mailActivity && !['ACTIVE','COMPLETE'].includes(job.mailActivity.phase));
-    const working=jobs.some(job=>job.mailActivity?.phase==='ACTIVE' || (!job.mailActivity && job.state==='running'));
-    if(tracked?.mailActivity && !working) {
-      return {message:emailRunActivityMessage({activity:tracked.mailActivity,pull_state:tracked.mailPhase==='searching'?'RUNNING':'COMPLETE',processing_state:tracked.state==='running'?'RUNNING':'WAITING'}),busy:false,manage:['STOPPED','CANCELLED','STOPPING'].includes(tracked.mailActivity.phase)};
-    }
-    if (this.mailImportActive()) {
-      if (this.mailRefreshFailed())
-        return { message: "לא הצלחנו לעדכן את מצב המשיכה. ננסה שוב", busy: false };
-      const running = jobs.filter(job => job.state === "running");
-      if (running.some(job => job.mailPhase === "searching" || !job.mailPhase))
-        return { message: "מחפשים מסמכים במייל", busy: true };
-      if ((this.mailRun()?.active && !running.length) || running.some(job => job.mailPhase === "processing"))
-        return { message: "מכינים את המסמכים שנמצאו במייל", busy: true };
-      if (running.some(job => job.mailPhase === "retrying"))
-        return { message: "החיפוש ממתין לניסיון נוסף. נמשיך לבדוק", busy: false };
-      if (jobs.some(job => job.state === "pending"))
-        return { message: "עדכון הסטטוס מתעכב. נמשיך לבדוק", busy: false };
-      return { message: "החיפוש במייל ממתין להתחלה", busy: false };
-    }
-    if (!this.showMailOutcome()) return null;
-    const failure = jobs.find(job => job.state === "failed");
-    if ((this.mailRun()?.attention && !failure) || jobs.some(job => job.state === "partial") || (failure && jobs.some(job => job.state === "success")))
-      return { message: "החיפוש הסתיים. יש פריטים שדורשים בדיקה. המסמכים שנקלטו זמינים לצפייה", busy: false, manage:true };
-    if (failure?.mailError === "USER_CANCELLED")
-      return { message: "משיכת המסמכים בוטלה. מסמכים שכבר נקלטו נשמרו", busy: false };
-    if (failure) {
-      const reconnect = canReconnectEmail(failure.mailError);
-      return { message: this.collection.mailStartFailureMessage() || emailSyncErrorMessage(failure.mailError), busy: false, reconnect };
-    }
-    if (this.mailRun() || jobs.some(job => job.state === "success")) {
-      if (this.mailRunIds().length && !this.mailRun()) return null;
-      const docs = this.mailImportResults();
+    if (this.mailImportActive() || jobs.some(job =>
+      job.mailActivity && ['ACTIVE', 'WAITING', 'DELAYED', 'STOPPING'].includes(job.mailActivity.phase)
+    )) {
+      const processing = jobs.some(job => job.mailPhase === 'processing') ||
+        (!!this.mailRun()?.active && !jobs.length);
       return {
-        message: docs.length
-          ? `המשיכה הסתיימה · נקלטו ${docs.length} מסמכים · הותאמו ${docs.filter(doc => doc.state === 'matched').length}`
-          : "המשיכה הסתיימה. לא נמצאו מסמכים לעסק הזה",
-        busy: false,
+        message: processing ? 'מכינים את המסמכים שנמצאו במייל' : 'מחפשים מסמכים במייל',
+        busy: true,
       };
+    }
+
+    if (jobs.some(job => job.state === 'failed' ||
+      job.mailActivity?.phase === 'STOPPED' || job.mailActivity?.phase === 'CANCELLED')) {
+      return { message: 'החיפוש נעצר. נא לפנות לתמיכה.', busy: false };
+    }
+    if (this.mailRun() || jobs.some(job => job.state === 'success' || job.state === 'partial')) {
+      if (this.mailRunIds().length && !this.mailRun()) return null;
+      return { message: 'החיפוש הסתיים בהצלחה. ניתן לצפות במסמכים בארכיון.', busy: false };
     }
     return null;
   });
@@ -534,7 +456,6 @@ export class HomeBetaComponent {
             catchError(() => {
               if (!background || !this.data())
                 this.error.set('לא ניתן לטעון את נתוני התקופה. אפשר לנסות שוב.');
-              if (background) this.mailRefreshFailed.set(true);
               return EMPTY;
             }),
             finalize(() => this.loading.set(false))
@@ -543,7 +464,6 @@ export class HomeBetaComponent {
         takeUntilDestroyed()
       )
       .subscribe((value) => {
-        this.mailRefreshFailed.set(false);
         this.data.set(value);
       });
     this.writes
@@ -622,7 +542,6 @@ export class HomeBetaComponent {
           this.documentLink.set('all');
           this.documentStatus.set('all');
           this.closeDocumentPreview();
-          this.mailRefreshFailed.set(false);
           this.message.set('');
           this.query.set('');
           this.select('all');
@@ -642,53 +561,6 @@ export class HomeBetaComponent {
       onCleanup(() => clearInterval(timer));
     });
 
-    let lastBusinessRun = '';
-    let displayedStates = new Map<string, HomeMailDocument['state']>();
-    let displayedFiles = new Set<string>();
-    effect(() => {
-      const run = this.mailStorageKey() + this.mailIdentity();
-      const documents = this.mailImportResults();
-      const dismissed = this.mailDismissed();
-      if (!this.data() || (this.mailRunIds().length && !this.mailRun())) return;
-      const sameRun = lastBusinessRun === run;
-      const fileKey = (doc: HomeMailDocument) => String(doc.importId ?? doc.key);
-      const matchedDocs = sameRun && !dismissed
-        ? documents.filter(doc => doc.state === 'matched' && displayedStates.get(doc.key) !== 'matched') : [];
-      const matchedFiles = new Set(matchedDocs.map(fileKey));
-      const arrived = new Map<string, HomeMailDocument>();
-      if (sameRun && !dismissed) {
-        for (const doc of documents) {
-          const key = fileKey(doc);
-          if (doc.hasFile && !displayedFiles.has(key) && !matchedFiles.has(key)) arrived.set(key, doc);
-        }
-      } else {
-        displayedFiles = new Set();
-        displayedStates = new Map();
-      }
-      for (const doc of documents) {
-        if (doc.hasFile) displayedFiles.add(fileKey(doc));
-        displayedStates.set(doc.key, doc.state);
-      }
-      if (!sameRun) {
-        lastBusinessRun = run;
-        this.mailBubble.set(null);
-        this.mailDetailsOpen.set(false);
-      }
-      const changed = [...matchedDocs, ...arrived.values()];
-      if (!changed.length) return;
-      const matched = matchedDocs.length;
-      const message = changed.length === 1
-        ? `${changed[0].name} · ${matched ? 'הותאם לתנועה' : 'התקבל מהמייל'}`
-        : matched && matched !== changed.length
-          ? `${matched} מסמכים הותאמו · ${changed.length - matched} נקלטו מהמייל`
-          : `${changed.length} מסמכים ${matched ? 'הותאמו לתנועות' : 'נקלטו מהמייל'}`;
-      this.mailBubble.set({ message });
-    });
-    effect(onCleanup => {
-      if (!this.mailBubble()) return;
-      const timer = setTimeout(() => this.mailBubble.set(null), 3000);
-      onCleanup(() => clearTimeout(timer));
-    });
   }
 
   private refreshMailOverview(settled = false) {
@@ -717,9 +589,6 @@ export class HomeBetaComponent {
     this.router.navigate(['/book-keeping/archived-documents'], {
       queryParams: { businessNumber: this.business().businessNumber },
     });
-  }
-  mailConnectionSettings() {
-    void this.router.navigate(["/settings"], { queryParams: { section: "permissions" } });
   }
   settings() {
     this.router.navigate(['/settings']);

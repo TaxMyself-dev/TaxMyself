@@ -89,82 +89,12 @@
             @if (d.total!==null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
             @else { <small>חסר שער המרה</small> }
           </div>
-          @if (d.expenses && showMailBanner()) {
+          @if (d.expenses && mailImportStatus(); as status) {
             <div class="mail-import">
-              @if (mailBubble(); as bubble) {
-                <span class="mail-bubble" role="status">{{bubble.message}}</span>
-              }
-              <div class="mail-banner-header">
-                <div class="mail-banner-message">
-                  @if (mailImportStatus(); as status) {
-                    <div class="mail-import-status" role="status">
-                      @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }
-                      {{status.message}}
-                    </div>
-                  }
-                </div>
-                <div class="mail-banner-actions">
-                  @if (mailImportResults().length) {
-                    <app-p-button class="mail-details-toggle" [iconOnly]="true" variant="text" [buttonSize]="size.ICON"
-                      [buttonText]="mailDetailsOpen() ? 'הסתרת מסמכי הריצה' : 'הצגת מסמכי הריצה'"
-                      [icon]="mailDetailsOpen() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
-                      (onButtonClicked)="mailDetailsOpen.set(!mailDetailsOpen())" />
-                  }
-                  @if (!mailImportActive()) {
-                    <app-p-button class="mail-run-dismiss" buttonText="סגירת סיכום המשיכה" [iconOnly]="true"
-                      icon="pi pi-times" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="dismissMailRun()" />
-                  }
-                </div>
+              <div class="mail-import-status" role="status">
+                @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }
+                {{status.message}}
               </div>
-              @if (mailImportActive() && mailImportResults().length) {
-                <small class="mail-progress-count">נקלטו {{mailImportResults().length}} · הותאמו {{mailMatchedCount()}}</small>
-              }
-              @if (mailImportStatus()?.manage) {
-                <app-p-button buttonText="לניסיון נוסף או ביטול" icon="pi pi-arrow-left" variant="outlined" [buttonSize]="size.AUTO" (onButtonClicked)="mailConnectionSettings()" />
-              }
-              @if (mailImportStatus()?.reconnect) {
-                <app-p-button buttonText="לחיבור מחדש של המייל" variant="text" [buttonSize]="size.AUTO"
-                  (onButtonClicked)="mailConnectionSettings()" />
-              }
-              @if (mailDetailsOpen()) {
-                <div class="mail-details">
-                  @if (mailImportActive()) {
-                    <small class="mail-archive-note">אפשר לצפות בקבצים שכבר נקלטו כאן. הארכיון מתעדכן לאחר סיום הטיפול בריצה.</small>
-                  }
-                  <div class="mail-document-list">
-                    @for (result of mailImportResults(); track result.key) {
-                      <div class="mail-document">
-                        <span class="mail-document-icon pi pi-file" aria-hidden="true"></span>
-                        <div class="mail-document-name">
-                          <b>{{result.name}}</b>
-                          @switch (result.state) {
-                            @case ('matched') { <small>הותאם לתנועה</small> }
-                            @case ('processing') {
-                              <small>
-                                @switch (result.stage) {
-                                  @case ('analyzing') { מנתחים את המסמך }
-                                  @case ('saving') { שומרים את תוצאות הניתוח }
-                                  @case ('matching') { הניתוח הסתיים · בודקים התאמה לתנועה }
-                                  @default { התקבל מהמייל · ממתין לניתוח }
-                                }
-                              </small>
-                            }
-                            @case ('attention') { <small>דורש בדיקה</small> }
-                            @default { <small>התקבל מהמייל · טרם נמצאה התאמה</small> }
-                          }
-                          @if (result.amount !== null) { <small><bdi>{{result.amount | currency:result.currency}}</bdi></small> }
-                        </div>
-                        @if (result.hasFile) {
-                          <app-p-button buttonText="צפייה במסמך" variant="text" [buttonSize]="size.AUTO"
-                            (onButtonClicked)="openMailDocument(result)" />
-                        } @else {
-                          <small>קובץ המקור אינו זמין לצפייה</small>
-                        }
-                      </div>
-                    }
-                  </div>
-                </div>
-              }
             </div>
           }
         </article>
@@ -381,8 +311,8 @@
     </div>
   </p-dialog>
 }
-@if (preview() || mailFilePreview()) {
+@if (preview()) {
   <p-dialog header="מסמך מקור" [visible]="true" [modal]="true" [rtl]="true" [style]="{width:'min(820px,96vw)'}" (visibleChange)="closeDocumentPreview()">
-    <app-document-file-preview [documentId]="preview()" [mailImportId]="mailFilePreview()" [businessNumber]="business().businessNumber" />
+    <app-document-file-preview [documentId]="preview()" [businessNumber]="business().businessNumber" />
   </p-dialog>
 }

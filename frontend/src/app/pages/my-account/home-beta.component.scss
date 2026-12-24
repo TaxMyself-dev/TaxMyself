@@ -116,78 +116,13 @@ article i + h2 {
   background: #f5f8ff;
   font-size: 15px;
 }
-.mail-import-status,
-.mail-document {
+.mail-import-status {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-.mail-import-status { font-weight: 700; }
-.mail-banner-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-}
-.mail-banner-message { min-width: 0; overflow-wrap: anywhere; }
-.mail-banner-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin-inline-start: auto; }
-.mail-progress-count { margin-block-start: 3px; color: #52637d; }
-.mail-details {
-  position: absolute;
-  inset-block-start: calc(100% + 4px);
-  inset-inline: -1px;
-  z-index: 3;
-  display: grid;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid #fff;
-  border-radius: 12px;
-  background: #f5f8ff;
-  box-shadow: 0 8px 24px rgb(26 37 81 / 16%);
-}
-.mail-document-list { display: grid; gap: 8px; max-block-size: 280px; overflow-y: auto; }
-.mail-bubble {
-  position: absolute;
-  pointer-events: none;
-  z-index: 2;
-  inset-inline: 0;
-  inset-block-start: 0;
-  margin-inline: auto;
-  width: max-content;
-  max-width: calc(100% - 16px);
-  padding: 8px 14px;
-  border-radius: 20px;
-  background: #204f56;
-  color: white;
   font-weight: 700;
-  text-align: center;
   overflow-wrap: anywhere;
-  animation: mail-rise 3s ease-out both;
-}
-@keyframes mail-rise {
-  0% { opacity: 0; transform: translateY(0); }
-  10%, 80% { opacity: 1; transform: translateY(-30px); }
-  100% { opacity: 0; transform: translateY(-52px); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mail-bubble { animation: none; transform: translateY(-30px); }
-}
-.mail-document {
-  color: #166753;
-  .mail-document-name { min-width: 0; overflow-wrap: anywhere; }
-  app-p-button { margin-inline-start: auto; }
-  small { margin: 2px 0 0; font-size: 13px; }
-}
-.mail-document-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 38px;
-  border: 1px solid #c7ded7;
-  border-radius: 6px;
-  background: white;
 }
 .mail-spinner {
   width: 16px;
