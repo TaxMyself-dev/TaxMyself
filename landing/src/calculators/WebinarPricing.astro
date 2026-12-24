@@ -141,25 +141,23 @@
     box-shadow: 0 6px 24px #15244205;
     padding: 24px 22px 20px;
   }
-  .start {
-    background: #aff2dc;
-    border-color: #70d9ba;
-  }
+  .start,
   .pro {
-    background: #bfdcff;
-    border-color: #8dbaf0;
+    background: #203758;
+    color: white;
+    border-color: #203758;
   }
   .smart {
-    background: #111b3e;
-    color: white;
-    border-color: #111b3e;
+    background: #e3ff47;
+    color: #101938;
+    border-color: #e3ff47;
     box-shadow: 0 12px 25px #11234416;
   }
   em {
     position: absolute;
     top: -13px;
-    background: #e3ff47;
-    color: #101938;
+    background: #101938;
+    color: white;
     border-radius: 20px;
     padding: 4px 17px;
     font-size: 15px;
@@ -186,12 +184,12 @@
     margin-inline-start: 5px;
     font-size: 16px;
   }
-  .smart .prices :global(small),
-  .smart .limits :global(dt) {
+  .start .limits :global(dt),
+  .pro .limits :global(dt) {
     color: #d2daea;
   }
-  .smart .prices :global(strong),
-  .smart li:before {
+  .start li:before,
+  .pro li:before {
     color: #83ebcc;
   }
   .limits {
@@ -219,7 +217,7 @@
   .limits :global(dt) {
     font-size: 15px;
     line-height: 1.14;
-    color: #556276;
+    color: #101938;
   }
   ul {
     list-style: none;
@@ -253,9 +251,13 @@
   button:hover {
     box-shadow: 0 0 0 2px #53ceaf;
   }
+  .start button,
+  .pro button {
+    border-color: white;
+  }
   .smart button {
-    background: #e3ff47;
-    color: #101938;
+    background: #101938;
+    color: white;
   }
   .wrap > details {
     margin-top: 12px;
