@@ -2768,9 +2768,10 @@ footer.nav {
   border-radius: 0 0 12px 12px;
 }
 .ni-group:last-child h3 { border-color: var(--navy); }
-.ni-steps { display: flex; align-items: end; min-height: 12em; }
-.ni-steps > div, .ni-example > div {
-  flex: 1;
+.ni-chart { font-size: clamp(15px, min(1.55vw, 2.65vh), 30px); }
+.ni-group { display: flex; flex-direction: column; }
+.ni-steps { display: flex; align-items: end; margin-top: auto; }
+.ni-steps figure > div, .ni-example > div {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -2780,15 +2781,21 @@ footer.nav {
   padding: .8em .35em;
   border-radius: 20px 20px 0 0;
 }
-.ni-steps > div + div { background: #e3ff47; min-height: 10em; }
-.ni-group:last-child .ni-steps > div, .ni-example > div:last-child {
+.ni-steps figure > div { min-height: 6.7em; gap: .3em; padding: .45em .25em; }
+.ni-steps figure + figure > div { background: #e3ff47; min-height: 13.4em; }
+.ni-steps b { font-size: 2.5em; line-height: 1.1; font-weight: 900; }
+.ni-group:last-child .ni-steps b { color: #e3ff47; }
+.ni-group:last-child .ni-steps p + b { margin-top: .28em; }
+.ni-group:last-child .ni-steps figure > div, .ni-example > div:last-child {
   background: #203758;
   color: white;
   min-height: 12em;
 }
-.ni-steps strong { font-size: 1.24em; line-height: 1.25; }
+.ni-chart .ni-group:last-child .ni-steps figure > div { min-height: 16em; }
+.ni-steps figure { flex: 1; margin: 0; min-width: 0; }
+.ni-steps figcaption { padding-top: .55em; font-size: 1.2em; font-weight: 900; }
+.ni-steps small { display: block; font-size: .77em; font-weight: 500; color: #475873; }
 .ni-steps p { margin: 0; font: inherit; color: inherit; }
-.ni-caption { margin: 1em 0 0; color: #475873; font-size: clamp(15px, 1.25vw, 24px); }
 .ni-intro .lead { max-width: none; margin: .6em 0 0; }
 .ni-example { grid-template-columns: 1fr 1fr; }
 .ni-example > div { border-radius: 22px; }
@@ -2796,6 +2803,6 @@ footer.nav {
 .ni-example > div:last-child strong { color: #e3ff47; }
 @media (max-width: 740px) {
   .ni-chart, .ni-example { grid-template-columns: 1fr; gap: 1em; }
-  .ni-steps { flex-direction: column; align-items: stretch; gap: .35em; }
-  .ni-chart .ni-group .ni-steps > div { min-height: auto; border-radius: 12px; }
+  .ni-steps { min-height: auto; flex-direction: column; align-items: stretch; gap: .35em; }
+  .ni-chart .ni-group .ni-steps figure > div, .ni-chart .ni-group:last-child .ni-steps figure > div { min-height: auto; border-radius: 12px; }
 }

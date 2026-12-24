@@ -74,33 +74,42 @@ import Expense from '../../calculators/Expense.astro';
         </div>
       </section>
       <section class="slide ni-intro" data-slide="10" hidden aria-labelledby="niIntroTitle">
-        <p class="eyebrow">ביטוח לאומי · רווח מהעסק לשנת פעילות מלאה ב־2026</p>
-        <h2 id="niIntroTitle">באיזה רווח אני <span class="highlight">עונה להגדרת עצמאי?</span></h2>
-        <div class="ni-chart">
+        <h2 id="niIntroTitle">האם אצטרך לשלם ביטוח לאומי, <span class="highlight">ואם כן, כמה?</span></h2>
+        <div class="ni-chart" role="group" aria-label="רווח חודשי ממוצע מהעסק בשנת 2026, ללא משכורת נוספת">
           <div class="ni-group">
-            <h3>ייתכן שלא עונים להגדרה</h3>
+            <h3>אם לא עונים להגדרה · הכנסה שלא מעבודה</h3>
             <div class="ni-steps">
-              <div>
-                <strong>עד <bdi dir="ltr">₪&nbsp;41,304</bdi></strong>
-                <p>0% על ההכנסה הזו<br />ייתכן תשלום מינימום</p>
-              </div>
-              <div>
-                <strong>מעל <bdi dir="ltr">₪&nbsp;41,304</bdi><br />ופחות מ־<bdi dir="ltr">₪&nbsp;82,620</bdi></strong>
-                <p>הכנסה שלא מעבודה<br />חיוב על החלק שמעל הפטור</p>
-              </div>
+              <figure>
+                <div>
+                  <b dir="ltr">0%</b>
+                  <p>על ההכנסה הזו</p>
+                </div>
+                <figcaption>עד <bdi dir="ltr">₪&nbsp;3,442</bdi><small>רווח חודשי</small></figcaption>
+              </figure>
+              <figure>
+                <div>
+                  <b dir="ltr">12.09%</b>
+                  <p>רק על החלק שמעל <bdi dir="ltr">₪&nbsp;3,442</bdi></p>
+                </div>
+                <figcaption><bdi dir="ltr">₪&nbsp;3,443</bdi> עד <bdi dir="ltr">₪&nbsp;6,884</bdi><small>רווח חודשי</small></figcaption>
+              </figure>
             </div>
           </div>
           <div class="ni-group">
-            <h3>עונים להגדרה</h3>
+            <h3>עונים להגדרת עצמאי</h3>
             <div class="ni-steps">
-              <div>
-                <strong>מ־<bdi dir="ltr">₪&nbsp;82,620</bdi> ומעלה</strong>
-                <p>ההכנסה לבדה מספיקה<br />משלמים כעצמאים</p>
-              </div>
+              <figure>
+                <div>
+                  <b dir="ltr">7.7%</b>
+                  <p>עד <bdi dir="ltr">₪&nbsp;7,703</bdi> מבסיס החיוב</p>
+                  <b dir="ltr">18%</b>
+                  <p>על היתרה עד לתקרה</p>
+                </div>
+                <figcaption><bdi dir="ltr">₪&nbsp;6,885</bdi> ומעלה<small>רווח חודשי</small></figcaption>
+              </figure>
             </div>
           </div>
         </div>
-        <p class="ni-caption">שתי המדרגות הראשונות מתארות את החיוב למי שאינו עונה להגדרה.</p>
       </section>
       <section class="slide ni-intro" data-slide="11" hidden aria-labelledby="niSalaryTitle">
         <p class="eyebrow">ביטוח לאומי ובריאות · שכירים שעונים גם להגדרת עצמאי · 2026</p>
