@@ -53,13 +53,21 @@ with the business and transaction details, never sends or approves it.
 
 ## Load, recovery and concurrency
 
-- A 15-second dispatcher discovers committed bank/cache and association
-  changes. No model call executes inside the bank sync or user HTTP request.
+- After a Feezback batch with unmatched rows commits and releases the owner
+  lock, the importing process immediately queues the owner for a background
+  scan. Repeated queued requests coalesce. Cache reads and restored-only batches
+  do not trigger it. Sync does not wait for inference. A 15-second poll recovers
+  missed notifications, lock contention, restarts and later account assignments.
+- Onboarding fetches the current Jerusalem month and two preceding months
+  within the subscription entitlement. Its summary stays in that window.
+  Approved classification and follow-up answers cover all eligible imported
+  dates, including older cached rows. The isolated DEV timing run retains its bounds.
 - `agent_auto_preferences` persists consent, version, keyset cursor and next
   turn. `agent_auto_items` persists outcomes, questions, replies and retries.
 - One dedicated MySQL advisory lock globally serializes workers across backend
   instances; the local busy flag also prevents overlapping timers.
-- Each turn handles at most 10 eligible rows and at most 3 sequential model
+- Approved profiles use batches of up to 300 rows with groups of up to 18.
+  Each legacy turn handles at most 10 eligible rows and at most 3 sequential model
   calls for one user, then rotates by next-scan time. Existing rules avoid model
   calls. No `OFFSET`, whole-history array or bulk rule backfill is used.
 - No arbitrary history cutoff. After reaching the end the durable cursor wraps

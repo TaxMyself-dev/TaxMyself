@@ -61,8 +61,11 @@ Initial dispatch candidate: start wakes the exact owner immediately; retain the
 global dedicated-connection advisory lock and busy guard. Approved batches drain
 without interval gaps, at most20 admitted batches/120 seconds per approved business.
 Do not remove per-batch consent/version/AI/source checks or per-write atomicity.
-The automatic approved read and result/pending scope is current Jerusalem month
-plus two preceding months; enforce before LIMIT and at writes. Model group18 unchanged.
+Scope the onboarding pull and its result summary to the current Jerusalem month
+and two preceding months. Normal automation and clarification replies cover all
+eligible imported dates. Keep the separate DEV experiment bounds. After Feezback
+persists unmatched rows, wake the owner through the same dispatcher as replies.
+Keep polling for missed imports and association changes. Model group size stays 18.
 
 ## Preparation rule reads (2026-12-13)
 Approved windows now use loadWindowRules: at most300 rows, deduplicated exact

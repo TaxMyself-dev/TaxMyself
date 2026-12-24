@@ -2,7 +2,6 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { EntityManager } from 'typeorm';
 import { ACTIVE_SETUP_SOURCE_SQL } from '../agent-onboarding/source-activity';
-import { onboardingDateSql } from '../shared/onboarding-window';
 import { experimentDateSql } from '../shared/dev-onboarding-experiment';
 import { fingerprint } from './auto-classification.policy';
 
@@ -137,7 +136,7 @@ export async function readItems(
     (c.businessNumber=i.business_number AND c.amount<0 AND c.confirmed=0 AND c.isLocked=0
      AND COALESCE(c.category,'')='' AND t.id IS NULL AND b.businessNumber=i.business_number
      AND b.usageType IN ('business','home','mixed') AND ${ACTIVE_SETUP_SOURCE_SQL}
-     ${onboardingDateSql()} ${experimentDateSql(owner)}) AS eligible
+     ${experimentDateSql(owner)}) AS eligible
     FROM agent_auto_items i
     LEFT JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id
     LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=i.owner_uid

@@ -1,4 +1,6 @@
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
+import { transactionImports } from '../feezback/transaction-imports';
+import { Subscription } from 'rxjs';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
@@ -7,7 +9,6 @@ import { OnboardingRuleClaims, onboardingRuleGroupKey } from './onboarding-recur
 import { loadWindowRules, windowRuleKey } from './window-rules';
 import {
   onboardingDateSql,
-  onboardingIncludes,
   onboardingWindow,
 } from '../shared/onboarding-window';
 import { diagnosticCode, timed, withPerformanceProbe } from '../shared/performance-probe';
@@ -156,6 +157,19 @@ export class AutoClassificationService {
     @Inject(forwardRef(() => ClassificationPreviewService))
     private readonly preview?: ClassificationPreviewService,
   ) {}
+  private importSubscription?: Subscription;
+
+  onModuleInit() {
+    this.importSubscription = transactionImports.subscribe(owner => {
+      this.continuationWakeups.add(owner);
+      this.dispatchContinuation();
+    });
+  }
+
+  onModuleDestroy() {
+    this.importSubscription?.unsubscribe();
+  }
+
   private async check(user: AgentHarnessUser) {
     assertSelf(user);
     await this.domain.assertAiAccess(user);
@@ -571,7 +585,7 @@ export class AutoClassificationService {
     void this.tick(owner).catch(() => this.logger.warn('AUTO_CLASSIFICATION_DISPATCH_FAILED'));
   }
 
-  // Polling is the outbox: discovers committed cache/source changes, even after missed hooks/restarts.
+  // Recover committed cache/source changes after missed notifications or restarts.
   // One global MySQL advisory lock bounds model concurrency across all backend instances.
   @Interval(15000)
   async tick(requestedOwner?: string) {
@@ -646,7 +660,7 @@ export class AutoClassificationService {
             for (const entry of approved) {
               if (!entry.value_text || (onboardingBusiness && entry.scope_key !== onboardingBusiness))
                 continue;
-              // Explicit onboarding drains eligible rows in the date window even
+              // Explicit onboarding drains eligible imported rows even
               // after the background admission deadline would have elapsed.
               const deadline = onboardingBusiness ? Infinity : Date.now() + 120_000;
               const options = onboardingBusiness && process.env.DB_DATABASE === 'keepintax-dev'
@@ -1365,7 +1379,7 @@ export class AutoClassificationService {
     const eligible = snapshot.rows
       .filter(
         (r) =>
-          onboardingIncludes(r.date) &&
+          experimentIncludes(owner, r.date) &&
           r.amount < 0 &&
           !r.currentCategory &&
           r.accountId &&
@@ -1645,7 +1659,6 @@ export class AutoClassificationService {
             Number(current.amount) >= 0 ||
             current.isLocked ||
             current.category ||
-            !onboardingIncludes(current.transactionDate) ||
             !experimentIncludes(owner, current.transactionDate) ||
             fingerprint(current) !== fingerprint(cache)
           ) {
@@ -1655,7 +1668,6 @@ export class AutoClassificationService {
               classified: !!slim, businessMatches: current.businessNumber === business,
               hasBill: !!current.billId, outgoing: Number(current.amount) < 0,
               locked: !!current.isLocked, categorized: !!current.category,
-              onboardingDate: onboardingIncludes(current.transactionDate),
               experimentDate: experimentIncludes(owner, current.transactionDate),
               snapshotMatches: fingerprint(current) === fingerprint(cache),
             }));

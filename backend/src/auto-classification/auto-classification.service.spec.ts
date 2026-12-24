@@ -1,3 +1,4 @@
+import { notifyTransactionImport } from '../feezback/transaction-imports';
 import { TransactionProcessingService } from '../transactions/transaction-processing.service';
 import { onboardingWindow } from '../shared/onboarding-window';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
@@ -392,6 +393,20 @@ describe('standing-consent classifier', () => {
       ),
     ).toBe(true);
   });
+  it('dispatches an imported owner immediately and stops listening on shutdown', async () => {
+    const f = setup();
+    const tick = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
+    f.service.onModuleInit();
+    try {
+      notifyTransactionImport('owner');
+      expect(tick).toHaveBeenCalledWith('owner');
+    } finally {
+      f.service.onModuleDestroy();
+    }
+    notifyTransactionImport('owner');
+    expect(tick).toHaveBeenCalledTimes(1);
+  });
+
   it('only one local dispatcher runs even while MySQL lock acquisition is pending', async () => {
     const f = setup();
     let release: () => void;
@@ -1050,6 +1065,18 @@ describe('standing-consent classifier', () => {
     expect(f.caches[0].privateOverride).toBeUndefined();
     expect(f.effects[0].args).toContain('תרומות מוכרות');
     expect(f.effects[0].args).toContain('annual');
+  });
+
+  it('classifies imported history outside the onboarding months through the locked write', async () => {
+    const f = progressive();
+    f.rows[0].date = '2020-01-01';
+    f.caches[0].transactionDate = new Date(f.rows[0].date);
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: [f.rows[0]] }),
+      bulkForAutomation: async () => ({ results: [f.entry(1)] }),
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.caches[0].category).toBe('office');
   });
 
   it('saves a permanent private override with an ordinary expense label', async () => {
