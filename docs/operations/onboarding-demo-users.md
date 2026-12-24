@@ -1,3 +1,41 @@
+# Admin webinar walkthrough
+
+Use **Admin panel → Demo data → תמר / עמית**. Create a missing profile or reset an existing one before the first rehearsal of this version. Reset retains registration and removes the old 20-payment scenario. Open the owner tab from the admin card. No additional webinar environment flag is needed. Close stale demo tabs before starting another rehearsal.
+
+The two profiles require the existing `demo_connection_attempt` table and the regular application onboarding, classification, billing and chat schemas. The admin list checks for the demo table. If it is absent, coordinate the existing `2026-12-02_onboarding_demo.sql` definition with the authorized database release owner before enabling this flow. No startup DDL, production checks or live data changes are part of local development. The legacy private CLI remains development-only.
+
+## Rehearsal
+
+Use one business. Describe Tamar as a freelance graphic designer with a rented studio, or Amit as a software developer with a rented office. Complete the ordinary introduction and confirm the business summary and classification consent. Select all simulated bank and Max sources. Assign 99410001 and 9411 to Tamar’s business, 9412 to mixed. For Amit use 99420001 and 9421 for work, 99420002 and 9422 for home and 9423 for mixed. For partial selections, expect only the corresponding payments.
+
+| Full scenario | Tamar | Amit |
+| --- | ---: | ---: |
+| Transactions, including receipts of money | 120 | 180 |
+| Incoming payments | 9 | 15 |
+| Automatic outgoing decisions | 108 | 162 |
+| Questions plus manual classification | 2 + 1 | 2 + 1 |
+| Unique synthetic documents | 30 | 45 |
+| Automatic matches | 27 | 41 |
+| Manual confirmations including ambiguous pairs | 2 | 3 |
+| Unpaid invoices | 1 | 1 |
+
+1. Show the empty account. Connect the bank, watch batches appear and check Settings. In the bell answer the first equipment question with “נייר להגהות של הספר” or “ציוד לעמדת הפיתוח”. Use “קנייה לבית” for the pharmacy. Classify the second purchase on the 24th manually as equipment for work.
+2. Connect Gmail or Outlook. Open the PDF for TD29 (קרביץ, ₪160) or AD44 (KSP, ₪349). Select the 23rd. Confirm TD18 or AD23 and AD25. The 24th still needs evidence. Leave TD30 or AD45 unpaid. Connecting another mailbox should add no duplicates.
+3. Ask about the three preceding calendar months. Tamar’s monthly business subscriptions total ₪212. Her last month has ₪7,800 of receipts, ₪3,049 of business spending and ₪5,309 of household spending, a net decrease of ₪558. Amit’s cloud spend grows from ₪540 to ₪1,540. His last month includes ₪24,600 of business receipts and a separate ₪10,600 salary for Michal. These figures describe cash flow with the expected choices, not booked profit. Manual edits change the answers.
+4. Reset from admin. Reopen and try mail before banking, a canceled attempt, refresh mid-collection and a second mailbox. The generation changes on reset and old collection attempts cannot resume.
+
+## Boundaries and diagnostics
+
+The first connection pins the calendar month in the owner record. Each collect request commits up to 15 payments or four documents under the owner lock. Repeating a completed attempt returns the receipt. The review endpoint resolves candidates only from imported payments for that owner. Matched documents and slim transactions store reciprocal IDs. The expected answers in `webinar.json` stay server-side. Automatic decisions and PDFs are local. An explicit chat question still uses the normal chat model. No model call is needed for the automated flow.
+
+For the isolated integration test, run `bash scripts/test-webinar-mysql.sh` from backend with a local MySQL 8 installation. It creates its own socket-only data directory and stops the server after the run. Use MYSQL_BASEDIR and MYSQLD for a nonstandard installation. The printed temporary directory contains synthetic data only. Do not point any verification script at production.
+
+---
+
+## Historical development notes
+
+Earlier setup commands, fixed November dates, credentials, counts and switch requirements below describe the original development fixtures. Use the admin instructions above for the webinar.
+
 # Onboarding demos: DEV-only synthetic connections
 
 Current continuation (2026-12-07): use codex/onboarding-setup / C:\Users\user\Keepintax\TaxMyself-onboarding-setup. Both current DEV users have business/home account scenarios; see the latest scenario section below. The original implementation/status report below is historical, not the current integration or runtime-port state.

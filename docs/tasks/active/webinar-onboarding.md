@@ -8,4 +8,30 @@ From admin, run the approved Tamar and Amit webinar scenarios, synthetic connect
 ## Scope
 Task branches webinar-access (gating, provisioning, isolation), webinar-classification (classification, replies, onboarding AI), webinar-ui (frontend), and webinar-onboarding (fixtures, collection, matching, integration). No production access, main changes, push or deployment. Focused tests and compilation per QUALITY_GATES.
 ## Handoff
-Pending combined verification.
+The combined application is e209cddd. Follow-up changes are tests and documentation. See [webinar walkthrough](../../operations/onboarding-demo-users.md) for account choices, expected values, dates, and rehearsal order.
+
+No DDL or deployment. The two fixed identities require an existing demo_connection_attempt table. Admin registration uses the existing Firebase login mechanism, verifies persisted ownership, and creates complimentary module access. There is no webinar activation switch. Production reset is admin-only. Synthetic imports and local classification use real cache, slim, document, notification and onboarding rows within the demo. They create no issued tax documents. External provider contracts are unchanged. An explicit chat request can still use the normal model. Neither production data nor live providers were accessed.
+
+## Integrated verification
+
+Focused cross-package verification, with both builds requested for routing, provider and collection changes. No release suite, live login, paid chat, or continuous browser-to-server rehearsal. Component and service tests use doubles at their boundaries. The isolated MySQL test uses the actual demo controller and persistence services with simulated admin identity, Firebase, and account assignment. Classification was exercised separately with an isolated catalog and profile. Counts below overlap.
+
+From backend on the combined implementation, npm run build succeeded and emitted dist/demo-data/onboarding/webinar.json. The following command passed 62 tests across eight suites with an isolated local MySQL 8 installation.
+
+```sh
+bash scripts/test-webinar-mysql.sh src/demo-data/onboarding/connection.service.spec.ts src/demo-data/onboarding/connection.domain.spec.ts src/demo-data/onboarding/webinar-scenario.spec.ts src/agent-harness/webinar-summary.spec.ts src/demo-data/demo-data.service.webinar-admin.spec.ts src/demo-data/demo-data.service.webinar-reset.spec.ts src/auto-classification/webinar-decisions.spec.ts
+```
+
+## Component evidence
+
+Backend commands below use npm test -- --runInBand --runTestsByPath followed by the listed paths.
+
+- Access work through 726c78fb. 26/26 for src/feezback/core/{webinar-egress,feezback-token-expiry}.spec.ts src/users/users.onboarding-demo-drive.spec.ts. An earlier 124/125 required correcting a missing record_kind expectation. The affected suite and callers passed 70/70 for src/demo-data/demo-data.service.webinar-admin.spec.ts src/integrations/services/composio-client.service.spec.ts src/agent-onboarding/setup.controller.spec.ts.
+- Classification work through 80bca788. On a disposable MySQL socket using AUTO_CLASSIFICATION_TEST_MYSQL_URL and AUTO_CLASSIFICATION_TEST_MYSQL_SOCKET, src/auto-classification/{auto-classification.service,demo-classification-reset,auto-classification.mysql,webinar-decisions}.spec.ts passed 97/99. Both webinar profiles passed, including replies and no model calls. Two ordinary cases failed identically when selected on 8984f92d (base plus task note), with 12 others skipped in that reproduction. Home continuation expected one bulk invocation and saw zero. Rollback expected retry and saw waiting. No assertions were relaxed.
+- UI work through 3850cf2c. ChromeHeadless via NG_BUILD_MAX_WORKERS=2 ./node_modules/.bin/ng test --watch=false --source-map=false --progress=false --browsers=ChromeHeadless with isolated spec tsconfigs and matching --include selectors. 213/213 across agent-setup setup collection, setup component and result progress, onboarding-demo-provider, home-beta, settings-new page and navigation. 21/21 for auth.guard and auth-profile-refresh. Final affected subset passed 144/144 for setup collection, setup component and webinar connections. The combined frontend tree matches the UI commit.
+
+## Final checks
+
+- Combined chat read path with additional test coverage. From backend, `npm test -- --runInBand --runTestsByPath src/agent-harness/agent-books.service.spec.ts` passed 42/42, including missing sync, tenant filtering, personal spending and document evidence.
+- From frontend on 3850cf2c, `NG_BUILD_MAX_WORKERS=2 NODE_OPTIONS=--max-old-space-size=5120 npm run build -- --configuration production --progress=false` passed, hash b2541e62e894b862. Nonfatal warnings included CommonJS dependencies, unused component, style budgets and 3.96 MB initial bundle over the 2 MB warning threshold.
+- `git diff --exit-code codex/webinar-ui -- frontend` and `git diff --check b85a9569` passed. Main integration and publication remain unapproved.
