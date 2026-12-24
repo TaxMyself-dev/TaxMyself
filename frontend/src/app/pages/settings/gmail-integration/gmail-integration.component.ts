@@ -2,7 +2,7 @@ import { TrialHistoryNoticeComponent } from 'src/app/components/trial-history-no
 import { EmailPipelineComponent } from './email-pipeline.component';
 import { documentRetryMessage, documentRetryError } from 'src/app/services/document-retry';
 import { finalize } from 'rxjs';
-import { emailSyncErrorMessage, emailConnectionIssueMessage, emailRunPullLabel, emailRunIssueLines, emailRunProgressMessage, emailRunAnalysisLabel } from 'src/app/services/email-sync-messages';
+import { emailRunActivityMessage, emailSyncErrorMessage, emailConnectionIssueMessage, emailRunPullLabel, emailRunIssueLines, emailRunProgressMessage, emailRunAnalysisLabel } from 'src/app/services/email-sync-messages';
 import { RouterLink } from '@angular/router';
 import type { Business } from 'src/app/shared/interface';
 import { CommonModule } from '@angular/common';
@@ -69,18 +69,7 @@ export class GmailIntegrationComponent implements OnInit {
 
   readonly controllingRun=signal<string|null>(null);
   readonly runFeedback=signal<Record<number,string>>({});
-  runActivityMessage(run:GmailDurableRun):string {
-    switch(run.activity?.phase) {
-      case 'ACTIVE':return run.pull_state==='RUNNING'?'משיכת המסמכים מהמייל מתבצעת כעת.':'מתבצע טיפול במסמכים שכבר נקלטו.';
-      case 'WAITING':return 'המסמכים ממתינים לטיפול בשלב הבא. לא זוהתה פעולה פעילה כרגע.';
-      case 'DELAYED':return 'הטיפול מתעכב: לא נרשמה התקדמות בדקה האחרונה. המסמכים שכבר נקלטו נשמרו. לאחר חמש דקות ללא התקדמות הטיפול ייעצר.';
-      case 'STOPPING':return 'עוצרים את המשך הטיפול. ממתינים לסיום בטוח של פעולה שכבר התחילה.';
-      case 'STOPPED':return 'הטיפול נעצר לאחר חמש דקות ללא התקדמות. המסמכים שכבר נקלטו נשמרו. אפשר לנסות שוב או לבטל את יתרת הטיפול.';
-      case 'CANCELLED':return 'יתרת הטיפול בוטלה. המסמכים שכבר נקלטו נשמרו.';
-      case 'COMPLETE':return 'הטיפול הסתיים.';
-      default:return this.progressMessage(run);
-    }
-  }
+  readonly runActivityMessage=emailRunActivityMessage;
   controlRun(run:GmailDurableRun,action:'retry'|'cancel'):void {
     if(this.authService.isViewingAsClient() || this.controllingRun()!==null)return;
     if(action==='cancel') {

@@ -976,13 +976,13 @@ export class SetupComponent implements OnDestroy {
       });
     }
   }
-  async authorizeAutomation() {
+  async authorizeAutomation(findDocuments = false) {
     const s = this.state();
     if (!s?.businessUnderstood) throw Error("BUSINESS_UNDERSTANDING_REQUIRED");
     await firstValueFrom(
       this.http.post(
         environment.apiUrl + "api/agent-automation/onboarding/authorize",
-        { businessNumber: s.businessNumber }
+        { businessNumber: s.businessNumber, ...(findDocuments ? { findDocuments } : {}) }
       )
     );
   }
@@ -2160,7 +2160,7 @@ export class SetupComponent implements OnDestroy {
       }
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
-      await this.authorizeAutomation();
+      await this.authorizeAutomation(!this.state()?.syntheticConnections);
       if (!this.valid(owner, generation)) return;
       const status = await this.agent.status();
       if (this.valid(owner, generation)) {

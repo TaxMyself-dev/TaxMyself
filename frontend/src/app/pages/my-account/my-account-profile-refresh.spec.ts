@@ -37,6 +37,44 @@ describe('new home default', () => {
   });
 });
 
+describe('new home cache check', () => {
+  function setup() {
+    const page = Object.create(MyAccountPage.prototype);
+    const result = new Subject<{ syncing: boolean }>();
+    Object.assign(page, {
+      directNoticeActive: signal(true), hasOpenBanking: signal(true), showNewHome: signal(true),
+      isDelegatedClientView: signal(false), authService: { isViewingAsClient: signal(false) },
+      syncStatusService: { syncIfCacheEmpty: jasmine.createSpy().and.returnValue(result) },
+      startSyncStatusPolling: jasmine.createSpy(),
+    });
+    return { page, result };
+  }
+
+  it('does not check when hidden, disconnected, on the old home, or representing a client', () => {
+    for (const flag of ['directNoticeActive', 'hasOpenBanking', 'showNewHome']) {
+      const { page } = setup();
+      page[flag].set(false);
+      page.checkNewHomeCache();
+      expect(page.syncStatusService.syncIfCacheEmpty).not.toHaveBeenCalled();
+    }
+    const { page } = setup();
+    page.isDelegatedClientView.set(true);
+    page.checkNewHomeCache();
+    expect(page.syncStatusService.syncIfCacheEmpty).not.toHaveBeenCalled();
+  });
+
+  for (const syncing of [true, false]) {
+    it('uses the server cache decision to resume status polling (' + syncing + ')', () => {
+      const { page, result } = setup();
+      page.checkNewHomeCache();
+      expect(page.syncStatusService.syncIfCacheEmpty).toHaveBeenCalledTimes(1);
+      result.next({ syncing });
+      expect(page.startSyncStatusPolling).toHaveBeenCalledTimes(syncing ? 1 : 0);
+      result.complete();
+    });
+  }
+});
+
 describe('cached dashboard owner-profile refresh', () => {
   function setup() {
     const page = Object.create(MyAccountPage.prototype) as MyAccountPage;

@@ -1,3 +1,4 @@
+import { emailAccessScope } from './email-access-audit';
 import { ComposioClientService, ComposioSdk } from './composio-client.service';
 import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { EmailProviderError } from '../providers/email-provider.error';
@@ -13,7 +14,7 @@ describe('Composio read-only SDK boundary', () => {
     process.env.COMPOSIO_ENVIRONMENT = 'dev';
     process.env.COMPOSIO_GMAIL_AUTH_CONFIG_ID = 'ac-dev';
     process.env.COMPOSIO_GMAIL_TOOLKIT_VERSION = '20261105_00';
-    sdk = { connectedAccounts: { link: jest.fn(), list: jest.fn().mockResolvedValue({ items: [active] }), delete: jest.fn() }, tools: { execute: jest.fn().mockResolvedValue({ successful: true, data: { messages: [] } }) } };
+    sdk = { connectedAccounts: { link: jest.fn(), list: jest.fn().mockResolvedValue({ items: [active] }), get: jest.fn().mockRejectedValue({ status: 404 }), delete: jest.fn() }, tools: { execute: jest.fn().mockResolvedValue({ successful: true, data: { messages: [] } }) } };
     service = new ComposioClientService();
     (service as any).sdk = sdk;
   });
@@ -114,6 +115,16 @@ describe('Composio read-only SDK boundary', () => {
     process.env.NODE_ENV = 'test';
     await expect(service.assertAccount(account)).rejects.toMatchObject({ category: 'CONFIG' });
   });
+  it('classifies a rejected Composio project key separately from mailbox access', async () => {
+    (sdk.connectedAccounts.list as jest.Mock).mockRejectedValue({
+      status: 401, error: { message: 'Invalid API Key' },
+    });
+    await expect(service.execute(account, 'GMAIL_FETCH_EMAILS', {})).rejects.toMatchObject({
+      category: 'CONFIG', details: { httpStatus: 401, providerCode: 'invalid_api_key' },
+    });
+    expect(sdk.tools.execute).not.toHaveBeenCalled();
+  });
+
   it('does not leak SDK error text or request credentials', async () => {
     (sdk.connectedAccounts.list as jest.Mock).mockRejectedValue({ status: 403, message: 'secret-token', config: { headers: { Authorization: 'secret-token' } } });
     await expect(service.assertAccount(account)).rejects.toEqual(new EmailProviderError('ACCESS', { httpStatus: 403 }));
@@ -124,10 +135,50 @@ describe('Composio read-only SDK boundary', () => {
     expect(sdk.connectedAccounts.link).toHaveBeenCalledWith(service.userId('user-a'), 'ac-dev', expect.objectContaining({ allowMultiple: true }));
   });
 
-  it('treats an absent account as already removed without deleting another user account', async () => {
+  it('confirms an unlisted connection is absent by ID without issuing a deletion', async () => {
     (sdk.connectedAccounts.list as jest.Mock).mockResolvedValue({ items: [] });
     await service.remove(account);
+    expect(sdk.connectedAccounts.get).toHaveBeenCalledWith(account.connectedAccountId);
     expect(sdk.connectedAccounts.delete).not.toHaveBeenCalled();
+  });
+
+  it('keeps an existing unlisted connection unresolved and does not delete it', async () => {
+    (sdk.connectedAccounts.list as jest.Mock).mockResolvedValue({ items: [] });
+    (sdk.connectedAccounts.get as jest.Mock).mockResolvedValue(active);
+    await expect(service.remove(account)).rejects.toMatchObject({ category: 'ACCESS' });
+    expect(sdk.connectedAccounts.delete).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 404])('requires a direct 404 after deletion returns %s', async status => {
+    if (status) (sdk.connectedAccounts.delete as jest.Mock).mockRejectedValue({ status });
+    (sdk.connectedAccounts.get as jest.Mock).mockResolvedValueOnce(active);
+    await expect(service.remove(account)).rejects.toMatchObject({ category: 'TRANSIENT' });
+    expect(sdk.connectedAccounts.delete).toHaveBeenCalledWith(account.connectedAccountId);
+    await expect(service.remove(account)).resolves.toBeUndefined();
+  });
+
+  it('keeps disconnection unresolved when the confirmation request fails', async () => {
+    (sdk.connectedAccounts.get as jest.Mock).mockRejectedValue({ status: 503 });
+    await expect(service.remove(account)).rejects.toMatchObject({ category: 'TRANSIENT', details: { httpStatus: 503 } });
+  });
+
+  it('finds matching provider subjects across pages within the owner and toolkit', async () => {
+    (sdk.connectedAccounts.list as jest.Mock)
+      .mockResolvedValueOnce({ items: [active, { ...active, id: 'ca-other' }], nextCursor: 'next' })
+      .mockResolvedValueOnce({ items: [{ ...active, id: 'ca-orphan' }, { ...active, id: 'ca-expired', status: 'EXPIRED' }] });
+    (sdk.tools.execute as jest.Mock)
+      .mockResolvedValueOnce({ successful: true, data: { data: { sub: 'other', email: 'same@example.com' } } })
+      .mockResolvedValueOnce({ successful: true, data: { data: { sub: 'target', email: 'different@example.com' } } })
+      .mockResolvedValueOnce({ successful: false, error: 'invalid_grant' });
+    await expect(service.findMailboxConnections(account, 'target', new Set(['ca-a'])))
+      .resolves.toEqual({ ids: ['ca-orphan'], unresolved: true });
+    expect(sdk.connectedAccounts.list).toHaveBeenLastCalledWith(expect.objectContaining({
+      userIds: [service.userId('user-a')], authConfigIds: ['ac-dev'], toolkitSlugs: ['gmail'], cursor: 'next',
+    }));
+    expect(sdk.tools.execute).toHaveBeenCalledTimes(3);
+    expect(sdk.tools.execute).toHaveBeenCalledWith('GMAIL_WHO_AM_I', expect.objectContaining({
+      connectedAccountId: 'ca-orphan', userId: service.userId('user-a'),
+    }), expect.anything());
   });
 
   it('bounds rate-limit retries and only retries the allowlisted read', async () => {
@@ -160,6 +211,16 @@ describe('Composio read-only SDK boundary', () => {
     const logs=warn.mock.calls.map(x=>String(x[0])).join(' ');
     expect(logs).toContain('tool_execute'); expect(logs).toContain('403');
     expect(logs).not.toContain('secret');expect(logs).not.toContain('@');expect(logs).not.toContain('https:');
+  });
+  it('correlates a sanitized scope refusal to the run and to the tool-result layer', async () => {
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => {});
+    (sdk.tools.execute as jest.Mock).mockResolvedValue({ successful: false, error: 'insufficient authentication scopes private-token' });
+    await expect(emailAccessScope.run({ runId: 'run-123', integrationId: 17 },
+      () => service.execute(account, 'GMAIL_FETCH_EMAILS', {}))).rejects.toMatchObject({ category: 'ACCESS' });
+    const event = JSON.parse(String(warn.mock.calls[0][0]));
+    expect(event).toMatchObject({ runId: 'run-123', integrationId: 17, tool: 'GMAIL_FETCH_EMAILS', layer: 'tool_result',
+      providerCode: 'access_token_scope_insufficient' });
+    expect(JSON.stringify(event)).not.toContain('private-token');
   });
   it.each([['invalid_grant secret-token','AUTH'],['ErrorAccessDenied secret-token','ACCESS'],['unauthorized secret-token','ACCESS']])('distinguishes explicit grant failure from access denial: %s',async(reason,category)=>{
     (sdk.tools.execute as jest.Mock).mockResolvedValue({successful:false,error:reason});

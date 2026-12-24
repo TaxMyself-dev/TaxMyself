@@ -420,14 +420,12 @@ export class GmailSyncService {
    * the same import pipeline as the initial import. Called by the nightly
    * cron for each eligible integration.
    *
-   * Never throws — the outcome is returned for the cron's summary and
-   * persisted on the integration row. The cursor advances to the moment the
-   * run STARTED (mail arriving mid-run is caught next night), and only on
-   * success.
+   * Queued scans finalize asynchronously. For completed scans the cursor advances
+   * to the run start only on success, so mail arriving mid-run is caught next night.
    */
   async runIncrementalSync(
     integration: UserIntegration,
-  ): Promise<{ outcome: 'success' | 'skipped' | 'error'; detail: string }> {
+  ): Promise<{ outcome: 'queued' | 'success' | 'skipped' | 'error'; detail: string }> {
     if (this.hasLiveRunningSync(integration)) {
       return { outcome: 'skipped', detail: 'a sync is already running' };
     }
@@ -447,7 +445,7 @@ export class GmailSyncService {
       minimum ? billingBoundary(minimum).getTime() : 0) / 1000);
     if(this.durableRuns?.enabled()) {
       await this.durableRuns.start(integration,{type:'NIGHTLY',query:'after:'+after});
-      return {outcome:'skipped',detail:'Durable scan queued; completion tracked separately'};
+      return { outcome: 'queued', detail: 'Durable scan queued; completion tracked separately' };
     }
     const windowEnd = new Date();
     const context: GmailSyncRunContext = {

@@ -773,11 +773,11 @@ describe('provider bulk preview', () => {
     await f.service.bulkForAutomation(user, body(snapshot), { groundedResponse: true });
     expect(f.model.decideMany).toHaveBeenCalledWith(
       expect.any(Array), expect.any(Function), expect.objectContaining({ owner: user.firebaseId }),
-      { compact: 'grounded' },
+      { compact: 'grounded', references: true },
     );
     f.model.decideMany.mockClear();
     await f.service.bulkForAutomation(user, body(snapshot));
-    expect(f.model.decideMany.mock.calls[0]).toHaveLength(3);
+    expect(f.model.decideMany.mock.calls[0][3]).toEqual({ references: true });
   });
   it('refills automation beyond 54 immediately, keeps 18-row calls and waits before unlocking', async () => {
     const f = setup(90),
@@ -985,6 +985,18 @@ describe('provider bulk preview', () => {
     expect(result.readOnly).toBe(false);
     expect(result.results.every((r) => r.status === 200)).toBe(true);
   });
+  it('provides evidence from matching charges in one model decision', async () => {
+    const f = setup(2);
+    const snapshot = await f.service.readForAutomation(user, '999410012');
+    const { requests, businessNumber } = body(snapshot);
+    await f.service.bulkForAutomation(user, { businessNumber, requests: requests.slice(0, 1) }, {
+      groupMembers: new Map([[requests[0].transactionId, requests.slice(1)]]),
+    });
+    expect(f.model.decideMany).toHaveBeenCalledTimes(1);
+    const [entries] = f.model.decideMany.mock.calls[0];
+    expect(entries.map(entry => entry.id)).toEqual([requests[0].transactionId]);
+    expect(entries[0].input.sources.some(source => source.id.startsWith('group:' + requests[1].transactionId + ':'))).toBe(true);
+  });
   it('does not undo saved groups after a later provider failure or turn invalid rows into saved classifications', async () => {
     const f = setup(54),
       snapshot = await f.service.readForAutomation(user, '999410012');
@@ -1015,6 +1027,8 @@ describe('provider bulk preview', () => {
     const result = await pending;
     expect(saved).toHaveLength(17);
     expect(result.results.filter((r) => r.status === 503)).toHaveLength(37);
+    expect(result.results.filter(r => r.manualEvidenceReview).map(r => r.transactionId))
+      .toEqual([snapshot.rows[0].id]);
   });
   it('drains failing persistence before unlocking and rejects externally changed remaining inputs', async () => {
     const f = setup(54),

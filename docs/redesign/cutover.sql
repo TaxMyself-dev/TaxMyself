@@ -3567,3 +3567,23 @@ SET @private_rule_sql = IF(
 PREPARE private_rule_statement FROM @private_rule_sql;
 EXECUTE private_rule_statement;
 DEALLOCATE PREPARE private_rule_statement;
+
+-- Preserve the purchase amount reported separately by Feezback.
+SET @original_amount_clause = IF(
+  EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'full_transactions_cache' AND COLUMN_NAME = 'originalAmount'),
+  NULL, 'ADD COLUMN originalAmount DECIMAL(12,2) NULL'
+);
+SET @original_currency_clause = IF(
+  EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'full_transactions_cache' AND COLUMN_NAME = 'originalCurrency'),
+  NULL, 'ADD COLUMN originalCurrency VARCHAR(3) NULL'
+);
+SET @original_amount_alter = CONCAT_WS(', ', @original_amount_clause, @original_currency_clause);
+SET @original_amount_sql = IF(
+  @original_amount_alter = '', 'SELECT ''Feezback original amount columns already present''',
+  CONCAT('ALTER TABLE full_transactions_cache ', @original_amount_alter)
+);
+PREPARE original_amount_statement FROM @original_amount_sql;
+EXECUTE original_amount_statement;
+DEALLOCATE PREPARE original_amount_statement;

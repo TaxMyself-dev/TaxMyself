@@ -169,6 +169,8 @@ describe('all-source queue entry points (offline)', () => {
   });
   it('retries file completion without overwriting reviewed fields or sending AI again', async () => {
     const t = subject();
+    const matchPendingDocuments = jest.fn().mockResolvedValue(0);
+    t.service.queuedMatching = { matchPendingDocuments };
     Object.assign(t.job, {
       drive_file_id: 'file',
       drive_folder_id: 'staging',
@@ -196,6 +198,7 @@ describe('all-source queue entry points (offline)', () => {
       }),
     ).rejects.toThrow('Drive busy');
     expect(claim.status).toBe('no_invoice_found');
+    expect(matchPendingDocuments).not.toHaveBeenCalled();
     expect(repository.save).toHaveBeenCalledTimes(1);
     claim.supplier = 'edited after result save';
     await t.service.completeQueuedAnalysis(t.job, {
@@ -205,6 +208,10 @@ describe('all-source queue entry points (offline)', () => {
     expect(repository.save).toHaveBeenCalledTimes(1);
     expect(claim.supplier).toBe('edited after result save');
     expect(t.service.documentProcessor.extract).not.toHaveBeenCalled();
+    expect(matchPendingDocuments).toHaveBeenCalledWith(t.job.owner, {
+      businessNumber: t.job.business, driveFileId: 'file',
+    });
+
   });
   it('never deletes a shared temporary file', async () => {
     const t = subject();

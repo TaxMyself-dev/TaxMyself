@@ -4,6 +4,7 @@ import { EmailProcessingWake } from './email-processing-wake';
 import { EmailWorkFailure } from './email-work-failure';
 import {
   emailWorkerScope,
+  emailRunClaimScope,
   emailRunScope,
   emailWorkScope,
   emailWorkAdmission,
@@ -184,7 +185,7 @@ export class EmailIntakeStore implements OnModuleInit {
   }
   async runs(owner?: string): Promise<EmailRun[]> {
     if (!this.enabled()) return [];
-    const scope = emailRunScope(this.workerScope);
+    const scope = owner ? emailRunScope(this.workerScope) : emailRunClaimScope(this.workerScope);
     return this.query(
       owner
         ? `SELECT r.* FROM email_import_runs r WHERE r.pull_state NOT LIKE 'DIAGNOSTIC%' AND r.firebase_id=?${emailRunScope(this.workerScope,'r.worker_scope').sql} AND (
@@ -198,7 +199,7 @@ export class EmailIntakeStore implements OnModuleInit {
     );
   }
   async leaseRun(id: string) {
-    const scope = emailRunScope(this.workerScope);
+    const scope = emailRunClaimScope(this.workerScope);
     const token = randomUUID();
     const result = await this.query(
       "UPDATE email_import_runs SET lease_token=?,lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) WHERE id=? AND (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED')) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" +
@@ -667,10 +668,9 @@ export class EmailIntakeStore implements OnModuleInit {
     const pending =
       (summary.messages.DISCOVERED || 0) +
       (summary.messages.RETRY || 0) +
-      (summary.linkScans?.DISCOVERED || 0) +
-      (summary.linkScans?.RETRY || 0) +
       (summary.attachments.DISCOVERED || 0) +
-      (summary.attachments.RETRY || 0);
+      (summary.attachments.RETRY || 0) -
+      (summary.pendingSources?.links || 0);
     const blocked =
       (summary.messages.BLOCKED || 0) + (summary.linkScans?.BLOCKED || 0);
     const processing = Object.entries(summary.documents).some(
@@ -711,7 +711,7 @@ export class EmailIntakeStore implements OnModuleInit {
           : 'COMPLETE'
         : 'RUNNING';
     await this.query(
-      "UPDATE email_import_runs SET summary_json=JSON_MERGE_PATCH(CAST(? AS JSON),JSON_OBJECT('lifecycle',JSON_EXTRACT(summary_json,'$.lifecycle'))),pull_state=IF(pull_state='PARTIAL' AND error_code IS NOT NULL,pull_state,?),processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=? AND (pull_state<>'PARTIAL' OR ?='PARTIAL') AND (? IN ('COMPLETE','PARTIAL') OR pull_state<>'COMPLETE') AND (? NOT IN ('COMPLETE','PARTIAL') OR (scan_state='DONE' AND (lease_token IS NULL OR lease_expires_at<=UTC_TIMESTAMP(3) OR lease_token=?) AND NOT EXISTS (SELECT 1 FROM email_import_items pending WHERE pending.run_id=? AND pending.state IN ('DISCOVERED','RETRY'))))",
+      "UPDATE email_import_runs SET summary_json=JSON_MERGE_PATCH(CAST(? AS JSON),JSON_OBJECT('lifecycle',JSON_EXTRACT(summary_json,'$.lifecycle'))),pull_state=IF(pull_state='PARTIAL' AND error_code IS NOT NULL,pull_state,?),processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=? AND (pull_state<>'PARTIAL' OR ?='PARTIAL') AND (? IN ('COMPLETE','PARTIAL') OR pull_state<>'COMPLETE') AND (? NOT IN ('COMPLETE','PARTIAL') OR (scan_state='DONE' AND (lease_token IS NULL OR lease_expires_at<=UTC_TIMESTAMP(3) OR lease_token=?) AND NOT EXISTS (SELECT 1 FROM email_import_items pending WHERE pending.run_id=? AND pending.state IN ('DISCOVERED','RETRY') AND pending.part_path<>'@link-scan' AND pending.part_path NOT LIKE 'link:%')))",
       [JSON.stringify(summary),pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',pull,pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',run.id,pull,pull,pull,scannerToken || null,run.id],
     );
     // Polling/downstream refreshes cannot finalize a live scanner lease. Return

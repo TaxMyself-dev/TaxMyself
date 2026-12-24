@@ -5,10 +5,11 @@ import { BillingStateService } from '../services/billing-state.service';
 @Component({
   selector: 'app-trial-history-notice',
   standalone: true,
+  host:{'[style.display]':'visible() ? "block" : "none"'},
   imports: [RouterLink],
   template: `
     @if (visible()) {
-      <aside dir="rtl">
+      <aside dir="rtl" aria-label="טווח הנתונים בתקופת הניסיון">
         <i class="pi pi-calendar" aria-hidden="true"></i>
         <span>
           <strong>רוצים לראות את התמונה המלאה?</strong>
@@ -24,7 +25,8 @@ import { BillingStateService } from '../services/billing-state.service';
     }`,
   styles: [`
     aside { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; padding:.85rem 1rem;
-      background:#f0f8fa; color:#164756; border-radius:12px; margin:.65rem 0; font-size:.95rem; line-height:1.5 }
+      background:#f5f8ff; color:#1a2551; border:1px solid #dce3ec; border-radius:18px; margin:0; font-size:.95rem; line-height:1.5 }
+    :host{width:100%;font-family:inherit;}
     span { flex:1 1 15rem } a { color:inherit; font-weight:600; text-underline-offset:3px }
   `],
 })

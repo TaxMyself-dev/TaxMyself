@@ -115,7 +115,7 @@ export class EmailRunLifecycleService {
   async owned(owner: string, id: string, m?: EntityManager) {
     const scope = emailRunScope(this.store.workerScope);
     const rows = await this.store.query(
-      "SELECT *,UTC_TIMESTAMP(3) AS server_now,EXISTS(SELECT 1 FROM email_import_items pending WHERE pending.run_id=email_import_runs.id AND (pending.state IN ('DISCOVERED','RETRY') OR pending.error_code IN ('WAIT_TIMEOUT:DISCOVERED','WAIT_TIMEOUT:RETRY','USER_STOPPED:DISCOVERED','USER_STOPPED:RETRY'))) AS has_pending_sources FROM email_import_runs WHERE id=? AND firebase_id=? AND pull_state NOT LIKE 'DIAGNOSTIC%'" +
+      "SELECT *,UTC_TIMESTAMP(3) AS server_now,EXISTS(SELECT 1 FROM email_import_items pending WHERE pending.run_id=email_import_runs.id AND pending.part_path<>'@link-scan' AND pending.part_path NOT LIKE 'link:%' AND (pending.state IN ('DISCOVERED','RETRY') OR pending.error_code IN ('WAIT_TIMEOUT:DISCOVERED','WAIT_TIMEOUT:RETRY','USER_STOPPED:DISCOVERED','USER_STOPPED:RETRY'))) AS has_pending_sources FROM email_import_runs WHERE id=? AND firebase_id=? AND pull_state NOT LIKE 'DIAGNOSTIC%'" +
         scope.sql +
         (m ? ' FOR UPDATE' : ''),
       [id, owner, ...scope.params],
@@ -140,7 +140,7 @@ export class EmailRunLifecycleService {
         [id, owner],
       );
       const items = await q(
-        'SELECT state,error_code,COUNT(*) AS n,MAX(updated_at) AS updated_at FROM email_import_items WHERE run_id=? GROUP BY state,error_code ORDER BY state,error_code',
+        "SELECT state,error_code,COUNT(*) AS n,MAX(updated_at) AS updated_at FROM email_import_items WHERE run_id=? AND part_path<>'@link-scan' AND part_path NOT LIKE 'link:%' GROUP BY state,error_code ORDER BY state,error_code",
         [id],
       );
       const jobs = await q(
@@ -333,7 +333,7 @@ export class EmailRunLifecycleService {
           if (changed.affectedRows) wakeJobs.push(job.id);
         }
         const changedItems = await q(
-          "UPDATE email_import_items SET state=SUBSTRING_INDEX(error_code,':',-1),error_code=NULL,next_attempt_at=NULL,attempts=0 WHERE run_id=? AND state='BLOCKED' AND error_code IN ('WAIT_TIMEOUT:DISCOVERED','WAIT_TIMEOUT:RETRY','USER_STOPPED:DISCOVERED','USER_STOPPED:RETRY')",
+          "UPDATE email_import_items SET state=SUBSTRING_INDEX(error_code,':',-1),error_code=NULL,next_attempt_at=NULL,attempts=0 WHERE run_id=? AND part_path<>'@link-scan' AND part_path NOT LIKE 'link:%' AND state='BLOCKED' AND error_code IN ('WAIT_TIMEOUT:DISCOVERED','WAIT_TIMEOUT:RETRY','USER_STOPPED:DISCOVERED','USER_STOPPED:RETRY')",
           [id],
         );
         resumed += Number(changedItems.affectedRows || 0);
@@ -342,7 +342,7 @@ export class EmailRunLifecycleService {
             'אין שלב שניתן לחדש בבטחה. יש לבדוק את המסמכים שדורשים טיפול.',
           );
         await q(
-          "UPDATE email_import_runs SET pull_state=IF(scan_state='DONE' AND NOT EXISTS (SELECT 1 FROM email_import_items i WHERE i.run_id=email_import_runs.id AND i.state IN ('DISCOVERED','RETRY')),'COMPLETE','RUNNING'),processing_state='WAITING',error_code=NULL,next_attempt_at=NULL,attempts=0,processing_finished_at=NULL WHERE id=? AND firebase_id=?",
+          "UPDATE email_import_runs SET pull_state=IF(scan_state='DONE' AND NOT EXISTS (SELECT 1 FROM email_import_items i WHERE i.run_id=email_import_runs.id AND i.part_path<>'@link-scan' AND i.part_path NOT LIKE 'link:%' AND i.state IN ('DISCOVERED','RETRY')),'COMPLETE','RUNNING'),processing_state='WAITING',error_code=NULL,next_attempt_at=NULL,attempts=0,processing_finished_at=NULL WHERE id=? AND firebase_id=?",
           [id, owner],
         );
         await q(
@@ -388,7 +388,7 @@ export class EmailRunLifecycleService {
           [run.error_code, id, owner],
         );
         await q(
-          "UPDATE email_import_items SET error_code=CONCAT(?,':',state),state='BLOCKED',next_attempt_at=NULL WHERE run_id=? AND state IN ('DISCOVERED','RETRY') AND NOT EXISTS (SELECT 1 FROM email_import_runs r WHERE r.id=? AND r.lease_token IS NOT NULL AND r.lease_expires_at>UTC_TIMESTAMP(3))",
+          "UPDATE email_import_items SET error_code=CONCAT(?,':',state),state='BLOCKED',next_attempt_at=NULL WHERE run_id=? AND part_path<>'@link-scan' AND part_path NOT LIKE 'link:%' AND state IN ('DISCOVERED','RETRY') AND NOT EXISTS (SELECT 1 FROM email_import_runs r WHERE r.id=? AND r.lease_token IS NOT NULL AND r.lease_expires_at>UTC_TIMESTAMP(3))",
           [run.error_code, id, id],
         );
       }

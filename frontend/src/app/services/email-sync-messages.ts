@@ -7,17 +7,30 @@ export function countStates(counts:Record<string,number>|undefined, states:strin
 export function emailRunNeedsHandling(run?:GmailDurableRun):boolean {
   return !!run && run.scan_state==='DONE' && !run.error_code && ['COMPLETE','PARTIAL'].includes(run.pull_state) && ['COMPLETE','ATTENTION'].includes(run.processing_state) && (run.processing_state==='ATTENTION'||countStates(run.attachments,['BLOCKED'])>0);
 }
+function mailAccessCode(code: string | null | undefined): string | null | undefined {
+  if (code === 'ACCESS') return 'EMAIL_ACCESS_DENIED';
+  if (code === 'WAIT_TIMEOUT') return 'EMAIL_WAIT_TIMEOUT';
+  if (code === 'AUTH') return 'EMAIL_RECONNECT_REQUIRED';
+  return code;
+}
+
+export function canReconnectEmail(code: string | null | undefined): boolean {
+  const normalized = mailAccessCode(code);
+  return normalized === 'EMAIL_ACCESS_DENIED' || normalized === 'EMAIL_RECONNECT_REQUIRED';
+}
+
 export function emailSyncErrorMessage(code: string | null | undefined, run?:GmailDurableRun): string {
   const messages: Record<string, string> = {
     EMAIL_RECONNECT_REQUIRED: 'ספק המייל דורש לאמת מחדש את החיבור. יש לחבר מחדש את החשבון.',
     EMAIL_ACCESS_DENIED: 'לא ניתן לגשת לתיבה עם ההרשאות הנוכחיות. יש לבדוק את הרשאות החיבור לפני ניסיון נוסף.',
     EMAIL_CONFIGURATION: 'משיכת המסמכים נעצרה עקב תקלה בהגדרת החיבור. יש לפנות לתמיכה.',
+    USER_STOPPED: 'יתרת הטיפול בוטלה. מסמכים שכבר נקלטו נשמרו.',
     EMAIL_WAIT_TIMEOUT: 'הטיפול נעצר לאחר חמש דקות ללא התקדמות. המסמכים שנקלטו נשמרו.',
     EMAIL_RETRY_PENDING: 'אירעה תקלה זמנית במשיכת המסמכים. המערכת תנסה שוב אוטומטית.',
     EMAIL_RETRY_EXHAUSTED: 'משיכת המסמכים לא הושלמה לאחר כמה ניסיונות. מסמכים שכבר נקלטו נשמרו. אפשר להתחיל משיכה נוספת.',
   };
-  if (messages[code||'']) return messages[code||''];
-  if (messages[run?.error_code||'']) return messages[run?.error_code||''];
+  const message = messages[mailAccessCode(code) || ''] || messages[mailAccessCode(run?.error_code) || ''];
+  if (message) return message;
   if ((emailRunNeedsHandling(run) && countStates(run?.attachments,['BLOCKED'])>0) || code==='Documents retained for manual handling; the mail cursor was not advanced.')
     return 'סריקת המיילים הסתיימה. חלק מהקישורים או הקבצים לא נקלטו ודורשים טיפול; המסמכים שנקלטו נשמרו. פירוט הסיבות מופיע בפרטי המשיכה.';
   if (emailRunNeedsHandling(run) && run?.pull_state==='PARTIAL')
@@ -83,4 +96,18 @@ export function emailRunProgressMessage(run:GmailDurableRun):string {
 }
 export function emailRunAnalysisLabel(value:string):string {
   return ({RUNNING:'ניתוח ועיבוד מתבצעים',WAITING:'ממתין לניתוח',COMPLETE:'הניתוח והעיבוד הסתיימו',ATTENTION:'יש פריטים לטיפול'} as Record<string,string>)[value]||value;
+}
+
+/** One truthful activity label across settings, onboarding and the new Home. */
+export function emailRunActivityMessage(run:Pick<GmailDurableRun,'activity'|'pull_state'|'processing_state'>):string {
+  switch(run.activity?.phase) {
+    case 'ACTIVE':return run.pull_state==='RUNNING'?'משיכת המסמכים מהמייל מתבצעת כעת.':'מתבצע טיפול במסמכים שכבר נקלטו.';
+    case 'WAITING':return 'המסמכים ממתינים לטיפול בשלב הבא. לא זוהתה פעולה פעילה כרגע.';
+    case 'DELAYED':return 'הטיפול מתעכב: לא נרשמה התקדמות בדקה האחרונה. המסמכים שכבר נקלטו נשמרו. לאחר חמש דקות ללא התקדמות הטיפול ייעצר.';
+    case 'STOPPING':return 'עוצרים את המשך הטיפול. ממתינים לסיום בטוח של פעולה שכבר התחילה.';
+    case 'STOPPED':return 'הטיפול נעצר לאחר חמש דקות ללא התקדמות. המסמכים שכבר נקלטו נשמרו. אפשר לנסות שוב או לבטל את יתרת הטיפול.';
+    case 'CANCELLED':return 'יתרת הטיפול בוטלה. המסמכים שכבר נקלטו נשמרו.';
+    case 'COMPLETE':return 'הטיפול הסתיים.';
+    default:return emailRunProgressMessage(run as GmailDurableRun);
+  }
 }

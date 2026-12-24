@@ -1420,9 +1420,10 @@ export class ReportReviewService {
       if (slim.confirmed || slim.isLocked) throw new BadRequestException('לא ניתן לדחות או להחזיר תנועה שאושרה או ננעלה');
       if (isRejected) {
         const user = await manager.getRepository(User).findOneOrFail({ where: { firebaseId } });
-        // Retain the document and its lifecycle; only detach the bank payment.
+        // The matching document can belong to another business of this owner.
+        // Detach the payment without changing the document's review lifecycle.
         await manager.getRepository(ExtractedDocument).update(
-          { userId: user.index, businessNumber, matchedTransactionId: slim.id },
+          { userId: user.index, matchedTransactionId: slim.id },
           { matchedTransactionId: null, matchStatus: null },
         );
       }

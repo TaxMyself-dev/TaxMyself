@@ -1,3 +1,7 @@
+import { ButtonComponent } from '../../components/button/button.component';
+import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
+import { FormsModule } from '@angular/forms';
+import { CheckboxModule } from 'primeng/checkbox';
 import { paymentProgressMessage } from './payment-progress-message';
 import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
@@ -9,7 +13,7 @@ import { BillingStateService } from '../../services/billing-state.service';
   standalone: true,
   selector: 'app-owner-payment-attempts',
   host: { '[class.compact]': 'compact()' },
-  imports: [DecimalPipe, RouterLink],
+  imports: [DecimalPipe, RouterLink, ButtonComponent, FormsModule, CheckboxModule],
   template: `
     <section class="payments" dir="rtl" aria-label="מצב התשלומים שלי">
       @if (!compact()) { <h1>מצב התשלומים שלי</h1>
@@ -44,13 +48,13 @@ import { BillingStateService } from '../../services/billing-state.service';
           }
           <div class="actions">
             @if (payment.canCheck) {
-              <button type="button" [disabled]="busy() !== null" (click)="act(payment, 'CHECK')">{{ busy() === payment.id ? 'בודקים את מצב התשלום…' : 'בדיקת מצב תשלום' }}</button>
+              <app-p-button buttonText="בדיקת מצב תשלום" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" [disabled]="busy() !== null" [isLoading]="busy() === payment.id" (onButtonClicked)="act(payment, 'CHECK')" />
             }
             @if (payment.canComplete) {
-              <button type="button" [disabled]="busy() !== null" (click)="act(payment, 'COMPLETE')">{{ payment.progress?.subscriptionActive ? 'ניסיון נוסף להשלמת הטיפול' : payment.progress ? 'השלמת הפעלת המנוי' : 'השלמת הטיפול בתשלום' }}</button>
+              <app-p-button [buttonText]="payment.progress?.subscriptionActive ? 'ניסיון נוסף להשלמת הטיפול' : payment.progress ? 'השלמת הפעלת המנוי' : 'השלמת הטיפול בתשלום'" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" [disabled]="busy() !== null" (onButtonClicked)="act(payment, 'COMPLETE')" />
             }
             @if (payment.canCancel) {
-              <button class="secondary" type="button" [disabled]="busy() !== null" (click)="openCancellation(payment.id)">ביטול תהליך התשלום</button>
+              <app-p-button buttonText="ביטול תהליך התשלום" variant="outlined" [buttonSize]="size.AUTO" [disabled]="busy() !== null" (onButtonClicked)="openCancellation(payment.id)" />
             }
           </div>
           @if (cancelId() === payment.id) {
@@ -59,11 +63,10 @@ import { BillingStateService } from '../../services/billing-state.service';
               <p>הביטול סוגר את התהליך באפליקציה ואינו החזר כספי. תשלום שכבר בוצע עדיין ייבדק ויטופל.</p>
               @if (payment.lastCheckOutcome === 'NOT_FOUND') {
                 <p>לא נמצא תשלום עבור הניסיון הזה. יש לוודא שלא שילמתם בדרך אחרת לפני הביטול.</p>
-                <label><input type="checkbox" [checked]="confirmNotFound()" (change)="confirmNotFound.set($any($event.target).checked)" />
-                  בדקתי שלא שילמתי בדרך אחרת ואני מאשר לסגור את הניסיון הזה.</label>
+                <div class="cancel-acknowledgement"><p-checkbox [binary]="true" [inputId]="'cancel-payment-' + payment.id" [ngModel]="confirmNotFound()" (ngModelChange)="confirmNotFound.set($event)" /><label [for]="'cancel-payment-' + payment.id">בדקתי שלא שילמתי בדרך אחרת ואני מאשר לסגור את הניסיון הזה.</label></div>
               }
-              <button type="button" [disabled]="busy() !== null || (payment.lastCheckOutcome === 'NOT_FOUND' && !confirmNotFound())" (click)="act(payment, 'CANCEL')">{{ payment.isHosted ? 'סגרתי את חלון התשלום, אישור ביטול' : 'אישור ביטול הניסיון' }}</button>
-              <button type="button" [disabled]="busy() !== null" (click)="cancelId.set(null)">חזרה</button>
+              <app-p-button [buttonText]="payment.isHosted ? 'סגרתי את חלון התשלום, אישור ביטול' : 'אישור ביטול הניסיון'" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" [disabled]="busy() !== null || (payment.lastCheckOutcome === 'NOT_FOUND' && !confirmNotFound())" (onButtonClicked)="act(payment, 'CANCEL')" />
+              <app-p-button buttonText="חזרה" variant="text" [buttonSize]="size.AUTO" [disabled]="busy() !== null" (onButtonClicked)="cancelId.set(null)" />
             </div>
           }
         </article>
@@ -71,19 +74,18 @@ import { BillingStateService } from '../../services/billing-state.service';
       @if (!compact() && !loading() && !rows().length && !error()) { <p>אין ניסיונות תשלום להצגה.</p> }
       <nav>
         @if (compact()) { <a routerLink="/billing/payment-attempts">לכל התשלומים ובדיקת הסטטוס</a> }
-        @else { <button type="button" [disabled]="loading() || busy() !== null" (click)="load()">רענון התצוגה</button>
+        @else { <app-p-button buttonText="רענון התצוגה" icon="pi pi-refresh" [buttonSize]="size.AUTO" [disabled]="loading() || busy() !== null" (onButtonClicked)="load()" />
           <a routerLink="/billing/plans">חזרה לבחירת מסלול</a> }
       </nav>
     </section>`,
   styles: [`
-    :host { display:block; height:100%; overflow-y:auto; } :host.compact { height:auto; overflow:visible; } .payments { max-width:860px; margin:20px auto; padding:16px; color:#182230; }
+    :host { display:block; height:100%; overflow-y:auto; } :host.compact { height:auto; overflow:visible; } .payments { max-width:860px; margin:20px auto; padding:16px; color:#1a2551; }
     h1 {font-size:28px;} h2 {font-size:18px;margin:0;} p {line-height:1.7;}
     article {margin:16px 0;padding:22px;border:1px solid #dce3ec;border-radius:16px;background:#fff;}
     header,.actions,nav {display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
     header {justify-content:space-between;} .badge {padding:6px 12px;background:#fff4d6;border-radius:16px;}
     dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;} dt {font-size:13px;color:#667085;} dd {margin:5px 0;font-weight:600;}
-    button {padding:10px 16px;border:1px solid #192451;border-radius:8px;background:#192451;color:white;cursor:pointer;}
-    button.secondary {background:white;color:#192451;} button:disabled {opacity:.55;cursor:wait;} a {color:#192451;text-decoration:underline;}
+    a {color:#192451;text-decoration:underline;} .cancel-acknowledgement{display:flex;gap:10px;align-items:flex-start;margin-block:12px;}
     .check-result {padding:16px;margin:16px 0;background:#fff4d6;border:1px solid #e9c56a;border-radius:10px;}
     .check-result p {margin-bottom:0;} .check-result--success {background:#ecfdf3;border-color:#75c99a;}
     .confirmation {padding:14px;background:#f4f6f9;border-radius:8px;margin-top:12px;}
@@ -91,6 +93,8 @@ import { BillingStateService } from '../../services/billing-state.service';
   `]
 })
 export class OwnerPaymentAttemptsComponent implements OnInit {
+  readonly color=ButtonColor;
+  readonly size=ButtonSize;
   readonly paymentProgressMessage = paymentProgressMessage;
   readonly compact = input(false);
   readonly stateChanged = output<void>();

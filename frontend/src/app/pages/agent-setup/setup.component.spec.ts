@@ -887,13 +887,14 @@ describe("owner setup state and tenant boundaries", () => {
     await load();
     component.state.set({ ...data(), missing: [], unassigned: [] });
     spyOn<any>(component, "saveProfile").and.resolveTo();
-    spyOn(component, "authorizeAutomation").and.resolveTo();
+    const authorize = spyOn(component, "authorizeAutomation").and.resolveTo();
     spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:[{provider:"GOOGLE",connected:true}]} as any));
     const collection = spyOn(component.collection, "start").and.returnValue(new Promise(() => {}));
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
 
     await component.finish();
 
+    expect(authorize).toHaveBeenCalledWith(true);
     expect(collection).toHaveBeenCalledWith("owner", false, false, true);
     expect(navigate).toHaveBeenCalledWith(["/my-account"], {
       queryParams: { onboarding: "documents", businessNumber: "biz" },

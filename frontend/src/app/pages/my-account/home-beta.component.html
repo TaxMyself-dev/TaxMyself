@@ -89,31 +89,80 @@
             @if (d.total!==null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
             @else { <small>חסר שער המרה</small> }
           </div>
-          @if (d.expenses && (mailImportActive() || mailImportResult() || mailImportIncomplete())) {
+          @if (d.expenses && showMailBanner()) {
             <div class="mail-import">
-              @if (mailImportActive()) {
-                <div class="mail-import-status" role="status">
-                  <span class="mail-spinner" aria-hidden="true"></span>
-                  מחפשים מסמכים במייל
-                </div>
-              } @else if (mailImportIncomplete()) {
-                <div class="mail-import-status" role="status">{{mailImportFailureMessage() || 'משיכת המסמכים מהמייל לא הושלמה'}}</div>
+              @if (mailBubble(); as bubble) {
+                <span class="mail-bubble" role="status">{{bubble.message}}</span>
               }
-              @if (mailImportResult(); as result) {
-                <div class="mail-document">
-                  <span class="mail-document-icon pi pi-file" aria-hidden="true"></span>
-                  <div aria-live="polite">
-                    <b>{{result.document.name}}</b>
-                    @if (result.payment; as payment) {
-                      <small>הותאם לתנועה בסך <bdi>{{result.amount | currency:payment.currency}}</bdi></small>
-                    } @else {
-                      <small>התקבל מהמייל</small>
+              <div class="mail-banner-header">
+                <div class="mail-banner-message">
+                  @if (mailImportStatus(); as status) {
+                    <div class="mail-import-status" role="status">
+                      @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }
+                      {{status.message}}
+                    </div>
+                  }
+                </div>
+                <div class="mail-banner-actions">
+                  @if (mailImportResults().length) {
+                    <app-p-button class="mail-details-toggle" [iconOnly]="true" variant="text" [buttonSize]="size.ICON"
+                      [buttonText]="mailDetailsOpen() ? 'הסתרת מסמכי הריצה' : 'הצגת מסמכי הריצה'"
+                      [icon]="mailDetailsOpen() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+                      (onButtonClicked)="mailDetailsOpen.set(!mailDetailsOpen())" />
+                  }
+                  @if (!mailImportActive()) {
+                    <app-p-button class="mail-run-dismiss" buttonText="סגירת סיכום המשיכה" [iconOnly]="true"
+                      icon="pi pi-times" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="dismissMailRun()" />
+                  }
+                </div>
+              </div>
+              @if (mailImportActive() && mailImportResults().length) {
+                <small class="mail-progress-count">נקלטו {{mailImportResults().length}} · הותאמו {{mailMatchedCount()}}</small>
+              }
+              @if (mailImportStatus()?.manage) {
+                <app-p-button buttonText="לניסיון נוסף או ביטול" icon="pi pi-arrow-left" variant="outlined" [buttonSize]="size.AUTO" (onButtonClicked)="mailConnectionSettings()" />
+              }
+              @if (mailImportStatus()?.reconnect) {
+                <app-p-button buttonText="לחיבור מחדש של המייל" variant="text" [buttonSize]="size.AUTO"
+                  (onButtonClicked)="mailConnectionSettings()" />
+              }
+              @if (mailDetailsOpen()) {
+                <div class="mail-details">
+                  @if (mailImportActive()) {
+                    <small class="mail-archive-note">אפשר לצפות בקבצים שכבר נקלטו כאן. הארכיון מתעדכן לאחר סיום הטיפול בריצה.</small>
+                  }
+                  <div class="mail-document-list">
+                    @for (result of mailImportResults(); track result.key) {
+                      <div class="mail-document">
+                        <span class="mail-document-icon pi pi-file" aria-hidden="true"></span>
+                        <div class="mail-document-name">
+                          <b>{{result.name}}</b>
+                          @switch (result.state) {
+                            @case ('matched') { <small>הותאם לתנועה</small> }
+                            @case ('processing') {
+                              <small>
+                                @switch (result.stage) {
+                                  @case ('analyzing') { מנתחים את המסמך }
+                                  @case ('saving') { שומרים את תוצאות הניתוח }
+                                  @case ('matching') { הניתוח הסתיים · בודקים התאמה לתנועה }
+                                  @default { התקבל מהמייל · ממתין לניתוח }
+                                }
+                              </small>
+                            }
+                            @case ('attention') { <small>דורש בדיקה</small> }
+                            @default { <small>התקבל מהמייל · טרם נמצאה התאמה</small> }
+                          }
+                          @if (result.amount !== null) { <small><bdi>{{result.amount | currency:result.currency}}</bdi></small> }
+                        </div>
+                        @if (result.hasFile) {
+                          <app-p-button buttonText="צפייה במסמך" variant="text" [buttonSize]="size.AUTO"
+                            (onButtonClicked)="openMailDocument(result)" />
+                        } @else {
+                          <small>קובץ המקור אינו זמין לצפייה</small>
+                        }
+                      </div>
                     }
                   </div>
-                  @if (result.document.hasFile) {
-                    <app-p-button buttonText="צפייה במסמך" variant="text" [buttonSize]="size.AUTO"
-                      (onButtonClicked)="preview.set(result.document.id)" />
-                  }
                 </div>
               }
             </div>
@@ -168,7 +217,7 @@
           <span [class.missing]="row.evidence==='missing'" [class.linked]="row.evidence==='linked'">
             {{row.kind==='business' && d.expenses ? evidenceLabels[row.evidence] : row.kind==='income' ? 'הכנסה' : '—'}}
           </span>
-          <bdi>{{row.amount | currency:row.currency}}</bdi>
+          <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" />
           <app-p-button [buttonText]="'פרטי התנועה '+row.name" [iconOnly]="true" icon="pi pi-chevron-left" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="openPayment(row)" />
         </div>
       } @empty { <p>לא נמצאו תנועות בתצוגה הזו.</p> }
@@ -181,6 +230,13 @@
           }
           <app-segmented-control [options]="linkFilters()" [compact]="true" [allowEmpty]="false"
             ariaLabel="שיוך לתנועה" [ngModel]="documentLink()" (valueChange)="documentLink.set($event);docLimit.set(20)" />
+        </div>
+        <div class="transaction-search document-search">
+          <app-input-text customStyle="rounded-border" ariaLabel="חיפוש במסמכים" placeholder="חיפוש לפי שם, סוג, תאריך או סכום"
+            [value]="documentQuery()" (onInputText)="searchDocuments($event)" />
+          @if (documentQuery()) {
+            <app-p-button buttonText="ניקוי חיפוש" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="searchDocuments('')" />
+          }
         </div>
         @if(d.mode!=='represented'){<p class="linked">אפשר להעביר לרואה החשבון גם מסמכים ללא תנועה.</p>}
         <div class="payment-head" aria-hidden="true"><span>פרטי המסמך</span><span>שיוך לתשלום</span>
@@ -244,19 +300,24 @@
     @if(doc.linkable && possiblePayments(doc).length){
       <b>שיוך לתנועה קיימת</b>
       @for(row of possiblePayments(doc);track row.id){
-        <app-p-button [buttonText]="row.name+' · '+(row.date|date:'dd.MM.yyyy')" variant="text" [buttonSize]="size.AUTO"
+        <app-p-button [buttonText]="row.name+' · '+(row.date|date:'dd.MM.yyyy')+' · '+(paymentAmount(row)|currency:paymentCurrency(row))+(paymentIls(row)===null?'':' ('+(paymentIls(row)|currency:'ILS')+')')" variant="text" [buttonSize]="size.AUTO"
           (onButtonClicked)="openPayment(row,doc)" />
       }
     }
   </p-dialog>
 }
+<ng-template #paymentSum let-row>
+  <bdi dir="ltr">{{paymentAmount(row) | currency:paymentCurrency(row)}}
+    @if(paymentIls(row) !== null){ <small class="payment-ils">({{paymentIls(row) | currency:'ILS'}})</small> }
+  </bdi>
+</ng-template>
 @if(detail();as row){
   <p-dialog [header]="selecting()?'התאמת מסמך לתנועה':'פרטי התנועה'" [modal]="true" [visible]="true" [rtl]="true"
     [style]="{width:selecting()?'min(940px,96vw)':'min(570px,94vw)',maxHeight:'92dvh'}" (visibleChange)="closeDetail()">
     <div class="comparison" [class.split]="selecting()" dir="rtl">
       <div class="details">
         <article class="blue transaction-title"><div><h2>{{row.name}}</h2><span>{{row.date|date:'dd.MM.yyyy'}} · {{row.billName}}</span></div>
-          <strong><bdi>{{row.amount | currency:row.currency}}</bdi></strong>
+          <strong><ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" /></strong>
         </article>
         @if(data()?.expenses){
           @for(doc of attached();track doc.id){
@@ -320,8 +381,8 @@
     </div>
   </p-dialog>
 }
-@if(preview();as id){
-  <p-dialog header="מסמך מקור" [visible]="true" [modal]="true" [rtl]="true" [style]="{width:'min(820px,96vw)'}" (visibleChange)="preview.set(null)">
-    <app-document-file-preview [documentId]="id" [businessNumber]="business().businessNumber" />
+@if (preview() || mailFilePreview()) {
+  <p-dialog header="מסמך מקור" [visible]="true" [modal]="true" [rtl]="true" [style]="{width:'min(820px,96vw)'}" (visibleChange)="closeDocumentPreview()">
+    <app-document-file-preview [documentId]="preview()" [mailImportId]="mailFilePreview()" [businessNumber]="business().businessNumber" />
   </p-dialog>
 }

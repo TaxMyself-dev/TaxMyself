@@ -1,5 +1,6 @@
 import { BillingService } from '../../billing/services/billing.service';
 import { Test, TestingModule } from '@nestjs/testing';
+import { EmailIntakeRunsService } from '../../email-intake/email-intake-runs.service';
 import { UserIntegration } from '../entities/user-integration.entity';
 import { IntegrationProvider, IntegrationStatus } from '../enums/integrations.enums';
 import { GmailDriveImportService } from './gmail-drive-import.service';
@@ -7,7 +8,9 @@ import { GmailSyncService } from './gmail-sync.service';
 import { UserIntegrationsService } from './user-integrations.service';
 
 describe('GmailSyncService — incremental sync targets the specific integration', () => {
+  afterEach(()=>jest.useRealTimers());
   let service: GmailSyncService;
+  let durableRuns: { enabled: jest.Mock; start: jest.Mock };
   let importService: jest.Mocked<Pick<GmailDriveImportService, 'importFromGmail'>>;
   let userIntegrationsService: jest.Mocked<
     Pick<UserIntegrationsService, 'markSyncRunning' | 'markSyncSuccess' | 'markSyncError'>
@@ -15,6 +18,7 @@ describe('GmailSyncService — incremental sync targets the specific integration
 
   beforeEach(async () => {
     importService = { importFromGmail: jest.fn() };
+    durableRuns = { enabled: jest.fn().mockReturnValue(false), start: jest.fn() };
     userIntegrationsService = {
       markSyncRunning: jest.fn(),
       markSyncSuccess: jest.fn(),
@@ -25,6 +29,7 @@ describe('GmailSyncService — incremental sync targets the specific integration
       providers: [
         GmailSyncService,
         { provide: BillingService, useValue: { importWindow: async () => null } },
+        { provide: EmailIntakeRunsService, useValue: durableRuns },
         { provide: GmailDriveImportService, useValue: importService },
         { provide: UserIntegrationsService, useValue: userIntegrationsService },
       ],
@@ -68,6 +73,20 @@ describe('GmailSyncService — incremental sync targets the specific integration
       55,
       expect.objectContaining({ lastSuccessfulSyncAt: expect.any(Date) }),
     );
+  });
+
+  it('reports a durable nightly scan as queued without advancing the cursor', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-24T12:00:00Z'));
+    durableRuns.enabled.mockReturnValue(true);
+    durableRuns.start.mockResolvedValue(1);
+    const integration = {
+      id: 55,
+      lastSuccessfulSyncAt: new Date('2026-06-01T00:00:00Z'),
+    } as UserIntegration;
+
+    expect(await service.runIncrementalSync(integration)).toMatchObject({ outcome: 'queued' });
+    expect(durableRuns.start).toHaveBeenCalledWith(integration, { type: 'NIGHTLY', query: 'after:1790802000' });
+    expect(userIntegrationsService.markSyncSuccess).not.toHaveBeenCalled();
   });
 
   it('does not advance the cursor when one message fails', async () => {

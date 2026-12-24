@@ -30,7 +30,7 @@ import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
 import { PurposePreviewModel } from './preview.model';
-import { planBulkGroups } from './bulk-preview.domain';
+import { isEvidenceFailure, planBulkGroups } from './bulk-preview.domain';
 import {
   previewHash,
   PreviewDecision,
@@ -48,7 +48,8 @@ export interface AutomationBulkAdmission {
   canStart?: () => boolean;
   groundedResponse?: boolean;
   excludeTransactionIds?: readonly number[];
-  recurringMonths?: ReadonlyMap<number, readonly string[]>;
+  answerContexts?: ReadonlyMap<number, string>;
+  groupMembers?: ReadonlyMap<number, readonly { transactionId: number; snapshotId: string; answer?: string }[]>;
 }
 const decode = (v: any) => (typeof v === 'string' ? JSON.parse(v) : v);
 const PROFILE_KEYS = [
@@ -63,6 +64,7 @@ export interface PreviewRow {
   id: number;
   externalId: string;
   merchant: string;
+  sourceType?: string | null;
   note: string | null;
   amount: number;
   currency: string;
@@ -210,9 +212,9 @@ export class ClassificationPreviewService {
         'הקטלוג גדול מדי לניסוי; לא נשלח מידע חלקי',
       );
     const rows = await this.db.query(
-      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
+      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,s.sourceType AS sourceType,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
         automation
-          ? `${onboardingDateSql()} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
+          ? `${onboardingDateSql()} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId AND finished.classificationType IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
           : ''
       } ${
         automation ? experimentDateSql(user.firebaseId) : ''
@@ -225,6 +227,7 @@ export class ClassificationPreviewService {
         id: Number(r.id),
         externalId: r.externalTransactionId,
         merchant: r.merchantName,
+        sourceType: r.sourceType ?? null,
         note: r.note,
         amount: Number(r.amount),
         currency: r.currency || 'ILS',
@@ -580,6 +583,7 @@ export class ClassificationPreviewService {
         text:
           'שם החשבון: ' +
           row.accountName +
+          '\nסוג מקור התנועה: ' + (row.sourceType ?? 'unknown') +
           '; אופי פעילות שהמשתמש בחר: ' +
           row.accountPurpose,
       },
@@ -797,7 +801,7 @@ export class ClassificationPreviewService {
             pending = undefined;
           }));
         const results: any[] = [];
-        const eligible: { row: PreviewRow; input: PurposeInput }[] = [];
+        const eligible: { row: PreviewRow; input: PurposeInput; members: PreviewRow[] }[] = [];
         for (const request of requests) {
           try {
             const prepared = this.prepareRow(snapshot, request);
@@ -808,10 +812,19 @@ export class ClassificationPreviewService {
                 result: prepared.blocked,
               });
             else {
-              const months = admission.recurringMonths?.get(prepared.row.id);
-              if (months?.length)
-                prepared.input.sources.push({ id: 'recurrence', text: 'Equivalent charges in calendar months: ' + months.join(', ') });
-              eligible.push({ row: prepared.row, input: prepared.input });
+              const members: PreviewRow[] = [];
+              for (const request of admission.groupMembers?.get(prepared.row.id) ?? []) {
+                const member = this.prepareRow(snapshot, this.request({ ...request, businessNumber: body.businessNumber }));
+                if (member.blocked) throw new ConflictException('Grouped transaction is no longer eligible');
+                members.push(member.row);
+                for (const evidence of member.input.sources.filter(source => !source.id.startsWith('profile:'))) {
+                  prepared.input.sources.push({
+                    id: 'group:' + member.row.id + ':' + evidence.id,
+                    text: evidence.text,
+                  });
+                }
+              }
+              eligible.push({ row: prepared.row, input: prepared.input, members });
             }
           } catch (error) {
             results.push(this.failure(request.transactionId, error, automation ? 'prepare_row' : undefined));
@@ -841,11 +854,9 @@ export class ClassificationPreviewService {
           await assertAdmission();
           const now = await fresh();
           if (
-            entries.some(
-              (e) =>
-                now.rows.find((r) => r.id === e.row.id)?.snapshotId !==
-                e.row.snapshotId,
-            )
+            entries.some(({ row, members }) => [row, ...members].some(
+              expected => now.rows.find(r => r.id === expected.id)?.snapshotId !== expected.snapshotId,
+            ))
           )
             throw new ConflictException('המידע השתנה בזמן בדיקת האצווה');
         };
@@ -877,11 +888,14 @@ export class ClassificationPreviewService {
           }
           if (mapReady) {
             const groups = planBulkGroups(
-              eligible.map(({ row, input }) => ({
+              eligible.map(({ row, input, members }) => ({
                 row,
+                members,
                 id: row.id,
-                input: { ...input, ...(activityMap ? { activityMap } : {}), ...(automation && { allowPrivateOverride: true }) },
+                input: { ...input, ...(activityMap && { activityMap }),
+                  ...(automation && { allowPrivateOverride: true, answerContext: admission.answerContexts?.get(row.id) }) },
               })),
+              automation,
             );
             trace?.stage('batch.planned', { groups: groups.length, rows: eligible.length });
             const plannedAt = trace?.clock() ?? 0;
@@ -908,8 +922,11 @@ export class ClassificationPreviewService {
                     business: body.businessNumber,
                   };
                   const decide = async () => {
-                    const response = admission.groundedResponse
-                      ? await this.model.decideMany(group, live, owner, { compact: 'grounded' })
+                    const response = automation
+                      ? await this.model.decideMany(group, live, owner, {
+                          references: true,
+                          ...(admission.groundedResponse && { compact: 'grounded' as const }),
+                        })
                       : await this.model.decideMany(group, live, owner);
                     await timed('model.fresh_after_response', live);
                     return response;
@@ -926,7 +943,10 @@ export class ClassificationPreviewService {
                     const item = decisions.find((d) => d.id === e.row.id);
                     if (item?.error) {
                       trace?.count('model_row_errors');
-                      return this.failure(e.row.id, new Error(item.error), automation ? 'validate_row' : undefined);
+                      return {
+                        ...this.failure(e.row.id, new Error(item.error), automation ? 'validate_row' : undefined),
+                        ...(automation && isEvidenceFailure(item.error) && { manualEvidenceReview: true }),
+                      };
                     }
                     const decision = item?.decision;
                     if (!decision) throw Error('BULK_MISSING_RESULT');

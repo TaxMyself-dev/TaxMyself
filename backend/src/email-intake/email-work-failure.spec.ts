@@ -58,6 +58,12 @@ describe('safe original work failures', () => {
     });
     expect(JSON.stringify(d)).not.toMatch(/private|secret|Bearer|https/);
   });
+  it('records the missing AI setting name without admitting arbitrary configuration text', () => {
+    const expected = emailWorkFailure(work, 'queue_analysis', new Error('AI_CONFIG_REQUIRED: DOCUMENT_AI_OPENAI_MODEL'));
+    expect(expected.causes[0].reason).toBe('AI_CONFIG_REQUIRED: DOCUMENT_AI_OPENAI_MODEL');
+    const unexpected = emailWorkFailure(work, 'queue_analysis', new Error('AI_CONFIG_REQUIRED: DOCUMENT_AI_OPENAI_MODEL secret'));
+    expect(JSON.stringify(unexpected)).not.toContain('secret');
+  });
   it('bounds cyclic cause chains and stores only local source frames', () => {
     const e: any = new Error('private');
     e.cause = e;

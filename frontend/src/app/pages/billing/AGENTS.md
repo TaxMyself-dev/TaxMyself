@@ -147,3 +147,8 @@ Post-payment copy uses the server's payment progress projection and the shared p
 
 
 Post-upgrade owner guidance appears in subscription, plans and payment-status views, keyed to the server activation/upgrade event. It explains automatic eligible bank history and manual older email from settings; connecting a mailbox already scans the current month and two previous months for both trial and paid owners. Dismissal is per owner/event. Expired trials also review the VAT-inclusive checkout preview and next billing date; a retained READY enrollment must match the approved event and plan. No automatic older-mail import is promised.
+
+
+## Trial-history UI integration
+
+Owner payment actions/acknowledgement use shared app-p-button/PrimeNG checkbox controls. Preserve disabled states, server action flags and explicit confirmation. Upgrade/trial guidance hosts hide when empty so the new Home does not inherit empty layout gaps.

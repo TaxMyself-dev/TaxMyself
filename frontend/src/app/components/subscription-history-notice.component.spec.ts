@@ -22,6 +22,7 @@ describe('subscription history guidance',()=>{
   it('dismisses only the current owner event and shows a later upgrade',()=>{
     fixture.componentInstance.dismiss();fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('aside')).toBeNull();
+    expect(fixture.nativeElement.style.display).toBe('none');
     state.billingState.set({upgradeNotice:{id:13,bankIncluded:true}});fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('aside')).not.toBeNull();
   });

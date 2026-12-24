@@ -109,7 +109,7 @@ describe('bank cache recovery on authenticated entry', () => {
     if (scenario === 'upgrade') service.billingService.importWindow.mockResolvedValue({ from: '2025-06-15', to: '2026-12-22' });
     if (scenario === 'new consent') source.status = 'not_synced';
     await service.recoverEmptyCache('owner');
-    expect(service.doFullSync).toHaveBeenCalledWith('owner', 'login', expect.any(String), null, 'b');
+    expect(service.doFullSync).toHaveBeenCalledWith('owner', 'login', expect.any(String), null, 'b', true);
   });
   it('leaves populated sessions alone, and does not limit manual pulls', async () => {
     const { service, claim } = fixture();
@@ -157,4 +157,10 @@ describe('bank cache recovery on authenticated entry', () => {
     await controller.recoverCache({ user });
     expect(recoverEmptyCache).toHaveBeenCalledWith('owner');
   });
+});
+
+it('retains the owner activity context on both cache recovery entry points',async()=>{
+ const {INTERCEPTORS_METADATA}=await import('@nestjs/common/constants');
+ const {FeezbackUserActivityInterceptor}=await import('./core/feezback-user-activity.interceptor');
+ for(const method of ['recoverCache','syncIfCacheEmpty'])expect(Reflect.getMetadata(INTERCEPTORS_METADATA,TransactionsController.prototype[method])).toContain(FeezbackUserActivityInterceptor);
 });

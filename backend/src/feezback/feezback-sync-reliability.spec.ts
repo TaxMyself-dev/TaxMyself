@@ -78,6 +78,65 @@ describe('Open banking reliability regression', () => {
     expect(service.userSyncStateService.getSyncState).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { connected: false, cache: false, acquired: false, scheduled: false },
+    { connected: true, cache: true, acquired: false, scheduled: false },
+    { connected: true, cache: false, acquired: false, scheduled: false },
+    { connected: true, cache: false, acquired: true, scheduled: false, alreadyRunning: true },
+    { connected: true, cache: false, acquired: true, scheduled: true },
+  ])('recovers an empty Home cache only after acquiring the sync lock (%j)', async scenario => {
+    const service = Object.create(FeezbackService.prototype) as any;
+    const completed = { fullProcessStatus: 'completed' };
+    service.runningFullSyncByUser = new Map();
+    service.pullRunScope = new AsyncLocalStorage();
+    service.processingService = { hasTransactionCache: jest.fn().mockResolvedValue(scenario.cache) };
+    service.userSyncStateService = {
+      getSyncState: jest.fn().mockResolvedValue(scenario.alreadyRunning
+        ? { fullProcessStatus: 'running', fullStartedAt: new Date(0) }
+        : completed),
+      markSyncRunning: jest.fn().mockResolvedValue({ acquired: scenario.acquired, runId: 'new-run' }),
+    };
+    service.withConnectedUserLock = async (_owner, connected, disconnected) =>
+      scenario.connected ? connected() : disconnected();
+    service.doFullSync = jest.fn().mockResolvedValue(undefined);
+
+    await expect(service.syncIfTransactionCacheEmpty('home-owner')).resolves.toBe(scenario.scheduled);
+    const shouldCheckCache = scenario.connected && !scenario.alreadyRunning;
+    expect(service.processingService.hasTransactionCache).toHaveBeenCalledTimes(shouldCheckCache ? 1 : 0);
+    expect(service.userSyncStateService.markSyncRunning).toHaveBeenCalledTimes(shouldCheckCache && !scenario.cache ? 1 : 0);
+    expect(service.doFullSync).toHaveBeenCalledTimes(scenario.scheduled ? 1 : 0);
+    if (scenario.scheduled) {
+      expect(service.doFullSync).toHaveBeenCalledWith('home-owner', 'login', 'home-own...', null, 'new-run', true);
+    }
+  });
+
+  it('checks the owner only and follows a sync already running on another replica', async () => {
+    const controller = Object.create(TransactionsController.prototype) as any;
+    controller.usersService = {
+      findByFirebaseId: jest.fn().mockResolvedValueOnce({ hasOpenBanking: false })
+        .mockResolvedValue({ hasOpenBanking: true, email: 'home-owner@example.test' }),
+    };
+    controller.feezbackService = { syncIfTransactionCacheEmpty: jest.fn().mockResolvedValue(false) };
+    controller.userSyncStateService = { getSyncState: jest.fn().mockResolvedValue({ fullProcessStatus: 'running' }) };
+    const owner = { user: { firebaseId: 'owner', actorFirebaseId: 'owner' } };
+
+    await expect(controller.syncIfCacheEmpty({ user: { ...owner.user, actorFirebaseId: 'agent' } }))
+      .resolves.toEqual({ syncing: false });
+    expect(controller.usersService.findByFirebaseId).not.toHaveBeenCalled();
+    await expect(controller.syncIfCacheEmpty(owner)).resolves.toEqual({ syncing: false });
+    expect(controller.feezbackService.syncIfTransactionCacheEmpty).not.toHaveBeenCalled();
+    await expect(controller.syncIfCacheEmpty(owner)).resolves.toEqual({ syncing: true });
+    expect(controller.feezbackService.syncIfTransactionCacheEmpty).toHaveBeenCalledWith('owner');
+  });
+
+  it('joins an existing Home recovery sync before looking at the cache', async () => {
+    const service = Object.create(FeezbackService.prototype) as any;
+    service.runningFullSyncByUser = new Map([['home-owner', Promise.resolve()]]);
+    service.processingService = { hasTransactionCache: jest.fn() };
+    await expect(service.syncIfTransactionCacheEmpty('home-owner')).resolves.toBe(true);
+    expect(service.processingService.hasTransactionCache).not.toHaveBeenCalled();
+  });
+
   it('starts only the Jerusalem onboarding window and reuses a fully covered run', async () => {
     const service = Object.create(FeezbackService.prototype) as any;
     service.onboardingPullWindow = new AsyncLocalStorage();

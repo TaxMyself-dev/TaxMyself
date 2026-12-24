@@ -1,5 +1,6 @@
 import { betaEligible, HomeBetaController } from './home-beta.controller';
 import { homePeriod, summarizeHome, safeHomeFiles } from './home-beta.model';
+
 import { saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides, applyReviewOverrides } from './home-beta.overrides';
 import { calculateHome } from './home-beta.calculation';
@@ -9,11 +10,27 @@ import { DEMO_PROFILES } from '../demo-data/profiles';
 import { User } from '../users/user.entity';
 import { Business } from '../business/business.entity';
 import { ModuleName } from '../enum';
+import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
+import { ExtractedDocument } from '../documents/extracted-document.entity';
 
 const demo = { email: DEMO_PROFILES[0].email, role: ['REGULAR'] } as any;
 const ordinary = { email: 'ordinary@example.invalid', role: ['REGULAR'] } as any;
 const req = { user: { role: 'user', firebaseId: 'demo' } } as any;
 describe('home beta', () => {
+  it('exposes a distinct shekel fee without its stale purchase currency', () => {
+    const shared = { currency: 'ILS', originalAmount: 13.8, originalCurrency: 'EUR' };
+    const overview = summarizeHome([
+      { ...shared, merchantName: 'עמלת עסקאות מט"ח בחו"ל', amount: -1.47 },
+      { ...shared, merchantName: 'GOOGLE*WORKSPACE', amount: -48.86 },
+    ] as any, []);
+    expect(overview.rows[0]).toMatchObject({
+      amount: -1.47, ils: -1.47, originalAmount: null, originalCurrency: null, cardFxFee: true,
+    });
+    expect(overview.rows[1]).toMatchObject({
+      amount: -48.86, originalAmount: 13.8, originalCurrency: 'EUR', cardFxFee: false,
+    });
+  });
+
   it('allows owners with AI access and keeps delegated and impersonation boundaries', async () => {
     const admin = { ...req, user: { role: 'agent' }, isAdminImpersonation: true };
     const aiDenied = jest.fn().mockResolvedValue(false);
@@ -63,6 +80,51 @@ describe('home beta', () => {
     await expect(controller.enter(req, '123')).rejects.toMatchObject({ status: 403 });
     expect(billing.hasModuleAccess).toHaveBeenCalledWith('demo', ModuleName.AI, false, false);
   });
+  it('requires the owner and expense access to preview an imported email file', async () => {
+    const getImportedEmailFile = jest.fn().mockResolvedValue({ contentType: 'application/pdf', filename: 'test.pdf', buffer: Buffer.from('test') });
+    const controller = new HomeBetaController(null, null, null, { getImportedEmailFile } as any, null, null, null, null, null, null);
+    const scope = jest.spyOn(controller as any, 'scope').mockResolvedValue({ uid: 'demo', expenses: false });
+    const response = { setHeader: jest.fn(), send: jest.fn() };
+    await expect(controller.viewMailFile(req, '123', 7, response as any)).rejects.toMatchObject({ status: 403 });
+    await expect(controller.viewMailFile({ ...req, isDelegatedAccess: true }, '123', 7, response as any))
+      .rejects.toMatchObject({ status: 403 });
+    expect(getImportedEmailFile).not.toHaveBeenCalled();
+    scope.mockResolvedValue({ uid: 'demo', expenses: true });
+    await controller.viewMailFile(req, '123', 7, response as any);
+    expect(getImportedEmailFile).toHaveBeenCalledWith('demo', '123', 7);
+    expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store');
+    expect(response.send).toHaveBeenCalledWith(Buffer.from('test'));
+  });
+
+  it('counts a retained match when the document is dated outside the displayed bank period', async () => {
+    function query(rows: unknown[]) {
+      const builder = {
+        leftJoinAndSelect: jest.fn(), leftJoinAndMapOne: jest.fn(), leftJoin: jest.fn(),
+        select: jest.fn(), where: jest.fn(), andWhere: jest.fn(), orderBy: jest.fn(), addOrderBy: jest.fn(),
+        getMany: jest.fn().mockResolvedValue(rows),
+      };
+      for (const method of Object.entries(builder).filter(([name]) => name !== 'getMany').map(([, method]) => method))
+        method.mockReturnValue(builder);
+      return builder;
+    }
+    const tx = query([{
+      externalTransactionId: 'pay', category: 'חשמל', amount: -100, transactionDate: '2026-11-01',
+      slim: { id: 10, isRecognized: true, matchedDocumentId: 7 },
+    }]);
+    const docs = query([{ id: 7, matchedTransactionId: 10, date: '2026-10-31' }]);
+    const db = {
+      getRepository: jest.fn(entity => entity === FullTransactionCache ? { createQueryBuilder: () => tx }
+        : entity === ExtractedDocument ? { createQueryBuilder: () => docs } : { findOne: async () => null }),
+      query: jest.fn().mockResolvedValue([]),
+    };
+    const controller = new HomeBetaController(db as any, null, null, null, null, null, null, null, null, null);
+    jest.spyOn(controller as any, 'scope').mockResolvedValue({
+      uid: 'demo', owner: { index: 1, hasOpenBanking: true }, business: {}, keys: ['demo', 1], banking: true, expenses: true,
+    });
+    await expect(controller.overview(req, '123', '2026-11')).resolves.toMatchObject({ linked: 1, missing: 0 });
+    expect(docs.andWhere).toHaveBeenCalledWith(expect.stringContaining('OR d.id IN'), expect.objectContaining({ linkedIds: [7] }));
+  });
+
   it('uses exclusive end of calendar pairs across years', () => {
     expect(homePeriod('2026-11')).toEqual({ from: '2026-11-01', until: '2027-01-01' });
     expect(() => homePeriod('2026-12')).toThrow();

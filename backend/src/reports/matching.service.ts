@@ -1,8 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, Between, In, IsNull, LessThan, Not } from 'typeorm';
+import { User } from '../users/user.entity';
 import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-document.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
+import { DocumentKind, ExpenseReportScope } from '../enum';
+import { isCardFxFee } from '../transactions/utils/card-fx-fee';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 
 /** Matching tolerances. Tuned against Israeli card / bank statements where
@@ -20,12 +23,153 @@ const AMOUNT_TOLERANCE_ILS = 1;
  */
 interface TxForMatching {
   slimId: number;
-  amount: number;          // positive ILS value
+  amount: number | string;
+  currency?: string | null;
+  merchantName?: string | null;
+  originalAmount?: number | string | null;
+  originalCurrency?: string | null;
+  ilsAmount?: number | string | null;
   date: Date;
+}
+
+function matchStrength(doc: ExtractedDocument, tx: Omit<TxForMatching, 'slimId' | 'date'>): number {
+  const currency = doc.currency || 'ILS';
+  if (currency !== 'ILS' && isCardFxFee(tx.merchantName)) return 0;
+  const matchesOriginal = (amount: number | string) =>
+    Math.round(Math.abs(Number(amount)) * 100) === Math.round(Number(doc.amount) * 100);
+  if (currency !== 'ILS') {
+    if (tx.originalCurrency === currency && tx.originalAmount != null) {
+      return matchesOriginal(tx.originalAmount) ? 2 : 0;
+    }
+    if (tx.currency === currency) return matchesOriginal(tx.amount) ? 2 : 0;
+  }
+  const docIls = currency === 'ILS' ? doc.amount : doc.ilsAmount;
+  const txIls = !tx.currency || tx.currency === 'ILS' ? tx.amount : tx.ilsAmount;
+  return docIls != null && txIls != null &&
+    Math.abs(Math.abs(Number(txIls)) - Number(docIls)) <= AMOUNT_TOLERANCE_ILS ? 1 : 0;
 }
 
 @Injectable()
 export class MatchingService {
+  /**
+   * Automatic intake/sync matching. Existing report and explicit-link callers
+   * keep their own business and accounting rules.
+   */
+  async matchPendingDocuments(owner: string, scope?: { businessNumber: string; driveFileId?: string }): Promise<number> {
+    const user = await this.dataSource.getRepository(User).findOne({
+      where: { firebaseId: owner }, select: ['index', 'hasOpenBanking'],
+    });
+    if (!user?.hasOpenBanking) return 0;
+    const documents = await this.docRepo.find({
+      where: {
+        userId: user.index,
+        ...scope,
+        status: ExtractedDocStatus.PENDING_REVIEW,
+        documentKind: DocumentKind.EXPENSE_INVOICE,
+        deletedAt: IsNull(),
+        matchedTransactionId: IsNull(),
+        confirmedExpenseId: IsNull(),
+        date: Not(IsNull()),
+        amount: Not(IsNull()),
+      },
+      order: { date: 'ASC', id: 'ASC' },
+    });
+
+    let paired = 0;
+    const window = DATE_TOLERANCE_DAYS * 86_400_000;
+    for (const document of documents) {
+      const date = new Date(document.date).getTime();
+      if (!Number.isFinite(date)) continue;
+      const candidates = await this.cacheRepo.find({
+        where: {
+          userId: owner,
+          transactionDate: Between(new Date(date - window), new Date(date + window)),
+          amount: LessThan(0),
+          confirmed: false,
+          isLocked: false,
+        },
+        order: { transactionDate: 'ASC', id: 'ASC' },
+      });
+      if (!candidates.length) continue;
+      const recognized = await this.slimRepo.find({
+        where: {
+          userId: owner,
+          businessNumber: document.businessNumber,
+          isRecognized: true,
+          externalTransactionId: In(candidates.map(candidate => candidate.externalTransactionId)),
+        },
+        select: ['externalTransactionId'],
+      });
+      const preferredIds = new Set(recognized.map(slim => slim.externalTransactionId));
+      const preferred = candidates.filter(candidate => preferredIds.has(candidate.externalTransactionId));
+      const remaining = candidates.filter(candidate => !preferredIds.has(candidate.externalTransactionId));
+      for (const tier of [preferred, remaining]) {
+        const ranked = tier.map(candidate => ({ candidate, strength: this.intakeStrength(document, candidate) }))
+          .filter(({ strength }) => strength > 0)
+          .sort((left, right) => right.strength - left.strength);
+        let linked = false;
+        for (const { candidate } of ranked) {
+          linked = await this.linkIntakeCandidate(owner, document, candidate);
+          if (linked) {
+            paired++;
+            break;
+          }
+        }
+        if (linked) break;
+      }
+    }
+    return paired;
+  }
+
+  private intakeStrength(document: ExtractedDocument, cached: FullTransactionCache): number {
+    return Math.abs(this.daysBetween(new Date(document.date), new Date(cached.transactionDate))) <= DATE_TOLERANCE_DAYS
+      ? matchStrength(document, cached)
+      : 0;
+  }
+
+  private async linkIntakeCandidate(owner: string, document: ExtractedDocument, candidate: FullTransactionCache): Promise<boolean> {
+    return this.dataSource.transaction(async manager => {
+      const slims = manager.getRepository(SlimTransaction);
+      const docs = manager.getRepository(ExtractedDocument);
+      const identity = { userId: owner, externalTransactionId: candidate.externalTransactionId };
+      const slim = await slims.findOne({ where: identity, lock: { mode: 'pessimistic_write' } });
+      if (slim && (slim.matchedDocumentId || slim.confirmed || slim.isLocked || slim.isRejected ||
+          slim.reviewDisposition || slim.hasPhysicalDocument)) return false;
+      const current = await docs.findOne({
+        where: { id: document.id, userId: document.userId, businessNumber: document.businessNumber },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!current || current.deletedAt || current.matchedTransactionId || current.confirmedExpenseId ||
+          current.status !== ExtractedDocStatus.PENDING_REVIEW ||
+          current.documentKind !== DocumentKind.EXPENSE_INVOICE || !current.date || current.amount == null) return false;
+      // Let an explicit upload-to-transaction job finish linking its own file.
+      const explicit = await manager.query(
+        "SELECT 1 FROM document_processing_jobs WHERE owner=? AND business=? AND drive_file_id=? " +
+        "AND purpose='TRANSACTION_LINK' AND state IN ('RESULT_SAVED','COMPLETING') LIMIT 1",
+        [owner, current.businessNumber, current.driveFileId],
+      );
+      if (explicit.length) return false;
+      const cache = await manager.getRepository(FullTransactionCache).findOne({
+        where: identity, lock: { mode: 'pessimistic_write' },
+      });
+      if (!cache || cache.isLocked || cache.confirmed || Number(cache.amount) >= 0 ||
+          !this.intakeStrength(current, cache)) return false;
+      // Keep only the stable identity and link when classification is absent.
+      const linked = slim ?? await slims.save(slims.create({
+        ...identity,
+        billId: cache.billId,
+        sourceRecordId: cache.sourceRecordId,
+        classificationType: null,
+        classificationSource: null,
+        category: '',
+        subCategory: '',
+      }));
+      await docs.update(current.id, { matchedTransactionId: linked.id, matchStatus: 'matched' });
+      await slims.update(linked.id, { matchedDocumentId: current.id });
+      return true;
+    });
+  }
+
   /** Async uploads must recheck both sides inside the write transaction, not before the AI wait. */
   async linkQueuedDocToTx(owner:string,userIndex:number,business:string,documentId:number,transactionId:number):Promise<void>{
     await this.dataSource.transaction(async manager=>{
@@ -76,7 +220,7 @@ export class MatchingService {
     userIndex: number,
     businessNumber: string,
     range: { from: Date; to: Date },
-    scope?: { documents:number[]; transactions:number[] },
+    scope?: { documents: number[]; transactions?: number[]; automaticEmail?: boolean },
   ): Promise<{ paired: number; docsConsidered: number; txsConsidered: number }> {
     const tag = `biz=${businessNumber} [${range.from.toISOString().slice(0, 10)}..${range.to.toISOString().slice(0, 10)}]`;
     console.log(`[matcher] START ${tag}`);
@@ -87,7 +231,7 @@ export class MatchingService {
     // reviewable when the user runs a later report; only docs DATED AFTER
     // the period (i.e. belonging to a later period) are excluded. Same
     // rule on the tx-candidate query below.
-    const docs = await this.docRepo
+    const documentQuery = this.docRepo
       .createQueryBuilder('d')
       .where('d.userId = :uid', { uid: userIndex })
       .andWhere('d.businessNumber = :bn', { bn: businessNumber })
@@ -97,8 +241,15 @@ export class MatchingService {
       .andWhere('d.date <= :to', { to: range.to })
       .andWhere(scope ? 'd.id IN (:...docs) AND d.date >= :from' : '1=1', scope ? {docs:scope.documents,from:range.from} : {})
       .andWhere('d.amount IS NOT NULL')
-      .andWhere('d.date IS NOT NULL')
-      .getMany();
+      .andWhere('d.date IS NOT NULL');
+    if (scope?.automaticEmail) {
+      documentQuery
+        .andWhere('d.documentKind = :kind', { kind: DocumentKind.EXPENSE_INVOICE })
+        .andWhere('d.confirmedExpenseId IS NULL')
+        .orderBy('d.date', 'ASC')
+        .addOrderBy('d.id', 'ASC');
+    }
+    const docs = await documentQuery.getMany();
 
     if (docs.length === 0) {
       if(scope) return {paired:0,docsConsidered:0,txsConsidered:0};
@@ -131,11 +282,7 @@ export class MatchingService {
     //    an Expense, not already linked to a document, owned by this
     //    business. Join the cache for amount + date.
     //
-    //    `COALESCE(cache.ilsAmount, ABS(cache.amount))` matches the FX
-    //    handling everywhere else: ilsAmount is the pre-converted absolute
-    //    ILS value for non-ILS rows; for ILS rows it's NULL and we fall
-    //    back to ABS(amount) since expense amounts are stored negative.
-    const txRows = await this.slimRepo
+    const transactionQuery = this.slimRepo
       .createQueryBuilder('slim')
       .innerJoin(
         FullTransactionCache,
@@ -144,11 +291,12 @@ export class MatchingService {
       )
       .select([
         'slim.id AS slimId',
-        // ABS on BOTH branches: cache.amount is signed (negative for
-        // expenses) and so is cache.ilsAmount for non-ILS rows. The doc
-        // side is always positive (invoice totals), so we compare
-        // magnitudes only.
-        'COALESCE(ABS(cache.ilsAmount), ABS(cache.amount)) AS amount',
+        'cache.amount AS amount',
+        'cache.currency AS currency',
+        'cache.merchantName AS merchantName',
+        'cache.originalAmount AS originalAmount',
+        'cache.originalCurrency AS originalCurrency',
+        'cache.ilsAmount AS ilsAmount',
         'cache.transactionDate AS date',
       ])
       .where('slim.userId = :uid', { uid: firebaseId })
@@ -160,8 +308,17 @@ export class MatchingService {
       .andWhere('slim.matchedDocumentId IS NULL')
       // Upper bound only — see docs query above for rationale.
       .andWhere('cache.transactionDate <= :to', { to: range.to })
-      .andWhere(scope ? 'slim.id IN (:...txs) AND cache.transactionDate >= :from' : '1=1', scope ? {txs:scope.transactions,from:range.from} : {})
-      .getRawMany<{ slimId: number; amount: string | number; date: Date | string }>();
+      .andWhere(scope?.transactions ? 'slim.id IN (:...txs) AND cache.transactionDate >= :from' : '1=1',
+        scope?.transactions ? { txs: scope.transactions, from: range.from } : {});
+    if (scope?.automaticEmail) {
+      transactionQuery
+        .andWhere('cache.confirmed = false AND cache.isLocked = false')
+        .andWhere('cache.transactionDate >= :from', { from: range.from })
+        .andWhere('cache.amount < 0')
+        .andWhere('slim.privateOverride = false AND slim.hasPhysicalDocument = false AND slim.isLocked = false')
+        .andWhere('slim.reportScope = :pnl', { pnl: ExpenseReportScope.PNL });
+    }
+    const txRows = await transactionQuery.getRawMany<Omit<TxForMatching, 'date'> & { date: Date | string }>();
 
     if (txRows.length === 0) {
       if(scope) return {paired:0,docsConsidered:docs.length,txsConsidered:0};
@@ -209,8 +366,8 @@ export class MatchingService {
     }
 
     const candidates: TxForMatching[] = txRows.map(r => ({
+      ...r,
       slimId: Number(r.slimId),
-      amount: Number(r.amount),
       // getRawMany loses runtime type info — MySQL DATE columns come back
       // as ISO strings via the driver, not Date instances. Always wrap.
       date: new Date(r.date as any),
@@ -218,44 +375,41 @@ export class MatchingService {
 
     const txLines = [`[matcher] ${candidates.length} candidate tx(s):`];
     for (const c of candidates) {
-      txLines.push(`  slimId=${c.slimId} ${c.date.toISOString().slice(0, 10)} ₪${c.amount}`);
+      txLines.push(`  slimId=${c.slimId} ${c.date.toISOString().slice(0, 10)} ${c.amount} ${c.currency ?? 'ILS'}`);
     }
     console.log(txLines.join('\n'));
 
-    // 3) Pair greedily — first match wins. Track consumed slimIds so a tx
-    //    can pair with at most one doc per run. We deliberately don't try
-    //    a Hungarian/optimal-assignment match: it's a much heavier
-    //    algorithm and the user-visible benefit (a few percent fewer
-    //    misalignments) doesn't justify the complexity. If our first-fit
-    //    produces too many wrong pairs in practice, we can revisit.
+    // Exact foreign-currency matches outrank conversions. Ambiguous foreign
+    // matches require a human choice, including when Home invokes a batch match.
     const consumed = new Set<number>();
-    const links: Array<{ docId: number; txId: number }> = [];
+    const links: Array<{ docId: number; txId: number; strength: number }> = [];
+    const score = (doc: ExtractedDocument, candidate: TxForMatching) =>
+      Math.abs(this.daysBetween(new Date(doc.date), candidate.date)) <= DATE_TOLERANCE_DAYS
+        ? matchStrength(doc, candidate) : 0;
+    const ranked = docs.map(doc => {
+      const scores = candidates.map(candidate => ({ candidate, strength: score(doc, candidate) }));
+      const best = scores.reduce((value, { strength }) => Math.max(value, strength), 0);
+      return { doc, best, possible: scores.filter(item => best > 0 && item.strength === best) };
+    });
 
-    for (const doc of docs) {
-      // doc.date is typed `string | null` on the entity but TypeORM may
-      // hand back a Date for MySQL DATE columns depending on driver
-      // version. Wrap unconditionally — new Date(Date) clones safely.
-      const docDate = new Date(doc.date as any);
-      // Prefer the ILS-normalized amount (populated at OCR time for
-      // non-ILS docs via FxRateService) so the comparison against the
-      // tx side — which is also ILS via cache.ilsAmount — is apples to
-      // apples. Falls back to doc.amount for ILS docs and pre-migration
-      // legacy rows that lack ils_amount.
-      const docAmount = doc.ilsAmount != null ? Number(doc.ilsAmount) : Number(doc.amount);
-
-      const match = candidates.find(c => {
-        if (consumed.has(c.slimId)) return false;
-        if (Math.abs(this.daysBetween(docDate, c.date)) > DATE_TOLERANCE_DAYS) return false;
-        if (Math.abs(c.amount - docAmount) > AMOUNT_TOLERANCE_ILS) return false;
-        return true;
-      });
+    for (const { doc, best, possible } of ranked.sort((a, b) => b.best - a.best)) {
+      const docDate = new Date(doc.date);
+      const docAmount = Number(doc.amount);
+      const strict = scope?.automaticEmail || (doc.currency && doc.currency !== 'ILS');
+      const candidate = possible.find(({ candidate }) => !consumed.has(candidate.slimId));
+      const competing = strict && candidate && ranked.some(other =>
+        other.doc.id !== doc.id &&
+        other.best >= best &&
+        other.possible.some(item => item.candidate.slimId === candidate.candidate.slimId));
+      const match = candidate && (!strict || (possible.length === 1 && !competing))
+        ? candidate.candidate : undefined;
 
       if (match) {
         consumed.add(match.slimId);
-        links.push({ docId: doc.id, txId: match.slimId });
+        links.push({ docId: doc.id, txId: match.slimId, strength: best });
         console.log(
           `[matcher] PAIRED docId=${doc.id} (${docDate.toISOString().slice(0, 10)}, ${docAmount}) ` +
-          `↔ slimId=${match.slimId} (${match.date.toISOString().slice(0, 10)}, ₪${match.amount}) | ${tag}`,
+          `↔ slimId=${match.slimId} (${match.date.toISOString().slice(0, 10)}, ${match.amount} ${match.currency ?? 'ILS'}) | ${tag}`,
         );
       } else {
         console.log(
@@ -280,11 +434,22 @@ export class MatchingService {
     await this.dataSource.transaction(async manager => {
       const docTx = manager.getRepository(ExtractedDocument);
       const slimTx = manager.getRepository(SlimTransaction);
-      for (const { docId, txId } of links) {
+      for (const { docId, txId, strength } of links) {
         const slim = await slimTx.findOne({ where: { id: txId, userId: firebaseId, businessNumber }, lock: { mode: 'pessimistic_write' } });
         if (!slim || slim.isRejected || slim.reviewDisposition || slim.confirmed || slim.isLocked || slim.matchedDocumentId != null) continue;
         const doc = await docTx.findOne({ where: { id: docId, userId: userIndex, businessNumber }, lock: { mode: 'pessimistic_write' } });
         if (!doc || doc.deletedAt || doc.status !== ExtractedDocStatus.PENDING_REVIEW || doc.matchedTransactionId != null) continue;
+        if (scope?.automaticEmail && (!slim.isRecognized || slim.privateOverride || slim.hasPhysicalDocument ||
+            slim.reportScope !== ExpenseReportScope.PNL || doc.confirmedExpenseId ||
+            doc.documentKind !== DocumentKind.EXPENSE_INVOICE)) continue;
+        if (scope?.automaticEmail || (doc.currency && doc.currency !== 'ILS')) {
+          const cached = await manager.getRepository(FullTransactionCache).findOne({
+            where: { userId: firebaseId, externalTransactionId: slim.externalTransactionId },
+            lock: { mode: 'pessimistic_write' },
+          });
+          if (!cached || cached.confirmed || cached.isLocked || Number(cached.amount) >= 0 ||
+              score(doc, { ...cached, slimId: slim.id, date: new Date(cached.transactionDate) }) !== strength) continue;
+        }
         await docTx.update(
           { id: docId },
           { matchedTransactionId: txId, matchStatus: 'matched' },

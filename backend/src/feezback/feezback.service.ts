@@ -17,6 +17,7 @@ import { readBusinessIntroductions } from '../agent-onboarding/business-introduc
 import { OpenBankingEnrollmentService } from '../billing/services/open-banking-enrollment.service';
 import { validConnectedSources, connectedSourcesWithCurrentConsent } from './consent/open-banking-connection';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isCardFxFee } from '../transactions/utils/card-fx-fee';
 import { feezbackSub, subForSource, SPOUSE_TRANSACTION_SUFFIX } from './utils/feezback-identity';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -2243,6 +2244,7 @@ export class FeezbackService {
         merchantName: this.resolveBankMerchantName(tx),
         amount,
         currency: tx?.transactionAmount?.currency ?? 'ILS',
+        ...this.providerOriginalAmount(tx),
         transactionDate,
         paymentDate: this.parseDateCandidate(tx?.valueDate),
         providerDedupDate: this.parseDateCandidate(tx?.valueDate) ?? transactionDate,
@@ -2312,6 +2314,7 @@ export class FeezbackService {
         merchantName: this.resolveCardMerchantName(tx),
         amount,
         currency,
+        ...this.providerOriginalAmount(tx),
         transactionDate,
         paymentDate: null,
         providerDedupDate: this.parseDateCandidate(tx?.valueDate),
@@ -2442,20 +2445,28 @@ export class FeezbackService {
 
   private resolveCardAmount(tx: any): { amount: number | null; currency: string | null } {
     const txAmount = this.parseNumericAmount(tx?.transactionAmount?.amount);
-    const originalAmount = this.parseNumericAmount(tx?.originalAmount?.amount);
+    const original = this.providerOriginalAmount(tx);
+    if ((txAmount === null || txAmount === 0) && original.originalAmount != null) {
+      return {
+        amount: this.parseNumericAmount(tx.originalAmount.amount),
+        currency: original.originalCurrency ?? null,
+      };
+    }
+    return { amount: txAmount, currency: tx?.transactionAmount?.currency || null };
+  }
 
-    const chosenAmount = (txAmount === null || txAmount === 0) && originalAmount && originalAmount !== 0
-      ? originalAmount
-      : txAmount;
-
-    const currency = tx?.transactionAmount?.currency
-      || tx?.originalAmount?.currency
-      || null;
-
-    return {
-      amount: chosenAmount,
-      currency,
-    };
+  private providerOriginalAmount(tx: any): Pick<NormalizedTransaction, 'originalAmount' | 'originalCurrency'> {
+    if (isCardFxFee(tx?.cardAcceptorName) || isCardFxFee(tx?.cardAcceptorId) ||
+        isCardFxFee(tx?.transactionDetails)) return {};
+    const raw = tx?.originalAmount?.amount;
+    const currency = tx?.originalAmount?.currency;
+    const amount = typeof raw === 'string' || typeof raw === 'number'
+      ? Number(String(raw).replace(/,/g, '')) : NaN;
+    if (!(Math.abs(amount) > 0 && Math.abs(amount) < 10_000_000_000) ||
+        typeof currency !== 'string' || !/^[a-z]{3}$/i.test(currency) || currency.toUpperCase() === 'XXX') {
+      return {};
+    }
+    return { originalAmount: Math.abs(amount), originalCurrency: currency.toUpperCase() };
   }
 
   private parseNumericAmount(value: any): number | null {
@@ -2787,6 +2798,17 @@ export class FeezbackService {
     void job?.completion.catch(error => this.logger.error('[CacheRecovery] Sync failed', error?.stack));
   }
 
+  /** New Home and protected-entry recovery share the same per-owner claim and empty-result guard. */
+  async syncIfTransactionCacheEmpty(owner:string):Promise<boolean> {
+    if(this.runningFullSyncByUser.has(owner))return true;
+    const state=await this.userSyncStateService.getSyncState(owner);
+    if(state?.fullProcessStatus==='running')return false;
+    const job=await this.startFullSync(owner,'login',true);
+    if(!job)return false;
+    void job.completion.catch(error=>this.logger.error('[CacheRecovery] Sync failed',error?.stack));
+    return true;
+  }
+
   private async startFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual',
     restoreOnly = false): Promise<{ completion: Promise<void> } | undefined> {
     // The browser may sign in again on its way back from the provider. Keep
@@ -2844,7 +2866,7 @@ export class FeezbackService {
     }
 
     if (devExperimentEnabled()) changeExperiment(firebaseId, {pullStartedAt:Date.now(), pullStatus:'running', pullRunId:lockResult.runId});
-    const promise = this.pullRunScope.run(lockResult.runId,()=>this.doFullSync(firebaseId, triggeredBy, masked, preSyncState, lockResult.runId)).finally(() => {
+    const promise = this.pullRunScope.run(lockResult.runId,()=>this.doFullSync(firebaseId, triggeredBy, masked, preSyncState, lockResult.runId, restoreOnly)).finally(() => {
       this.runningFullSyncByUser.delete(firebaseId);
     });
 
@@ -3201,7 +3223,7 @@ export class FeezbackService {
     }
   }
 
-  private async doFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual', masked: string, preSyncState?: UserSyncState | null, runId?: string): Promise<void> {
+  private async doFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual', masked: string, preSyncState?: UserSyncState | null, runId?: string, cacheWasEmpty = false): Promise<void> {
     try {
       // Gate — requires BOTH: subscription plan includes OPEN_BANKING, AND
       // the user has actually completed OB onboarding (connected a bank
@@ -3225,11 +3247,13 @@ export class FeezbackService {
       const NON_FRESH_STATUSES = ['completed', 'running', 'failed'];
       const syncHasRun = !!syncState &&
         NON_FRESH_STATUSES.includes(syncState.fullProcessStatus as string);
-      // Only LOGIN respects the cache: if a prior sync exists it either retries
+      // Ordinary LOGIN uses the recorded state. Home cache recovery has already
+      // verified that no rows exist, so an old completed state cannot skip it.
+      // If a prior ordinary login sync exists it either retries
       // pending sources or skips. MANUAL always runs a fresh full sync
       // regardless of cache (explicit user intent). WEBHOOK always forces a
       // fresh sync (Feezback signaled new data is ready).
-      if (syncHasRun && triggeredBy === 'login') {
+      if (syncHasRun && triggeredBy === 'login' && !cacheWasEmpty) {
         const sourceRows = await this.userSyncStateService.getSourceResults(firebaseId);
         const pendingSources = sourceRows.filter(
           s => FeezbackService.hasStoredConsent(s) && FeezbackService.isRetryablePendingStatus(s.status) && !/\|(?:401|403|404)$/.test(s.error ?? '') && !/^OB-0[24]\|/.test(s.error ?? ''),

@@ -2960,6 +2960,26 @@ export class DocumentsService {
    * @returns counters scoped to this run (total = files seen in inbox now;
    *          NOT a cumulative count of all-time-processed files).
    */
+  async findPendingDocumentsForOnboarding(owner: string, businessNumber: string): Promise<void> {
+    const operations = await Promise.allSettled([
+      this.processInboxForUser(owner, businessNumber),
+      this.tryMatchReadyDocuments(owner, businessNumber),
+    ]);
+    for (const operation of operations) {
+      if (operation.status === 'rejected') {
+        this.logger.warn('Could not scan the onboarding Drive inbox', operation.reason);
+      }
+    }
+  }
+
+  private async tryMatchReadyDocuments(owner: string, businessNumber: string, driveFileId?: string): Promise<void> {
+    try {
+      await this.queuedMatching?.matchPendingDocuments(owner, { businessNumber, ...(driveFileId ? { driveFileId } : {}) });
+    } catch (error) {
+      this.logger.warn('Could not match ready documents', error);
+    }
+  }
+
   async processInboxForUser(
     firebaseId: string,
     businessNumber: string,
@@ -3442,7 +3462,7 @@ export class DocumentsService {
     await this.emailStore.transaction(async manager=>{
       const current=await this.emailStore.work(work.id,work.firebase_id,work.business_number,manager);
       if(!current||current.email_lease_token!==token)throw new Error('Email lease changed');
-      const queued=await this.queueStore().enqueue({owner:work.firebase_id,business:work.business_number,purpose:'GMAIL',source:'GMAIL',hash:work.content_hash,filename:work.filename,mimeType:work.mime_type,size:Number((current as any).size||0),policy:GMAIL_POLICY_VERSION,context:{importId:work.id},contextKey:String(work.id),fileId:work.drive_file_id,folderId:work.drive_folder_id},capacityProfile(),manager);
+      const queued=await this.queueStore().enqueue({owner:work.firebase_id,business:work.business_number,purpose:'GMAIL',source:'GMAIL',hash:work.content_hash,filename:work.filename,mimeType:work.mime_type,size:Number((current as any).size||0),policy:GMAIL_POLICY_VERSION,context:{importId:work.id,emailRunId:work.email_run_id},contextKey:String(work.id),fileId:work.drive_file_id,folderId:work.drive_folder_id},capacityProfile(),manager);
       analysisId=queued.id;
       if(current.email_error_code==='USER_RETRY'&&current.email_claim_id)await this.queueStore().patch(queued,{claim_id:current.email_claim_id},manager);
       const result=await this.emailStore.query("UPDATE imported_documents SET email_work_state='AI_QUEUED',email_ai_state='NOT_SENT',email_policy_version=? WHERE id=? AND firebase_id=? AND business_number=? AND email_lease_token=?",[GMAIL_POLICY_VERSION,work.id,work.firebase_id,work.business_number,token],manager);
@@ -3532,6 +3552,8 @@ export class DocumentsService {
       if(claim.status===ExtractedDocStatus.NO_INVOICE_FOUND)return {ok:false,code:'NO_ACCOUNTING_DOCUMENT',documentId:claim.id};
       try{await this.queuedMatching.linkQueuedDocToTx(job.owner,user.index,job.business,claim.id,Number(context.transactionId));}
       catch{throw new AnalysisInputError('TRANSACTION_LINK_TARGET_CHANGED');}
+    } else {
+      await this.tryMatchReadyDocuments(job.owner, job.business, job.drive_file_id);
     }
     return {
       ok: true,
@@ -3712,6 +3734,12 @@ export class DocumentsService {
       work.email_work_state=negative?'DELETE_PENDING':'MOVE_PROCESSED';work.email_decision=negative?'NOT_ACCOUNTING':relevant?'ACCOUNTING':'UNCERTAIN';
     });
   }
+  async matchAnalyzedEmail(work: EmailWork): Promise<void> {
+    if (work.email_decision === 'ACCOUNTING') {
+      await this.tryMatchReadyDocuments(work.firebase_id, work.business_number, work.drive_file_id);
+    }
+  }
+
   /** The source run/job remain immutable audit records; only retained document ownership moves. */
   async completeEmailRouting(work: EmailWork, token: string): Promise<void> {
     const plan = analysisContext(
@@ -4011,7 +4039,7 @@ export class DocumentsService {
         manager,
       );
       const result = await this.emailStore.query(
-        "UPDATE imported_documents SET business_number=?,drive_folder_id=?,email_routing_json=?,email_work_state='AWAITING_APPROVAL',email_decision='ACCOUNTING',email_result_json=NULL,email_error_code=NULL,email_decided_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND business_number=? AND email_lease_token=? AND email_work_state='ROUTING_PENDING'",
+        "UPDATE imported_documents SET business_number=?,drive_folder_id=?,email_routing_json=?,email_work_state='MOVE_PROCESSED',email_decision='ACCOUNTING',email_result_json=NULL,email_error_code=NULL,email_decided_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND business_number=? AND email_lease_token=? AND email_work_state='ROUTING_PENDING'",
         [
           plan.finalBusiness,
           target.driveProcessedFolderId,
@@ -4030,7 +4058,7 @@ export class DocumentsService {
       business_number: plan.finalBusiness,
       drive_folder_id: target.driveProcessedFolderId,
       email_routing_json: completed,
-      email_work_state: 'AWAITING_APPROVAL',
+      email_work_state: 'MOVE_PROCESSED',
       email_decision: 'ACCOUNTING',
       email_result_json: null,
     });
@@ -4163,13 +4191,32 @@ export class DocumentsService {
       where: { id: documentId, userId: user.index, businessNumber, deletedAt: IsNull() },
     });
     if (!doc?.driveFileId) throw new NotFoundException('Document file not found');
-    const filename = (doc.driveFileName || 'document').replace(/[\r\n"]/g, '_');
+    return this.readDriveDocumentPreview(doc.driveFileId, doc.driveFileName);
+  }
+
+  async getImportedEmailFile(firebaseId: string, businessNumber: string, importId: number) {
+    await this.assertBusinessOwnership(firebaseId, businessNumber);
+    const [file] = await this.dataSource.query(
+      `SELECT drive_file_id AS id, COALESCE(drive_file_name, filename) AS name
+         FROM imported_documents
+        WHERE id=? AND firebase_id=? AND business_number=? AND source='GMAIL'
+          AND drive_file_id IS NOT NULL
+          AND email_work_state NOT IN ('STAGING','REPLACED','DELETED','DELETE_PENDING','DELETE_RETRY')
+          AND COALESCE(email_decision,'') <> 'NOT_ACCOUNTING'`,
+      [importId, firebaseId, businessNumber],
+    );
+    if (!file) throw new NotFoundException('Document file not found');
+    return this.readDriveDocumentPreview(file.id, file.name);
+  }
+
+  private async readDriveDocumentPreview(fileId: string, sourceName: string | null) {
+    const filename = (sourceName || 'document').replace(/[\r\n"]/g, '_');
     const extension = filename.split('.').pop()?.toLowerCase();
     const types: Record<string, string> = {
       pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
     };
     return {
-      buffer: await this.googleDriveService.downloadFile(doc.driveFileId),
+      buffer: await this.googleDriveService.downloadFile(fileId),
       filename,
       contentType: types[extension] || 'application/octet-stream',
     };
@@ -4268,8 +4315,14 @@ export class DocumentsService {
     );
     if (doc.matchedTransactionId) {
       await this.slimTransactionRepo.update(
-        { id: doc.matchedTransactionId },
+        { id: doc.matchedTransactionId, matchedDocumentId: doc.id, businessNumber: doc.businessNumber },
         { matchedDocumentId: null, ...routing },
+      );
+      // A document may be evidence for a payment owned by the same user
+      // in another business, or a payment that has no classification yet.
+      await this.slimTransactionRepo.update(
+        { id: doc.matchedTransactionId, matchedDocumentId: doc.id },
+        { matchedDocumentId: null },
       );
     }
     await this.extractedDocRepo.update(

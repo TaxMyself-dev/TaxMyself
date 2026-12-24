@@ -1,9 +1,12 @@
+import { hasDebitCardEvidence, MONTHLY_CARD_CHARGE } from './card-charge';
+import { MatchingService } from '../reports/matching.service';
 import { cashflowExcludedSql } from './cashflow-exclusion';
 import {
   BadRequestException,
   ConflictException,
   HttpException,
   Injectable,
+  Optional,
   Logger,
   NotFoundException,
   ServiceUnavailableException,
@@ -108,6 +111,7 @@ export class TransactionProcessingService {
     // Re-classifying a confirmed transaction can change the expense's
     // accountCode → re-sync its journal entry (syncExpenseJournalEntry).
     private readonly expensesService: ExpensesService,
+    @Optional() private readonly documentMatching?: MatchingService,
   ) {}
 
   /**
@@ -451,6 +455,7 @@ export class TransactionProcessingService {
 
     const cacheUpserts: Partial<FullTransactionCache>[] = [];
     const slimInserts: Partial<SlimTransaction>[] = [];
+    const linkedRuleUpdates: Array<{ id: number; classification: Partial<SlimTransaction> }> = [];
     const slimSourceRefreshes: Array<{
       id: number;
       reference: ReturnType<TransactionProcessingService['slimSourceReference']>;
@@ -470,7 +475,7 @@ export class TransactionProcessingService {
       const slim = slimMap.get(tx.externalTransactionId);
 
       // STEP 1 – slim exists → overlay and skip rule matching.
-      if (slim) {
+      if (slim && slim.classificationType !== null) {
         cacheUpserts.push(this.buildCacheRowWithSlim(userId, tx, slim, fxStamp));
         if (slim.sourceRecordId == null) {
           slimSourceRefreshes.push({
@@ -502,7 +507,7 @@ export class TransactionProcessingService {
       let matchedRule = this.matchRule(tx, userRules);
       if (matchedRule) {
         matchedRule = { ...matchedRule, ...await effectiveLaw(matchedRule.businessNumber ?? tx.businessNumber ?? null, matchedRule) };
-        slimInserts.push({
+        const classification: Partial<SlimTransaction> = {
           userId,
           externalTransactionId: tx.externalTransactionId,
           billId: tx.billId,
@@ -523,7 +528,9 @@ export class TransactionProcessingService {
           vatReportingDate: null,
           businessNumber: matchedRule.businessNumber ?? tx.businessNumber ?? null,
           ...this.slimSourceReference(this.buildCacheRow(userId, tx, fxStamp) as FullTransactionCache),
-        });
+        };
+        if (slim) linkedRuleUpdates.push({ id: slim.id, classification });
+        else slimInserts.push(classification);
         result.savedToSlim++;
         result.ruleMatched++;
         cacheUpserts.push(this.buildCacheRowWithRule(userId, tx, matchedRule, fxStamp));
@@ -561,6 +568,10 @@ export class TransactionProcessingService {
         .values(slimInserts as SlimTransaction[])
         .orIgnore()
         .execute();
+    }
+
+    for (const { id, classification } of linkedRuleUpdates) {
+      await this.slimRepo.update({ id, userId, classificationType: IsNull() }, classification);
     }
 
     // Heal missing permanent source references without retaining financial data.
@@ -601,21 +612,34 @@ export class TransactionProcessingService {
       // SELECT them back after the MySQL INSERT — but needs entity.id to do so,
       // which is absent in a Partial<> upsert payload.  Using the query builder
       // with .updateEntity(false) skips that re-select entirely.
-      const upsertUpdateColumns = Object.keys(cacheUpserts[0])
-        .filter((k) => k !== 'userId' && k !== 'externalTransactionId')
-        .map((k) => this.cacheRepo.metadata.findColumnWithPropertyName(k)?.databaseName ?? k);
-      await this.cacheRepo
-        .createQueryBuilder()
-        .insert()
-        .into(FullTransactionCache)
-        .values(cacheUpserts as FullTransactionCache[])
-        .orUpdate(upsertUpdateColumns, ['userId', 'externalTransactionId'])
-        .updateEntity(false)
-        .execute();
+      const withOriginal = cacheUpserts.filter(row => row.originalCurrency != null);
+      const withoutOriginal = cacheUpserts.filter(row => row.originalCurrency == null);
+      // A refresh that omits provider FX data must preserve an earlier pair.
+      for (const rows of [withoutOriginal, withOriginal]) {
+        if (!rows.length) continue;
+        const upsertUpdateColumns = Object.keys(rows[0])
+          .filter((key) => key !== 'userId' && key !== 'externalTransactionId')
+          .map((key) => this.cacheRepo.metadata.findColumnWithPropertyName(key)?.databaseName ?? key);
+        await this.cacheRepo
+          .createQueryBuilder()
+          .insert()
+          .into(FullTransactionCache)
+          .values(rows as FullTransactionCache[])
+          .orUpdate(upsertUpdateColumns, ['userId', 'externalTransactionId'])
+          .updateEntity(false)
+          .execute();
+      }
     }
 
     await this.updateCacheState(userId);
 
+    if (cacheUpserts.length && this.documentMatching) {
+      try {
+        await this.documentMatching.matchPendingDocuments(userId);
+      } catch (error) {
+        this.logger.warn('Could not match pending documents after saving transactions', error);
+      }
+    }
     return result;
   }
 
@@ -651,7 +675,7 @@ export class TransactionProcessingService {
       const expense = await timed('write.check_related_expense', () => manager.getRepository(Expense).findOne({ where: { userId, externalTransactionId } }));
       if (expense?.approvalStatus === ExpenseApprovalStatus.APPROVED || expense?.approvedAt || expense?.isReported)
         throw new ConflictException('CLASSIFICATION_BLOCKED: agent cannot edit an approved expense');
-      const { result, dto, afterClassification } = await timed('write.preflight', () => preflight(cache, slim, manager, owner));
+      const { result, dto, afterClassification } = await timed('write.preflight', () => preflight(cache, slim?.classificationType === null ? null : slim, manager, owner));
       if (dto) {
         let rule: AppliedAutomaticRule | undefined;
         const scoped = this.withManager(manager);
@@ -1052,9 +1076,9 @@ export class TransactionProcessingService {
       dto = { ...dto, businessNumber: dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber,
         isExpense: dto.selectionType === CategoryType.EXPENSE };
     }
-    // Only the scoped home editor can opt in. Replaying an existing rule
+    // Only the scoped home editor and guarded agent writer can opt in. Replaying an existing rule
     // uses its persisted treatment, never a caller-supplied percentage.
-    const privateOverride = automatic?.existingRuleId ? !!rule?.privateOverride : !!homeHistory && dto.privateOverride === true;
+    const privateOverride = automatic?.existingRuleId ? !!rule?.privateOverride : !!(homeHistory || automatic) && dto.privateOverride === true;
     dto = { ...dto, privateOverride, ...await this.expensesService.effectiveTransactionClassification(
       userId, dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber, { ...dto, privateOverride }, dto.selectionType) };
 
@@ -1210,7 +1234,7 @@ export class TransactionProcessingService {
         's.userId = c.userId AND s.externalTransactionId = c.externalTransactionId',
       )
       .where('c.userId = :userId', { userId })
-      .andWhere('s.id IS NULL');
+      .andWhere('s.classificationType IS NULL');
 
     if (startDate && endDate) {
       qb.andWhere('c.transactionDate BETWEEN :startDate AND :endDate', {
@@ -1570,7 +1594,7 @@ export class TransactionProcessingService {
     const map = new Map<string, SlimTransaction>();
     for (const row of cacheRows) {
       const slim = slimByExternalId.get(row.externalTransactionId);
-      if (!slim || !row.paymentIdentifier) continue;
+      if (!slim || slim.classificationType === null || !row.paymentIdentifier) continue;
       const key = this.buildDupKey(row.sourceRecordId ? `#${row.sourceRecordId}` : row.paymentIdentifier, row.merchantName, Number(row.amount), row.transactionDate);
       map.set(key, slim);
     }
@@ -1789,7 +1813,7 @@ export class TransactionProcessingService {
       const patch = { ...payloadById.get(row.externalTransactionId!)!, privateOverride: row.privateOverride,
         classificationType: ClassificationType.RULE, classificationRuleId: savedRule.id,
         classificationSource: savedRule.updatedBySource ?? savedRule.createdBySource ?? null,
-        businessNumber: row.businessNumber, vatReportingDate: row.vatReportingDate };
+        businessNumber: row.businessNumber, vatReportingDate: row.vatReportingDate, billId: row.billId };
       const key = JSON.stringify(patch);
       if (!groups.has(key)) groups.set(key, { ids: [], patch });
       groups.get(key)!.ids.push(row.externalTransactionId!);
@@ -1798,7 +1822,7 @@ export class TransactionProcessingService {
       await this.slimRepo.createQueryBuilder().update(SlimTransaction).set(patch)
         .where('userId = :userId AND externalTransactionId IN (:...ids)', { userId, ids })
         .andWhere('confirmed = false AND isLocked = false')
-        .andWhere('classificationType != :oneTime', { oneTime: ClassificationType.ONE_TIME })
+        .andWhere('(classificationType IS NULL OR classificationType != :oneTime)', { oneTime: ClassificationType.ONE_TIME })
         .andWhere('NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId = slim_transactions.userId AND e.externalTransactionId = slim_transactions.externalTransactionId AND (e.approvalStatus = :approved OR e.isReported = true))', { approved: ExpenseApprovalStatus.APPROVED })
         .execute();
       const { classificationRuleId, ...cachePatch } = patch;
@@ -1879,7 +1903,9 @@ export class TransactionProcessingService {
     if (!tx.billId) return null;
 
     // Step 1: full match filter.
+    const debitCard = hasDebitCardEvidence(tx.merchantName, tx.note);
     const matching = rules.filter((rule) => {
+      if (debitCard && rule.subCategory === MONTHLY_CARD_CHARGE) return false;
       if (rule.billId !== tx.billId) return false;
       if (rule.transactionName !== tx.merchantName) return false;
       if (rule.privateOverride && !(tx.amount < 0)) return false;
@@ -1957,6 +1983,9 @@ export class TransactionProcessingService {
       merchantName: tx.merchantName,
       amount: tx.amount,
       currency: tx.currency ?? 'ILS',
+      ...(tx.originalAmount != null && tx.originalCurrency
+        ? { originalAmount: tx.originalAmount, originalCurrency: tx.originalCurrency }
+        : {}),
       ilsAmount: fxStamp?.ilsAmount ?? null,
       fxRateToIls: fxStamp?.fxRateToIls ?? null,
       transactionDate: tx.transactionDate,

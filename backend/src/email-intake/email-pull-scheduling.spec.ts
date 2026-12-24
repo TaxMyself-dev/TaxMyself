@@ -9,7 +9,7 @@ describe('ordinary-first bounded email pull',()=>{
     const run:any={id:'r',firebase_id:'owner',business_number:'b',integration_id:1,scan_state:'DONE',sync_type:'MANUAL'};
     const rows:any[]=[];const events:string[]=[];
     const store:any={enabled:()=>true,leaseRun:async()=> 't',canScanLinks:async()=>run.scan_state==='DONE'&&!rows.some(r=>['DISCOVERED','RETRY'].includes(r.state)&&r.part_path!=='@link-scan'&&!r.part_path.startsWith('link:')),items:jest.fn(async(_id,kind,limit,lane)=>rows.filter(r=>r.state==='DISCOVERED'&&(kind==='message'?r.part_path==='@message':kind==='link-scan'?r.part_path==='@link-scan':!r.part_path.startsWith('@')&&(lane==='link'?r.part_path.startsWith('link:'):!r.part_path.startsWith('link:')))).slice(0,limit)),
-      recordParts:async(_r,_t,item)=>{item.state='SCANNED';},
+      recordParts:jest.fn(async(_r,_t,item)=>{item.state='SCANNED';}),
       finishItem:jest.fn(async(_r,_t,item,state)=>{item.state=state;}),retryItem:async(_r,_t,item)=>{item.state='RETRY';},
       summary:async()=>({messages:{DISCOVERED:rows.filter(r=>r.part_path==='@message'&&r.state==='DISCOVERED').length},attachments:{DISCOVERED:rows.filter(r=>r.part_path!=='@message'&&r.state==='DISCOVERED').length}}),
       refreshRun:async()=>({pull:rows.some(r=>['DISCOVERED','RETRY'].includes(r.state))?'RUNNING':'COMPLETE'}),
@@ -19,34 +19,23 @@ describe('ordinary-first bounded email pull',()=>{
     let active=0,peak=0;
     const reader:any={durableParts:jest.fn(async()=>[]),durablePage:jest.fn(async()=>({ids:[]})),assertLinkedSource:async()=> 'https://example.org/doc',
       durableDownload:jest.fn(async(_i,_m,path)=>{active++;peak=Math.max(peak,active);events.push(path);await new Promise(r=>setImmediate(r));active--;return Buffer.from('pdf');})};
-    const links:any={download:jest.fn(async()=>({bytes:Buffer.from('pdf'),metrics:{},ms:0}))};
     const storage:any={accept:jest.fn(async()=>({id:1,duplicate:false}))};
-    const worker=new EmailIntakeRunsService(store,reader,{findOwnedByIdOrThrow:async()=>({status:'ACTIVE'}),finishManualSync:async()=>{},markSyncError:async()=>{}} as any,{} as any,storage,undefined,links);
-    return {run,rows,events,store,reader,links,worker,peak:()=>peak};
+    const worker=new EmailIntakeRunsService(store,reader,{findOwnedByIdOrThrow:async()=>({status:'ACTIVE'}),finishManualSync:async()=>{},markSyncError:async()=>{}} as any,{} as any,storage);
+    return {run,rows,events,store,reader,worker,peak:()=>peak};
   }
   function part(id:string,path:string){return {id,message_id:'m',part_path:path,state:'DISCOVERED'};}
-  it('waits for outstanding attachment retries before starting link scanning or downloading', async () => {
+  it.each([1, 4])('discovers only attachments in an ordinary pull with cap %i', async concurrency => {
     const t = setup();
-    t.rows.push(part('m','@link-scan'), part('l','link:abc'), {...part('a','root.0'), state:'RETRY'});
-    await t.worker.step(t.run);
-    expect(t.reader.durableParts).not.toHaveBeenCalled();
-    expect(t.links.download).not.toHaveBeenCalled();
-    t.rows[2].state = 'IMPORTED';
-    await t.worker.step(t.run);
-    expect(t.reader.durableParts).toHaveBeenCalledWith(expect.anything(),'m',undefined,'links');
-    expect(t.links.download).toHaveBeenCalledTimes(1);
-  });
-  it('finishes attachment discovery before starting pending links on a new step', async () => {
-    const t = setup();
-    t.run.scan_state = 'PAGING';
-    t.rows.push(part('l','link:abc'),part('a','root.0'));
-    await t.worker.step(t.run);
-    expect(t.reader.durablePage).toHaveBeenCalledTimes(1);
+    t.rows.push(part('message', '@message'), part('attachment', 'root.0'));
+    expect(await t.worker.step(t.run, concurrency)).toBe(true);
+    expect(t.reader.durableParts).toHaveBeenCalledTimes(1);
+    expect(t.reader.durableParts).toHaveBeenCalledWith(expect.anything(), 'm', undefined, 'attachments');
+    expect(t.store.recordParts).toHaveBeenCalledWith(t.run, 't', t.rows[0], []);
     expect(t.reader.durableDownload).toHaveBeenCalledTimes(1);
-    expect(t.links.download).not.toHaveBeenCalled();
-    await t.worker.step(t.run);
-    expect(t.links.download).toHaveBeenCalledTimes(1);
+    expect(t.reader.durableDownload).toHaveBeenCalledWith(expect.anything(), 'm', 'root.0');
+    expect(t.rows.map(row => row.state)).toEqual(['SCANNED', 'IMPORTED']);
   });
+
   it.each([[2,20],[4,100],[8,100]])('bounds concurrent downloads to %i and preserves admission overflow',async(limit,budget)=>{
     process.env.EMAIL_SCAN_CONCURRENCY=String(limit);const t=setup();for(let i=0;i<136;i++)t.rows.push(part(String(i),'root.'+i));
     await t.worker.step(t.run);expect(t.peak()).toBe(limit);expect(t.rows.filter(r=>r.state==='DISCOVERED')).toHaveLength(136-budget);

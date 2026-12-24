@@ -71,7 +71,7 @@ export async function prepareAccounts(manager: EntityManager, owner: string, dir
         `UPDATE full_transactions_cache c LEFT JOIN slim_transactions s
            ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId
          SET c.billId=?, c.billName=?, c.businessNumber=CASE
-           WHEN s.id IS NULL AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='')
+           WHEN s.classificationType IS NULL AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='')
            THEN ? ELSE c.businessNumber END
          WHERE c.userId=? AND c.billId IN (?)`,
         [existing.id, billName, businessNumber, owner, extra],

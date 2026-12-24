@@ -96,6 +96,10 @@ export class SyncStatusService {
     );
   }
 
+  syncIfCacheEmpty(): Observable<{ syncing: boolean }> {
+    return this.http.post<{ syncing: boolean }>(`${environment.apiUrl}transactions/sync-if-cache-empty`, {});
+  }
+
   /** Capture the preceding run so an old cached error cannot finish this new retry. */
   triggerFreshFullSync(canStart:()=>boolean): Observable<{ previousRunId: string | null | undefined }> {
     return this.getSyncResponse().pipe(switchMap(previous => {

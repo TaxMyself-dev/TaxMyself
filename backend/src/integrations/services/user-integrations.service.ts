@@ -347,6 +347,15 @@ export class UserIntegrationsService {
     await this.userIntegrationRepo.update({ connectedAccountId, firebaseId, status: IntegrationStatus.ACTIVE }, { status: IntegrationStatus.EXPIRED });
   }
 
+  async rememberDisconnectConnections(integrationId: number, connectedAccountId: string, ids: string[]): Promise<void> {
+    const result = await this.userIntegrationRepo.createQueryBuilder().update(UserIntegration)
+      .set({ retiredConnectedAccountIds: () => "JSON_MERGE_PRESERVE(COALESCE(retired_connected_account_ids, JSON_ARRAY()), :connectionIds)" })
+      .where('id = :integrationId AND connected_account_id = :connectedAccountId AND remote_disconnect_pending = 1',
+        { integrationId, connectedAccountId, connectionIds: JSON.stringify(ids) })
+      .execute();
+    if (result.affected !== 1) throw new ConflictException('Disconnection state changed');
+  }
+
   async clearRetiredConnections(integrationId: number, connectedAccountId: string): Promise<void> {
     await this.userIntegrationRepo.update({ id: integrationId, connectedAccountId }, { retiredConnectedAccountIds: null });
   }

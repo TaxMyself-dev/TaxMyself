@@ -44,3 +44,13 @@ error/processing retry controls remain available for completed non-lifecycle fai
 
 See docs/tasks/active/mail-inactivity.md for commands, revision-specific results and
 live development checks. No main integration or push is included.
+
+
+## Compatibility with the new Home
+
+The Home mail banner and onboarding collector use the same server activity labels as
+settings. Retain the actual recent-run ID; a new owner entry reads retained run status
+without scheduling another pull. Successful settings retry/cancel actions update Home
+tracking in this tab. Ordinary pulls now process attachments only, matching main; legacy
+link placeholders do not extend their completion/inactivity clocks. DEV local/test worker
+isolation is preserved and does not reassign earlier unscoped QA runs.

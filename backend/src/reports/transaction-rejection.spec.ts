@@ -46,7 +46,7 @@ describe('durable bank transaction rejection', () => {
     expect(review.assertBusinessOwnership).toHaveBeenCalledWith(uid, businessNumber);
     expect(slim.findOne).toHaveBeenCalledWith({ where: { id: 8, userId: uid, businessNumber }, lock: { mode: 'pessimistic_write' } });
     expect(slim.update).toHaveBeenCalledWith({ id: 8, userId: uid, businessNumber }, { isRejected: true, matchedDocumentId: null });
-    expect(docs.update).toHaveBeenCalledWith({ userId: 3, businessNumber, matchedTransactionId: 8 },
+    expect(docs.update).toHaveBeenCalledWith({ userId: 3, matchedTransactionId: 8 },
       { matchedTransactionId: null, matchStatus: null });
   });
 

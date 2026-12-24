@@ -24,10 +24,13 @@ describe('home continuation', () => {
   });
   function fixture(rows: any[]) {
     const query = jest.fn(async (sql: string, values: any[]) => {
+      if (sql.startsWith('SELECT enabled FROM agent_auto_preferences')) return [{ enabled: true }];
+      if (sql.startsWith('SELECT f.id FROM agent_onboarding_profiles')) return [{ id: 1 }];
       if (sql.startsWith('SELECT')) {
         expect(values.slice(0, 2)).toEqual(['owner', 'biz']);
         expect(sql).toContain('i.owner_uid=? AND i.business_number=?');
         expect(sql).toContain('t.id IS NULL');
+        expect(sql).toContain('t.classificationType IS NOT NULL');
         return rows.filter(
           (r) => values.length === 2 || values.slice(2).includes(r.id),
         );
@@ -98,6 +101,19 @@ describe('home continuation', () => {
     await queueAnswers(fixture([item]), 'owner', 'biz', undefined, true);
     expect(item.state).toBe('pending');
   });
+  it('links manual review separately and never queues it from clarification or retry', async () => {
+    const item = row('1', { failureKind: 'manual', merchant: 'פיזבק טכנולו-י' });
+    expect(overview([item], true)).toMatchObject({
+      count: 0, retryable: 0, items: [],
+      manualReview: [{ id: item.id, merchant: item.merchant }],
+    });
+    const db = fixture([item]);
+    await expectAsyncConflict(queueAnswers(db, 'owner', 'biz', undefined, true));
+    await expectAsyncConflict(queueAnswers(db, 'owner', 'biz', {
+      items: [{ id: item.id, version: version(item) }],
+    }));
+    expect(item.state).toBe('waiting');
+  });
   it('rejects oversized drafts and repeated ids before writes', async () => {
     const a = row('1'),
       db = fixture([a]),
@@ -114,6 +130,61 @@ describe('home continuation', () => {
     ).rejects.toMatchObject({ status: 400 });
     expect(db.query).not.toHaveBeenCalled();
   });
+  function serviceFor(manager: ReturnType<typeof fixture>, transaction: jest.Mock) {
+    const service = new AutoClassificationService(
+      { transaction } as any, null, null, null, null, null, null, null,
+    );
+    manager.getRepository = () => ({ findOne: async () => ({ hasOpenBanking: true }) });
+    jest.spyOn(service as any, 'continuationAccess').mockResolvedValue(undefined);
+    jest.spyOn(service, 'profile').mockResolvedValue({ missing: [] } as any);
+    const tick = jest.spyOn(service, 'tick').mockImplementation(() => new Promise<void>(() => {}));
+    return { service, tick };
+  }
+
+  it.each(['submit', 'retry'] as const)('wakes the worker after %s commits without awaiting classification', async action => {
+    const item = row('1', action === 'retry'
+      ? { failureKind: 'technical' }
+      : { progress: { draft: 'ציוד' } });
+    const manager = fixture([item]);
+    let commit!: () => void;
+    const commitGate = new Promise<void>(resolve => { commit = resolve; });
+    let staged!: () => void;
+    const stagedGate = new Promise<void>(resolve => { staged = resolve; });
+    const transaction = jest.fn(async work => {
+      const result = await work(manager);
+      staged();
+      await commitGate;
+      return result;
+    });
+    const { service, tick } = serviceFor(manager, transaction);
+    const pending = service.changeContinuation(autoIdentity('owner'), 'biz', action,
+      action === 'submit' ? { items: [{ id: item.id, version: version(item) }] } : undefined);
+    await stagedGate;
+    expect(tick).not.toHaveBeenCalled();
+    commit();
+    await expect(pending).resolves.toMatchObject({ queued: 1 });
+    expect(tick).toHaveBeenCalledTimes(1);
+    expect(tick).toHaveBeenCalledWith('owner');
+  });
+
+  it('keeps draft saves and failed commits from waking the worker', async () => {
+    const item = row('1');
+    const manager = fixture([item]);
+    const transaction = jest.fn(async work => work(manager));
+    const { service, tick } = serviceFor(manager, transaction);
+    await service.changeContinuation(autoIdentity('owner'), 'biz', 'draft', {
+      id: item.id, version: version(item), cursor: item.id, draft: 'ציוד',
+    });
+    transaction.mockImplementationOnce(async work => {
+      await work(manager);
+      throw Error('Commit failed');
+    });
+    await expect(service.changeContinuation(autoIdentity('owner'), 'biz', 'submit', {
+      items: [{ id: item.id, version: version(item) }],
+    })).rejects.toThrow('Commit failed');
+    expect(tick).not.toHaveBeenCalled();
+  });
+
   it('rejects delegated reads and impersonated writes before querying', async () => {
     const service = Object.create(AutoClassificationService.prototype);
     await expect(

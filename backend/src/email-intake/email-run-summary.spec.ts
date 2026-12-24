@@ -61,3 +61,17 @@ it('preserves lifecycle metadata while replacing old state totals rather than me
  expect(update[0]).toContain("summary_json=JSON_MERGE_PATCH(CAST(? AS JSON),JSON_OBJECT('lifecycle',JSON_EXTRACT(summary_json,'$.lifecycle')))");
  expect(update[0]).not.toContain('JSON_MERGE_PATCH(COALESCE(summary_json');
 });
+it.each([
+  { attachmentPending: 0, expected: 'COMPLETE' },
+  { attachmentPending: 1, expected: 'RUNNING' },
+])('ignores existing pending links with $attachmentPending attachment(s) pending', async ({attachmentPending, expected}) => {
+  const query = jest.fn(async (sql: string) => sql.startsWith('SELECT scan_state') ? [{scan_state:'DONE'}] : {affectedRows:1});
+  const store = new EmailIntakeStore({query} as any);
+  jest.spyOn(store,'summary').mockResolvedValue({
+    messages: {SCANNED: 2}, attachments: {DISCOVERED: 2 + attachmentPending},
+    linkScans: {RETRY: 3}, pendingSources: {links: 2, attachments: attachmentPending}, documents: {},
+  } as any);
+  expect((await store.refreshRun({id:'r'} as any,'owned-token')).pull).toBe(expected);
+  const [sql] = query.mock.calls.find(([statement]) => statement.startsWith('UPDATE'))!;
+  expect(sql).toContain("pending.part_path<>'@link-scan' AND pending.part_path NOT LIKE 'link:%'");
+});

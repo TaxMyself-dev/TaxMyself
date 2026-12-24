@@ -112,6 +112,9 @@ impersonation is limited to a demo profile. Never infer authorization from the U
 HomeBetaComponent resets detail and package state on identity, business, period
 or banking changes. The initial period is the current Jan–Feb style pair. The
 filters only affect the displayed list. External users download a ZIP with no delivery state.
+Document search filters by name, type, date or amount before pagination and
+updates the filter counts. It resets on scope changes independently of the
+transaction search.
 Represented users filter archive approval/rejection and linkage independently. Rejection
 reasons are optional, never an additional task. Returning to the old home
 does not reset accounting permissions for enrolled businesses.
@@ -165,3 +168,8 @@ See the home-beta branch entry in the setup topic.
 ### Home beta classification
 
 Home classification keeps the selected expense category on a private draft. Hide upload, matching and the business picker for private drafts. Both scopes use the same Save action. With multiple businesses, switching an expense to another one reloads only that business's options, cancels obsolete requests and displays the destination VAT treatment. Preserve the category by name if available. Never reuse another business's percentages or subcategory ID.
+
+
+## Trial-history UI integration
+
+The Home mail banner consumes persisted server activity from SetupCollectionService. Waiting/delayed/stopping/stopped states do not claim active analysis. Stopped work links to settings for retry/cancel. Retained run IDs remain bound to the owner and are restored through read-only status; a settings action updates tracking in this tab. Keep the upstream file-preview/list layout and final overview refresh.

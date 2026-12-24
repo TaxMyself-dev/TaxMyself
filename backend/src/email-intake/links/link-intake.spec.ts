@@ -1,6 +1,4 @@
-import { EmailIntakeRunsService } from '../email-intake-runs.service';
 import { EmailIntakeStore } from '../email-intake.store';
-import { LinkDownloadError } from './link-policy';
 import { LinkManualService } from './link-manual.service';
 import { LinkManualController } from './link-manual.controller';
 import { GmailReaderService } from '../../integrations/services/gmail-reader.service';
@@ -23,130 +21,6 @@ describe('durable linked source integration', () => {
     mime_type: 'application/pdf',
     source_metadata_json: { gmailFrom: 'supplier@example.org' },
   };
-  function setup() {
-    const events: string[] = [];
-    const store: any = {
-      enabled: () => true,
-      canScanLinks: async () => true,
-      leaseRun: async () => 'token',
-      withLinkLock: async (_id, operation) => operation(),
-      items: async (_id, kind) => (kind === 'part' ? [item] : []),
-      beginLink: jest.fn(async () => {
-        events.push('reserved');
-        return true;
-      }),
-      linkTelemetry: jest.fn(async () => {}),
-      finishItem: jest.fn(),
-      summary: async () => ({ messages: {}, attachments: { BLOCKED: 1 } }),
-      refreshRun: async () => ({ pull: 'RUNNING' }),
-      query: async (sql) =>
-        sql.startsWith('SELECT *') ? [run] : { affectedRows: 1 },
-    };
-    const reader: any = {
-      assertLinkedSource: jest.fn(async () => 'https://docs.example.org/view'),
-    };
-    const integrations: any = {
-      findOwnedByIdOrThrow: async () => ({ status: 'ACTIVE' }),
-    };
-    const storage: any = {
-      accept: jest.fn(async () => ({ id: 99, duplicate: false })),
-    };
-    const routing: any = { assertAllowed: jest.fn(async () => {}) };
-    const links: any = {
-      download: jest.fn(async (_url, ctx) => {
-        expect(events).toEqual(['reserved']);
-        await ctx.assertAllowed();
-        await ctx.reserveModel();
-        return {
-          bytes: Buffer.from('%PDF-fixture'),
-          metrics: { calls: 1, input: 100, output: 6, reservedUSD: 0.001 },
-          ms: 10,
-        };
-      }),
-    };
-    return {
-      store,
-      reader,
-      storage,
-      routing,
-      links,
-      service: new EmailIntakeRunsService(
-        store,
-        reader,
-        integrations,
-        {} as any,
-        storage,
-        routing,
-        links,
-      ),
-    };
-  }
-  it('reserves first, rechecks rules and hands downloaded bytes to existing storage', async () => {
-    const t = setup();
-    await t.service.step(run);
-    expect(t.routing.assertAllowed).toHaveBeenCalledWith(
-      'owner',
-      17,
-      'supplier@example.org',
-    );
-    expect(t.storage.accept).toHaveBeenCalledWith(
-      run,
-      item,
-      Buffer.from('%PDF-fixture'),
-    );
-    expect(t.store.finishItem).toHaveBeenCalledWith(
-      run,
-      'token',
-      item,
-      'IMPORTED',
-      99,
-    );
-  });
-  it('retains a classified failure for manual upload rather than retrying paid work', async () => {
-    const t = setup();
-    t.links.download.mockRejectedValue(
-      new LinkDownloadError('LINK_ACCESS_REQUIRED'),
-    );
-    await t.service.step(run);
-    expect(t.store.finishItem).toHaveBeenCalledWith(
-      run,
-      'token',
-      item,
-      'BLOCKED',
-      undefined,
-      'LINK_ACCESS_REQUIRED',
-    );
-    expect(t.storage.accept).not.toHaveBeenCalled();
-  });
-  it('persists safe failure diagnostics with the existing download metrics', async () => {
-    const t = setup();
-    t.links.download.mockRejectedValue(
-      Object.assign(new LinkDownloadError('LINK_BROWSER_UNAVAILABLE'), {
-        metrics: { calls: 0 },
-        ms: 5,
-        diagnostic: {
-          stage: 'browser_start',
-          reason: 'SANDBOX_UNSUPPORTED',
-          stderr: 'private token',
-        },
-      }),
-    );
-    await t.service.step(run);
-    const calls = t.store.linkTelemetry.mock.calls;
-    const payload = calls[calls.length - 1][3];
-    expect(payload).toMatchObject({
-      calls: 0,
-      ms: 5,
-      failure: { stage: 'browser_start', reason: 'SANDBOX_UNSUPPORTED' },
-    });
-    expect(JSON.stringify(payload)).not.toMatch(/private|token|stderr/);
-  });
-  it('does not repeat an interrupted attempt whose source reservation is already consumed', async () => {
-    const t = setup();
-    t.store.beginLink.mockResolvedValue(false);
-    await t.service.step(run);
-    expect(t.links.download).not.toHaveBeenCalled();
-  });
   it('does not recreate a linked source in later date-window runs', async () => {
     const query = jest.fn(async (sql: string) =>
       sql.includes('SELECT * FROM email_import_runs')
@@ -199,6 +73,7 @@ describe('durable linked source integration', () => {
       connectedAccountId: 'ca',
       firebaseId: 'owner',
     };
+    await expect(reader.durableParts(integration, 'm', undefined, 'attachments')).resolves.toEqual([]);
     const parts = await reader.durableParts(integration, 'm');
     expect(parts).toHaveLength(1);
     expect(parts[0].path).toMatch(/^link:/);

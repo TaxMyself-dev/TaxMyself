@@ -1,15 +1,17 @@
+import { ButtonComponent } from './button/button.component';
+import { ButtonSize } from './button/button.enum';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BillingStateService } from '../services/billing-state.service';
 import { AuthService } from '../services/auth.service';
 
 @Component({
-  standalone:true,selector:'app-subscription-history-notice',imports:[RouterLink],
+  standalone:true,selector:'app-subscription-history-notice',imports:[RouterLink,ButtonComponent],host:{'[style.display]':'visible() ? "block" : "none"'},
   template:`
     @if (visible(); as notice) {
       <aside dir="rtl" aria-label="מה קורה עם הנתונים אחרי הפעלת המנוי">
         <header><strong>המנוי פעיל — כדאי לדעת</strong>
-          <button type="button" (click)="dismiss()" aria-label="סגירת ההודעה">✕</button></header>
+          <app-p-button buttonText="סגירת ההודעה" [iconOnly]="true" icon="pi pi-times" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="dismiss()" /></header>
         @if (notice.bankIncluded) {
           <p>אם כבר חיברתם חשבון בנק, השלמת היסטוריית התנועות מתחילה אוטומטית לפי הזכאות. אפשר לעקוב אחר ההתקדמות והכשלים בסטטוס הסנכרון בדף הבית.</p>
         }
@@ -19,13 +21,14 @@ import { AuthService } from '../services/auth.service';
       </aside>
     }`,
   styles:[`
-    aside {padding:18px;margin:16px 0;background:#eff8f5;border:1px solid #b9dfd0;border-radius:14px;color:#174b40;}
+    aside {padding:18px 20px;margin:0;background:#f0f8f5;border:1px solid #c7ded7;border-radius:18px;color:#1a2551;min-width:0;overflow-wrap:anywhere;} :host{width:100%;font-family:inherit;}
     header{display:flex;justify-content:space-between;gap:16px;align-items:center;}p{line-height:1.7;margin:12px 0;}
-    button{background:transparent;border:0;font-size:18px;cursor:pointer;color:inherit;}
+    header app-p-button{flex:none;}
     a{color:inherit;font-weight:600;text-decoration:underline;}
   `],
 })
 export class SubscriptionHistoryNoticeComponent {
+  readonly size=ButtonSize;
   private readonly billing=inject(BillingStateService);
   private readonly auth=inject(AuthService);
   private readonly dismissed=signal<number|null>(null);

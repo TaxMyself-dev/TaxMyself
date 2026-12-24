@@ -1,4 +1,4 @@
-import { EMPTY, expand, reduce } from 'rxjs';
+import { EMPTY, expand, reduce, Subject, tap } from 'rxjs';
 import { DocumentRetrySummary } from './document-retry';
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
@@ -85,8 +85,10 @@ export interface GmailImportAllResult {
   providedIn: 'root',
 })
 export class IntegrationsService {
+  private readonly runActivityUpdates=new Subject<{runId:string;activity:MailActivity}>();
+  readonly runActivityChanges=this.runActivityUpdates.asObservable();
   controlEmailRun(id:string,action:'retry'|'cancel'):Observable<{activity:MailActivity}> {
-    return this.http.post<{activity:MailActivity}>(`${environment.apiUrl}integrations/email/runs/${encodeURIComponent(id)}/${action}`,{});
+    return this.http.post<{activity:MailActivity}>(`${environment.apiUrl}integrations/email/runs/${encodeURIComponent(id)}/${action}`,{}).pipe(tap(result=>this.runActivityUpdates.next({runId:id,activity:result.activity})));
   }
   retryMailboxProcessing(integrationId:number):Observable<DocumentRetrySummary> {
     const page=(cursor=0)=>this.http.post<DocumentRetrySummary>(environment.apiUrl+'integrations/email/'+integrationId+'/retry-processing',{cursor});
@@ -142,8 +144,8 @@ export class IntegrationsService {
     integrationId: number,
     fromDate: string,
     toDate: string,
-  ): Observable<{ started: boolean }> {
-    return this.http.post<{ started: boolean }>(
+  ): Observable<{ started: boolean; runId?: string }> {
+    return this.http.post<{ started: boolean; runId?: string }>(
       `${environment.apiUrl}integrations/google/gmail/import-initial`,
       { integrationId, fromDate, toDate },
     );

@@ -15,6 +15,21 @@ function builder() {
   return qb;
 }
 
+describe('document links before transaction classification', () => {
+  it('includes a transaction with a link-only slim row in the classification queue', async () => {
+    const qb = builder();
+    qb.leftJoin = jest.fn().mockReturnValue(qb);
+    qb.orderBy = jest.fn().mockReturnValue(qb);
+    qb.getMany = jest.fn().mockResolvedValue([]);
+    const processor = Object.create(TransactionProcessingService.prototype);
+    processor.cacheRepo = { createQueryBuilder: () => qb };
+
+    await processor.getTransactionsToClassify(uid);
+
+    expect(qb.andWhere).toHaveBeenCalledWith('s.classificationType IS NULL');
+  });
+});
+
 describe('disconnected open banking keeps durable classifications', () => {
   it.each([false, true])('rebuilds an empty cache from retained one-time classification (confirmed=%s) and mapped permanent source', async confirmed => {
     const slim: any = { id: 9, userId: uid, externalTransactionId: 'stable-provider-tx', billId: 10,
@@ -35,15 +50,27 @@ describe('disconnected open banking keeps durable classifications', () => {
       { id: 8, sourceName: '1234', bill: { id: 11, billName: 'Spouse account', businessNumber: 'other-business' } },
     ]) };
     const expenseRepo: any = { delete: jest.fn(), save: jest.fn(), update: jest.fn() };
+    const matchPendingDocuments = jest.fn().mockResolvedValue(0);
     const processor = new TransactionProcessingService(slimRepo, cache, { upsert: jest.fn() } as any,
-      rules, sourceRepo, {} as any, {} as any, expenseRepo, {} as any, {} as any, {} as any, {} as any, { refreshPendingTransactionClassifications: jest.fn() } as any);
+      rules, sourceRepo, {} as any, {} as any, expenseRepo, {} as any, {} as any, {} as any, {} as any, { refreshPendingTransactionClassifications: jest.fn() } as any, { matchPendingDocuments } as any);
     const matchRule = jest.spyOn(processor as any, 'matchRule');
     const result = await processor.process(uid, [{ externalTransactionId: 'stable-provider-tx', paymentIdentifier: '1234', sourceRecordId: 7,
-      merchantName: 'Merchant', amount: -100, currency: 'ILS', transactionDate: new Date('2026-10-01'),
+      merchantName: 'Merchant', amount: -100, currency: 'ILS',
+      ...(confirmed ? { originalAmount: 25, originalCurrency: 'USD' } : {}),
+      transactionDate: new Date('2026-10-01'),
       paymentDate: new Date('2026-10-01'), billId: null, billName: null, businessNumber: null } as any]);
+    expect(matchPendingDocuments).toHaveBeenCalledWith(uid);
+    expect(query.execute.mock.invocationCallOrder[0]).toBeLessThan(matchPendingDocuments.mock.invocationCallOrder[0]);
     const cacheRows = query.values.mock.calls[0][0];
     expect(query.orUpdate.mock.calls[0][0]).toContain('sub_category_id');
     expect(query.orUpdate.mock.calls[0][0]).not.toContain('subCategoryId');
+    if (confirmed) {
+      expect(query.orUpdate.mock.calls[0][0]).toEqual(expect.arrayContaining(['originalAmount', 'originalCurrency']));
+      expect(cacheRows[0]).toMatchObject({ originalAmount: 25, originalCurrency: 'USD', amount: -100, currency: 'ILS' });
+    } else {
+      expect(query.orUpdate.mock.calls[0][0]).not.toContain('originalAmount');
+      expect(query.orUpdate.mock.calls[0][0]).not.toContain('originalCurrency');
+    }
     expect(cacheRows).toEqual([expect.objectContaining({ sourceRecordId: 7, billId: 10, billName: 'Preserved account',
       category: slim.category, subCategory: slim.subCategory, vatPercent: 66, taxPercent: 45, confirmed,
       vatReportingDate: slim.vatReportingDate, businessNumber: 'business-override', classificationType: ClassificationType.ONE_TIME })]);

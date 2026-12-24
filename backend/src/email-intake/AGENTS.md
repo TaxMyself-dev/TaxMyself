@@ -6,8 +6,8 @@
 storage pipeline. See ../../../docs/features/email-document-links.md. Preserve
 pre-attempt durable reservation, no automatic paid replay, owner/current sender
 checks, scoped manual upload, pinned public-only network sockets and the separate
-sandboxed browser. New scans include link-only mail; frozen historical queries do
-not change. The offline browser fixture never grants production loopback access.
+sandboxed browser. Ordinary mailbox pulls currently process attachments only. The opt-in staged
+diagnostic pipeline retains its source selector. The offline browser fixture never grants production loopback access.
 
 Owns persisted scan/work state. Pull, processing and confirmed-negative deletion are always available; no runtime feature switches or test-subject override. The reviewed schema must be present before starting this release. Schema preparation is not schema authorization. All claims, decisions and tombstones are owner/business scoped; never use attachment IDs as content identity. Only a complete explicit negative permits an exact-file deletion, after ownership/reference/race checks. Unknown AI outcomes are never replayed blindly. Do not start Nest, connect live databases, run imports/AI or delete files during development. No main integration, push or deploy.
 
@@ -69,3 +69,8 @@ ownership, routing, leases, AI outcomes and file metadata on execution.
 ## Mail inactivity
 
 The ordinary mail lifecycle now persists one-minute delay/five-minute inactivity stops and owner retry/cancel without deleting retained files. See docs/features/email-run-inactivity.md. Polls/leases are not progress; diagnostics are excluded. Preserve queue admission fences and post-commit notifications.
+
+
+## Trial-history UI integration
+
+The merged regular-mail path is attachment-only. Lifecycle and completion checks exclude legacy @link-scan/link:* placeholders; preserve independent administrator diagnostics. See docs/tasks/active/trial-history-ui-refresh.md for source merge and combined verification.

@@ -72,7 +72,7 @@ describe('owner payment status UI', () => {
     api.act.calls.reset();await page.act(notFound as any,'CANCEL');
     expect(api.act).not.toHaveBeenCalled();
     const checkbox=fixture.nativeElement.querySelector('input[type=checkbox]');
-    checkbox.checked=true;checkbox.dispatchEvent(new Event('change'));fixture.detectChanges();
+    checkbox.click();fixture.detectChanges();
     expect(confirm.disabled).toBeFalse();
     api.act.and.resolveTo([{...notFound,status:'CANCELED',active:false,canCancel:false}]);
     confirm.click();await fixture.whenStable();fixture.detectChanges();
@@ -130,4 +130,18 @@ describe('owner payment status UI', () => {
     expect(fixture.nativeElement.querySelector('article')).toBeNull();
     expect(fixture.nativeElement.querySelector('a').getAttribute('href')).toBe('/billing/payment-attempts');
   });
+  it('keeps shared controls and long cancellation labels inside narrow payment cards',()=>{
+    const hydrated=document.documentElement.classList.contains('hydrated');document.documentElement.classList.add('hydrated');
+    try {
+      page.rows.set([{...payment(),canCancel:true,isHosted:true}]);page.openCancellation(5);fixture.detectChanges();
+      const root=fixture.nativeElement as HTMLElement;
+      expect(root.querySelectorAll('app-p-button').length).toBeGreaterThan(0);
+      for(const width of [320,390,820]) {
+        root.style.width=width+'px';
+        expect(root.getBoundingClientRect().width).toBeGreaterThan(0);
+        expect(root.scrollWidth).withContext('payment width '+width).toBeLessThanOrEqual(width+1);
+      }
+    } finally {if(!hydrated)document.documentElement.classList.remove('hydrated');}
+  });
+
 });

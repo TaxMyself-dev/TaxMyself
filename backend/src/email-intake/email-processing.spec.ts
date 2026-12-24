@@ -1,5 +1,8 @@
 import { writeEmailWorkAudit } from './email-work-audit';
-jest.mock('./email-work-audit',()=>({writeEmailWorkAudit:jest.fn().mockResolvedValue(undefined)}));
+jest.mock('./email-work-audit', () => ({
+  EmailWorkAuditFile: jest.fn().mockImplementation(() => ({ write: jest.fn().mockResolvedValue(undefined) })),
+  writeEmailWorkAudit: jest.fn().mockResolvedValue(undefined),
+}));
 import { createHash } from 'crypto';
 import { EmailProcessingWorker } from './email-processing.worker';
 import { EmailIntakeStore } from './email-intake.store';
@@ -62,6 +65,7 @@ function subject(state = 'READY') {
   const documents: any = {
     queueEmailWork:jest.fn(async()=>{work.email_work_state='AI_QUEUED';}),
     prepareEmailWork: jest.fn().mockResolvedValue({}),
+    matchAnalyzedEmail: jest.fn().mockResolvedValue(undefined),
     extractEmailWork: jest.fn().mockResolvedValue({
       intakeDecision: 'accounting',
       invoices: [{ document_type: 'receipt' }],
@@ -96,15 +100,17 @@ function subject(state = 'READY') {
     driveInboxFolderId: 'inbox',
     driveProcessedFolderId: 'processed',
   };
+  const billing = { hasModulesAccess: jest.fn().mockResolvedValue(true) };
   return {
     work,
     store,
     documents,
     drive,
     business,
+    billing,
     worker: new EmailProcessingWorker(store, documents, drive, {
       findOneBy: async () => business,
-    } as any),
+    } as any, undefined, billing as any),
   };
 }
 describe('durable single-pass work and safe deletion (mocks only)', () => {
@@ -116,6 +122,31 @@ describe('durable single-pass work and safe deletion (mocks only)', () => {
       invoices: [{ document_type: 'insurance_policy' }],
     };
     await t.worker.runOne(t.work);
+    expect(t.documents.extractEmailWork).not.toHaveBeenCalled();
+    expect(t.documents.matchAnalyzedEmail).toHaveBeenCalledWith(t.work);
+    expect(t.documents.persistEmailWork.mock.invocationCallOrder[0])
+      .toBeLessThan(t.documents.matchAnalyzedEmail.mock.invocationCallOrder[0]);
+    expect(t.work.email_work_state).toBe('AWAITING_APPROVAL');
+  });
+
+  it('finalizes the document without a match if the owner lacks a required module', async () => {
+    const t = subject('RESULT_SAVED');
+    t.work.email_result_json = { intakeDecision: 'accounting', invoices: [{ document_type: 'receipt' }] };
+    t.billing.hasModulesAccess.mockResolvedValue(false);
+    await t.worker.runOne(t.work);
+    expect(t.documents.matchAnalyzedEmail).not.toHaveBeenCalled();
+    expect(t.work.email_work_state).toBe('AWAITING_APPROVAL');
+  });
+
+  it('retains saved analysis when matching needs a retry', async () => {
+    const t = subject('RESULT_SAVED');
+    t.work.email_result_json = { intakeDecision: 'accounting', invoices: [{ document_type: 'receipt' }] };
+    t.documents.matchAnalyzedEmail.mockRejectedValueOnce(new Error('matching temporarily unavailable'));
+    await t.worker.runOne(t.work);
+    expect(t.work.email_work_state).toBe('MOVE_PROCESSED');
+    await t.worker.runOne(t.work);
+    expect(t.documents.matchAnalyzedEmail).toHaveBeenCalledTimes(2);
+    expect(t.documents.persistEmailWork).toHaveBeenCalledTimes(1);
     expect(t.documents.extractEmailWork).not.toHaveBeenCalled();
     expect(t.work.email_work_state).toBe('AWAITING_APPROVAL');
   });

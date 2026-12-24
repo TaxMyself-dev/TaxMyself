@@ -70,6 +70,10 @@ function technical(row: Item) {
     row.reason === 'הנתונים השתנו או שהסיווג מחייב בדיקה'
   );
 }
+function manual(row: Item) {
+  return row.failureKind === 'manual';
+}
+
 function waiting(row: Item) {
   return (
     row.state === 'waiting' &&
@@ -102,7 +106,7 @@ export async function readItems(
     LEFT JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id
     LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=i.owner_uid
     LEFT JOIN bill b ON b.id=c.billId AND b.id=s.billId AND b.userId=i.owner_uid
-    LEFT JOIN slim_transactions t ON t.userId=i.owner_uid AND t.externalTransactionId=i.external_id
+    LEFT JOIN slim_transactions t ON t.userId=i.owner_uid AND t.externalTransactionId=i.external_id AND t.classificationType IS NOT NULL
     WHERE i.owner_uid=? AND i.business_number=? AND
     ${
       ids
@@ -139,7 +143,7 @@ export function overview(rows: Item[], details: boolean) {
       undefined,
     );
   const cursor = last ? progress(last).cursor : undefined;
-  const questions = open.filter((row) => !technical(row));
+  const questions = open.filter((row) => !technical(row) && !manual(row));
   // Keep the user's place and saved work even when more than a page arrived.
   if (details && questions.length > 300) {
     const priority = (r: Item) =>
@@ -154,6 +158,7 @@ export function overview(rows: Item[], details: boolean) {
     count: questions.length,
     drafts: questions.filter((row) => progress(row).draft?.trim()).length,
     retryable: open.filter(technical).length,
+    manualReview: open.filter(manual).map(({ id, merchant, date }) => ({ id, merchant, date })),
     cursor,
     items: details
       ? questions.slice(0, 300).map((row) => ({
@@ -181,7 +186,7 @@ export function overview(rows: Item[], details: boolean) {
           private: batch.filter(
             (row) => row.state === 'classified' && row.label === 'private',
           ).length,
-          waiting: batch.filter((row) => waiting(row) && !technical(row))
+          waiting: batch.filter((row) => waiting(row) && !technical(row) && !manual(row))
             .length,
         }
       : null,
@@ -225,7 +230,7 @@ export async function saveDraft(
   if (
     !row ||
     !waiting(row) ||
-    technical(row) ||
+    technical(row) || manual(row) ||
     (version(row) !== change.version && progress(row).draft !== change.draft)
   )
     throw new ConflictException('Question changed');
@@ -269,7 +274,7 @@ export async function queueAnswers(
     submitted = Date.now();
   let queued = 0;
   for (const row of rows) {
-    if (!waiting(row) || technical(row) !== retry) continue;
+    if (!waiting(row) || manual(row) || technical(row) !== retry) continue;
     const meta = progress(row);
     if (version(row) !== candidates.find((i) => i.id === row.id)?.version)
       throw new ConflictException('Draft changed');
