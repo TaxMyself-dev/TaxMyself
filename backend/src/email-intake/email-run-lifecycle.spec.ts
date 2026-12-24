@@ -88,6 +88,17 @@ function simulation(age = 0) {
     query,
   };
 }
+it('matches document claims by exact business identifier across database collations', async () => {
+  const t = simulation();
+  await t.service.inspect('owner', 'run');
+  const claimQuery = t.query.mock.calls.find(([sql]) =>
+    sql.startsWith('SELECT d.id AS source_id,e.status'),
+  );
+  expect(claimQuery).toEqual([
+    expect.stringContaining('CAST(e.business_number AS BINARY)=CAST(d.business_number AS BINARY)'),
+    ['run', 'owner'],
+  ]);
+});
 it('retains its clock over polls and restarts; only progress renews the budget', () => {
   const initial = mailProgressClock(
     undefined,
