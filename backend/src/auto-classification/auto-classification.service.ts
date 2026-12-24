@@ -1484,6 +1484,16 @@ export class AutoClassificationService {
     const claims = analysis
       ? (analysis.ruleClaims ??= new OnboardingRuleClaims(this.db, database, owner, options?.groupRunner))
       : new OnboardingRuleClaims(this.db, database, owner, options?.groupRunner);
+    const policyEntries = [];
+    const policyIds = new Set<number>();
+    const byId = new Map(eligible.map(row => [row.id, row]));
+    const feeTarget = catalog.find(category =>
+      category.name === 'עמלות ודמי כרטיס' &&
+      category.category.name === 'בנק, אשראי ותנועות' &&
+      !category.isPrivate && category.approvalStatus === ApprovalStatus.APPROVED &&
+      category.account?.isActive && category.account.reportScope === ExpenseReportScope.PNL &&
+      Number(category.account.taxPercent) === 100,
+    );
     const chargeById = new Map<number, OnboardingRecurringRule>();
     const members = new Map<number, typeof requests>();
     const leaders: typeof requests = [];
@@ -1491,6 +1501,23 @@ export class AutoClassificationService {
     const grouped = new Map<string, typeof requests>();
     for (const request of requests) {
       const cache = caches.get(request.transactionId)!;
+      const row = byId.get(request.transactionId)!;
+      // This import has no transaction-level link to the purchase underlying the fee.
+      if (feeTarget && !request.answer &&
+          row.sourceType === 'CREDIT_CARD' && row.accountPurpose === 'business' &&
+          cache.merchantName?.trim().replace(/["״]/g, '') === 'עמלת עסקאות מטח בחול') {
+        policyIds.add(row.id);
+        policyEntries.push({
+          transactionId: row.id,
+          status: 200,
+          result: { decision: {
+            purpose: 'business',
+            reason: 'עמלת מט״ח בכרטיס עסקי ללא קישור לעסקת מקור',
+            classification: { status: 'selected', subCategoryId: feeTarget.id },
+          } },
+        });
+        continue;
+      }
       const key = onboardingRuleGroupKey(cache);
       if (key === null) {
         leaders.push(request);
@@ -1555,7 +1582,7 @@ export class AutoClassificationService {
     }
     const classificationTarget = (entry: any, categories = catalog) => {
       const decision = entry.result?.decision;
-      if (entry.status !== 200 || entry.result?.modelCalled !== true || decision?.classification?.status !== 'selected' ||
+      if (entry.status !== 200 || (entry.result?.modelCalled !== true && !policyIds.has(entry.transactionId)) || decision?.classification?.status !== 'selected' ||
           (decision.purpose !== 'business' && decision.purpose !== 'private' && decision.purpose !== 'annual')) return undefined;
       const target = categories.find(category => category.id === decision.classification.subCategoryId);
       if (!target) return undefined;
@@ -2036,6 +2063,7 @@ export class AutoClassificationService {
       await acceptGroup(expand(batch.results.filter(entry => !handed.has(entry.transactionId))));
     };
     try {
+      await acceptGroup(policyEntries);
       await acceptGroup(reused);
       await classify(leaders.sort((a, b) => a.transactionId - b.transactionId));
     } finally {

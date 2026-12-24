@@ -1127,6 +1127,37 @@ describe('standing-consent classifier', () => {
       .toEqual([true, { oneTime: true }]);
   });
 
+  it('saves a provider FX fee on a business credit card at the approved 100% mapping without asking the model', async () => {
+    const f = progressive();
+    f.rows.splice(1);
+    Object.assign(f.rows[0], { merchant: 'עמלת עסקאות מט״ח בחו״ל', sourceType: 'CREDIT_CARD' });
+    f.caches[0].merchantName = f.rows[0].merchant;
+    f.catalogFor.mockResolvedValue([{
+      id: 56, name: 'עמלות ודמי כרטיס', category: { name: 'בנק, אשראי ותנועות' },
+      isPrivate: false, approvalStatus: 'APPROVED',
+      account: { reportScope: 'pnl', isActive: true, taxPercent: 100, vatPercent: 0 },
+    }]);
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation((sql, args) => sql.startsWith('SELECT s.id')
+      ? Promise.resolve([{ id: 3, sourceType: 'CREDIT_CARD', usageType: 'business' }])
+      : query(sql, args));
+    const bulkForAutomation = jest.fn();
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation,
+    };
+
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+
+    expect(bulkForAutomation).not.toHaveBeenCalled();
+    expect(f.committed).toEqual(['tx-1']);
+    expect(f.states.get('tx-1')).toBe('classified');
+    expect(f.effects[0].args).toContain('עמלות ודמי כרטיס');
+    expect(f.effects[0].args).toContain('business');
+    const audit = f.db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO agent_auto_audit_events'));
+    expect(JSON.parse(audit[1][8])).toMatchObject({ source: 'system', label: 'business', question: null });
+  });
+
   it('stores an evidence rejection for manual review without classifying the transaction', async () => {
     const f = progressive();
     const entry = { transactionId: 1, status: 503, manualEvidenceReview: true };
