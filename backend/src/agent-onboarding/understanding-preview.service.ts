@@ -163,6 +163,7 @@ export class UnderstandingPreviewService {
     this.active.add(user.firebaseId);
     try {
       const scope = await this.profiles.scope(user, body.businessNumber);
+      let latest: Awaited<ReturnType<OnboardingService['readMemory']>>;
       const current = async (): Promise<UnderstandingBinding> => {
         await this.domain.assertAiAccess(user);
         const now = await this.profiles.scope(user, scope.business),
@@ -176,6 +177,7 @@ export class UnderstandingPreviewService {
           throw new ConflictException(
             'הפרופיל השתנה. יש לרענן ולהתחיל בדיקה מחדש.',
           );
+        latest = snapshot;
         return {
           ownerUid: scope.owner,
           businessNumber: scope.business,
@@ -282,7 +284,15 @@ export class UnderstandingPreviewService {
           )
         : await this.analyzer().analyze(input, binding, current);
       await current();
+      const corrections = result.output.answerCorrections;
+      const correctedAnswers = result.output.status === 'ready' && corrections?.length
+        ? correctedSetupAnswers({
+            ...setupFromFields(latest!.fields),
+            ...setupAdditionalFromFacts(latest!.facts),
+          }, corrections, input)
+        : undefined;
       return {
+        correctedAnswers,
         output: result.output,
         supportedFacts: understandingSupportedFacts(result.output),
         continuation: this.sign({

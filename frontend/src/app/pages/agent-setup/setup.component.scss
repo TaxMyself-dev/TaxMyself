@@ -357,15 +357,16 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .gmail-action ::ng-deep button::before { background-image: url("/assets/owner-onboarding/gmail.svg"); }
 .outlook-action ::ng-deep button::before { background-image: url("/assets/owner-onboarding/outlook.svg"); }
 .bank-invitation { text-wrap: balance; }
-.bank-reassurance {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  margin-block: 16px;
-  line-height: 1.5;
-  img { margin-top: 2px; }
-  p { margin: 0; line-height: inherit; text-wrap: pretty; }
+.bank-reassurance { margin-block: 16px; line-height: 1.6; text-wrap: pretty; }
+.bank-info {
+  width: fit-content;
+  max-width: 60ch;
+  margin-block-end: 12px;
+  line-height: 1.6;
+  summary { cursor: pointer; list-style: none; padding-block: 8px; font-weight: 600; }
+  section { padding: 16px; background: #edf7f3; border-radius: 12px; }
+  ol { padding-inline-start: 22px; }
+  ul { list-style: none; padding: 0; }
 }
 .bank-connection p { margin: 0; line-height: 1.5; text-wrap: pretty; }
 .result-columns, .classified-scroll .classification-row {
@@ -410,7 +411,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 @media (max-width: 520px) {
   .bank-retry, .expense-breakdown { flex-wrap: wrap; }
   .bank-connection { flex-direction: column; align-items: flex-start; gap: 16px; }
-  .bank-connection h2 { font-weight: 700; margin-bottom: 6px; }
+
   .body h1.bank-invitation { font-size: 19px; line-height: 1.45; letter-spacing: normal; margin: 8px 0 16px; }
   .category-list { flex-basis: 100%; }
 }
