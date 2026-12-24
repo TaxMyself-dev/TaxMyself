@@ -179,8 +179,8 @@
             }
           }
         }
-        <section class="payment-purposes" [paymentList]="data.sources" #payments="paymentList" aria-label="אמצעי תשלום מחוברים">
-        @let visibleSources = bankVisibleSources(payments.visible(), bank);
+        <section class="payment-purposes" [paymentList]="data.syntheticConnections ? [] : data.sources" #payments="paymentList" aria-label="אמצעי תשלום מחוברים">
+        @let visibleSources = bankVisibleSources(data.syntheticConnections ? data.sources : payments.visible(), bank);
         @if (bank !== 'waiting' && (bank === 'connected' || bank === 'partial' || visibleSources.length)) {
           @if (bank === 'connected' || bank === 'partial') {
             <h2>למה משמש כל חשבון או כרטיס?</h2><p>בחרו אפשרות אחת לכל אמצעי תשלום כדי שנוכל לזהות טוב יותר הוצאות עסקיות.</p>
@@ -293,10 +293,14 @@
           </div>
           }
           }
+          @if (demoBank()?.state === 'failed') {
+            <app-p-button buttonText="ניסיון נוסף לאיסוף התנועות" [buttonSize]="S.AUTO" [buttonColor]="C.WHITE_BORDER"
+              [disabled]="processing()" (onButtonClicked)="collectAndClassify(true)" />
+          }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
           @if (active || finishedProgress || (!results() && !error())) {
-            <app-setup-result-progress data-result-progress [progress]="progress" [finished]="finishedProgress"
+            <app-setup-result-progress data-result-progress [collecting]="demoBank()?.state === 'running'" [progress]="progress" [finished]="finishedProgress"
               [loading]="!results() && !classificationRequested()" />
           }
           @if (summary.classified.length) {

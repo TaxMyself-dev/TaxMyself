@@ -227,7 +227,7 @@ describe('OnboardingDemoProviderComponent',()=>{
       expect(returned).toHaveBeenCalledOnceWith('onboarding-connections');
     });
   }
-  it('keeps explicit document collection available after Gmail connects from settings', () => {
+  it('returns verified settings mail to the host without manual outcome or date controls', () => {
     const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
     fixture.componentRef.setInput('ownerUid', 'demo-owner');
     fixture.detectChanges();
@@ -236,6 +236,7 @@ describe('OnboardingDemoProviderComponent',()=>{
     demo.mailStep = 'success';
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Gmail התחבר בהצלחה');
-    expect(fixture.nativeElement.textContent).toContain('התחל איסוף ממתין');
+    expect(fixture.nativeElement.textContent).not.toContain('התחל איסוף ממתין');
+    expect(fixture.nativeElement.textContent).toContain('חזרה ל־Keepintax');
   });
 });

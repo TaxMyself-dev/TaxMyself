@@ -11,7 +11,7 @@ import { Component, computed, effect, input, signal } from '@angular/core';
         @if (!finished()) { <i class="pi pi-spinner pi-spin" aria-hidden="true"></i> }
         @if (value) {
           @if (finished() && value.completed === value.total) { <span>הצגת התוצאות הושלמה ·</span> }
-          {{value.completed}} מתוך {{value.total}} תנועות קיבלו תוצאה
+          {{value.completed}} מתוך {{value.total}} {{collecting() ? 'תנועות נקלטו' : 'תנועות קיבלו תוצאה'}}
         } @else {
           {{finished() ? 'הצגת התוצאות הושלמה' : loading() ? 'טוענים את תוצאות הסיווג…' : 'בודקים את התנועות שלך…'}}
         }
@@ -47,6 +47,7 @@ import { Component, computed, effect, input, signal } from '@angular/core';
 })
 export class SetupResultProgressComponent {
   readonly loading = input(false);
+  readonly collecting = input(false);
   readonly finished = input(false);
   readonly dismissed = signal(false);
   readonly progress = input<{ completed: number; total: number; percent: number } | null>(null);

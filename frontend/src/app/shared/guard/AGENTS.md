@@ -77,3 +77,7 @@ Setup/profile APIs, onboarding chat access and onboarding-only automation handle
 share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
 retain their existing AI policy. No schema or existing automation-state change.
 This supersedes the earlier all-AI-owners onboarding rollout.
+
+After login and MFA checks, the two reserved webinar owners are redirected
+from live banking enrollment and management to their settings demo controls,
+and from the model experiment to setup. This routing grants no backend access.

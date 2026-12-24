@@ -55,7 +55,7 @@ import {
 } from "../../components/my-agent/my-agent.service";
 import { StartupService } from "../../services/startup.service";
 import { environment } from "src/environments/environment";
-import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
+import { OnboardingDemoConnector, isWebinarOwner } from "../onboarding-demo-provider/onboarding-demo-connector.service";
 const additionalQuestions = [
   {key:'paidPremises',text:'יש לך משרד, סטודיו, חנות או מקום עסק נוסף שאתה משלם עליו?'},
   {key:'businessTravelAbroad',text:'נסיעות לחו״ל במסגרת העסק?'},
@@ -501,7 +501,17 @@ export class SetupComponent implements OnDestroy {
       (this.classificationRequested() && !this.results());
   }
   readonly results = signal<any>(null);
+  readonly demoBank = computed(() => {
+    if (!this.state()?.syntheticConnections) return undefined;
+    const banks = this.collection.jobs().filter(job => job.kind === 'bank');
+    return banks.find(job => job.state === 'running') ?? banks.find(job => job.state === 'failed') ?? banks[0];
+  });
   readonly resultProgress = computed(() => {
+    const bank = this.demoBank();
+    if (bank?.state === 'running' && bank.progress?.total > 0) {
+      const {total, completed} = bank.progress;
+      return {total, completed, percent: Math.floor(1000 * completed / total) / 10};
+    }
     const data = this.results();
     const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
     const received = data?.respondedOutgoingCount;
@@ -1047,6 +1057,12 @@ export class SetupComponent implements OnDestroy {
       if (!ordinaryBanking && shouldCollect) {
         this.bankCollectionStarted = true;
         await this.collection.startBankForClassification(owner, !!s.syntheticConnections);
+        if (!this.valid(owner, generation)) return;
+        if (s.syntheticConnections && this.demoBank()?.state !== 'success') {
+          this.bankCollectionStarted = false;
+          this.classificationRequested.set(false);
+          throw Error('DEMO_COLLECTION_FAILED');
+        }
       }
       if (this.valid(owner, generation)) {
         if (ordinaryBanking) {
@@ -1670,7 +1686,10 @@ export class SetupComponent implements OnDestroy {
     const requestState = () => firstValueFrom(this.http.get<SetupState>(this.base, {
       params: business ? { businessNumber: business } : {},
     }));
-    const requestMail = (current: SetupState) => this.readMail(!!current.syntheticConnections);
+    const requestMail = (current: SetupState) => {
+      if (isWebinarOwner(owner) && !current.syntheticConnections) throw Error('DEMO_SESSION_UNAVAILABLE');
+      return this.readMail(!!current.syntheticConnections);
+    };
     if (revealBankSources) {
       // Use the live status after the source read for this callback.
       state = await requestState();
@@ -2132,7 +2151,7 @@ export class SetupComponent implements OnDestroy {
   openClassificationPreview() {
     const state = this.state();
     if (
-      !(state?.classificationPreviewEnabled || state?.syntheticConnections) ||
+      isWebinarOwner(this.owner) || !(state?.classificationPreviewEnabled || state?.syntheticConnections) ||
       this.busy() ||
       this.voice.active
     )
@@ -2348,6 +2367,7 @@ export class SetupComponent implements OnDestroy {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
       const synthetic = this.state()?.syntheticConnections;
+      if (isWebinarOwner(owner) && !synthetic) throw Error('DEMO_SESSION_UNAVAILABLE');
       const attempt = synthetic ? undefined : crypto.randomUUID();
       if (attempt) {
         clearSetupBankReturn(owner);
@@ -2363,6 +2383,8 @@ export class SetupComponent implements OnDestroy {
           this.state()!.businessNumber
         );
         if (!this.valid(owner, generation)) return;
+        this.bankCollectionStarted = false;
+        this.classificationRequested.set(false);
         this.visible.set(false);
         await this.router.navigateByUrl(
           "/agent/demo-connection/" + encodeURIComponent(attempt.id)
@@ -2435,6 +2457,7 @@ export class SetupComponent implements OnDestroy {
         );
         return;
       }
+      if (isWebinarOwner(owner)) throw Error('DEMO_SESSION_UNAVAILABLE');
       const result = await firstValueFrom(
         provider === "GOOGLE"
           ? this.integrations.getGoogleConnectUrl(undefined, business)

@@ -19,6 +19,9 @@ it('keeps the spinner to the right of the status when a measured result count ar
   expect(status.firstElementChild).toBe(spinner);
   expect(host.querySelector('progress')?.position).toBe(.5);
   expect(host.querySelector('bdi')?.textContent).toBe('50%');
+  fixture.componentRef.setInput('collecting', true);
+  fixture.detectChanges();
+  expect(status.textContent).toContain('25 מתוך 50 תנועות נקלטו');
 });
 
 it('keeps measured progress accurate through completion, dismissal and restart', () => {

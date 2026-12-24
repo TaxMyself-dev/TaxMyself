@@ -345,12 +345,12 @@ export class DemoDataComponent implements OnInit {
       (a, b) => a + b,
       0,
     );
-    const detail = profile.onboardingOwnerLogin ? 'האונבורדינג חזר לנקודת ההתחלה' : result.existed
+    const detail = profile.onboardingOwnerLogin ? 'ההדגמה אופסה. יש לסגור את הטאב הקודם ולהיכנס שוב כמשתמש.' : result.existed
       ? `${totalRows} שורות נמחקו`
       : 'לא נמצא משתמש דמו - לא היה מה לאפס';
     this.messageService.add({
       severity: 'success',
-      summary: 'משתמש דמו נמחק',
+      summary: profile.onboardingOwnerLogin ? 'הדמו אופס' : 'משתמש דמו נמחק',
       detail,
       life: 5000,
       key: 'br',

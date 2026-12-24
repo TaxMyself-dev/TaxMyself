@@ -19,6 +19,7 @@ describe('new settings subscription navigation', () => {
   });
   it('loads connections only when reached, once, and activates stored banking management independently', () => {
     const page: any = Object.create(SettingsNewPage.prototype);
+    page.authService = { currentUser: () => ({uid:'ordinary'}) };
     page.connectionsActivated = signal(false);
     page.bankingActivated = signal(false);
     page.onTabChange = jasmine.createSpy('existing connection loader');
@@ -33,6 +34,17 @@ describe('new settings subscription navigation', () => {
     page.activateSection('banking');
     expect(page.bankingActivated()).toBeTrue();
     expect(page.onTabChange).toHaveBeenCalledTimes(1);
+  });
+  it('never mounts production connection loaders for a webinar identity', () => {
+    const page: any = Object.create(SettingsNewPage.prototype);
+    page.authService = { currentUser: () => ({uid:'onboarding-demo-exempt-v1'}) };
+    page.connectionsActivated = signal(false);
+    page.bankingActivated = signal(false);
+    page.onTabChange = jasmine.createSpy('provider loader');
+    page.activateSection('banking');
+    expect(page.bankingActivated()).toBeTrue();
+    expect(page.connectionsActivated()).toBeTrue();
+    expect(page.onTabChange).not.toHaveBeenCalled();
   });
   it('does not grant a permission on invalid input or duplicate pending submission', () => {
     const page: any = Object.create(SettingsNewPage.prototype);
@@ -131,6 +143,7 @@ describe('canonical settings OAuth return section',()=>{
  it('opens permissions after an existing tab=permissions callback instead of restoring another section',()=>{
   const page:any=Object.create(SettingsNewPage.prototype);
   page.settingsMenu={isOpen:signal(false)};
+  page.authService={currentUser:()=>({uid:'ordinary'})};
   page.selectedTab='permissions';page.agentRoute={queryParamMap:of(convertToParamMap({})),snapshot:{queryParamMap:convertToParamMap({})}};
   page.navigationSession={open:()=>({context:'visit',section:'history'})};page.goTo=jasmine.createSpy();
   const parent=document.createElement('div');parent.appendChild(document.createElement('div'));page.scroller={nativeElement:parent};

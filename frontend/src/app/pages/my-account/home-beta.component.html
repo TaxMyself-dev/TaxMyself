@@ -95,6 +95,15 @@
                 @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }
                 {{status.message}}
               </div>
+              @if (webinar()) {
+                @if (demoMail()?.progress; as progress) {
+                  @if (progress.total > 0 && status.busy) {
+                    <progress aria-label="קליטת מסמכים" [max]="progress.total" [value]="progress.completed"></progress>
+                  }
+                }
+                <app-p-button buttonText="לבדיקת המסמכים וההתאמות" [buttonSize]="size.AUTO" [buttonColor]="color.WHITE_BORDER"
+                  (onButtonClicked)="reviewDemoDocuments()" />
+              }
             </div>
           }
         </article>
