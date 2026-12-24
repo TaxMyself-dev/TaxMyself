@@ -56,7 +56,7 @@ document.addEventListener(
   () => (byId('fullscreen').textContent = document.fullscreenElement ? 'יציאה ממסך מלא' : 'מסך מלא'),
 );
 document.addEventListener('keydown', (e) => {
-  if (byId('expenseDialog').open || e.target.closest('input,select,textarea,summary')) return;
+  if (document.querySelector('dialog[open]') || e.target.closest('input,select,textarea,summary')) return;
   if (e.key === 'ArrowLeft' || e.key === 'PageDown') {
     e.preventDefault();
     go(index + 1);

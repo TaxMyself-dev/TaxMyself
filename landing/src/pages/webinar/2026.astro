@@ -3,6 +3,7 @@ import '../../calculators/presentation.css';
 import Insurance from '../../calculators/Insurance.astro';
 import Study from '../../calculators/Study.astro';
 import Pension from '../../calculators/Pension.astro';
+import WebinarPricing from '../../calculators/WebinarPricing.astro';
 import Expense from '../../calculators/Expense.astro';
 ---
 
@@ -204,59 +205,7 @@ import Expense from '../../calculators/Expense.astro';
           </div>
         </div>
       </section>
-      <section class="slide" data-slide="13" hidden aria-labelledby="pricingTitle">
-        <p class="eyebrow">בוחרים את רמת השירות</p><h2 id="pricingTitle">
-          החבילה שמתאימה<br />לדרך שבה אתם עובדים
-        </h2><p class="pricing-draft" id="pricingStatus">
-          טיוטת מחירון לעריכה · מבוסס על דף הנחיתה בפרויקט · לעדכון לפני הצגה לקהל
-        </p><div class="pricing-grid">
-          <article class="plan">
-            <h3>בקטנה</h3><p class="plan-sub">תוכנית בסיסית למתחילים</p><ul><li>הפקת מסמכים</li></ul><div
-              class="plan-price"
-              data-plan="lite"
-            >
-              <div><strong class="number"><bdi dir="ltr">₪&nbsp;21</bdi></strong><span>לחודש</span></div>
-            </div>
-          </article>
-          <article class="plan">
-            <h3>עסקי</h3><p class="plan-sub">תוכנית מתקדמת לניהול העסק</p><ul>
-              <li>הפקת מסמכים</li><li>ניהול הוצאות</li>
-            </ul><div class="plan-price" data-plan="basic">
-              <div><strong class="number"><bdi dir="ltr">₪&nbsp;35</bdi></strong><span>לחודש</span></div>
-            </div>
-          </article>
-          <article class="plan featured">
-            <h3>עצמאי בעצמי</h3><p class="plan-sub">תוכנית לניהול עצמי</p><ul>
-              <li>הפקת מסמכים</li><li>ניהול הוצאות</li><li>סנכרון לחשבונות הבנק</li><li>
-                צ׳אט תמיכה לשאלות מקצועיות
-              </li>
-            </ul><div class="plan-price" data-plan="pro">
-              <div>
-                <strong class="number"><bdi dir="ltr">₪&nbsp;49</bdi></strong><span>לחודש לעוסק פטור</span>
-              </div><div>
-                <strong class="number"><bdi dir="ltr">₪&nbsp;159</bdi></strong><span>לחודש לעוסק מורשה</span>
-              </div>
-            </div>
-          </article>
-          <article class="plan">
-            <h3>ליווי מלא</h3><p class="plan-sub">תוכנית לעסקים מקצועיים</p><ul>
-              <li>הפקת מסמכים</li><li>ניהול הוצאות</li><li>סנכרון לחשבונות הבנק</li><li>
-                ייצוג על ידי רואה חשבון
-              </li>
-            </ul><div class="plan-price" data-plan="full-service">
-              <div>
-                <strong class="number"><bdi dir="ltr">₪&nbsp;179</bdi></strong><span>לחודש לעוסק פטור</span>
-              </div><div>
-                <strong class="number"><bdi dir="ltr">₪&nbsp;480</bdi></strong><span>לחודש לעוסק מורשה</span>
-              </div>
-            </div>
-          </article>
-        </div><p class="qualification" id="pricingFootnote" style="margin-top:22px">
-          המחירים חודשיים ואינם כוללים מע״מ. לפי דף הנחיתה, בחבילת ״עצמאי בעצמי״ הגשת דוח שנתי דרכנו בעלות <bdi
-            dir="ltr">₪&nbsp;500</bdi
-          > לעסק ללא מורכבויות נוספות. הסכומים ותכולת החבילות בטיוטה דורשים בדיקה לפני הצגה לקהל.
-        </p>
-      </section>
+      <WebinarPricing />
       <section class="slide closing" data-slide="14" hidden aria-labelledby="title5">
         <p class="eyebrow">הצעד הראשון שלכם</p><h2 id="title5">
           חודש אחד.<br />שלושה תשלומים.<br /><span class="highlight">מה עוד חסר?</span>

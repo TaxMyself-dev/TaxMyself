@@ -11,3 +11,4 @@ Astro landing, pure TypeScript estimates and compatibility exports, no database,
 ## Handoff
 Check Astro build, annual boundary examples, shared imports and interactive routes locally.
 Local review ready. Astro build generated 7 routes. From landing run node tests/calculators.mjs (passed). Browser verified 15 navigation controls, all four presenter widgets and matching updated study-fund output on both surfaces (125000 -> 5625). Guide imports checked through esbuild. No full Angular or release verification. Review prices and financial assumptions before publishing. Presenter noindex is public by URL when deployed. Build requires frontend/src/app/shared/calculators alongside landing.
+Slide 14 now uses the three-plan preview. Local Astro build passed. Checked four price combinations and navigation retention in the browser. Fees of 160/290 are placeholders. No billing, database or public pricing changes.
