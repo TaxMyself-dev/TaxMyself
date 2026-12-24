@@ -104,3 +104,28 @@ the decorator change. Compiled dependency/bootstrap checks passed 4/4 in a fresh
 The bootstrap test checks module metadata/testing containers without starting a live
 HTTP server or invoking provider pulls. Logs: /tmp/trial-ui-cache-test.log,
 /tmp/trial-ui-backend-build-final.log and /tmp/trial-ui-bootstrap-final.log.
+
+
+## Authorized local main integration — 2026-12-24
+
+Elazar explicitly requested integration into local main after the feature handoff.
+Main was clean at c963fc4f and fast-forwarded to the exact tested 75b3459f with
+`git merge --ff-only codex/trial-history`; no conflict or executable change occurred.
+The focused frontend/backend tests, production package builds and 4 compiled bootstrap
+checks recorded above are reused for the identical application tree. No redundant
+build, full release suite or live provider action was run for this fast-forward.
+
+Required pre-integration local-port check: `node frontend/scripts/start-local.js
+--print-config` returned main defaults frontendPort 4200, backendPort 3000 and
+apiUrl http://localhost:3000/. Development Angular configuration has no environment
+replacement; backend/.env has PORT=3000. No PORT/NG_PORT launch override was found.
+Tracked port/start/environment files are unchanged by this integration.
+
+Cleanup deferred: host processes 1345004 (frontend) and 1449817 (Nest watch) still
+use /home/giat/Desktop/keepintax/TaxMyself-trial-history. The worktree is clean,
+its branch/head are codex/trial-history / 75b3459f, and all its commits are now on
+main. Removing it would disrupt active servers; retain its environment/configuration
+and data in place. No files were removed, no backup was required, and no storage was
+reclaimed. Branch and commits are preserved. No push, deployment, database/schema
+application or provider pull was performed. Personal testing of current local main
+and separate explicit approval are still required before pushing main.
