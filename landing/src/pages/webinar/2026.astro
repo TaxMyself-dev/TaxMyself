@@ -42,45 +42,27 @@ import Expense from '../../calculators/Expense.astro';
           <button type="button" data-goto="2"
             ><b>01</b><span>מה זו הוצאה מוכרת וכמה היא שווה לנו?</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="4"
-            ><b>02</b><span>מחשבון הוצאה מוכרת ואיך KeepInTax עוזרת לאתר מה חסר</span><i aria-hidden="true">←</i></button
+            ><b>02</b><span>מחשבון הוצאה מוכרת ומה עלול להתפספס בדרך</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="6"
+            ><b>03</b><span>איך KeepInTax עוזרת למצוא מה חסר? הדגמה</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="7"
-            ><b>03</b><span>ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="10"
-            ><b>04</b><span>מה כדאי לבדוק לפני שסוגרים את 2026?</span><i aria-hidden="true">←</i></button
+            ><b>04</b><span>התוכניות והמחירים של KeepInTax</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="8"
+            ><b>05</b><span>טיפים לסוף השנה · ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="11"
-            ><b>05</b><span>איך אנחנו עובדים מול רואה החשבון היום?</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="13"
-            ><b>06</b><span>הדגמת KeepInTax בשגרת העבודה של 2027</span><i aria-hidden="true">←</i></button
+            ><b>06</b><span>תרגיל קצר לאיתור חשבוניות חסרות</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="14"
-            ><b>07</b><span>חבילות, מחירים ושאלות</span><i aria-hidden="true">←</i></button>
+            ><b>07</b><span>מה כדאי לבדוק לפני שסוגרים את 2026?</span><i aria-hidden="true">←</i></button>
         </nav>
       </section>
       <ExpenseIntro />
       <Expense presenting />
       <ExpenseJourney />
       <ExpenseSolution />
+      <WebinarPricing />
       <Insurance presenting /><Study presenting /><Pension presenting />
-      <section class="slide" data-slide="10" hidden aria-labelledby="title3">
-        <p class="eyebrow">סוגרים את 2026</p><h2 id="title3">שלוש שאלות לקחת<br />לבדיקת סוף השנה</h2><div
-          class="check-grid"
-        >
-          <div class="check-card">
-            <div class="index">01</div><h3>מה עוד לא אספנו?</h3><p>
-              תשלומים בלי מסמך, מנויים חוזרים וחשבוניות שנשארו במייל.
-            </p>
-          </div><div class="check-card">
-            <div class="index">02</div><h3>מה עוד צריך בירור?</h3><p>
-              פערים בסכומים, מסמכים חלקיים ושאלות על אופן הטיפול בהוצאה.
-            </p>
-          </div><div class="check-card">
-            <div class="index">03</div><h3>מה לבדוק לפני 31.12?</h3><p>
-              מרכזים אישורי הפקדות ושואלים את רואה החשבון אילו בדיקות או השלמות רלוונטיות למצב האישי.
-            </p>
-          </div>
-        </div><p class="check-footer">מסיימים עם רשימת פעולות ברורה: מה להשלים, מה לברר ומי מטפל.</p>
-      </section>
       <section class="slide" data-slide="11" hidden aria-labelledby="accountantTitle">
-        <p class="eyebrow">רגע, איך זה עובד אצלכם?</p><h2 id="accountantTitle">
+        <p class="eyebrow">תרגיל לסוף השנה · איסוף מסמכים</p><h2 id="accountantTitle">
           איך אתם מתנהלים היום<br />מול רואה החשבון?
         </h2><p class="lead">כתבו בצ׳אט מספר אחד: מה הכי דומה לשגרה שלכם?</p><div class="audience-grid">
           <div class="audience-card">
@@ -90,7 +72,7 @@ import Expense from '../../calculators/Expense.astro';
           </div><div class="audience-card">
             <b>3</b><h3>מחכים לתזכורת</h3><p>מישהו במשרד מבקש חומר — ואז מתחילים לחפש.</p>
           </div>
-        </div><div class="question-strip">ואחרי ששלחתם — איך אתם יודעים מה נקלט ומה עוד חסר?</div>
+        </div><div class="question-strip">בחרו חיוב קבוע אחד ובדקו אם יש לכם חשבונית לכל חודש.</div>
       </section>
       <section class="slide mail-story" data-slide="12" hidden aria-labelledby="title2">
         <p class="eyebrow">דוגמה בדויה · חיוב קטן, מסמך שנשכח</p><h2 id="title2">
@@ -144,9 +126,9 @@ import Expense from '../../calculators/Expense.astro';
         </div>
       </section>
       <section class="slide" data-slide="13" hidden aria-labelledby="title4">
-        <p class="eyebrow">עובדים אחרת ב־2027</p><h2 id="title4">
+        <p class="eyebrow">תרגיל לסוף השנה · בדיקת חיובים</p><h2 id="title4">
           מתשלום למסמך.<br />ממסמך לבדיקה מסודרת.
-        </h2><p class="lead">עכשיו נראה את התהליך ב־KeepInTax, על נתונים בדויים.</p><div class="step-list">
+        </h2><p class="lead">כך תוכלו לבדוק גם את החיובים שלכם לפני שסוגרים את השנה.</p><div class="step-list">
           <div class="step-row">
             <div><h3>מזהים תנועה שחסר לה מסמך</h3><p>מתחילים מהתשלום שאנחנו רוצים לבדוק.</p></div>
           </div><div class="step-row">
@@ -156,7 +138,25 @@ import Expense from '../../calculators/Expense.astro';
           </div>
         </div>
       </section>
-      <WebinarPricing />
+      <section class="slide" data-slide="14" hidden aria-labelledby="title3">
+        <p class="eyebrow">סוגרים את 2026</p><h2 id="title3">שלוש שאלות לקחת<br />לבדיקת סוף השנה</h2><div
+          class="check-grid"
+        >
+          <div class="check-card">
+            <div class="index">01</div><h3>מה עוד לא אספנו?</h3><p>
+              תשלומים בלי מסמך, מנויים חוזרים וחשבוניות שנשארו במייל.
+            </p>
+          </div><div class="check-card">
+            <div class="index">02</div><h3>מה עוד צריך בירור?</h3><p>
+              פערים בסכומים, מסמכים חלקיים ושאלות על אופן הטיפול בהוצאה.
+            </p>
+          </div><div class="check-card">
+            <div class="index">03</div><h3>מה לבדוק לפני 31.12?</h3><p>
+              מרכזים אישורי הפקדות ושואלים את רואה החשבון אילו בדיקות או השלמות רלוונטיות למצב האישי.
+            </p>
+          </div>
+        </div><p class="check-footer">מסיימים עם רשימת פעולות ברורה: מה להשלים, מה לברר ומי מטפל.</p>
+      </section>
       <section class="slide closing" data-slide="15" hidden aria-labelledby="title5">
         <p class="eyebrow">הצעד הראשון שלכם</p><h2 id="title5">
           חודש אחד.<br />שלושה תשלומים.<br /><span class="highlight">מה עוד חסר?</span>
@@ -164,7 +164,7 @@ import Expense from '../../calculators/Expense.astro';
           class="steps"
         >
           <span>בוחרים חודש</span><span>בודקים 3 תשלומים</span><span>מרכזים השלמות</span>
-        </div><p class="end">רוצים לעשות את הבדיקה ב־KeepInTax? נדבר בסיום.</p>
+        </div><p class="end">איזה חיוב תבדקו ראשון?</p>
       </section>
     </main>
     <footer class="nav">
