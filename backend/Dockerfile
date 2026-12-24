@@ -48,7 +48,13 @@ RUN npm run build
 ENV NODE_ENV production
 
 # Running `npm ci` removes the existing node_modules directory and passing in --only=production ensures that only the production dependencies are installed. This ensures that the node_modules directory is as optimized as possible
-RUN npm install --global npm@11.6.2 --no-audit --no-fund && npm ci --omit=dev && npm cache clean --force
+RUN npm install --global npm@11.6.2 --no-audit --no-fund \
+    && log_dir="$(mktemp -d)" \
+    && (npm ci --omit=dev --logs-dir="$log_dir" || { \
+        status=$?; node scripts/report-npm-ci-failure.cjs "$log_dir" || true; exit "$status"; \
+    }) \
+    && rm -r "$log_dir" \
+    && npm cache clean --force
 
 USER node
 
