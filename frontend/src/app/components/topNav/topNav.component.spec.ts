@@ -25,6 +25,7 @@ describe('settings navigation entry', () => {
   const isOpen = signal(false);
   let refresh: jasmine.Spy;
   const aiOwner = signal<string | null>(null);
+  const setupOwner = signal<string | null>(null);
   const openAi = jasmine.createSpy('open AI');
   let alreadyHydrated: boolean;
   beforeEach(() => {
@@ -39,10 +40,11 @@ describe('settings navigation entry', () => {
   beforeEach(() => {
     isMobile.set(false);
     aiOwner.set(null);
+    setupOwner.set(null);
     openAi.calls.reset();
     isOpen.set(false);
     installed.set(false);refreshing.set(false);refresh=jasmine.createSpy().and.returnValue(Promise.resolve());
-    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),provideHttpClient(),provideHttpClientTesting(),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,unread:signal(0)}},
+    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),provideHttpClient(),provideHttpClientTesting(),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,setupOwnerContext:setupOwner,unread:signal(0)}},
       {provide:AiChatWarmupService,useValue:{prepare:()=>{}}},
       {provide:SettingsMenuService,useValue:{isMobile,isOpen}},
       {provide:AiChatService,useValue:{owner:aiOwner,isOpen:()=>false,open:openAi}},
@@ -58,6 +60,7 @@ describe('settings navigation entry', () => {
     const mobileViewport = window.matchMedia('(max-width: 700px)').matches;
     isMobile.set(mobileViewport);
     aiOwner.set('test-owner');
+    setupOwner.set('test-owner');
     const fixture = TestBed.createComponent(TopNavComponent);
     fixture.componentRef.setInput('profile', { firebaseId: 'test-owner', fName: 'פיני', lastLoginAt: 'test-reminder-login' });
     sessionStorage.removeItem('keepintax.onboarding.invitation:test-owner:test-reminder-login');
@@ -69,6 +72,7 @@ describe('settings navigation entry', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.reminder')).toBeNull();
     reminderState.owner.set('test-owner');
+    reminderState.unfinishedOwner.set('test-owner');
     fixture.detectChanges();
     const entry: HTMLElement = fixture.nativeElement.querySelector('.ai-chat-entry');
     const reminder = entry.querySelector<HTMLElement>('.reminder')!;
@@ -109,10 +113,67 @@ describe('settings navigation entry', () => {
     close.click();
     fixture.detectChanges();
     expect(entry.querySelector('.reminder')).toBeNull();
+    expect(fixture.componentInstance.navigationItems().some(item => item.label === 'המשך ההיכרות')).toBeTrue();
     expect(document.activeElement).toBe(trigger);
     http.verify();
     sessionStorage.removeItem('keepintax.onboarding.invitation:test-owner:test-reminder-login');
   });
+
+  it('puts the yellow setup link after accounting for the unfinished owner without AI', () => {
+    setupOwner.set('owner');
+    const fixture = TestBed.createComponent(TopNavComponent);
+    fixture.nativeElement.dir = 'rtl';
+    fixture.componentRef.setInput('menuItems', [
+      { label: 'דף הבית', routerLink: '/my-account' },
+      { label: 'הנהלת חשבונות', routerLink: '/book-keeping' },
+      { label: 'פאנל ניהול', routerLink: '/admin-panel' },
+    ]);
+    const state = TestBed.inject(SetupReminderService);
+    state.unfinishedOwner.set('different-owner');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.onboarding-resume-item')).toBeNull();
+
+    state.unfinishedOwner.set('owner');
+    fixture.detectChanges();
+    const menu = fixture.nativeElement.querySelector('.p-menubar-root-list') as HTMLElement;
+    const resume = menu.querySelector<HTMLAnchorElement>('.onboarding-resume-item a')!;
+    const accounting = menu.querySelector<HTMLAnchorElement>('a[href="/book-keeping"]')!;
+    expect(resume.getAttribute('href')).toBe('/agent/setup?from=resume-nav');
+    expect(resume.textContent).toContain('המשך ההיכרות');
+    expect(accounting.closest('li')?.nextElementSibling).toBe(resume.closest('li'));
+    expect(fixture.nativeElement.querySelector('.top-nav-buttons .onboarding-resume-item')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.ai-chat-trigger')).toBeNull();
+    if (!fixture.nativeElement.querySelector('.p-menubar-mobile')) {
+      expect(resume.getBoundingClientRect().height).toBeGreaterThanOrEqual(40);
+      expect(resume.getBoundingClientRect().right).toBeLessThan(accounting.getBoundingClientRect().left);
+      expect(getComputedStyle(resume).backgroundColor).toBe('rgb(234, 255, 121)');
+    }
+
+    state.unfinishedOwner.set(null);
+    fixture.detectChanges();
+    expect(menu.querySelector('.onboarding-resume-item')).toBeNull();
+  });
+
+  it('provides the same resume link in the mobile navigation drawer', fakeAsync(() => {
+    isMobile.set(true);
+    setupOwner.set('owner');
+    TestBed.inject(SetupReminderService).unfinishedOwner.set('owner');
+    const fixture = TestBed.createComponent(TopNavComponent);
+    fixture.componentRef.setInput('menuItems', [{ label: 'הנהלת חשבונות', routerLink: '/book-keeping' }]);
+    fixture.componentInstance.mobileNavigationOpen.set(true);
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+    const drawer = document.body.querySelector('.mobile-navigation-drawer') as HTMLElement;
+    const link = drawer.querySelector<HTMLAnchorElement>('.setup-resume-mobile a')!;
+    expect(link.getAttribute('href')).toBe('/agent/setup?from=resume-nav');
+    expect(link.closest('li')?.previousElementSibling?.textContent).toContain('הנהלת חשבונות');
+    spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    link.click();
+    expect(fixture.componentInstance.mobileNavigationOpen()).toBeFalse();
+    fixture.destroy();
+    tick();
+  }));
 
   for (const admin of [false, true]) {
     it(`opens canonical settings directly without a menu for ${admin ? 'admin' : 'customer'}`, () => {

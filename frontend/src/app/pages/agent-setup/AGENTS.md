@@ -55,6 +55,15 @@ missed ticks or let a stale async callback refresh metadata after restart. Keep
 independent owner-bound connection notifications, user/business checks and
 saved-only UI results.1s is scheduled cadence, not a network-latency guarantee.
 
+## Persistent navigation entry
+
+The top navigation uses the setup host's unfinished-owner signal independently of
+AI access and the dismissible reminder. `/agent/setup?from=resume-nav` reopens
+an existing saved position directly, including the introduction section, saved
+business and results step when its banking prerequisites are met. Provider
+returns retain their original precedence. Setup stages still require their
+existing entitlements.
+
 ## Home beta entry
 
 The owner route /agent/setup with from=home-beta and a businessNumber requests

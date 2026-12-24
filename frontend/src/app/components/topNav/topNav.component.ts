@@ -1,3 +1,5 @@
+import { ONBOARDING_PATH, ONBOARDING_RESUME_NAV_SOURCE } from '../../pages/agent-onboarding/onboarding-navigation';
+import { MyAgentService } from '../my-agent/my-agent.service';
 import { SetupReminderService } from '../../pages/agent-setup/setup-reminder.service';
 import { OnboardingInvitationComponent } from '../../pages/agent-onboarding/onboarding-invitation.component';
 import { AiChatService } from '../ai-chat/ai-chat.service';
@@ -84,6 +86,24 @@ export class TopNavComponent {
     );
 
     readonly setupReminder = inject(SetupReminderService);
+    private readonly agent = inject(MyAgentService);
+    readonly onboardingPath = ONBOARDING_PATH;
+    readonly navigationItems = computed<IMenuItem[]>(() => {
+        const items = this.menuItems();
+        const owner = this.setupReminder.unfinishedOwner();
+        if (!owner || this.agent.setupOwnerContext() !== owner) return items;
+
+        const accountingIndex = items.findIndex(item => item.routerLink === '/book-keeping');
+        const position = accountingIndex < 0 ? items.length : accountingIndex + 1;
+        const resume: IMenuItem = {
+            label: 'המשך ההיכרות',
+            icon: 'pi pi-arrow-left',
+            routerLink: this.onboardingPath,
+            queryParams: { from: ONBOARDING_RESUME_NAV_SOURCE },
+            styleClass: 'onboarding-resume-item',
+        };
+        return [...items.slice(0, position), resume, ...items.slice(position)];
+    });
     readonly showOnboardingReminder = computed(() =>
         this.currentUrl().split(/[?#]/, 1)[0] === '/my-account' &&
         !this.aiChat.isOpen() && !this.mobileNavigationOpen() && !this.settingsMenu.isOpen()
