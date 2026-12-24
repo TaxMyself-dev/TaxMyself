@@ -18,7 +18,8 @@ WORKDIR /usr/src/app
 COPY --chown=node:node package*.json ./
 
 # Match the npm version used to create both lockfiles.
-RUN npm install --global npm@11.6.2 --no-audit --no-fund && npm ci
+RUN npm install --global npm@11.6.2 --no-audit --no-fund \
+    && npm ci --cache=/tmp/keepintax-npm-cache
 
 # Bundle app source
 COPY --chown=node:node . .
@@ -47,14 +48,16 @@ RUN npm run build
 # Set NODE_ENV environment variable
 ENV NODE_ENV production
 
-# Running `npm ci` removes the existing node_modules directory and passing in --only=production ensures that only the production dependencies are installed. This ensures that the node_modules directory is as optimized as possible
-RUN npm install --global npm@11.6.2 --no-audit --no-fund \
+# Reuse packages fetched during the development install. Keep the clean
+# lockfile-based production install and fetch cache misses from the registry.
+COPY --from=development /tmp/keepintax-npm-cache/_cacache /tmp/keepintax-npm-cache/_cacache
+RUN npm install --global npm@11.6.2 --no-audit --no-fund --cache=/tmp/keepintax-npm-cache \
     && log_dir="$(mktemp -d)" \
-    && (npm ci --omit=dev --logs-dir="$log_dir" || { \
+    && (npm ci --omit=dev --prefer-offline --cache=/tmp/keepintax-npm-cache --logs-dir="$log_dir" || { \
         status=$?; node scripts/report-npm-ci-failure.cjs "$log_dir" || true; exit "$status"; \
     }) \
     && rm -r "$log_dir" \
-    && npm cache clean --force
+    && npm cache clean --force --cache=/tmp/keepintax-npm-cache
 
 USER node
 

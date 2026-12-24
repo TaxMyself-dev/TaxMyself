@@ -20,3 +20,10 @@ A full image build was blocked by the inactive local Docker engine.
 The backend cache key changes with the Dockerfile and diagnostic helper. The
 frontend and smoke input trees and shared release scripts are unaffected.
 No schema, configuration, dependency, accounting or API contract change.
+
+The production install now copies the development stage's npm _cacache and
+prefers cached entries while allowing registry access for misses. The lockfile
+and failure summary are unchanged. With npm 11.6.2, a local registry fixture
+verified zero tarball requests on the production install, removal of dev
+dependencies, and byte-for-byte lockfile preservation. The shell failure
+fixture and cache tests also passed with the updated flags.
