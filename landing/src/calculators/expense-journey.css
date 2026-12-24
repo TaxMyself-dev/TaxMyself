@@ -103,3 +103,26 @@
     font-size: clamp(20px, 3.8vw, 26px);
   }
 }
+
+.slide.journey.solution {
+  background: #e8f8f3;
+  color: var(--navy);
+  --mint: #16836c;
+}
+.journey.solution h2,
+.journey.solution p {
+  color: var(--navy);
+}
+.journey.solution em {
+  color: var(--navy);
+  background: var(--lime);
+  padding-inline: 0.15em;
+  border-radius: 0.14em;
+}
+.journey.solution .closing-line {
+  border-color: #0b153133;
+}
+.journey.solution h3 {
+  color: #09644f;
+  text-wrap: balance;
+}

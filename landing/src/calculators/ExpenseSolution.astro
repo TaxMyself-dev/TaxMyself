@@ -1,178 +1,21 @@
-<section class="slide solution" data-slide="6" hidden aria-labelledby="solutionTitle">
-  <h2 id="solutionTitle">עם <bdi>KeepInTax</bdi> רואים <span>מה חסר.</span></h2>
-  <p>
-    מחברים את הבנק, כרטיסי האשראי והמייל. <br />המערכת אוספת חשבוניות מהמייל ומציעה התאמות לחיובים בעזרת AI.
-  </p>
-  <div class="example-ledger">
-    <table aria-label="דוגמה להתאמת חשבוניות לחיובים">
-      <thead><tr><th>חיוב לדוגמה</th><th>סכום</th><th>חשבונית</th><th>מה נשאר לעשות?</th></tr></thead>
-      <tbody>
-        <tr
-          ><th scope="row">פרסום לעסק</th><td><bdi dir="ltr">₪ 1,180</bdi></td><td
-            ><span class="match">נמצאה התאמה</span></td
-          ><td>לבדוק ולאשר</td></tr
-        >
-        <tr class="missing"
-          ><th scope="row">תוכנת עריכה</th><td><bdi dir="ltr">₪ 149</bdi></td><td
-            ><span class="gap">חסר מסמך</span></td
-          ><td>להשלים חשבונית</td></tr
-        >
-        <tr
-          ><th scope="row">אחסון אתר</th><td><bdi dir="ltr">₪ 89</bdi></td><td
-            ><span class="match">נמצאה התאמה</span></td
-          ><td>לבדוק ולאשר</td></tr
-        >
-      </tbody>
-    </table>
-  </div>
-  <strong>במקום לחפש את כל החשבוניות, מחפשים רק את זו שחסרה.</strong>
-</section>
-<style>
-  .slide.solution {
-    background: #e8f8f3;
-    color: var(--navy);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: clamp(16px, 3vh, 38px);
-    text-align: center;
-    padding: 3vh 5vw;
-  }
-  .solution h2 {
-    font-size: clamp(32px, 4vw, 68px);
-    margin: 0;
-    line-height: 1.18;
-    text-wrap: balance;
-  }
-  h2 span {
-    white-space: nowrap;
-    background: var(--lime);
-    padding: 0 0.18em;
-    border-radius: 0.16em;
-  }
-  .solution p {
-    margin: 0;
-    font-size: clamp(18px, 1.9vw, 30px);
-    line-height: 1.4;
-    text-wrap: balance;
-  }
-  .example-ledger {
-    width: min(100%, 1120px);
-    background: white;
-    border: 1px solid #c1ded6;
-    border-radius: 20px;
-    overflow: hidden;
-    box-shadow: 0 6px 0 #cceae1;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    text-align: right;
-    font-size: clamp(17px, 1.65vw, 26px);
-    color: var(--navy);
-  }
-  th,
-  td {
-    padding: clamp(12px, 2.1vh, 22px) 2vw;
-    line-height: 1.2;
-  }
-  thead {
-    background: var(--navy);
-    color: white;
-    font-size: 0.9em;
-  }
-  tbody tr + tr {
-    border-top: 1px solid #dcebe6;
-  }
-  bdi {
-    white-space: nowrap;
-    font-weight: 800;
-  }
-  .missing {
-    background: #f4ffbc;
-    font-weight: 700;
-  }
-  tbody span {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45em;
-    font-weight: 700;
-  }
-  tbody span:before {
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    width: 1.35em;
-    height: 1.35em;
-    font-weight: 900;
-    flex-shrink: 0;
-  }
-  .match {
-    color: #09644f;
-  }
-  .match:before {
-    content: '✓';
-    background: var(--mint);
-    color: var(--navy);
-  }
-  .gap:before {
-    content: '!';
-    background: var(--navy);
-    color: var(--lime);
-  }
-  .solution strong {
-    font-size: clamp(21px, 2.1vw, 34px);
-    line-height: 1.25;
-    margin-top: 0.4em;
-    text-wrap: balance;
-  }
-  @media (max-width: 760px) {
-    .slide.solution {
-      padding: 3vh 4vw;
-    }
-    th,
-    td {
-      padding: 16px 1.3vw;
-    }
-    table {
-      font-size: clamp(15px, 2.5vw, 18px);
-    }
-  }
-  @media (max-width: 560px) {
-    .solution h2 {
-      font-size: 28px;
-    }
-    .solution p {
-      font-size: 17px;
-    }
-    table,
-    tbody {
-      display: block;
-    }
-    thead {
-      position: absolute;
-      clip-path: inset(50%);
-      height: 1px;
-      width: 1px;
-      overflow: hidden;
-    }
-    tbody tr {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      padding: 12px 14px;
-      gap: 8px;
-    }
-    th,
-    td {
-      padding: 0;
-    }
-    td:nth-child(even) {
-      text-align: left;
-    }
-    th,
-    td:nth-child(2) {
-      font-size: 18px;
-    }
-  }
-</style>
+---
+import ExpenseJourney from './ExpenseJourney.astro';
+---
+
+<ExpenseJourney solution>
+  <Fragment slot="heading">עם <bdi>KeepInTax</bdi> רואים מה יש,<br /><em>ומה עוד חסר.</em></Fragment>
+  <Fragment slot="charges"
+    ><h3>החיובים מול העיניים</h3><p>מחברים את הבנק וכרטיסי האשראי ורואים את החיובים במקום אחד.</p></Fragment
+  >
+  <Fragment slot="invoices"
+    ><h3>חוסכים את החיפוש במייל</h3><p>
+      המערכת אוספת חשבוניות אוטומטית מהמייל ומציעה התאמות לחיובים בעזרת AI.
+    </p></Fragment
+  >
+  <Fragment slot="review"
+    ><h3>יודעים מה נשאר לבדוק</h3><p>
+      לפני הדיווח רואים לאילו חיובים חסר מסמך ואילו התאמות מחכות לאישור.
+    </p></Fragment
+  >
+  <Fragment slot="closing">במקום לקוות שהכול שם, <em>יודעים מה להשלים.</em></Fragment>
+</ExpenseJourney>

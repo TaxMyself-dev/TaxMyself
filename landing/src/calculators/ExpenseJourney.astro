@@ -1,8 +1,18 @@
 ---
 import './expense-journey.css';
+const { solution = false } = Astro.props;
+const titleId = solution ? 'solutionTitle' : 'journeyTitle';
 ---
-<section class="slide journey" data-slide="5" hidden aria-labelledby="journeyTitle">
-  <h2 id="journeyTitle">עכשיו כשברור כמה כל הוצאה שווה,<br /><em>איך נוודא שלא פספסנו אף אחת?</em></h2>
+
+<section
+  class:list={['slide journey', { solution }]}
+  data-slide={solution ? '6' : '5'}
+  hidden
+  aria-labelledby={titleId}
+>
+  <h2 id={titleId}>
+    <slot name="heading">עכשיו כשברור כמה כל הוצאה שווה,<br /><em>איך נוודא שלא פספסנו אף אחת?</em></slot>
+  </h2>
   <div class="trail">
     <div>
       <svg viewBox="0 0 240 182" aria-hidden="true">
@@ -26,16 +36,40 @@ import './expense-journey.css';
             font-weight="900">₪ 1,180</text
           >
         </g>
-        <circle cx="189" cy="133" r="22" fill="var(--lime)"></circle>
-        <path
-          d="M179 133a10 10 0 1 0 3-7m0-6v7h7"
-          fill="none"
-          stroke="var(--navy)"
-          stroke-linecap="round"
-          stroke-width="3"></path>
-      </svg>
+        {
+          solution ? (
+            <g>
+              <g transform="translate(189 133)">
+                <>
+                  <circle r="24" fill="var(--lime)" stroke="var(--navy)" stroke-width="3" />
+                  <path
+                    d="M-11 0l8 8 15-17"
+                    fill="none"
+                    stroke="var(--navy)"
+                    stroke-width="5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </>
+              </g>
+            </g>
+          ) : (
+            <g>
+              <circle cx="189" cy="133" r="22" fill="var(--lime)" />
+              <path
+                d="M179 133a10 10 0 1 0 3-7m0-6v7h7"
+                fill="none"
+                stroke="var(--navy)"
+                stroke-linecap="round"
+                stroke-width="3"
+              />
+            </g>
+          )
+        }</svg
+      >
       <div>
-        <h3>מה שכחתי?</h3><p>עשרות חיובים בכל חודש. איך אני אמור לזכור את כולם?</p>
+        <slot name="charges"><h3>מה שכחתי?</h3><p>עשרות חיובים בכל חודש. איך אני אמור לזכור את כולם?</p></slot
+        >
       </div>
     </div>
     <div>
@@ -55,14 +89,39 @@ import './expense-journey.css';
         </g>
         <path d="M43 76l77 48 77-48v73q0 9-9 9H52q-9 0-9-9z" fill="#30be9e"></path>
         <path d="M44 153l70-45q6-4 12 0l70 45q-3 5-9 5H53q-6 0-9-5" fill="#55e4bf"></path>
-        <g stroke="var(--lime)" fill="none"
-          ><circle cx="172" cy="86" r="25" stroke-width="7"></circle><path
-            d="M191 105l20 20"
-            stroke-width="10"
-            stroke-linecap="round"></path></g
-        >
-      </svg>
-      <div><h3>איפה החשבונית?</h3><p>שוב לחפש במייל, בוואטסאפ ובאתרי הספקים. כל חודש מחדש.</p></div>
+        {
+          solution ? (
+            <g>
+              <g transform="translate(175 91)">
+                <>
+                  <circle r="24" fill="var(--lime)" stroke="var(--navy)" stroke-width="3" />
+                  <path
+                    d="M-11 0l8 8 15-17"
+                    fill="none"
+                    stroke="var(--navy)"
+                    stroke-width="5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </>
+              </g>
+            </g>
+          ) : (
+            <g>
+              <g stroke="var(--lime)" fill="none">
+                <>
+                  <circle cx="172" cy="86" r="25" stroke-width="7" />
+                  <path d="M191 105l20 20" stroke-width="10" stroke-linecap="round" />
+                </>
+              </g>
+            </g>
+          )
+        }</svg
+      >
+      <div>
+        <slot name="invoices"
+          ><h3>איפה החשבונית?</h3><p>שוב לחפש במייל, בוואטסאפ ובאתרי הספקים. כל חודש מחדש.</p></slot>
+      </div>
     </div>
     <div>
       <svg viewBox="0 0 240 182" aria-hidden="true">
@@ -72,7 +131,7 @@ import './expense-journey.css';
         >
         <rect x="54" y="17" width="122" height="143" rx="9" fill="white"></rect>
         <text x="115" y="45" font-size="18" font-weight="900" text-anchor="middle" fill="#0b1531"
-          >דוח הוצאות</text
+          >{solution ? 'בדיקת הוצאות' : 'דוח הוצאות'}</text
         >
         <path d="M73 65h55m-55 16h55m-55 55h55" stroke="#c0d2d4" stroke-linecap="round" stroke-width="6"
         ></path>
@@ -81,21 +140,55 @@ import './expense-journey.css';
           stroke="#17a582"
           stroke-width="4"
           fill="none"></path>
-        <rect
-          x="67"
-          y="95"
-          width="94"
-          height="26"
-          rx="5"
-          fill="#eff7f5"
-          stroke="#325566"
-          stroke-dasharray="5 4"
-          stroke-width="2"></rect>
-        <circle cx="177" cy="108" r="24" fill="var(--lime)"></circle>
-        <text x="177" y="120" text-anchor="middle" fill="#0b1531" font-size="35" font-weight="900">?</text>
-      </svg>
-      <div><h3>שלחתי. ומה עכשיו?</h3><p>איך אני יודע שכל מה שהעברתי לרואה החשבון באמת נכנס לדוח?</p></div>
+        {
+          solution ? (
+            <g>
+              <>
+                <rect x="67" y="95" width="94" height="26" rx="5" fill="#d1f7ef" />
+                <path d="M76 108h62" stroke="#158169" stroke-width="6" stroke-linecap="round" />
+                <g transform="translate(177 108)">
+                  <>
+                    <circle r="24" fill="var(--lime)" stroke="var(--navy)" stroke-width="3" />
+                    <path
+                      d="M-11 0l8 8 15-17"
+                      fill="none"
+                      stroke="var(--navy)"
+                      stroke-width="5"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </>
+                </g>
+              </>
+            </g>
+          ) : (
+            <g>
+              <rect
+                x="67"
+                y="95"
+                width="94"
+                height="26"
+                rx="5"
+                fill="#eff7f5"
+                stroke="#325566"
+                stroke-dasharray="5 4"
+                stroke-width="2"
+              />
+              <circle cx="177" cy="108" r="24" fill="var(--lime)" />
+              <text x="177" y="120" text-anchor="middle" fill="#0b1531" font-size="35" font-weight="900">
+                ?
+              </text>
+            </g>
+          )
+        }</svg
+      >
+      <div>
+        <slot name="review"
+          ><h3>שלחתי. ומה עכשיו?</h3><p>איך אני יודע שכל מה שהעברתי לרואה החשבון באמת נכנס לדוח?</p></slot>
+      </div>
     </div>
   </div>
-  <strong class="closing-line">בסוף, אנחנו פשוט <em>מקווים</em> שלא פספסנו כלום.</strong>
+  <strong class="closing-line"
+    ><slot name="closing">בסוף, אנחנו פשוט <em>מקווים</em> שלא פספסנו כלום.</slot></strong
+  >
 </section>
