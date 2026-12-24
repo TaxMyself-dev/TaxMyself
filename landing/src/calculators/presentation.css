@@ -1583,13 +1583,13 @@ footer.nav {
 .receipt-heading {
   font-size: 18px;
 }
-.slide[data-slide='9'] {
+.slide[data-slide='10'] {
   background: var(--mint);
 }
-.slide[data-slide='9'] .eyebrow:before {
+.slide[data-slide='10'] .eyebrow:before {
   background: var(--navy);
 }
-.slide[data-slide='9'] .eyebrow {
+.slide[data-slide='10'] .eyebrow {
   color: var(--navy);
 }
 .audience-grid {
@@ -1632,44 +1632,6 @@ footer.nav {
   border-radius: 5px 20px 5px 20px;
   padding: 23px 28px;
   font-size: 28px;
-}
-.pain-scene {
-  padding: 20px 4vw 25px;
-  background: #fff;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 15px;
-}
-.pain-scene .eyebrow {
-  align-self: flex-start;
-  margin: 0 2vw;
-}
-.pain-art {
-  display: block;
-  width: 100%;
-  max-width: 1280px;
-  max-height: calc(100dvh - 260px);
-  object-fit: contain;
-  min-height: 250px;
-}
-.pain-takeaway {
-  display: flex;
-  gap: 15px;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  background: var(--navy);
-  color: white;
-  border-radius: 8px 20px;
-  padding: 16px 28px;
-  font-size: clamp(21px, 2vw, 29px);
-  line-height: 1.2;
-  font-weight: 700;
-}
-.pain-takeaway b {
-  color: var(--lime);
 }
 .mail-story {
   background: var(--navy);
@@ -2130,23 +2092,6 @@ footer.nav {
   }
   .audience-card:last-child {
     border-bottom: 0;
-  }
-  .pain-scene {
-    padding: 24px 8px;
-  }
-  .pain-scene .eyebrow {
-    margin-inline: 16px;
-  }
-  .pain-art {
-    min-height: 0;
-    max-height: none;
-    width: 100%;
-  }
-  .pain-takeaway {
-    margin-inline: 12px;
-    font-size: 21px;
-    display: block;
-    text-align: center;
   }
   .mail-scene {
     grid-template-columns: 1fr;

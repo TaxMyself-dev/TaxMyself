@@ -5,6 +5,7 @@ import Study from '../../calculators/Study.astro';
 import Pension from '../../calculators/Pension.astro';
 import WebinarPricing from '../../calculators/WebinarPricing.astro';
 import ExpenseIntro from '../../calculators/ExpenseIntro.astro';
+import ExpenseJourney from '../../calculators/ExpenseJourney.astro';
 import Expense from '../../calculators/Expense.astro';
 ---
 
@@ -40,13 +41,13 @@ import Expense from '../../calculators/Expense.astro';
           <button type="button" data-goto="2"
             ><b>01</b><span>מה זו הוצאה מוכרת וכמה היא שווה לנו?</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="4"
-            ><b>02</b><span>מחשבון הוצאה מוכרת</span><i aria-hidden="true">←</i></button
+            ><b>02</b><span>מחשבון הוצאה מוכרת ומה עלול להתפספס בדרך</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="5"
             ><b>03</b><span>ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="8"
-            ><b>04</b><span>מה כדאי לבדוק לפני שסוגרים את 2026?</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="9"
-            ><b>05</b><span>מה עלול להתפספס בדרך לרואה החשבון?</span><i aria-hidden="true">←</i></button
+            ><b>04</b><span>מה כדאי לבדוק לפני שסוגרים את 2026?</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="10"
+            ><b>05</b><span>איך אנחנו עובדים מול רואה החשבון היום?</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="12"
             ><b>06</b><span>הדגמת KeepInTax בשגרת העבודה של 2027</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="13"
@@ -54,8 +55,10 @@ import Expense from '../../calculators/Expense.astro';
         </nav>
       </section>
       <ExpenseIntro />
-      <Expense presenting /><Insurance presenting /><Study presenting /><Pension presenting />
-      <section class="slide" data-slide="8" hidden aria-labelledby="title3">
+      <Expense presenting />
+      <ExpenseJourney />
+      <Insurance presenting /><Study presenting /><Pension presenting />
+      <section class="slide" data-slide="9" hidden aria-labelledby="title3">
         <p class="eyebrow">סוגרים את 2026</p><h2 id="title3">שלוש שאלות לקחת<br />לבדיקת סוף השנה</h2><div
           class="check-grid"
         >
@@ -74,7 +77,7 @@ import Expense from '../../calculators/Expense.astro';
           </div>
         </div><p class="check-footer">מסיימים עם רשימת פעולות ברורה: מה להשלים, מה לברר ומי מטפל.</p>
       </section>
-      <section class="slide" data-slide="9" hidden aria-labelledby="accountantTitle">
+      <section class="slide" data-slide="10" hidden aria-labelledby="accountantTitle">
         <p class="eyebrow">רגע, איך זה עובד אצלכם?</p><h2 id="accountantTitle">
           איך אתם מתנהלים היום<br />מול רואה החשבון?
         </h2><p class="lead">כתבו בצ׳אט מספר אחד: מה הכי דומה לשגרה שלכם?</p><div class="audience-grid">
@@ -86,15 +89,6 @@ import Expense from '../../calculators/Expense.astro';
             <b>3</b><h3>מחכים לתזכורת</h3><p>מישהו במשרד מבקש חומר — ואז מתחילים לחפש.</p>
           </div>
         </div><div class="question-strip">ואחרי ששלחתם — איך אתם יודעים מה נקלט ומה עוד חסר?</div>
-      </section>
-      <section class="slide pain-scene" data-slide="10" hidden aria-labelledby="painTitle">
-        <h2 class="sr-only" id="painTitle">הסיוט של כל עצמאי — מסמכים שנופלים בדרך</h2><p class="eyebrow">
-          אוספים. שולחים. ומה נשאר בחוץ?
-        </p><img
-          class="pain-art"
-          src="/images/webinar-documents.png"
-          alt="המחשה של שלוש תחנות: באיסוף המסמכים חשבונית נשארת על הרצפה; בהעברה לרואה החשבון מסמך נשאר מחוץ לתיק; בסוף השנה עלולה להגיע הפתעה אם הרווח עלה והמקדמות לא הותאמו."
-        /><p class="pain-takeaway">גם כשיש רואה חשבון — <b>איך יודעים מה עוד חסר?</b></p>
       </section>
       <section class="slide mail-story" data-slide="11" hidden aria-labelledby="title2">
         <p class="eyebrow">דוגמה בדויה · חיוב קטן, מסמך שנשכח</p><h2 id="title2">
