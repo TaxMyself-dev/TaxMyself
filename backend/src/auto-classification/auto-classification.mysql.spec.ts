@@ -1,3 +1,7 @@
+import { rehearsal, rehearsalSources, businessPurchases, familyPurchases } from './webinar-audit.fixture';
+import { waitingOnboardingFixture } from '../demo-data/onboarding/registration.fixture';
+import { CHART_ACCOUNTS } from '../bookkeeping/chart.seed';
+import { transactionClassification } from '../bookkeeping/pending-classification';
 import * as access from '../demo-data/onboarding/access';
 import scenarios = require('../demo-data/onboarding/webinar.json');
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
@@ -16,13 +20,13 @@ import { Expense } from '../expenses/expenses.entity';
 import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
 import { UserTransactionCacheState } from '../transactions/user-transaction-cache-state.entity';
 import { TransactionProcessingService } from '../transactions/transaction-processing.service';
-import { AgentClassificationService } from '../agent-harness/agent-classification.service';
+import { AgentClassificationService, buildAgentClassificationDto } from '../agent-harness/agent-classification.service';
 import {
   AutoClassificationService,
   autoIdentity,
 } from './auto-classification.service';
 import { FIELDS } from '../agent-onboarding/onboarding.domain';
-import { APPROVED_BUSINESS_PREFIX, ADDITIONAL_SETUP_QUESTIONS, emptySetup, setupValues } from '../agent-onboarding/setup.domain';
+import { setupMissing, APPROVED_BUSINESS_PREFIX, ADDITIONAL_SETUP_QUESTIONS, emptySetup, setupValues } from '../agent-onboarding/setup.domain';
 import { BusinessType, VATReportingType } from '../enum';
 import { randomUUID } from 'crypto';
 
@@ -121,10 +125,12 @@ suite('automatic classifier on disposable real MySQL', () => {
       ...extra,
     });
   }
-  async function profile() {
+  async function profile(demo?: access.OnboardingDemoKey) {
+    const setup = demo ? rehearsal(demo) : undefined;
+    if (setup) expect(setupMissing(setup)).toEqual([]);
     for (const scope of ['', business]) {
       const id = randomUUID();
-      const answers = setupValues({ ...emptySetup(), activity: 'מנוי תוכנה לעבודה', workplace: 'home', vehicle: 'no', materials: 'no', employees: 'no' });
+      const answers = setupValues(setup ?? { ...emptySetup(), activity: 'מנוי תוכנה לעבודה', workplace: 'home', vehicle: 'no', materials: 'no', employees: 'no' });
       const fields = Object.fromEntries(FIELDS.map((f) => [f.key, 'known']));
       const cols = FIELDS.filter(
         (f) => f.scope === (scope ? 'business' : 'person'),
@@ -138,7 +144,7 @@ suite('automatic classifier on disposable real MySQL', () => {
           owner,
           scope,
           JSON.stringify(fields),
-          'העסק משתמש במנוי תוכנה לעבודה בלבד',
+          setup?.businessStory ?? 'העסק משתמש במנוי תוכנה לעבודה בלבד',
           ...cols.map((key) => answers[key] ?? 'מידע מפורש'),
         ],
       );
@@ -146,7 +152,7 @@ suite('automatic classifier on disposable real MySQL', () => {
         for (const { key } of ADDITIONAL_SETUP_QUESTIONS) {
           await db.query(
             "INSERT INTO agent_onboarding_facts(id,profile_id,scope_kind,statement,value_text,answer_state,change_kind,date_precision,evidence,change_id) VALUES (?,?,'business',?,?,'known','assert','unknown','synthetic',?)",
-            [randomUUID(), id, 'שאלת היכרות נוספת: ' + key + ': תשובה', JSON.stringify({ choice: 'no', detail: '' }), randomUUID()],
+            [randomUUID(), id, 'שאלת היכרות נוספת: ' + key + ': תשובה', JSON.stringify({ choice: setup?.[key] ?? 'no', detail: '' }), randomUUID()],
           );
         }
       }
@@ -288,7 +294,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       model,
     );
   }, 60000);
-  async function registerOwner(uid: string, businessNumber: string) {
+  async function registerOwner(uid: string, businessNumber: string, demo?: access.OnboardingDemoKey) {
     owner = uid;
     business = businessNumber;
     for (const table of [
@@ -311,14 +317,15 @@ suite('automatic classifier on disposable real MySQL', () => {
     await seed(User, {
       firebaseId: owner,
       hasOpenBanking: true,
-      role: ['ADMIN'],
+      role: [demo ? 'REGULAR' : 'ADMIN'],
     });
     await seed(Business, {
       firebaseId: owner,
       businessNumber: business,
       businessName: 'עסק בדיקה',
-      businessType: BusinessType.LICENSED,
-      vatReportingType: VATReportingType.MONTHLY_REPORT,
+      businessType: demo === 'exempt' ? BusinessType.EXEMPT : BusinessType.LICENSED,
+      vatReportingType: demo === 'exempt' ? VATReportingType.NOT_REQUIRED :
+        demo ? VATReportingType.DUAL_MONTH_REPORT : VATReportingType.MONTHLY_REPORT,
     });
     billId = (
       await seed(Bill, {
@@ -345,7 +352,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       consentId: 'verified-consent',
       resourceId: 'verified-resource',
     });
-    await profile();
+    await profile(demo);
     await service.consent(autoIdentity(owner), true);
     model.decide.mockClear();
     model.decide.mockImplementation(async () => ({
@@ -371,10 +378,28 @@ suite('automatic classifier on disposable real MySQL', () => {
     });
     const worker = service as any;
     const saved = { billing: worker.billing, preview: worker.preview, catalog: worker.catalog };
+    const expenses = (processing as any).expensesService;
+    const original = expenses.effectiveTransactionClassification;
     const preventAutomaticWake = jest.spyOn(worker, 'dispatchContinuation').mockImplementation(() => {});
     const live = jest.fn(() => { throw new Error('model called'); });
     try {
-      await registerOwner(uid, number);
+      await registerOwner(uid, number, key);
+      const sources = new Map<string, { billId: number; sourceRecordId: number }>();
+      for (const [i, input] of waitingOnboardingFixture(key).sources.entries()) {
+        const usageType = rehearsalSources[input.sourceName];
+        const account = { userId: uid, businessNumber: number, billName: usageType, usageType };
+        const id = i ? (await seed(Bill, account)).id : billId;
+        const data = { userId: uid, sourceName: input.sourceName, sourceType: input.sourceType,
+          connectionRole: input.connectionRole ?? 'primary', bill: { id } };
+        if (!i) await db.getRepository(Source).update(sourceId, { sourceName: input.sourceName, sourceType: input.sourceType });
+        const sid = i ? (await seed(Source, data)).id : sourceId;
+        const state = { userId: uid, sourceRecordId: sid, sourceId: input.sourceName,
+          type: input.sourceType === 'BANK_ACCOUNT' ? 'bank' : 'card',
+          consentId: 'synthetic-onboarding:' + uid + ':1', resourceId: 'synthetic:' + sid };
+        if (i) await seed(UserSourceSyncState, state);
+        else await db.getRepository(UserSourceSyncState).update({ userId: uid, sourceRecordId: sid }, state as any);
+        sources.set(input.sourceName, { billId: id, sourceRecordId: sid });
+      }
       await db.query(
         `INSERT INTO agent_onboarding_facts(id,profile_id,scope_kind,statement,value_text,answer_state,change_kind,date_precision,evidence,change_id)
          SELECT ?,id,'business',?,'approved','known','assert','unknown','synthetic',?
@@ -384,17 +409,23 @@ suite('automatic classifier on disposable real MySQL', () => {
       worker.billing = { ...worker.billing, hasModulesAccess: async () => true };
       const categories = SYSTEM_SUB_CATEGORIES.map((row, i) => ({
         ...category, name: row.name, category: { name: row.category }, id: i + 1,
-        isPrivate: !!row.isPrivate, account: row.isPrivate ? undefined : { ...category.account, isActive: true, reportScope: 'pnl' },
+        isPrivate: !!row.isPrivate, account: row.isPrivate ? undefined : CHART_ACCOUNTS.find(a => a.code === row.accountCode),
       }));
       worker.catalog = { getMergedExpenseCatalog: async () => categories };
+      expenses.effectiveTransactionClassification = async (ownerId, bn, dto) => {
+        const sub = categories.find(c => c.id === dto.subCategoryId);
+        if (ownerId !== uid || bn !== number || !sub || sub.name !== dto.subCategory ||
+            sub.category.name !== dto.category) throw Error('Unexpected webinar classification');
+        return transactionClassification({ ...sub.account, subCategory: sub, reportScope: sub.account?.reportScope ?? 'pnl' } as any, dto.privateOverride);
+      };
       worker.preview = new ClassificationPreviewService(db, worker.domain,
         { activityMap: live, decideMany: live, decide: live } as any, { read: async () => [] } as any);
       for (const row of rows) await transaction(row.id, {
-        merchantName: row.merchant, paymentIdentifier: row.source, amount: row.amount,
+        ...sources.get(row.source), merchantName: row.merchant, paymentIdentifier: row.source, amount: row.amount,
         transactionDate: new Date(row.date), currency: 'ILS',
       });
       const linked = rows.find(row => row.classification === 'אוטומטי' && row.document);
-      await seed(SlimTransaction, { userId: uid, externalTransactionId: linked.id, billId,
+      await seed(SlimTransaction, { userId: uid, externalTransactionId: linked.id, ...sources.get(linked.source),
         classificationType: null, matchedDocumentId: 43, businessNumber: number });
       await service.tick(uid);
       const user = autoIdentity(uid);
@@ -409,15 +440,54 @@ suite('automatic classifier on disposable real MySQL', () => {
       for (const item of waiting) {
         const row = rows.find(t => t.id === item.external_id);
         if (row.answer) await service.reply(user, item.id, row.answer);
-        else await processing.classifyManually(uid, { externalTransactionId: row.id, ...law } as any, true);
+        else await processing.classifyManually(uid, buildAgentClassificationDto(row.id, number,
+          categories.find(c => c.name === 'הוצאות משרד') as any), true);
       }
       await service.tick(uid);
       expect(await db.query("SELECT id FROM agent_auto_items WHERE state='waiting' OR state='pending'")).toEqual([]);
       expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 117 : 168);
       expect(await db.getRepository(ClassifiedTransactions).count()).toBe(0);
+      const stored = await db.getRepository(SlimTransaction).findBy({ userId: uid });
+      const cache = await db.getRepository(FullTransactionCache).findBy({ userId: uid });
+      expect(cache).toHaveLength(rows.length);
+      const mismatches = [];
+      const clients = key === 'exempt' ? ['אורן מדיה','קפה ברוש','הוצאת שביל'] :
+        ['מערכות גליל','סטודיו קוד','מרכז אופק','מרפאת גפן','משכורת מיכל'];
+      for (const month of ['09','10','11']) {
+        expect(rows.filter(t => t.amount > 0 && t.date.slice(5,7) === month)
+          .map(t => t.merchant).sort()).toEqual([...clients].sort());
+      }
+      for (const row of rows) {
+        const slim = stored.find(s => s.externalTransactionId === row.id);
+        const current = cache.find(c => c.externalTransactionId === row.id);
+        const purpose = rehearsalSources[row.source];
+        const personal = row.kind === 'פרטי' || row.kind === 'הכנסה פרטית';
+        expect(current).toMatchObject({ ...sources.get(row.source), paymentIdentifier: row.source, merchantName: row.merchant });
+        expect(Number(current.amount)).toBe(row.amount);
+        expect(purpose).toBe(({ 'בית':'home', 'מעורב':'mixed', 'עסקי':'business' })[row.account]);
+        if (purpose !== 'mixed') expect(personal).toBe(purpose === 'home');
+        if (row.amount > 0) {
+          expect(slim).toBeUndefined();
+          expect(row.source).toBe(personal ? '99420002' : key === 'exempt' ? '99410001' : '99420001');
+          if (personal) expect(row.amount).toBe(10600);
+          expect(personal).toBe(row.merchant === 'משכורת מיכל');
+          continue;
+        }
+        const expected = Object.entries(personal ? familyPurchases : businessPurchases)
+          .find(([, merchants]) => merchants.includes(row.merchant))?.[0];
+        const sub = categories.find(c => c.id === slim?.subCategoryId);
+        if (!expected || expected !== slim?.subCategory || !sub ||
+            (sub.isPrivate || slim.privateOverride) !== personal || (personal && slim.isRecognized))
+          mismatches.push([row.id, row.merchant, expected, slim?.subCategory, slim?.privateOverride]);
+        expect(slim.category).toBe(sub.category.name);
+        expect(current).toMatchObject({ category: slim.category, subCategory: slim.subCategory,
+          privateOverride: slim.privateOverride, subCategoryId: slim.subCategoryId });
+      }
+      expect(mismatches).toEqual([]);
       expect(live).not.toHaveBeenCalled();
       expect(model.decide).not.toHaveBeenCalled();
     } finally {
+      expenses.effectiveTransactionClassification = original;
       Object.assign(worker, saved);
       worker.continuationWakeups.clear();
       preventAutomaticWake.mockRestore();

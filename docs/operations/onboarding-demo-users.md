@@ -8,6 +8,20 @@ The two profiles require the existing `demo_connection_attempt` table and the re
 
 Use one business. Describe Tamar as a freelance graphic designer with a rented studio, or Amit as a software developer with a rented office. For both profiles, answer **כן** to “האם יש לך רכב שמשמש אותך?” and **עסקי ופרטי** to “מה השימוש העיקרי ברכב?”. Tamar drives to print shops and clients, Amit to client meetings. Both also drive for personal errands. Complete the ordinary introduction and confirm the business summary and classification consent. Select all simulated bank and Max sources. Assign 99410001 and 9411 to Tamar’s business, 9412 to mixed. For Amit use 99420001 and 9421 for work, 99420002 and 9422 for home and 9423 for mixed. For partial selections, expect only the corresponding payments.
 
+### Rehearsal answers
+
+For both owners choose office, paid premises, a car for both work and personal trips, purchases of supplies, and subcontractors. Neither has employees, business travel abroad, direct imports or commissions withheld from customer payments. Tamar buys proof paper and display boards and uses a print supplier. Amit buys development accessories, rents cloud capacity and outsources testing. Use the demo's two-month VAT period for Amit only.
+
+Tamar's café client קפה ברוש pays for design. Café purchases on her mixed card are personal. Apartment rent and home electricity are private, while the studio rent and studio electricity are business purchases. For Amit the household card covers family parking and מונית העיר. The business card covers client trips with מוניות העיר. Michal's salary belongs to the household. These examples describe scripted choices for the rehearsal. Answers do not dynamically change the automatic labels.
+
+| Three full months after review | Tamar | Amit |
+| --- | ---: | ---: |
+| Business receipts | 22,500 | 65,100 |
+| Business payments | 9,229 | 20,302 |
+| Household receipts | 0 | 31,800 |
+| Household payments | 15,845 | 27,009 |
+| Cash change (ILS) | −2,574 | +49,589 |
+
 | Full scenario | Tamar | Amit |
 | --- | ---: | ---: |
 | Transactions, including receipts of money | 126 | 183 |

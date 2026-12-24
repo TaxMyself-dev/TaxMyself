@@ -1,3 +1,4 @@
+import scenarios = require('./webinar.json');
 import { webinar, webinarMonth, batch } from './webinar-scenario';
 import { waitingOnboardingFixture } from './registration.fixture';
 describe('webinar date and input boundaries', () => {
@@ -10,6 +11,30 @@ describe('webinar date and input boundaries', () => {
         generation: 1,
       } as any;
       const f = webinar(root);
+      const { transactions, documents } = scenarios[fixture_key === 'licensed' ? 1 : 0];
+      expect(new Set(documents.map(d => d.id)).size).toBe(documents.length);
+      for (const t of transactions) {
+        const attached = documents.filter(d => d.target === t.id);
+        const covered = t.kind === 'הוצאה עסקית' && t.classification !== 'ידני';
+        expect(attached.map(d => d.id)).toEqual(covered ? [t.document] : []);
+        if (covered) expect(attached[0]).toMatchObject({
+          supplier: t.merchant, amount: -t.amount, date: t.date, candidates: expect.arrayContaining([t.id]),
+        });
+        else expect(t.document).toBeNull();
+        if (t.recurring.startsWith('חודשי')) {
+          const series = transactions.filter(r => r.merchant === t.merchant);
+          expect(series.map(r => r.date.slice(5,7)).sort()).toEqual(['09','10','11']);
+          for (const r of series) {
+            expect([r.source, r.category, r.kind, r.recurring]).toEqual([t.source, t.category, t.kind, t.recurring]);
+            if (t.recurring === 'חודשי קבוע') expect(r.amount).toBe(t.amount);
+          }
+        }
+      }
+      for (const doc of documents) {
+        if (!doc.target) expect(doc).toMatchObject({status: 'ללא תנועה', candidates: []});
+        for (const id of doc.candidates) expect(transactions.find(t => t.id === id))
+          .toMatchObject({merchant: doc.supplier, amount: -doc.amount, kind: 'הוצאה עסקית'});
+      }
       expect(f.from).toBe('2026-12-01');
       expect(f.to).toBe('2027-02-28');
       expect(

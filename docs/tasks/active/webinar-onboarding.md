@@ -68,3 +68,9 @@ In backend, using a disposable socket-only MySQL for both test schemas, 13 webin
 ```sh
 node_modules/.bin/jest --runInBand --testNamePattern='webinar' --runTestsByPath src/auto-classification/auto-classification.mysql.spec.ts src/demo-data/onboarding/webinar.mysql.spec.ts src/auto-classification/webinar-decisions.spec.ts src/agent-harness/webinar-summary.spec.ts src/demo-data/onboarding/webinar-scenario.spec.ts
 ```
+
+## Consistency audit after 62ac41b3
+
+The previous worker test used a single business card, a generic home profile and a constant software classification stub. The webinar cases now exercise the scripted setup answers, source ownership and account purposes, system category and chart seeds and the shared transactionClassification function. Authorization, billing and catalog lookup remain isolated doubles. The test compares stored decisions and cache mirrors with an independent merchant list. Positive receipts are checked separately from expense classification.
+
+The first diagnostic run found 30 private purchases with overly broad or incorrect subcategories across both profiles. The final run using the mixed vehicle command above passed 13/13 selected tests across five suites with 14 unrelated cases excluded. It checked 285 outgoing purchases, 24 incoming payments, recurring groups, 87 document fixtures, automatic links, review and reset. No live customer, production, model or accounting-policy changes. The local rehearsal viewer was checked for both totals and category filters. Existing saved classifications are unchanged until an explicit reset and replay.
