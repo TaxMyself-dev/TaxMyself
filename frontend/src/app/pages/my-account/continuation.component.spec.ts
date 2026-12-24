@@ -137,6 +137,14 @@ describe('home clarification dialog', () => {
     f.detectChanges();
     tick(0);
     const dialog = f.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    const toggle = dialog.querySelector<HTMLButtonElement>('.toggle-payments')!;
+    expect(dialog.querySelectorAll('.payment .line').length).toBe(1);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('עוד 2 תנועות');
+    expect(dialog.textContent).toContain('התשובה תחול על כל 3 התנועות');
+    toggle.click();
+    f.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const rows = Array.from(dialog.querySelectorAll('.payment .line'));
     const bounds = dialog.getBoundingClientRect();
     expect(bounds.width).toBeGreaterThan(0);
@@ -148,6 +156,9 @@ describe('home clarification dialog', () => {
       expect(rect.right).toBeLessThanOrEqual(bounds.right);
     }
     expect(dialog.textContent).toContain('התשובה תחול על כל 3 התנועות');
+    toggle.click();
+    f.detectChanges();
+    expect(dialog.querySelectorAll('.payment .line').length).toBe(1);
     c.inputText('ציוד לעסק');
     void c.submit();
     flushMicrotasks();
@@ -164,8 +175,14 @@ describe('home clarification dialog', () => {
   }));
   it('saves even unfinished text on X and restores the cursor without submitting', fakeAsync(() => {
     const { f, c, request, http } = setup();
+    c.current.transactions = [question('a'), question('extra')];
+    f.detectChanges();
+    f.nativeElement.querySelector('.toggle-payments').click();
+    f.detectChanges();
+    expect(f.nativeElement.querySelectorAll('.payment .line').length).toBe(2);
     c.move(1, true);
     flushMicrotasks();
+    expect(c.expanded()).toBeFalse();
     expect(c.current.id).toBe('b');
     const skip = request('draft');
     expect(skip.request.body.cursor).toBe('b');
@@ -173,9 +190,22 @@ describe('home clarification dialog', () => {
     flushMicrotasks();
     f.detectChanges();
     const text = f.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    const height = text.offsetHeight;
+    expect(height).toBe(48);
+    text.value = 'קנייה למשרד\nציוד לעסק\nתשלום נוסף';
+    text.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    expect(text.offsetHeight).toBeGreaterThan(height);
+    expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight + 1);
+    c.inputText('ציוד למשרד '.repeat(30));
+    f.detectChanges();
+    flushMicrotasks();
+    expect(text.offsetHeight).toBeGreaterThan(height);
+    expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight + 1);
     text.value = 'קנייה למשרד';
     text.dispatchEvent(new Event('input'));
     f.detectChanges();
+    expect(text.offsetHeight).toBe(height);
     f.nativeElement.querySelector('.close-draft button').click();
     flushMicrotasks();
     const draft = request('draft');
@@ -267,6 +297,7 @@ describe('home clarification dialog', () => {
   it('keeps navigation, long merchant names and the answer field within the dialog', fakeAsync(() => {
     const { c, f, http } = setup();
     c.current.merchant = 'אבג'.repeat(80);
+    expect(f.nativeElement.querySelector('.toggle-payments')).toBeNull();
     f.detectChanges();
     tick(100);
     const dialog = f.nativeElement.querySelector('.p-dialog') as HTMLElement;
