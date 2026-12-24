@@ -50,7 +50,7 @@ describe('Home beta', () => {
       providers: [
         provideRouter([]),
         { provide: SetupCollectionService, useValue: collection },
-        { provide: MyAgentService, useValue: { onboardingContext: () => 'demo' } },
+        { provide: MyAgentService, useValue: { onboardingContext: () => 'demo', setupOwnerContext: () => 'demo' } },
         provideHttpClient(withInterceptors([(request, next) => request.url.endsWith('/agent-automation/continuation')
           ? of(new HttpResponse({body:{count:0,batch:null}})) : next(request)])),
         provideHttpClientTesting(),
@@ -659,7 +659,7 @@ describe('Home beta', () => {
   });
   it('keeps the consent fallback for owners without AI access and never starts setup for a delegate', () => {
     const { f, http, overview, view } = setup();
-    spyOn(TestBed.inject(MyAgentService), 'onboardingContext').and.returnValue(null);
+    spyOn(TestBed.inject(MyAgentService), 'setupOwnerContext').and.returnValue(null);
     overview.flush({ ...view, banking: false, connected: false, rows: [], mode: 'undecided' });
     f.detectChanges();
     expect(f.nativeElement.textContent).toContain('לחיבור בנק וכרטיסי אשראי');

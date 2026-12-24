@@ -12,6 +12,7 @@ import {
 import { StartupService } from '../../services/startup.service';
 
 const DASHBOARD_ROUTE = '/my-account';
+const SETUP_ROUTE = '/agent/setup';
 const PAYMENT_STATUS_ROUTE = '/billing/payment-status';
 
 @Injectable({ providedIn: 'root' })
@@ -56,11 +57,11 @@ export class BillingGuard {
     // Do NOT fail open — an unverified subscription must never unlock content.
     // Do NOT redirect to /login either: the Firebase session is still valid and
     // this is a connectivity problem, not an auth problem. Route to the
-    // dashboard, which is billing-exempt by design below and surfaces the
-    // offline banner. Module-gated features there stay locked, because
+    // dashboard for the offline banner. Setup is also exempt so owners can
+    // save their introduction. Module-gated features stay locked because
     // hasModuleAccess() returns false while billingState is null.
     if (!billingState) {
-      return path === DASHBOARD_ROUTE ? true : this.router.createUrlTree([DASHBOARD_ROUTE]);
+      return path === DASHBOARD_ROUTE || path === SETUP_ROUTE ? true : this.router.createUrlTree([DASHBOARD_ROUTE]);
     }
 
     // Verified accountant delegation and verified admin impersonation always
@@ -94,8 +95,8 @@ export class BillingGuard {
       return true;
     }
 
-    // Billing is blocking. Allow the dashboard itself (dialog will render there).
-    if (path === DASHBOARD_ROUTE) {
+    // Billing is blocking. Owners can reach home and save their setup introduction.
+    if (path === DASHBOARD_ROUTE || path === SETUP_ROUTE) {
       return true;
     }
 

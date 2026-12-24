@@ -1,7 +1,7 @@
 import { VATReportingType } from '../enum';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
-import { OnboardingAiGuard } from './onboarding.controller';
+import { SetupOwnerGuard } from './onboarding.controller';
 import { SetupController } from './setup.controller';
 import { emptySetup } from './setup.domain';
 import { accountPlan } from './setup-accounts';
@@ -120,6 +120,7 @@ describe('owner setup API', () => {
     const f = fixture();
     f.scope.directory.push({ businessNumber: 'main', businessName: 'ראשי', businessType: 'EXEMPT' });
     Object.assign(f.scope.directory[1], { proprietorRole: 'PRIMARY' });
+    f.domain.assertAiAccess.mockRejectedValue(new Error('AI required'));
     const state = await f.service.read(req);
     expect(f.profiles.scope).toHaveBeenCalledWith(expect.anything(), 'main');
     expect(state.businesses.map(b => b.number)).toEqual(['main', 'biz']);
@@ -152,10 +153,10 @@ describe('owner setup API', () => {
       else process.env.DB_DATABASE = prior;
     }
   });
-  it('requires authentication and the admin/demo onboarding AI guard', () =>
+  it('requires authentication and verified ownership', () =>
     expect(Reflect.getMetadata(GUARDS_METADATA, SetupController)).toEqual([
       FirebaseAuthGuard,
-      OnboardingAiGuard,
+      SetupOwnerGuard,
     ]));
   it('preserves connection identity for equal masked source names', async () => {
     const f = fixture();

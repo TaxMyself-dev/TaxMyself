@@ -416,7 +416,10 @@
         <app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [iconOnly]="true" variant="text" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" [disabled]="busy() || understandingBusy()" (onButtonClicked)="backFromSetup()" />
       }
       @if (!understandingDialog()) {
-        @if (step() !== 2) {
+        @if (!hasAiAccess()) {
+          <p>להמשך לחיבור חשבונות ולסיווג אוטומטי נדרשת גישה למודול AI.</p>
+          <app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy()" (onButtonClicked)="close()" />
+        } @else if (step() !== 2) {
           <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />
         } @else {
           <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state() || !hasConnectedMail()" (onButtonClicked)="finish()" />

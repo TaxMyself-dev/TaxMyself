@@ -75,6 +75,8 @@ describe("owner setup state and tenant boundaries", () => {
           provide: MyAgentService,
           useValue: {
             context: () => owner(),
+            setupOwnerContext: () => owner(),
+            loadSetupAccess: () => undefined,
             status: async () => ({
               connected: true,
               enabled: false,
@@ -105,6 +107,35 @@ describe("owner setup state and tenant boundaries", () => {
     if (component.welcome()) await component.beginSetup();
     fixture.detectChanges();
   }
+  it("opens and saves the introduction for an owner without AI", async () => {
+    await load();
+    fixture.destroy();
+    const agent = TestBed.inject(MyAgentService);
+    spyOn(agent, "context").and.returnValue(null);
+    const status = spyOn(agent, "status").and.rejectWith(new Error("AI required"));
+    fixture = TestBed.createComponent(SetupComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await load();
+
+    expect(component.visible()).toBeTrue();
+    expect(component.step()).toBe(0);
+    expect(status).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain("שמירה ויציאה");
+
+    component.form.controls.activity.setValue("עיצוב");
+    const close = component.close();
+    const profile = http.expectOne(base + "/profile");
+    expect(profile.request.body.answers.activity).toBe("עיצוב");
+    profile.flush(data());
+    await Promise.resolve();
+    await Promise.resolve();
+    const entry = http.expectOne(base + "/entry");
+    expect(entry.request.body).toEqual(jasmine.objectContaining({action:"later", step:0}));
+    entry.flush({setupDeferred:true});
+    await close;
+    expect(component.visible()).toBeFalse();
+  });
   it("renders the mailbox conflict on the email step", async () => {
     await load();
     sessionStorage.setItem("keepintax.setup.return", JSON.stringify({

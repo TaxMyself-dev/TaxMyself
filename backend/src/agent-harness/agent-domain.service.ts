@@ -9,7 +9,6 @@ import { BillingService } from 'src/billing/services/billing.service';
 import { Expense } from 'src/expenses/expenses.entity';
 import { ExpensesService } from 'src/expenses/expenses.service';
 import { User } from 'src/users/user.entity';
-import { isDemoEmail } from '../demo-data/profiles';
 import type { AgentHarnessUser } from './agent-harness.service';
 import {
   AgentExpensesDomain,
@@ -259,11 +258,6 @@ export class AgentDomainService {
       throw new ForbiddenException('Onboarding requires the account owner');
     }
     await this.assertAiAccess(user);
-    if (process.env.DB_DATABASE === 'keepintax-dev') return;
-    const actor = await this.userRepository.findOne({ where: { firebaseId: user.actorFirebaseId } });
-    if (!actor || (!actor.role?.includes(UserRole.ADMIN) && !isDemoEmail(actor.email))) {
-      throw new ForbiddenException('Onboarding is limited to administrators and registered demo users');
-    }
   }
   async assertAiAccess(user: Pick<AgentHarnessUser, 'actorFirebaseId'>): Promise<void> {
     if (!user.actorFirebaseId) throw new ForbiddenException('AI module access required');

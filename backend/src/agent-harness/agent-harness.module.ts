@@ -3,7 +3,7 @@ import { ClassificationPreviewController } from '../classification-preview/previ
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
 import { PurposePreviewModel } from '../classification-preview/preview.model';
 import {UnderstandingPreviewService} from '../agent-onboarding/understanding-preview.service';
-import { OnboardingController, OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
+import { OnboardingController, OnboardingAiGuard, SetupOwnerGuard } from '../agent-onboarding/onboarding.controller';
 import { OnboardingService } from '../agent-onboarding/onboarding.service';
 import { SetupController } from '../agent-onboarding/setup.controller';
 import { AgentMediaEstimate } from './agent-media-estimate';
@@ -62,6 +62,7 @@ import { AgentHarnessService } from './agent-harness.service';
     OnboardingService,
     UnderstandingPreviewService,
     OnboardingAiGuard,
+    SetupOwnerGuard,
     AgentAiGuard,
     AgentHarnessService,
     AgentMediaEstimate,

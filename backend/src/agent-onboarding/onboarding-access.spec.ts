@@ -2,11 +2,10 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { ModuleName } from '../enum';
-import { DEMO_PROFILES } from '../demo-data/profiles';
 import { SetupController } from './setup.controller';
 import { AutoClassificationController } from '../auto-classification/auto-classification.controller';
-import { OnboardingAiGuard, OnboardingController } from './onboarding.controller';
-describe('onboarding admin/demo rollout', () => {
+import { OnboardingAiGuard, OnboardingController, SetupOwnerGuard } from './onboarding.controller';
+describe('onboarding owner and AI access', () => {
   const user: any = { actorFirebaseId: 'owner', firebaseId: 'owner' };
   it.each(['authorizeOnboarding', 'startOnboarding', 'onboardingResult', 'resetDemo'])('guards onboarding automation handler %s', handler => {
     expect(Reflect.getMetadata(GUARDS_METADATA, AutoClassificationController.prototype[handler])).toEqual([OnboardingAiGuard]);
@@ -18,12 +17,14 @@ describe('onboarding admin/demo rollout', () => {
     const domain = new AgentDomainService({} as any, {} as any, {} as any, { findOne } as any, { hasModuleAccess } as any);
     return { domain, hasModuleAccess };
   }
-  it.each([OnboardingController, SetupController])('guards the HTTP controller %p', controller => {
-    expect(Reflect.getMetadata(GUARDS_METADATA, controller)).toEqual([FirebaseAuthGuard, OnboardingAiGuard]);
+  it('separates setup ownership from AI profile access', () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, SetupController)).toEqual([FirebaseAuthGuard, SetupOwnerGuard]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, OnboardingController)).toEqual([FirebaseAuthGuard, OnboardingAiGuard]);
+    expect(Reflect.getMetadata(GUARDS_METADATA, SetupController.prototype.preview)).toEqual([OnboardingAiGuard]);
   });
   it.each([
     { role: ['ADMIN'], email: 'admin@example.test' },
-    { role: ['REGULAR'], email: DEMO_PROFILES[0].email.toUpperCase() },
+    { role: ['REGULAR'], email: 'customer@example.test' },
   ])('allows eligible owners while preserving AI entitlement: %p', async actor => {
     const { domain, hasModuleAccess } = setup(actor);
     await domain.assertOnboardingAccess(user);
@@ -35,9 +36,9 @@ describe('onboarding admin/demo rollout', () => {
     { role: ['REGULAR'], email: 'customer@example.test' },
     { role: ['ACCOUNTANT'], email: 'accountant@example.test' },
     { role: ['REGULAR'], email: 'demo+not-registered@example.test', isDemo: true },
-  ])('rejects ordinary or unregistered demo-looking owners: %p', async actor => {
+  ])('allows AI actions for entitled owners regardless of role or email: %p', async actor => {
     const { domain } = setup(actor);
-    await expect(domain.assertOnboardingAccess(user)).rejects.toThrow('limited to administrators');
+    await expect(domain.assertOnboardingAccess(user)).resolves.toBeUndefined();
     await expect(domain.assertAiAccess(user)).resolves.toBeUndefined();
   });
   it('allows an ordinary entitled owner in dev and still requires AI access', async () => {

@@ -7,7 +7,7 @@ import { SetupComponent } from './setup.component';
   selector: 'app-owner-setup-host',
   standalone: true,
   imports: [SetupComponent],
-  template: '@if (agent.onboardingContext()) { <app-owner-setup /> }',
+  template: '@if (agent.setupOwnerContext()) { <app-owner-setup /> }',
 })
 export class SetupHostComponent {
   readonly agent = inject(MyAgentService);
