@@ -158,11 +158,27 @@
         @let bank = bankView();
         @switch (bank) {
           @case ('invite') {
-            <h1>נחבר את הבנקאות הפתוחה</h1>
-            <p class="lead">{{data.businesses.length > 1 ? 'חברו כאן את כל חשבונות הבנק וכרטיסי האשראי של העסקים. אחר כך נשייך כל אחד מהם לעסק המתאים.' : 'חברו חשבונות בנק וכרטיסי אשראי כדי שנוכל לזהות הוצאות שעשויות להיות קשורות לעסק.'}}</p>
-            <h2 class="bank-invitation">אנחנו מזמינים אתכם להירשם לבנקאות פתוחה ולהקל על התהליך</h2>
-            <div class="bank-connection"><img src="assets/owner-onboarding/bank.svg" alt="" /><div><h2>הרשמה לבנקאות פתוחה</h2><p>נבחר אילו חשבונות וכרטיסים לחבר דרך Feezback.</p></div><app-p-button buttonText="התחבר עכשיו" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" /></div>
-            <p class="bank-reassurance"><img src="assets/owner-onboarding/bank-notice.svg" alt="" /><strong>היי היי, אל תדאג</strong> החיבור דורש את האישור שלך אצל הגוף הפיננסי. לא יבוצעו פעולות בחשבון.</p>
+            <h1 class="bank-invitation">חברו חשבונות בנק וכרטיסי אשראי כדי לייבא תנועות אוטומטית.</h1>
+            @if (data.businesses.length > 1) {
+              <p class="lead">חברו כאן את החשבונות והכרטיסים של כל העסקים. בהמשך נשייך כל אחד מהם לעסק המתאים.</p>
+            }
+            <div class="bank-connection">
+              <img src="assets/owner-onboarding/bank.svg" alt="" />
+              <div>
+                <h2>הרשמה לבנקאות פתוחה</h2>
+                <p>ב־<bdi>Feezback</bdi> תוכלו לבחור אילו חשבונות וכרטיסים לחבר.</p>
+              </div>
+              <app-p-button buttonText="התחברו עכשיו" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO"
+                [disabled]="busy()" (onButtonClicked)="requestBank()" />
+            </div>
+            <div class="bank-reassurance">
+              <img src="assets/owner-onboarding/bank-notice.svg" alt="" />
+              <div>
+                <strong>החיבור לקריאה בלבד</strong>
+                <p>לא נבצע פעולות בחשבון.</p>
+                <p>אשרו את החיבור בבנק או בחברת האשראי.</p>
+              </div>
+            </div>
           }
           @case ('waiting') {
             <h1>מעדכנים את אמצעי התשלום</h1>

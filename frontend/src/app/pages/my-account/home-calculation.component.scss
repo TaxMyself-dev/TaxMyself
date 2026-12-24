@@ -159,3 +159,16 @@ mark { background: #ebfd71; color: inherit; padding: 2px 6px; border-radius: 5px
 .document-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between;
   padding-block: 10px; border-bottom: 1px solid #e3e9f5; }
 [role="status"] { color: #175749; margin-bottom: 10px; }
+
+// Keep the same three rows on phones. The exempt layout has room for larger figures.
+:host(.mobile-card) {
+  .potential-row { min-height: 40px; font-size: clamp(12px, 3.9cqi, 15px); }
+  .potential-row bdi { font-size: min(4.45cqi, 18px); }
+  .full bdi { font-size: min(5.15cqi, 23px); }
+  .exempt {
+    .potential-row { font-size: clamp(14px, 4cqi, 16px); }
+    bdi { font-size: min(6cqi, 20px); }
+    .full bdi { font-size: min(7.9cqi, 29px); }
+  }
+  .completion { min-height: 44px; }
+}

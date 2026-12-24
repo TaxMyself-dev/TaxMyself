@@ -61,6 +61,20 @@ describe('home clarification dialog', () => {
     tick(0);
     return { f, c, request, http, changed, agent };
   }
+  it('collapses only the ordinary clarification prompt on mobile', fakeAsync(() => {
+    const { f, c, http } = setup({count: 15, batch: null});
+    f.componentRef.setInput('compact', true);
+    f.detectChanges();
+    const host: HTMLElement = f.nativeElement;
+    expect(host.querySelector('.card')).toBeNull();
+    expect(host.querySelector('button')?.textContent).toContain('המשך סיווג · 15 שאלות');
+    c.status.set({...c.status()!, paused: true});
+    f.detectChanges();
+    expect(host.querySelector('.card a')?.textContent).toContain('הסיווג מושהה');
+    f.destroy();
+    http.verify();
+  }));
+
   it('opens manual review with the saved notice and offers no retry for it', fakeAsync(() => {
     const { f, http } = setup({
       count: 0, batch: null,

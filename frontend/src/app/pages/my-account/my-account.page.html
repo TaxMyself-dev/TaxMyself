@@ -3,7 +3,7 @@
   (preferenceSaved)="getTransToClassify()"></app-direct-card-notice>
 <app-open-banking-error [issue]="bankingError()" [fullSyncRetry]="bankingFullSyncRetry"></app-open-banking-error>
 
-<div class="page-wrapper page-wrapper--beta" [class.page-wrapper--delegated]="isDelegatedClientView()">
+<div class="page-wrapper page-wrapper--beta" [class.mobile-dashboard]="isMobile() && hasOpenBanking()" [class.page-wrapper--delegated]="isDelegatedClientView()">
     @if (feezbackDialogVisible()) {
       <div class="feezback-dialog-backdrop" (click)="closeFeezbackDialog()">
         <div class="feezback-dialog" (click)="$event.stopPropagation()">
@@ -403,11 +403,16 @@
         <div class="user-info-row">
             <app-account-image class="my-account-avatar" [imagePath]="userData?.profileImagePath" [contextKey]="userData?.firebaseId || ''" [fallback]="(userData?.fName?.charAt(0) || '') + (userData?.lName?.charAt(0) || '')"></app-account-image>
             <div class="user-info-text">
-                <span class="avatar-text">שלום {{ userData?.fName }} {{ userData?.lName }}</span>
+                <span class="avatar-text">שלום {{ userData?.fName }} {{ isMobile() && hasOpenBanking() ? '' : userData?.lName }}</span>
                 @if (userData?.previousLoginAt) {
                 <span class="last-login">כניסתך האחרונה היתה בתאריך {{ userData.previousLoginAt | date: 'd/M/yyyy' }}</span>
                 }
-                <div class="user-info-buttons">
+                @if (isMobile() && hasOpenBanking()) {
+                  <app-p-button class="more-actions" buttonText="פעולות נוספות בחשבון" [iconOnly]="true" icon="pi pi-ellipsis-h"
+                    variant="text" [buttonSize]="buttonSize.ICON" [attr.aria-expanded]="moreActions()"
+                    (onButtonClicked)="moreActions.set(!moreActions())" />
+                }
+                <div class="user-info-buttons" [class.expanded]="moreActions()">
                     @if (hasOpenBanking() && access.addOpenBankingButton().visible) {
                     <app-p-button [buttonText]="'+ חבר חשבון נוסף'" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [buttonSize]="buttonSize.BETWEEN"
                         (onButtonClicked)="connectToOpenBanking()" [isLoading]="isLoadingFeezback()">
@@ -450,7 +455,7 @@
      </div>
     @if (!isDelegatedClientView()) { <app-subscription-history-notice /><app-trial-history-notice /> }
     @if (userData?.firebaseId) {
-      <app-home-beta [owner]="userData.firebaseId" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
+      <app-home-beta [mobile]="isMobile()" (mobileWarning)="warnPartialOverview()" [owner]="userData.firebaseId" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
         [canConnect]="!isDelegatedClientView()" (connect)="connectToOpenBanking()" (upload)="openQuickUploadToDrive(undefined, $event)"
         (associate)="onAssociateAccount($event)" [canReadOverview]="canReadHomeOverview()">
         @if (access.transactionsRecommended().visible) {

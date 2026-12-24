@@ -105,7 +105,8 @@ export class TopNavComponent {
         return [...items.slice(0, position), resume, ...items.slice(position)];
     });
     readonly showOnboardingReminder = computed(() =>
-        this.currentUrl().split(/[?#]/, 1)[0] === '/my-account' &&
+        // Mobile already has the persistent resume action in the navigation drawer.
+        !this.isMobile() && this.currentUrl().split(/[?#]/, 1)[0] === '/my-account' &&
         !this.aiChat.isOpen() && !this.mobileNavigationOpen() && !this.settingsMenu.isOpen()
     );
 

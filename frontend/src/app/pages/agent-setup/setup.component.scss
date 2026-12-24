@@ -356,8 +356,18 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .gmail-action ::ng-deep button::before { background-image: url("/assets/owner-onboarding/gmail.svg"); }
 .outlook-action ::ng-deep button::before { background-image: url("/assets/owner-onboarding/outlook.svg"); }
-.bank-invitation { font-size: 20px; margin-block: 26px 12px; }
-.bank-reassurance { display: flex; align-items: center; gap: 5px; margin-block: 12px; }
+.bank-invitation { text-wrap: balance; }
+.bank-reassurance {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  margin-block: 16px;
+  line-height: 1.5;
+  img { margin-top: 2px; }
+  p { margin: 0; line-height: inherit; text-wrap: pretty; }
+}
+.bank-connection p { margin: 0; line-height: 1.5; text-wrap: pretty; }
 .result-columns, .classified-scroll .classification-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(70px, 18%) minmax(60px, 16%);
@@ -398,7 +408,10 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .category-percentage { display: inline-flex; gap: 5px; align-items: center; }
 .category-percentage i { width: 9px; height: 9px; border-radius: 50%; }
 @media (max-width: 520px) {
-  .bank-connection, .bank-retry, .expense-breakdown { flex-wrap: wrap; }
+  .bank-retry, .expense-breakdown { flex-wrap: wrap; }
+  .bank-connection { flex-direction: column; align-items: flex-start; gap: 16px; }
+  .bank-connection h2 { font-weight: 700; margin-bottom: 6px; }
+  .body h1.bank-invitation { font-size: 19px; line-height: 1.45; letter-spacing: normal; margin: 8px 0 16px; }
   .category-list { flex-basis: 100%; }
 }
 

@@ -189,6 +189,15 @@ export class MyAccountPage implements OnInit {
   buttonSize = ButtonSize;
   buttonColor = ButtonColor;
   isMobile = computed(() => this.genericService.isMobile());
+  readonly moreActions = signal(false);
+  @ViewChild(HomeBetaComponent) private home?: HomeBetaComponent;
+
+  warnPartialOverview(): void {
+    if (!this.bankingError()) {
+      this.messageService.add({ key: 'br', severity: 'warn', summary: 'הסנכרון לא הושלם',
+        detail: 'ייתכן שחלק מהתנועות חסרות.', closable: true, life: 10000 });
+    }
+  }
 
   // Feezback onboarding dialog (shown only when arriving from Feezback URL)
   // 'awaiting-webhook' = consent OK, waiting for the UserDataIsAvailable webhook
@@ -1269,7 +1278,7 @@ export class MyAccountPage implements OnInit {
             hasFetched = true;
             this.getTransToClassify();
           }
-          if (stageState.failureReason) {
+          if (stageState.failureReason && !(this.isMobile() && stageState.supportError)) {
             this.messageService.add({
               severity: 'warn',
               summary: 'סנכרון חלקי',
@@ -1642,9 +1651,14 @@ export class MyAccountPage implements OnInit {
     {
       type: 'action',
       id: 'quick-upload',
-      label: 'העלאה מהירה ל-Drive',
+      label: this.isMobile() && this.hasOpenBanking() ? 'העלאת מסמך' : 'העלאה מהירה ל-Drive',
       icon: 'pi pi-cloud-upload',
-      action: () => this.openQuickUploadToDrive(),
+      action: () => {
+        const business = this.isMobile() && this.home?.data()?.banking ? this.home.business() : null;
+        this.openQuickUploadToDrive(undefined, business ? {
+          businessNumber: business.businessNumber, businessName: business.businessName,
+        } : undefined);
+      },
     },
     ...(this.isMobile() ? [{
       type: 'action' as const,

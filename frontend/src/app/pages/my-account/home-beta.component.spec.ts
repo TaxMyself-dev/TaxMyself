@@ -16,6 +16,83 @@ import { HomeBetaComponent, periodFor } from './home-beta.component';
 import { MyAccountPage } from './my-account.page';
 
 describe('Home beta', () => {
+  it('shows the complete estimate first on phones and keeps filters and search separate from tabs', () => {
+    const {f, overview, view, http} = setup(true);
+    f.componentRef.setInput('mobile', true);
+    const warning = jasmine.createSpy();
+    f.componentInstance.mobileWarning.subscribe(warning);
+    overview.flush({...view, syncStatus:'partial_success', calculation: {...calculation(), estimateIds:['a']}});
+    f.detectChanges();
+    const host = f.nativeElement as HTMLElement;
+    const get = (selector: string) => host.querySelector<HTMLElement>(selector)!;
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(get('.metrics')).toBeNull();
+    expect(get('app-home-calculation').classList.contains('mobile-card')).toBeTrue();
+    expect(get('.mobile-export button').textContent).toContain('לרו״ח');
+    expect(get('.list-tabs').textContent).not.toContain('העלאת מסמך');
+    expect(get('.filters app-segmented-control')).toBeNull();
+    expect(get('.filters app-menu-button').textContent).toContain('כל התנועות');
+    expect(get('.transaction-search')).toBeNull();
+    for (const width of [288, 320, 358, 736]) {
+      host.style.width = width + 'px';
+      expect(get('section').scrollWidth).withContext('phone ' + width).toBeLessThanOrEqual(width + 1);
+      expect(get('.potential').getBoundingClientRect().bottom).toBeLessThan(get('.blue').getBoundingClientRect().top);
+      expect(get('.potential').querySelectorAll('bdi').length).toBe(6);
+      const amount = get('.payment bdi').getBoundingClientRect();
+      const name = get('.payment b').getBoundingClientRect();
+      expect(amount.right).toBeLessThanOrEqual(name.left);
+      expect(amount.bottom).toBeGreaterThan(name.top);
+    }
+    get('.list-tabs app-p-button button').click();
+    f.detectChanges();
+    expect(get('.transaction-search input')).toBeTruthy();
+    f.componentInstance.search('test');
+    f.detectChanges();
+    get('.list-tabs app-p-button button').click();
+    f.detectChanges();
+    expect(f.componentInstance.query()).toBe('');
+    expect(get('.transaction-search')).toBeNull();
+    get('.estimate-link button').click();
+    f.detectChanges();
+    expect(get('.filters').textContent).toContain('בהשלמת מסמכים');
+    expect(f.componentInstance.visible().map(r=>r.id)).toEqual(['a']);
+    get('.filters button').click();
+    f.detectChanges();
+    const choices = document.querySelectorAll<HTMLButtonElement>('.menu-popup [role=menuitem]');
+    expect(choices.length).toBe(7);
+    choices[0].click();
+    f.detectChanges();
+    expect(f.componentInstance.visible().length).toBe(2);
+    f.componentInstance.tab.set('docs');
+    f.detectChanges();
+    expect(get('.document-filters').textContent).toContain('כל המסמכים');
+    f.componentRef.setInput('mobile', false);
+    f.detectChanges();
+    host.style.width = '1140px';
+    expect(get('.metrics')).toBeTruthy();
+    expect(get('app-home-calculation').classList.contains('mobile-card')).toBeFalse();
+    expect(get('.blue').getBoundingClientRect().left).toBeGreaterThan(get('.potential').getBoundingClientRect().right);
+    expect(get('.mobile-export')).toBeNull();
+    expect(get('.tools').textContent).toContain('הורדת ZIP');
+    http.verify();
+  });
+
+  it('keeps the exempt mobile card and both representative document filters without export', () => {
+    const {f, overview, view, http} = setup();
+    f.componentRef.setInput('mobile', true);
+    overview.flush({...view, mode:'represented', calculation:calculation(false)});
+    f.componentInstance.tab.set('docs');
+    f.detectChanges();
+    const host = f.nativeElement as HTMLElement;
+    host.style.width='288px';
+    expect(host.querySelectorAll('.potential bdi').length).toBe(3);
+    expect(host.querySelector('.potential')?.textContent).not.toContain('מע״מ');
+    expect(host.querySelector('.mobile-export')).toBeNull();
+    expect(host.querySelectorAll('.document-filters app-menu-button').length).toBe(2);
+    expect(host.querySelector('section')!.scrollWidth).toBeLessThanOrEqual(289);
+    http.verify();
+  });
+
   // Ionic hides the test body before hydration. A hidden page has zero layout width.
   let wasHydrated: boolean;
   beforeEach(() => {

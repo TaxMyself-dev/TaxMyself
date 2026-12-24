@@ -173,6 +173,9 @@ export class HomeBetaComponent {
   readonly bankConnected = input.required<boolean>();
   readonly canReadOverview = input(true);
   readonly canConnect = input(true);
+  readonly mobile = input(false);
+  readonly searchOpen = signal(false);
+  readonly mobileWarning = output<void>();
   readonly color = ButtonColor;
   readonly size = ButtonSize;
   readonly businesses = this.generic.businesses;
@@ -446,6 +449,28 @@ export class HomeBetaComponent {
       value, label: this.filterLabels[value], count: filterPayments(this.searched(), value).length,
     }))
   );
+  private filterMenu<T extends string>(
+    options: { value: T; label: string; count?: number }[],
+    selected: string, choose: (value: T) => void
+  ): MenuButtonItem[] {
+    return options.map(({ value, label, count }) => ({
+      type: 'action', label: count == null ? label : label + ' (' + count + ')',
+      icon: value === selected ? 'pi pi-check' : undefined,
+      action: () => choose(value),
+    }));
+  }
+
+  readonly transactionMenu = computed(() => this.filterMenu(this.filters(),
+    this.estimatesOnly() ? '' : this.filter(), value => this.select(value)));
+  readonly transactionLabel = computed(() => this.estimatesOnly() ? 'בהשלמת מסמכים' :
+    this.filter() === 'all' ? 'כל התנועות' : this.filterLabels[this.filter()]);
+  readonly linkMenu = computed(() => this.filterMenu(this.linkFilters(), this.documentLink(),
+    value => { this.documentLink.set(value); this.docLimit.set(20); }));
+  readonly linkLabel = computed(() => this.linkFilters().find(item => item.value === this.documentLink())?.label);
+  readonly approvalMenu = computed(() => this.filterMenu(this.statuses(), this.documentStatus(),
+    value => { this.documentStatus.set(value); this.docLimit.set(20); }));
+  readonly approvalLabel = computed(() => this.statuses().find(item => item.value === this.documentStatus())?.label);
+
   readonly missingTotal = computed(() => {
     const pending = filterPayments(this.data()?.rows ?? [], 'missing');
     if (!pending.length || pending.some(row => row.ils == null)) return null;
@@ -459,10 +484,14 @@ export class HomeBetaComponent {
     return rows.filter(row => ids.has(row.id));
   });
 
-  showEstimated() {
+  showMissing() {
     this.tab.set('tx');
     this.search('');
     this.select('missing');
+  }
+
+  showEstimated() {
+    this.showMissing();
     this.estimatesOnly.set(true);
   }
   readonly periodItems: MenuButtonItem[] = this.periods.map((p) => ({
@@ -506,6 +535,10 @@ export class HomeBetaComponent {
         takeUntilDestroyed()
       )
       .subscribe((value) => {
+        if (this.mobile() && value.banking && value.syncStatus !== this.data()?.syncStatus &&
+            (value.syncStatus === 'failed' || value.syncStatus === 'partial_success')) {
+          this.mobileWarning.emit();
+        }
         this.data.set(value);
       });
     this.writes
@@ -585,6 +618,7 @@ export class HomeBetaComponent {
           this.documentStatus.set('all');
           this.closeDocumentPreview();
           this.message.set('');
+          this.searchOpen.set(false);
           this.query.set('');
           this.select('all');
         }
@@ -614,6 +648,13 @@ export class HomeBetaComponent {
 
   reload() {
     this.reads.next(false);
+  }
+  toggleSearch() {
+    if (this.searchOpen()) {
+      if (this.tab() === 'docs') this.searchDocuments('');
+      else this.search('');
+    }
+    this.searchOpen.update(open => !open);
   }
   search(value: string) {
     this.query.set(value);

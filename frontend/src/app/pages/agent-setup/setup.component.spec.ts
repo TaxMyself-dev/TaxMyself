@@ -276,7 +276,13 @@ describe("owner setup state and tenant boundaries", () => {
       fixture.nativeElement.querySelector(".welcome button").click();
       http.expectOne(base+"/entry").flush({setupDeferred:false});
       await fixture.whenStable(); fixture.detectChanges();
-      expect(fixture.nativeElement.querySelector(".bank-step")).toBeTruthy();
+      const bankStep: HTMLElement = fixture.nativeElement.querySelector(".bank-step");
+      expect(bankStep.querySelector(".bank-invitation")?.textContent).toContain("לייבא תנועות אוטומטית");
+      expect(bankStep.querySelector(".bank-connection")?.textContent).toContain("Feezback");
+      const notice = bankStep.querySelector(".bank-reassurance")!;
+      expect(notice.querySelector("strong")?.textContent).toBe("החיבור לקריאה בלבד");
+      expect(notice.querySelector("p")?.textContent).toBe("לא נבצע פעולות בחשבון.");
+      expect(notice.textContent).toContain("אשרו את החיבור בבנק או בחברת האשראי");
       expect(fixture.nativeElement.querySelector("#setup-activity")).toBeNull();
       expect(consent).not.toHaveBeenCalled();
     });

@@ -60,6 +60,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   readonly owner = input.required<string>();
   readonly business = input.required<string>();
   readonly name = input<string>();
+  readonly compact = input(false);
   readonly color = ButtonColor;
   readonly size = ButtonSize;
   readonly voice = new AgentVoice();
