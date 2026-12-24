@@ -14,15 +14,18 @@ import { SetupDictationComponent } from '../agent-setup/setup-dictation.componen
 import { AgentVoice } from '../dev-agent/agent-voice';
 import { TransactionsService } from '../transactions/transactions.page.service';
 
-interface Question {
+interface QuestionTransaction {
   id: string;
-  version: string;
-  merchant: string;
   date: string;
   amount: number;
   currency: string;
   account: string;
   note?: string;
+}
+interface Question extends QuestionTransaction {
+  version: string;
+  merchant: string;
+  transactions?: QuestionTransaction[];
   question: string;
   draft: string;
   rounds: number;
@@ -300,7 +303,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
       this.visible.set(false);
       this.items = [];
       this.completed.set(null);
-      if (result.skipped) this.notice.set(result.skipped + ' תנועות השתנו ולא נשלחו שוב.');
+      if (result.skipped) this.notice.set(result.skipped + ' שאלות השתנו ולא נשלחו שוב.');
       this.status.update((s) => ({
         ...s!,
         batch: {

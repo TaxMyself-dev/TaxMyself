@@ -1232,6 +1232,38 @@ describe('standing-consent classifier', () => {
     expect(JSON.parse(applied?.[1][8]).rule).toEqual({ id: 501, action: 'applied' });
   });
 
+  it('sends the continuation answer for each same-supplier transaction and saves each outcome', async () => {
+    const f = progressive();
+    f.caches[1].merchantName = f.caches[0].merchantName;
+    const rows = f.rows.slice(0, 2);
+    rows[1].merchant = rows[0].merchant;
+    const query = f.db.query.getMockImplementation();
+    const answer = 'שני התשלומים עבור תוכנה לעסק';
+    f.db.query.mockImplementation(async (sql, args) =>
+      sql.startsWith('SELECT c.id,t.id')
+        ? rows.map(({ id }) => ({
+            id, answer, continuationRun: 'run-1',
+            previous: 'שאלת הסוכן: מה נקנה?\nתשובת המשתמש: ' + answer,
+          }))
+        : query(sql, args),
+    );
+    const bulk = jest.fn(async (_user, body, admission) => {
+      const results = body.requests.map(({ transactionId }) => f.entry(transactionId));
+      await admission.onGroup(results, async () => {});
+      return { results };
+    });
+    (f.service as any).preview = { readForAutomation: async () => ({ rows }), bulkForAutomation: bulk };
+
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+
+    expect(bulk.mock.calls[0][1].requests).toEqual(rows.map(({ id, snapshotId }) => ({
+      transactionId: id, snapshotId, answer,
+    })));
+    expect(bulk.mock.calls[0][2].answerContexts.get(2)).toContain('מה נקנה?');
+    expect(f.committed).toEqual(['tx-1', 'tx-2']);
+    expect(f.savedRules()).toEqual([]);
+  });
+
   it.each(['model', 'save', 'committed'] as const)('coordinates overlapping runs while the first group is %s', async phase => {
     const f = progressive();
     f.caches[1].merchantName = f.caches[0].merchantName;
