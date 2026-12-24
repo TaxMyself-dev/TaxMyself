@@ -135,6 +135,11 @@ function recognizedOnboardingCategory(category?: { isPrivate?: boolean; approval
     (Number(category.account.taxPercent) > 0 || Number(category.account.vatPercent) > 0);
 }
 
+const defaultQuestion = 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?';
+const manualNotice = 'התנועה הועברה לסיווג ידני ברשימת ״טרם סווג״.';
+const manualReason = 'לא ניתן היה להשלים את הסיווג לאחר קבלת התשובה.';
+const invalidReason = 'לא התקבלה הצעת סיווג תקינה לאחר ניסיון חוזר.';
+
 @Injectable()
 export class AutoClassificationService {
   private busy = false;
@@ -860,7 +865,7 @@ export class AutoClassificationService {
       'SELECT * FROM agent_auto_items WHERE owner_uid=? AND external_id=?',
       [owner, cache.externalTransactionId],
     );
-    if (!['pending', 'retry'].includes(item.state)) return 'skip';
+    if (!['pending', 'retry'].includes(item.state) || decode(item.display_json)?.clarificationKind === 'manual') return 'skip';
     const audit = {
       owner, business, runId: classificationTelemetry()?.runId ?? randomUUID(),
       event: 'outcome' as const, transactionId: id,
@@ -913,7 +918,7 @@ export class AutoClassificationService {
           ORDER BY s.updatedAt DESC LIMIT 20`,
           [owner, business, cache.billId, cache.merchantName],
         );
-        const result = await this.model.decide(
+        const decide = () => this.model.decide(
           {
             profile: profile.context,
             transaction: {
@@ -936,6 +941,33 @@ export class AutoClassificationService {
           { owner, actor: owner, business },
           String(item.id),
         );
+        const attempt = async () => {
+          try {
+            const result = await decide();
+            return result.invalidEvidence ? null : result;
+          } catch (error) {
+            if (error instanceof SyntaxError || ['INVALID_DECISION', 'MODEL_INCOMPLETE'].includes(error?.message))
+              return null;
+            throw error;
+          }
+        };
+        let result = await attempt();
+        if (!result && !item.answer) {
+          await this.check(user);
+          const [pref] = await this.db.query(
+            'SELECT * FROM agent_auto_preferences WHERE owner_uid=?', [owner],
+          );
+          if (!pref?.enabled || Number(pref.version) !== consentVersion) return 'skip';
+          result = await attempt();
+        }
+        if (item.answer && (!result || result.kind === 'clarify')) {
+          await this.issue(item.id, manualReason, manualNotice, audit, 'system', true);
+          return 'model';
+        }
+        if (!result) {
+          await this.issue(item.id, invalidReason, defaultQuestion, audit);
+          return 'model';
+        }
         if (result.kind === 'clarify') {
           await this.issue(item.id, result.reason, result.question, audit, 'model');
           return 'model';
@@ -1055,6 +1087,10 @@ export class AutoClassificationService {
         error instanceof ForbiddenException ||
         error instanceof NotFoundException ||
         (error as { status?: number })?.status === 423;
+      if (usedModel && item.answer && !permanent) {
+        await this.issue(item.id, manualReason, manualNotice, audit, 'system', true);
+        return 'model';
+      }
       await this.db.query(
         `UPDATE agent_auto_items SET state='waiting',reason=?,question=?,retry_at=NULL,read_at=NULL,updated_at=NOW(3) WHERE id=? AND state IN ('pending','retry')`,
         [
@@ -1072,10 +1108,13 @@ export class AutoClassificationService {
     id: string, reason: string, question: string,
     audit: { owner: string; business: string; runId: string; event: 'outcome'; transactionId: number },
     source: 'model' | 'system' = 'system',
+    manual = false,
   ) {
     await this.db.transaction(async (manager) => {
       const result = await manager.query(
-        "UPDATE agent_auto_items SET state='waiting',reason=?,question=?,read_at=NULL,updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('pending','retry')",
+        "UPDATE agent_auto_items SET state='waiting',reason=?,question=?,read_at=NULL," +
+          (manual ? "display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.clarificationKind','manual')," : '') +
+          "updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('pending','retry')",
         [reason, question, id, audit.owner],
       );
       if (result.affectedRows !== 1) return;
@@ -1351,7 +1390,6 @@ export class AutoClassificationService {
     if (analysis) analysis.more = snapshot.rows.length === 300;
     if (!snapshot.rows.length) return;
     const answerContexts = new Map<number, string>();
-    const answeredRetries = new Set<number>();
     for (const row of snapshot.rows) analysis?.visited.add(row.id);
     const rowIds = snapshot.rows.map((r) => r.id);
     const seen = await this.db.query(
@@ -1373,7 +1411,7 @@ export class AutoClassificationService {
           seen.some(
             (s) =>
               Number(s.id) === r.id &&
-              !s.slimId &&
+              !s.slimId && s.clarificationKind !== 'manual' &&
               (!s.state || ['pending', 'retry'].includes(s.state)),
           ),
       )
@@ -1416,7 +1454,7 @@ export class AutoClassificationService {
     for (const row of eligible) {
       const item = seen.find((s) => Number(s.id) === row.id);
       const answer = item?.answer;
-      if (answer && item.continuationRun) continuationAnswers.add(row.id);
+      if (answer) continuationAnswers.add(row.id);
       const cache = loadedById.get(row.id);
       if (!cache || cache.userId !== owner) continue;
       const rules = preparedRules.get(windowRuleKey(cache));
@@ -1445,8 +1483,6 @@ export class AutoClassificationService {
           account: row.accountName,
         }),
       ]);
-      if (answer && item.clarificationKind === 'technical' && item.continuationRun)
-        answeredRetries.add(row.id);
       if (answer && item.previous?.endsWith(answer)) {
         const context = item.previous.slice(0, -answer.length).replace(/תשובת המשתמש:\s*$/, '').trim();
         if (context) answerContexts.set(row.id, context.slice(-1500));
@@ -1607,7 +1643,6 @@ export class AutoClassificationService {
       if (!pendingResults.size && this.pendingOnboardingResults.get(resultScope) === pendingResults)
         this.pendingOnboardingResults.delete(resultScope);
     };
-    const defaultQuestion = 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?';
     const labelFor = (entry: any): OnboardingModelLabel => {
       if (!isClassification(entry)) return 'clarification';
       const { purpose } = entry.result.decision;
@@ -1750,9 +1785,12 @@ export class AutoClassificationService {
         };
         // One stale/error row must not discard later valid neighbors in the group.
         try {
-          if (entry.manualEvidenceReview ||
-              (answeredRetries.has(row.id) && proposal?.purpose === 'clarify' && !proposal.evidence?.length)) {
-            await saveClarification('לא נמצאה אסמכתה תקפה לסיווג אוטומטי', 'נדרשת בדיקה ידנית', 'manual');
+          if (continuationAnswers.has(row.id) && !isClassification(entry)) {
+            await saveClarification(manualReason, manualNotice, 'manual');
+            return;
+          }
+          if (entry.invalidModelOutput) {
+            await saveClarification(invalidReason, defaultQuestion);
             return;
           }
           if (createRule && shared) await claims.assertHeld(shared.key);

@@ -1158,25 +1158,54 @@ describe('standing-consent classifier', () => {
     expect(JSON.parse(audit[1][8])).toMatchObject({ source: 'system', label: 'business', question: null });
   });
 
-  it('stores an evidence rejection for manual review without classifying the transaction', async () => {
+  it.each(['invalid', 'clarify', 'failed'])('routes answered %s to manual and skips it in later scans', async failure => {
     const f = progressive();
-    const entry = { transactionId: 1, status: 503, manualEvidenceReview: true };
-    (f.service as any).preview = {
-      readForAutomation: async () => ({ rows: f.rows }),
-      bulkForAutomation: async (_user, _body, admission) => {
-        await admission.onGroup([entry], async () => {});
-        return { results: [entry] };
-      },
-    };
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation((sql, args) => sql.startsWith('SELECT c.id,t.id')
+      ? [{ id: 1, state: f.states.get('tx-1'), answer: 'תשובה', clarificationKind: f.effects[0]?.args[4] }]
+      : query(sql, args));
+    const entry = failure === 'clarify'
+      ? { transactionId: 1, status: 200, result: { modelCalled: true, decision: { purpose: 'clarify', question: 'שוב?' } } }
+      : { transactionId: 1, status: 503, invalidModelOutput: failure === 'invalid' };
+    const bulkForAutomation = jest.fn(async () => ({ results: [entry] }));
+    (f.service as any).preview = { readForAutomation: async () => ({ rows: f.rows }), bulkForAutomation };
     await f.service.processApprovedBatch('owner', 'biz', 1);
     expect(f.committed).toEqual([]);
     expect(f.states.get('tx-1')).toBe('waiting');
-    const update = f.effects.find(({ sql, args }) =>
-      sql.includes("'$.clarificationKind'") && args.includes('manual'));
-    expect(update?.sql).not.toMatch(/answer\s*=/);
-    expect(update?.args.slice(0, 5)).toEqual([
-      'waiting', 'לא נמצאה אסמכתה תקפה לסיווג אוטומטי', 'נדרשת בדיקה ידנית', 'clarification', 'manual',
+    expect(f.effects[0].args[4]).toBe('manual');
+    expect(f.effects[0].args[2]).toContain('הועברה לסיווג ידני');
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    f.states.set('tx-1', 'pending');
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(bulkForAutomation).toHaveBeenCalledTimes(1);
+  });
+  it('saves exhausted invalid output as an answerable generic question', async () => {
+    const f = progressive();
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async () => ({ results: [{ transactionId: 1, status: 503, invalidModelOutput: true }] }),
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.effects[0].args.slice(2, 5)).toEqual([
+      'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?', 'clarification', 'question',
     ]);
+  });
+  it('retries an invalid individual decision once and saves a corrected classification', async () => {
+    const f = setup();
+    f.model.decide.mockRejectedValueOnce(Error('INVALID_DECISION'));
+    await f.service.process('owner', 1, 1);
+    expect(f.model.decide).toHaveBeenCalledTimes(2);
+    expect(f.write).toHaveBeenCalledTimes(1);
+  });
+  it('never retries an answered individual decision or a later scan of a manual item', async () => {
+    const f = setup();
+    f.item.answer = 'תשובה';
+    f.model.decide.mockRejectedValue(Error('INVALID_DECISION'));
+    await f.service.process('owner', 1, 1);
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("'$.clarificationKind','manual'"), expect.any(Array));
+    Object.assign(f.item, { display_json: { clarificationKind: 'manual' } });
+    await f.service.process('owner', 1, 1);
+    expect(f.model.decide).toHaveBeenCalledTimes(1);
   });
   it('journals the model reason and final clarification question for an onboarding outcome', async () => {
     const f = progressive();

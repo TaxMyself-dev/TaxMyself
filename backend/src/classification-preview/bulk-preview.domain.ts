@@ -61,13 +61,6 @@ function resolveReferences(raw: unknown, entry: BulkEntry, grounded: boolean) {
   return Array.isArray(evidence) ? { ...raw, evidence: evidence.map(resolve) } : raw;
 }
 
-export function isEvidenceFailure(code: unknown) {
-  return [
-    'UNGROUNDED_PREVIEW_EVIDENCE', 'PREVIEW_EVIDENCE_REQUIRED', 'BUSINESS_CONTEXT_REQUIRED',
-    'PRIVATE_PURCHASE_EVIDENCE_REQUIRED', 'MIXED_PURCHASE_EVIDENCE_REQUIRED',
-  ].some(reason => reason === code);
-}
-
 export function bulkInput(entries: readonly BulkEntry[], references = false) {
   const shared = entries[0].input;
   return {

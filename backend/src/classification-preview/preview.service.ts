@@ -20,6 +20,7 @@ import { ActivityMap, validateActivityMap } from './activity-map.domain';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -30,7 +31,7 @@ import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
 import { PurposePreviewModel } from './preview.model';
-import { isEvidenceFailure, planBulkGroups } from './bulk-preview.domain';
+import { planBulkGroups } from './bulk-preview.domain';
 import {
   previewHash,
   PreviewDecision,
@@ -951,31 +952,53 @@ export class ClassificationPreviewService {
                     actor: user.actorFirebaseId,
                     business: body.businessNumber,
                   };
-                  const decide = async () => {
+                  const decide = async (rows: typeof group) => {
                     const response = automation
-                      ? await this.model.decideMany(group, live, owner, {
+                      ? await this.model.decideMany(rows, live, owner, {
                           references: true,
                           ...(admission.groundedResponse && { compact: 'grounded' as const }),
                         })
-                      : await this.model.decideMany(group, live, owner);
+                      : await this.model.decideMany(rows, live, owner);
                     await timed('model.fresh_after_response', live);
+                    if (response.length !== rows.length ||
+                        rows.some(row => !response.some(item => item.id === row.id)))
+                      throw Error('BULK_ROW_SET_INVALID');
                     return response;
                   };
-                  const decisions = trace
-                    ? await trace.group(group.length, plannedAt, decide)
-                    : await decide();
-                  if (
-                    decisions.length !== group.length ||
-                    new Set(decisions.map((d) => d.id)).size !== group.length
-                  )
-                    throw Error('BULK_ROW_SET_INVALID');
+                  const run = (rows: typeof group) => trace
+                    ? trace.group(rows.length, plannedAt, () => decide(rows))
+                    : decide(rows);
+                  // An invalid envelope cannot be attributed to individual rows.
+                  // A valid envelope lets us keep successful neighbors untouched.
+                  const decisions = await run(group).catch((error) => {
+                    if (!automation || !(error instanceof SyntaxError ||
+                        ['BULK_ROW_SET_INVALID', 'BULK_FOREIGN_ROW', 'PREVIEW_MODEL_INCOMPLETE'].includes(error.message)))
+                      throw error;
+                    return group.map(({ id }) => ({ id, error: 'INVALID_BULK_ROW', decision: undefined }));
+                  });
+                  if (automation) {
+                    const retry = group.filter(row =>
+                      !row.input.sources.some(source => source.id === 'answer') &&
+                      !decisions.find(item => item.id === row.id)?.decision);
+                    if (retry.length) {
+                      await live();
+                      const corrected = await run(retry).catch((error) => {
+                        if (error instanceof ConflictException || error instanceof ForbiddenException ||
+                            error instanceof NotFoundException || error instanceof BadRequestException) throw error;
+                        trace?.failed('model.retry', error);
+                        return [];
+                      });
+                      for (const item of corrected)
+                        decisions[decisions.findIndex(previous => previous.id === item.id)] = item;
+                    }
+                  }
                   const outputs = group.map((e) => {
                     const item = decisions.find((d) => d.id === e.row.id);
-                    if (item?.error) {
+                    if (item?.error || (automation && !item?.decision)) {
                       trace?.count('model_row_errors');
                       return {
-                        ...this.failure(e.row.id, new Error(item.error), automation ? 'validate_row' : undefined),
-                        ...(automation && isEvidenceFailure(item.error) && { manualEvidenceReview: true }),
+                        ...this.failure(e.row.id, new Error(item?.error || 'BULK_MISSING_RESULT'), automation ? 'validate_row' : undefined),
+                        ...(automation && { invalidModelOutput: true }),
                       };
                     }
                     const decision = item?.decision;
