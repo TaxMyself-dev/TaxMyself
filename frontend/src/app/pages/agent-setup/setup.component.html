@@ -440,7 +440,20 @@
           <p>להמשך לחיבור חשבונות ולסיווג אוטומטי נדרשת גישה למודול AI.</p>
           <app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy()" (onButtonClicked)="close()" />
         } @else if (step() !== 2) {
-          <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />
+          @if (step() === 1 && needsBankReadiness() && (status()?.connected || bankWaiting())) {
+            @let pull = bankPullStatus();
+            @if (pull !== 'ready') {
+              <p class="bank-pull-status" [class.bank-pull-warning]="pull !== 'waiting'" role="status">
+                @switch (pull) {
+                  @case ('waiting') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מושכים את התנועות מהבנק. זה עשוי לקחת כמה שניות. }
+                  @case ('partial') { משיכה חלקית. חלק מהתנועות לא התקבלו. אפשר להמשיך לסיווג. }
+                  @case ('empty') { המשיכה הסתיימה בלי תנועות זמינות לסיווג. }
+                  @case ('failed') { משיכת התנועות לא הושלמה. }
+                }
+              </p>
+            }
+          }
+          <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && (processing() || !canEnable()))" (onButtonClicked)="next()" />
         } @else {
           <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state() || !hasConnectedMail()" (onButtonClicked)="finish()" />
         }

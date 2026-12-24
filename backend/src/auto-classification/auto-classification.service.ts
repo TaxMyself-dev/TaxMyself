@@ -3,7 +3,7 @@ import { webinarDecision } from './webinar-decisions';
 import { classificationDateSql, classificationWindow } from './classification-window';
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
-import { onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
+import { onboardingBankDataPending, onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
 import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
 import { OnboardingRuleClaims, onboardingRuleGroupKey } from './onboarding-recurring';
@@ -1156,11 +1156,12 @@ export class AutoClassificationService {
       if (!(await this.connected(owner))) {
         throw new ConflictException('נדרש חיבור פעיל לבנקאות פתוחה');
       }
+      const readiness = await this.readOnboardingBankReadiness(owner);
+      if (readiness !== 'ready' && readiness !== 'partial')
+        throw new ConflictException('משיכת תנועות הבנק טרם הושלמה או שאין תנועות זמינות לסיווג');
       releaseOnboardingClassification(owner);
-      const [dispatch, completeImport] = await Promise.all([
-        this.start(user, business, telemetry),
-        this.hasCompleteOnboardingImport(owner).catch(() => false),
-      ]);
+      const dispatch = await this.start(user, business, telemetry);
+      const completeImport = readiness === 'ready';
       emitClassification({ event: 'onboarding_start_ack', runId: telemetry.runId, requestId, bankImportIncomplete: !completeImport });
       return { ...dispatch, bankImportIncomplete: !completeImport, classificationRunId: telemetry.runId };
     } catch (error) {
@@ -1173,18 +1174,43 @@ export class AutoClassificationService {
     }
   }
 
-  private async hasCompleteOnboardingImport(owner: string): Promise<boolean> {
-    const [state, sources] = await Promise.all([
-      this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } }),
-      this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner } }),
-    ]);
+  async onboardingBankReadiness(user: AgentHarnessUser) {
+    await this.check(user);
+    if (!(await this.connected(user.firebaseId))) return { status: 'waiting' as const };
+    return { status: await this.readOnboardingBankReadiness(user.firebaseId) };
+  }
+
+  private async readOnboardingBankReadiness(owner: string): Promise<'waiting' | 'ready' | 'partial' | 'empty' | 'failed'> {
+    if (onboardingBankDataPending(owner)) return 'waiting';
+    const state = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
+    if (state?.fullProcessStatus === 'running') return 'waiting';
+    if (state?.lastConsentInitiatedAt &&
+        (!state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt)) return 'waiting';
+    if (!state || state.fullProcessStatus === 'empty' || state.fullProcessStatus === 'failed' ||
+        state.fullSkipReason || !state.fullRunId) return 'failed';
+
+    const active = (await this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner } }))
+      .filter(source => source.consentId?.trim());
+    if (!active.length || active.some(source => source.resultRunId !== state.fullRunId)) return 'failed';
     const window = onboardingWindow();
     const coverage = fullSyncCoverage(state);
-    const active = sources.filter(source => source.consentId?.trim());
-    return state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
-      !state.fullSkipReason && !!coverage && coverage.from <= window.from && coverage.to >= window.to &&
-      active.length > 0 && active.every(source => source.resultRunId === state.fullRunId &&
-        (source.status === 'success' || source.status === 'skipped_direct'));
+    const complete = state.fullResultStatus === 'success' && coverage &&
+      active.every(source => source.status === 'success' || source.status === 'skipped_direct');
+    if (!complete && state.fullResultStatus !== 'partial_success') return 'failed';
+
+    const currentSources = active.map(source => source.sourceRecordId);
+    const available = await this.db.query(
+      `SELECT 1 FROM full_transactions_cache c
+        WHERE c.userId=? AND c.sourceRecordId IN (?) AND c.amount<0
+          AND c.transactionDate>=? AND c.transactionDate<DATE_ADD(?, INTERVAL 1 DAY) LIMIT 1`,
+      [owner, currentSources, window.from, window.to],
+    );
+    if (!available.length) return 'empty';
+    // Source and cache reads can overlap a new pull or consent attempt.
+    const latest = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
+    if (!latest || latest.fullRunId !== state.fullRunId || latest.fullProcessStatus !== 'completed' ||
+        Number(latest.lastConsentInitiatedAt ?? 0) !== Number(state.lastConsentInitiatedAt ?? 0)) return 'waiting';
+    return complete ? 'ready' : 'partial';
   }
 
   async resetOnboardingDemo(user: AgentHarnessUser, business: string) {

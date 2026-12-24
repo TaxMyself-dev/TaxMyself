@@ -541,12 +541,19 @@ describe('standing-consent classifier', () => {
       false,
     );
   });
-  it('dispatches available onboarding transactions and reports incomplete bank coverage separately', async () => {
+  it('blocks onboarding until the pull is terminal and admits a partial pull with persisted transactions', async () => {
     const f = setup(), owner = 'prefetch-dispatch-owner';
     const window = onboardingWindow();
     const stage = { fullProcessStatus: 'running', fullResultStatus: 'none', fullRunId: 'current',
       fullCoverageRunId: null as string | null, fullCoverageFrom: window.from, fullCoverageTo: window.to };
-    const rows = [{ consentId: 'verified', status: 'success', resultRunId: 'previous' }];
+    const rows = [{ consentId: 'verified', status: 'success', resultRunId: 'previous', sourceRecordId: 7 }];
+    let available = false;
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation((sql, params) =>
+      String(sql).includes('SELECT 1 FROM full_transactions_cache c')
+        ? Promise.resolve(available ? [{ 1: 1 }] : [])
+        : query(sql, params),
+    );
     const readSyncState = jest.fn(async () => stage);
     const repository = f.db.getRepository.getMockImplementation();
     f.db.getRepository.mockImplementation((entity: any) => {
@@ -556,26 +563,28 @@ describe('standing-consent classifier', () => {
     });
     const start = jest.spyOn(f.service, 'start').mockResolvedValue({ queued: true, message: '' });
     const dispatch = () => f.service.startOnboarding(autoIdentity(owner), 'biz');
-    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+    await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
 
     stage.fullProcessStatus = 'completed';
     stage.fullResultStatus = 'success';
-    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
-
     stage.fullCoverageRunId = 'current';
-    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+    await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
 
     rows[0].resultRunId = 'current';
-    rows.push({ consentId: 'direct', status: 'skipped_direct', resultRunId: 'current' });
+    rows.push({ consentId: 'direct', status: 'skipped_direct', resultRunId: 'current', sourceRecordId: 8 });
+    await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
+    expect(start).not.toHaveBeenCalled();
+
+    available = true;
     await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: false });
 
-    rows[0].status = 'failed';
+    rows[1].status = 'failed';
     stage.fullResultStatus = 'partial_success';
     await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
 
     readSyncState.mockRejectedValueOnce(new Error('sync state unavailable'));
-    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
-    expect(start).toHaveBeenCalledTimes(6);
+    await expect(dispatch()).rejects.toThrow('sync state unavailable');
+    expect(start).toHaveBeenCalledTimes(2);
   });
 
   it('does not dispatch onboarding classification without an active banking connection', async () => {

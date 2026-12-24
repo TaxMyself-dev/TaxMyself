@@ -419,6 +419,12 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .results-step h1 { font-weight: 700; }
 .footer { padding:0; inline-size:100%; display:grid; align-items:center; gap:15px 18px; grid-template-columns:1fr auto auto; }
 .footer > app-p-button:last-child:not(.setup-back) { grid-column: 3; margin: 0; }
+.bank-pull-status { grid-column: 2; margin: 0; font-size: 0.875rem; color: #41555a; }
+.bank-pull-status i { margin-inline-end: 4px; }
+.bank-pull-warning { color: #98464a; }
+@media (prefers-reduced-motion: reduce) {
+  .bank-pull-status .pi-spin { animation: none; }
+}
 .setup-back { justify-self: start; grid-column: 1; }
 .footer ::ng-deep .setup-back button { color: #204f56; }
 .bank-step .payment-purposes > h2, .mailbox-connection h2,
