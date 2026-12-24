@@ -173,7 +173,7 @@
         </div>
       }
       @if(tab()==='tx' || !d.expenses){
-      <div class="filters">
+      <div #transactionFilters class="filters">
         @if (mobile()) {
           <span>סינון תנועות</span>
           <app-menu-button ariaLabel="סינון תנועות" [buttonText]="transactionLabel()" [items]="transactionMenu()"

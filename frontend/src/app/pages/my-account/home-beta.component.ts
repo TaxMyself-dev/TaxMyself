@@ -6,7 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
@@ -462,8 +462,8 @@ export class HomeBetaComponent {
   }
 
   readonly transactionMenu = computed(() => this.filterMenu(this.filters(),
-    this.estimatesOnly() ? '' : this.filter(), value => this.select(value)));
-  readonly transactionLabel = computed(() => this.estimatesOnly() ? 'בהשלמת מסמכים' :
+    this.filter(), value => this.select(value)));
+  readonly transactionLabel = computed(() =>
     this.filter() === 'all' ? 'כל התנועות' : this.filterLabels[this.filter()]);
   readonly linkMenu = computed(() => this.filterMenu(this.linkFilters(), this.documentLink(),
     value => { this.documentLink.set(value); this.docLimit.set(20); }));
@@ -480,10 +480,13 @@ export class HomeBetaComponent {
   private readonly estimatesOnly = signal(false);
   readonly visible = computed(() => {
     const rows = filterPayments(this.searched(), this.filter());
-    if (!this.estimatesOnly()) return rows;
+    if (this.mobile() || !this.estimatesOnly()) return rows;
     const ids = new Set(this.data()?.calculation?.estimateIds);
     return rows.filter(row => ids.has(row.id));
   });
+
+  private readonly injector = inject(Injector);
+  private readonly transactionFilters = viewChild<ElementRef<HTMLElement>>('transactionFilters');
 
   showMissing() {
     this.tab.set('tx');
@@ -493,7 +496,14 @@ export class HomeBetaComponent {
 
   showEstimated() {
     this.showMissing();
-    this.estimatesOnly.set(true);
+    if (!this.mobile()) {
+      this.estimatesOnly.set(true);
+      return;
+    }
+    // Switching from documents creates the filter row on the next render.
+    afterNextRender(() => {
+      this.transactionFilters()?.nativeElement.scrollIntoView({ block: 'start' });
+    }, { injector: this.injector });
   }
   readonly periodItems: MenuButtonItem[] = this.periods.map((p) => ({
     type: 'action',
