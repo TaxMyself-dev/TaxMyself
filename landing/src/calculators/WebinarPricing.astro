@@ -1,28 +1,7 @@
 <section class="slide pricing-slide" data-slide="7" hidden aria-labelledby="pricingTitle">
   <div class="wrap">
     <h2 id="pricingTitle">בחרו את התוכנית שמתאימה לכם</h2>
-    <div class="controls">
-      <fieldset aria-label="סוג העסק">
-        <label><input type="radio" name="type" value="0" /><span>עוסק פטור</span></label><label
-          ><input type="radio" name="type" value="2" checked /><span>עוסק מורשה</span></label>
-      </fieldset>
-      <fieldset aria-label="אופן הניהול">
-        <label><input type="radio" name="service" value="0" /><span>ניהול עצמי</span></label><label
-          ><input type="radio" name="service" value="1" checked /><span>עם ייצוג מלא</span></label>
-      </fieldset>
-    </div>
-    <aside id="rep" hidden aria-live="polite">
-      <div class="fee">
-        תוספת לייצוג מלא בכל חבילה · <bdi dir="ltr" id="fee"></bdi> לחודש בתשלום נפרד לרואה החשבון
-      </div><details>
-        <summary>מה כולל הייצוג?</summary><ul>
-          <li>הכנת הדוח השנתי והגשתו</li><li id="reports"></li><li>ייצוג מול מס הכנסה וביטוח לאומי</li><li>
-            מענה מקצועי שוטף
-          </li>
-        </ul><p class="extra">הייצוג לעסק אחד. הצהרת הון וייצוג לעסק נוסף בתשלום נפרד.</p>
-      </details>
-    </aside>
-    <section aria-live="polite">
+    <section aria-label="תוכניות המנוי">
       <article>
         <div><h3 dir="ltr"><span>KeepInTax</span> Start</h3></div><div class="prices"></div><dl
           class="limits"
@@ -51,6 +30,15 @@
         </ul><button>לבחירה ב־Pro</button>
       </article>
     </section>
+    <aside aria-label="ייצוג מלא">
+      <div class="fee">
+        <strong>ייצוג מלא בתשלום נפרד לרואה החשבון</strong>
+        <span>עוסק פטור <bdi dir="ltr">₪ 180</bdi> לחודש</span>
+        <span>עוסק מורשה <bdi dir="ltr">₪ 400</bdi> לחודש</span>
+      </div>
+      <p><b>הייצוג כולל</b> הכנה והגשה של הדוח השנתי, דיווחי מקדמות לפי הצורך, דוחות מע״מ לעוסק מורשה, ייצוג מול מס הכנסה וביטוח לאומי ומענה מקצועי שוטף.</p>
+      <small>הייצוג לעסק אחד. הצהרת הון וייצוג לעסק נוסף בתשלום נפרד.</small>
+    </aside>
     <details>
       <summary>להשוואה המלאה</summary>
       <table>
@@ -62,8 +50,8 @@
           ><th>העלאה ידנית ופענוח חשבוניות</th><td>כן</td><td>כן</td><td>כן</td></tr
         ><tr><th>חיבור לבנק ולאשראי ואיסוף חשבוניות מהמייל</th><td>—</td><td>כן</td><td>כן</td></tr>
         <tr><th>התאמות אוטומטיות ו־AI</th><td>—</td><td>כן</td><td>כן</td></tr>
-        <tr class="vat-row" hidden><th>הכנת דוחות מע״מ והגשה עצמאית</th><td>—</td><td>כן</td><td>כן</td></tr
-        ><tr id="support"><th>מענה מקצועי לשאלות שוטפות</th><td>—</td><td>כן</td><td>כן</td></tr>
+        <tr><th>הכנת דוחות מע״מ והגשה עצמאית לעוסק מורשה</th><td>—</td><td>כן</td><td>כן</td></tr
+        ><tr><th>מענה מקצועי לשאלות שוטפות</th><td>—</td><td>כן</td><td>כן</td></tr>
       </table>
       <p>המכסות החודשיות משותפות לכל העסקים בחשבון. ייעוץ פרטני ומקרים מורכבים בתשלום נוסף ובאישור מראש.</p>
     </details>
@@ -99,49 +87,39 @@
     margin: 0 0 16px;
     letter-spacing: -1px;
   }
-  .controls,
-  fieldset,
-  article,
   article > div:first-child {
     display: flex;
     align-items: center;
     justify-content: center;
   }
-  .controls {
-    gap: 16px;
-    flex-wrap: wrap;
-  }
-  fieldset {
-    border: none;
-    padding: 4px;
-    margin: 0;
-    border-radius: 30px;
-    background: #e9edec;
-    min-width: 0;
-  }
-  label {
-    position: relative;
-    cursor: pointer;
-  }
-  input {
-    position: absolute;
-    opacity: 0;
-    width: 1px;
-  }
-  label span {
-    display: block;
-    border-radius: 25px;
-    padding: 8px 22px;
-  }
-  input:checked + span {
-    background: #111b3e;
-    color: white;
-  }
-  input:focus-visible + span {
-    outline: 3px solid #259d8a;
-  }
   aside {
-    margin: 14px 0 0;
+    margin-top: 16px;
+    background: #e7f6f0;
+    border-radius: 16px;
+    padding: 12px 16px;
+    line-height: 1.35;
+  }
+  .fee {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 24px;
+    font-size: 18px;
+  }
+  .fee bdi {
+    font-weight: 900;
+    color: #09644f;
+    white-space: nowrap;
+  }
+  aside p {
+    font-size: 16px;
+    margin: 5px auto 2px;
+    text-wrap: balance;
+  }
+  aside small {
+    font-size: 14px;
+    color: #425769;
   }
   summary {
     cursor: pointer;
@@ -149,17 +127,6 @@
     color: #154f4d;
     font-weight: bold;
     padding: 5px;
-  }
-  aside details[open] {
-    background: #e7f6f0;
-    padding: 8px;
-    border-radius: 16px;
-  }
-  aside ul {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    max-width: 700px;
-    margin: auto;
   }
   section section {
     display: grid;
@@ -216,12 +183,6 @@
     margin-inline-start: 5px;
     font-size: 16px;
   }
-  .prices :global(p) {
-    margin: 5px 0 0;
-    font-size: 16px;
-    color: #546174;
-  }
-  .smart .prices :global(p),
   .smart .prices :global(small),
   .smart .limits :global(dt) {
     color: #d2daea;
@@ -334,12 +295,10 @@
     }
     aside {
       margin-top: 7px;
+      padding-block: 6px;
     }
     section section {
       margin-top: 17px;
-    }
-    label span {
-      padding-block: 6px;
     }
     article {
       padding-block: 16px 13px;
@@ -389,15 +348,12 @@
     .wrap {
       max-width: 480px;
     }
-    aside ul {
-      grid-template-columns: 1fr;
+    .fee strong {
+      width: 100%;
     }
-    .controls {
-      gap: 8px;
-    }
-    label span {
-      padding: 8px 15px;
+    .fee {
       font-size: 16px;
+      column-gap: 14px;
     }
     table {
       font-size: 14px;
