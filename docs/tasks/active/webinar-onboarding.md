@@ -61,9 +61,9 @@ The existing 3.96 MB initial bundle warning remains. No deployment.
 
 ## Mixed vehicle use after 44d7c1ab
 
-The revised fixtures supersede the original totals. Tamar has 126 payments and 33 documents. Amit has 183 payments and 48 documents. Each has a business and a personal fill every month, with three business receipts matched. No change to accounting rules or existing demo records.
+The revised fixtures supersede the original totals. After the correction to 27b9dfe8, Tamar has 126 payments and 36 documents. Amit has 183 payments and 51 documents. All six fills per owner are for a single mixed-use vehicle on the mixed card. Each uses the same fuel category and has its own matching receipt. No change to accounting rules or existing demo records.
 
-In backend, using a disposable socket-only MySQL for both test schemas, 13 webinar tests passed in 5 suites. The name selector excluded 14 unrelated tests. The rehearsal HTML filter also showed six fuel transactions and three receipts per person.
+In backend, using a disposable socket-only MySQL for both test schemas, 13 webinar tests passed in 5 suites. The name selector excluded 14 unrelated tests. The rehearsal HTML filter also showed six fuel transactions and six receipts per person. The same focused command passed again after correcting the mixed-use fixture, including six distinct automatic matches per profile.
 
 ```sh
 node_modules/.bin/jest --runInBand --testNamePattern='webinar' --runTestsByPath src/auto-classification/auto-classification.mysql.spec.ts src/demo-data/onboarding/webinar.mysql.spec.ts src/auto-classification/webinar-decisions.spec.ts src/agent-harness/webinar-summary.spec.ts src/demo-data/onboarding/webinar-scenario.spec.ts

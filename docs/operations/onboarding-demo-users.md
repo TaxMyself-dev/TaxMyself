@@ -14,16 +14,16 @@ Use one business. Describe Tamar as a freelance graphic designer with a rented s
 | Incoming payments | 9 | 15 |
 | Automatic outgoing decisions | 114 | 165 |
 | Questions plus manual classification | 2 + 1 | 2 + 1 |
-| Unique synthetic documents | 33 | 48 |
-| Automatic matches | 30 | 44 |
+| Unique synthetic documents | 36 | 51 |
+| Automatic matches | 33 | 47 |
 | Manual confirmations including ambiguous pairs | 2 | 3 |
 | Unpaid invoices | 1 | 1 |
 
-Each month includes two פז purchases per profile, one business and one personal. The purchases on the 15th have automatic receipt matches TD31–TD33 or AD46–AD48. The personal fills have no business document. For “כמה הוצאתי על דלק בשלושת החודשים האחרונים, וכמה מזה היה עסקי?” select the three complete months. Tamar spent ₪1,047 (₪581 business, ₪466 personal). Amit spent ₪1,519 (₪755 business, ₪764 personal). These are purchase amounts before any tax treatment. The demo presets the purpose of each purchase. Changing the vehicle answer does not regenerate transactions.
+Each owner drives one vehicle for work and personal trips. All six פז purchases use that owner’s mixed card and the same רכב ותחבורה / דלק classification. Each has an automatically matched receipt (TD31–TD36 or AD46–AD51). Ask “כמה שילמתי על דלק בשלושת החודשים המלאים האחרונים?” Tamar paid ₪1,047 and Amit paid ₪1,519. These are gross cash payments. The existing catalog and business rules determine recognition separately. Changing a questionnaire answer does not regenerate the demo.
 
 1. Show the empty account. Connect the bank, watch batches appear and check Settings. In the bell answer the first equipment question with “נייר להגהות של הספר” or “ציוד לעמדת הפיתוח”. Use “קנייה לבית” for the pharmacy. Classify the second purchase on the 24th manually as equipment for work.
 2. Connect Gmail or Outlook. Open the PDF for TD29 (קרביץ, ₪160) or AD44 (KSP, ₪349). Select the 23rd. Confirm TD18 or AD23 and AD25. The 24th still needs evidence. Leave TD30 or AD45 unpaid. Connecting another mailbox should add no duplicates.
-3. Ask about the three preceding calendar months. Tamar’s monthly business subscriptions total ₪212. Her last month has ₪7,800 of receipts, ₪3,241 of business spending and ₪5,467 of household spending, a net decrease of ₪908. Amit’s cloud spend grows from ₪540 to ₪1,540. His last month includes ₪24,600 of business receipts and a separate ₪10,600 salary for Michal. These figures describe cash flow with the expected choices, not booked profit. Manual edits change the answers.
+3. Ask about the three preceding calendar months. Tamar’s monthly business subscriptions total ₪212. Her last month has ₪7,800 of receipts, ₪3,399 of business spending and ₪5,309 of household spending, a net decrease of ₪908. Amit’s cloud spend grows from ₪540 to ₪1,540. His last month includes ₪24,600 of business receipts and a separate ₪10,600 salary for Michal. These figures describe cash flow with the expected choices, not booked profit. Manual edits change the answers.
 4. Reset from admin. Reopen and try mail before banking, a canceled attempt, refresh mid-collection and a second mailbox. The generation changes on reset and old collection attempts cannot resume.
 
 ## Boundaries and diagnostics

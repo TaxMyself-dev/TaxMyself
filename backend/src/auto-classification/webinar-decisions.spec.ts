@@ -19,11 +19,14 @@ describe('webinar synthetic decisions', () => {
     expect(fuel).toHaveLength(6);
     for (const month of ['09', '10', '11']) {
       const fills = fuel.filter(row => row.date.slice(5, 7) === month);
-      expect(fills.map(row => row.kind).sort()).toEqual(['הוצאה עסקית', 'פרטי']);
+      expect(fills).toHaveLength(2);
       for (const fill of fills) {
         const decision = webinarDecision(key, cache(fill), catalog).result.decision;
         expect(catalog.find(c => c.id === decision.classification.subCategoryId)?.name).toBe('דלק');
-        expect(decision.purpose).toBe(fill.document ? 'business' : 'private');
+        expect(decision.purpose).toBe('business');
+        expect(fill.account).toBe('מעורב');
+        expect(fill.source).toBe(key === 'exempt' ? '9412' : '9423');
+        expect(fill.document).toBeTruthy();
       }
     }
     const counts = { manual: 0, question: 0, automatic: 0 };

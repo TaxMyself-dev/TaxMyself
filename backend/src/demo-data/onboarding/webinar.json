@@ -1571,7 +1571,7 @@
         "amount": -185,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
-        "category": "תחבורה",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
@@ -1582,13 +1582,13 @@
         "date": "2026-09-26",
         "merchant": "פז",
         "amount": -146,
-        "kind": "פרטי",
+        "kind": "הוצאה עסקית",
         "account": "מעורב",
-        "category": "תחבורה",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
-        "document": null
+        "document": "TD34"
       },
       {
         "id": "T2-41",
@@ -1597,7 +1597,7 @@
         "amount": -204,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
-        "category": "תחבורה",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
@@ -1608,13 +1608,13 @@
         "date": "2026-10-26",
         "merchant": "פז",
         "amount": -162,
-        "kind": "פרטי",
+        "kind": "הוצאה עסקית",
         "account": "מעורב",
-        "category": "תחבורה",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
-        "document": null
+        "document": "TD35"
       },
       {
         "id": "T3-41",
@@ -1623,7 +1623,7 @@
         "amount": -192,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
-        "category": "תחבורה",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
@@ -1634,13 +1634,13 @@
         "date": "2026-11-26",
         "merchant": "פז",
         "amount": -158,
-        "kind": "פרטי",
+        "kind": "הוצאה עסקית",
         "account": "מעורב",
-        "category": "תחבורה",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9412",
-        "document": null
+        "document": "TD36"
       }
     ],
     "documents": [
@@ -2037,6 +2037,42 @@
           "T3-41"
         ],
         "target": "T3-41",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TD34",
+        "date": "2026-09-26",
+        "supplier": "פז",
+        "amount": 146,
+        "status": "אוטומטי",
+        "candidates": [
+          "T1-42"
+        ],
+        "target": "T1-42",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TD35",
+        "date": "2026-10-26",
+        "supplier": "פז",
+        "amount": 162,
+        "status": "אוטומטי",
+        "candidates": [
+          "T2-42"
+        ],
+        "target": "T2-42",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TD36",
+        "date": "2026-11-26",
+        "supplier": "פז",
+        "amount": 158,
+        "status": "אוטומטי",
+        "candidates": [
+          "T3-42"
+        ],
+        "target": "T3-42",
         "type": "חשבונית וקבלה"
       }
     ]
@@ -2621,13 +2657,13 @@
         "date": "2026-09-19",
         "merchant": "פז",
         "amount": -259,
-        "kind": "פרטי",
-        "account": "בית",
-        "category": "תחבורה",
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
-        "document": null
+        "source": "9423",
+        "document": "AD49"
       },
       {
         "id": "A1-03",
@@ -3466,13 +3502,13 @@
         "date": "2026-10-22",
         "merchant": "פז",
         "amount": -249,
-        "kind": "פרטי",
-        "account": "בית",
-        "category": "תחבורה",
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
-        "document": null
+        "source": "9423",
+        "document": "AD50"
       },
       {
         "id": "A2-18",
@@ -4339,13 +4375,13 @@
         "date": "2026-11-25",
         "merchant": "פז",
         "amount": -256,
-        "kind": "פרטי",
-        "account": "בית",
-        "category": "תחבורה",
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
-        "source": "9422",
-        "document": null
+        "source": "9423",
+        "document": "AD51"
       },
       {
         "id": "A3-44",
@@ -4393,7 +4429,7 @@
         "amount": -232,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
-        "category": "תחבורה",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
@@ -4406,7 +4442,7 @@
         "amount": -248,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
-        "category": "תחבורה",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
@@ -4419,7 +4455,7 @@
         "amount": -275,
         "kind": "הוצאה עסקית",
         "account": "מעורב",
-        "category": "תחבורה",
+        "category": "רכב ותחבורה",
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9423",
@@ -5000,6 +5036,42 @@
           "A3-61"
         ],
         "target": "A3-61",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AD49",
+        "date": "2026-09-19",
+        "supplier": "פז",
+        "amount": 259,
+        "status": "אוטומטי",
+        "candidates": [
+          "A1-49"
+        ],
+        "target": "A1-49",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AD50",
+        "date": "2026-10-22",
+        "supplier": "פז",
+        "amount": 249,
+        "status": "אוטומטי",
+        "candidates": [
+          "A2-49"
+        ],
+        "target": "A2-49",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AD51",
+        "date": "2026-11-25",
+        "supplier": "פז",
+        "amount": 256,
+        "status": "אוטומטי",
+        "candidates": [
+          "A3-49"
+        ],
+        "target": "A3-49",
         "type": "חשבונית וקבלה"
       }
     ]
