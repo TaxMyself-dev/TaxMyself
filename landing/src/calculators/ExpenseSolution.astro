@@ -1,5 +1,8 @@
 ---
 import ExpenseJourney from './ExpenseJourney.astro';
+
+const demoUrl = '';
+const demoLabel = 'בואו נראה איך זה עובד';
 ---
 
 <ExpenseJourney solution>
@@ -19,4 +22,19 @@ import ExpenseJourney from './ExpenseJourney.astro';
     </p></Fragment
   >
   <Fragment slot="closing">מה חסר, מה נקלט וכמה נשלם? <em>הכול מול העיניים.</em></Fragment>
+  <Fragment slot="action">
+    {demoUrl ? (
+      <a class="primary dark demo-link" href={demoUrl} target="_blank" rel="noopener noreferrer">{demoLabel}</a>
+    ) : (
+      <button class="primary dark demo-link" type="button" disabled title="קישור לדמו יתווסף בהמשך">{demoLabel}</button>
+    )}
+  </Fragment>
 </ExpenseJourney>
+
+<style>
+  .demo-link {
+    align-self: center;
+    text-decoration: none;
+    font-size: clamp(18px, 1.5vw, 24px);
+  }
+</style>
