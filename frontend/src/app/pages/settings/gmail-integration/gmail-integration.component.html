@@ -115,17 +115,9 @@
           }
           <p class="gmail-text">
             לאחר חיבור התיבה נמשכים אוטומטית מסמכים מהחודש הנוכחי ומשני החודשים הקודמים.
-            אם המשיכה לא התחילה או נכשלה, אפשר לנסות שוב כאן.
             למשיכת תקופה מוקדמת יותר, בחרו משיכה ידנית בהגדרות.
           </p>
-          @if (!syncState.unavailable()) {
-          <div class="gmail-actions">
-            <app-p-button [buttonText]="'נסה שוב משיכה אוטומטית'" [buttonColor]="buttonColor.BLACK"
-              [buttonSize]="buttonSize.AUTO" [disabled]="syncState.isStarting(account.id)"
-              [isLoading]="syncState.isStarting(account.id)"
-              (onButtonClicked)="startImport(account)"></app-p-button>
-          </div>
-          }
+
         }
         @let controlled = active?.activity ? active : run;
         @if (controlled?.activity) {
@@ -169,7 +161,7 @@
         </div>
         @if (isImportSelectable(account) && !syncState.unavailable()) {
           <div class="gmail-actions">
-            <app-p-button buttonText="משיכה עכשיו" [buttonColor]="buttonColor.BLACK" [disabled]="importing()" (onButtonClicked)="openImportDialog(account.id)" />
+            <app-p-button buttonText="משיכה עכשיו" [buttonColor]="buttonColor.WHITE_BORDER" [disabled]="importing()" (onButtonClicked)="openImportDialog(account.id)" />
           </div>
         }
         <div class="mail-row controls">

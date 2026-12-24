@@ -145,3 +145,15 @@ Elazar subsequently explicitly approved this fix for local main; main fast-forwa
 from ac745528 to the exact tested 83d65567. Reused the six passing component/template
 tests for the identical tree; port check again confirmed 4200/3000 and localhost:3000.
 No push or deployment was performed.
+
+
+## Authorized mailbox button cleanup integration — 2026-12-24
+
+Elazar approved local-main integration of 61fdcda4: remove the duplicate automatic
+pull retry button and its stale retry sentence; style manual import using existing
+WHITE_BORDER. Main was clean at 535cc59b; feature was clean at 61fdcda4. The only
+divergence was main's integration documentation. Merged without conflicts.
+Static template/diff review and git diff --check passed; no tests or builds were
+run for this small removal/static shared-style binding. Local ports were rechecked:
+4200/3000, API http://localhost:3000/, backend PORT=3000. No backend/data changes,
+push or deployment. Keep the feature worktree while existing user servers depend on it.
