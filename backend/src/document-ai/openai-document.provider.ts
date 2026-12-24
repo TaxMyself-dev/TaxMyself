@@ -1,10 +1,11 @@
 import { unpaidAdmission } from '../ai-quota/unpaid-admission';
 import { retryAfterSeconds } from '../ai-quota/retry-after';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { loadAgentBundle } from '../agent-harness/agent-bundle-loader';
 import { modelId, openAiProfile } from '../ai-quota/ai-config';
 import { parseEmailAiOutcome } from '../documents/email-ai-outcome';
 import { documentExecution } from './document-ai.execution';
+import { documentAiFailure } from './document-ai.failure';
 import {
   AnalysisInput,
   AnalysisOutcome,
@@ -28,6 +29,7 @@ interface DocumentAgentBundle {
 @Injectable()
 export class OpenAiDocumentProvider implements DocumentAiProvider {
   readonly id = 'openai';
+  private readonly logger = new Logger(OpenAiDocumentProvider.name);
 
   async analyze(input: AnalysisInput, model: string): Promise<AnalysisOutcome> {
     try {
@@ -44,16 +46,58 @@ export class OpenAiDocumentProvider implements DocumentAiProvider {
       throw new ProviderRejectedError(
         'OPENAI_DOCUMENT_MEDIA_ESTIMATE_REQUIRED',
       );
-    let bundle: DocumentAgentBundle;
+    const bundleSource = process.env.AGENT_BUNDLE_PATH ? 'override' : 'default';
+    let bundle: Partial<DocumentAgentBundle> | null | undefined;
     try {
-      bundle = (await loadAgentBundle()) as DocumentAgentBundle;
-      if (typeof bundle.analyzeDocument !== 'function')
-        throw new Error('Missing tool');
-    } catch {
+      bundle = (await loadAgentBundle()) as Partial<DocumentAgentBundle>;
+    } catch (error) {
+      // Retain source locations without recording error messages or absolute paths.
+      const frames =
+        error instanceof Error
+          ? (error.stack ?? '')
+              .split('\n')
+              .slice(1)
+              .map(
+                (line) =>
+                  /^\s+at\s+.*(?:[\\/]|node:)([\w.-]+:\d+:\d+)\)?$/.exec(
+                    line,
+                  )?.[1],
+              )
+              .filter(Boolean)
+              .slice(0, 5)
+          : [];
+      this.logger.error({
+        event: 'document.ai.bundle_load_failed',
+        stage: 'import',
+        bundleSource,
+        failure: documentAiFailure(error),
+        frames,
+      });
       throw new ProviderRejectedError('OPENAI_DOCUMENT_UNAVAILABLE');
     }
-    if (bundle.documentAnalysisProtocolVersion !== 2)
+    if (typeof bundle?.analyzeDocument !== 'function') {
+      this.logger.error({
+        event: 'document.ai.bundle_load_failed',
+        stage: 'missing_export',
+        bundleSource,
+        exportName: 'analyzeDocument',
+      });
+      throw new ProviderRejectedError('OPENAI_DOCUMENT_UNAVAILABLE');
+    }
+    if (bundle.documentAnalysisProtocolVersion !== 2) {
+      this.logger.error({
+        event: 'document.ai.bundle_load_failed',
+        stage: 'protocol_mismatch',
+        bundleSource,
+        expectedProtocol: 2,
+        actualProtocol: Number.isSafeInteger(
+          bundle.documentAnalysisProtocolVersion,
+        )
+          ? bundle.documentAnalysisProtocolVersion
+          : typeof bundle.documentAnalysisProtocolVersion,
+      });
       throw new ProviderRejectedError('OPENAI_DOCUMENT_PROTOCOL_MISMATCH');
+    }
     if (input.beforeAnalyze) {
       try {
         await input.beforeAnalyze();

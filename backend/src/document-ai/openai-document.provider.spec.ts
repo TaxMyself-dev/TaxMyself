@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { documentAiFailure } from './document-ai.failure';
 import { OpenAiDocumentProvider } from './openai-document.provider';
 import { loadAgentBundle } from '../agent-harness/agent-bundle-loader';
@@ -37,9 +38,66 @@ describe('OpenAI document provider', () => {
       documentAnalysisProtocolVersion: 2,
     });
   });
+  afterEach(() => jest.restoreAllMocks());
   afterAll(() => {
     process.env = original;
   });
+  it('logs the loader code and source location without private error data', async () => {
+    const logger = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => {});
+    process.env.AGENT_BUNDLE_PATH = '/private/override.mjs';
+    const failure = Object.assign(new Error('private file and token'), {
+      code: 'ERR_MODULE_NOT_FOUND',
+      stack:
+        'Error: private file and token\n    at probe (/private/worker.mjs:10:20)',
+    });
+    (loadAgentBundle as jest.Mock).mockRejectedValueOnce(failure);
+    await expect(
+      new OpenAiDocumentProvider().analyze(input, 'frozen-ocr-model'),
+    ).rejects.toMatchObject({ code: 'OPENAI_DOCUMENT_UNAVAILABLE' });
+    expect(logger).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'document.ai.bundle_load_failed',
+        stage: 'import',
+        bundleSource: 'override',
+        failure: [expect.objectContaining({ code: 'ERR_MODULE_NOT_FOUND' })],
+        frames: ['worker.mjs:10:20'],
+      }),
+    );
+    expect(JSON.stringify(logger.mock.calls)).not.toMatch(
+      /private|token|override\.mjs/,
+    );
+    expect(analyzeDocument).not.toHaveBeenCalled();
+  });
+  it.each([
+    [{}, 'missing_export', 'OPENAI_DOCUMENT_UNAVAILABLE'],
+    [
+      { documentAnalysisProtocolVersion: 1, analyzeDocument },
+      'protocol_mismatch',
+      'OPENAI_DOCUMENT_PROTOCOL_MISMATCH',
+    ],
+  ])(
+    'logs a bundle contract failure at stage %j',
+    async (bundle, stage, code) => {
+      const logger = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      delete process.env.AGENT_BUNDLE_PATH;
+      (loadAgentBundle as jest.Mock).mockResolvedValueOnce(bundle);
+      await expect(
+        new OpenAiDocumentProvider().analyze(input, 'frozen-ocr-model'),
+      ).rejects.toMatchObject({ code });
+      expect(logger).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'document.ai.bundle_load_failed',
+          bundleSource: 'default',
+          stage,
+        }),
+      );
+      expect(analyzeDocument).not.toHaveBeenCalled();
+    },
+  );
   it('rejects an unmapped model before loading or paying', async () => {
     await expect(
       new OpenAiDocumentProvider().analyze(input, 'wrong'),
