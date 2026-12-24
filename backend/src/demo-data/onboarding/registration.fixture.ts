@@ -14,18 +14,13 @@ import {
   DemoTransactionTemplate,
 } from '../demo-profile.types';
 
-export const ONBOARDING_IDENTITIES = {
-  exempt: { id: '999410012', email: 'demo+onboarding-exempt@keepintax.local' },
-  licensed: {
-    id: '999410020',
-    email: 'demo+onboarding-licensed@keepintax.local',
-  },
-} as const;
-export type OnboardingDemoKey = keyof typeof ONBOARDING_IDENTITIES;
+import { ONBOARDING_IDENTITIES, OnboardingDemoKey, onboardingEnabled } from './access';
+export { ONBOARDING_IDENTITIES, OnboardingDemoKey } from './access';
 
 /** UI and dispatch eligibility. Writes still use the persisted owner capability. */
 export function canRestartOnboardingDemo(user: { firebaseId?: string; email?: string; id?: string } | null | undefined): boolean {
-  return process.env.ONBOARDING_DEMO_ENABLED === 'true' &&
+  // Keep self-reset restricted to DEV. Production reset uses the existing admin action.
+  return onboardingEnabled() &&
     process.env.DB_DATABASE === 'keepintax-dev' &&
     Object.entries(ONBOARDING_IDENTITIES).some(([key, identity]) =>
       user?.firebaseId === `onboarding-demo-${key}-v1` && user.email === identity.email && user.id === identity.id,

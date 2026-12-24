@@ -1,3 +1,4 @@
+import { onboardingEnabled, onboardingDemoKey } from './onboarding/access';
 import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.interface';
 import { OnboardingService } from 'src/agent-onboarding/onboarding.service';
 import { OnboardingDemoConnections } from './onboarding/connection.service';
@@ -280,6 +281,38 @@ export class DemoDataService {
               !state.consentId ||
               state.consentId.startsWith('synthetic-onboarding:'),
           )) throw new ConflictException('DEMO_REAL_PROVIDER_CONSENT_PRESENT');
+        await this.ensureOnboardingSubscription(m, uid);
+        // Conversations belong to the verified actor + owner pair. Never purge
+        // another actor's history, even for the same business. Lock before
+        // checking active streams so a reset cannot erase a live answer.
+        const chat = await m.query(
+          `SELECT c.id, c.answering_until > NOW(6) AS answering
+           FROM agent_chat_conversations c JOIN agent_users a ON a.id=c.user_id
+           WHERE a.firebase_id=? AND a.data_owner_firebase_id=?
+             AND (c.business_number=? OR c.business_number IS NULL) FOR UPDATE`,
+          [uid, uid, root.business_number],
+        );
+        if (chat.some((row: { answering: number }) => Number(row.answering) === 1))
+          throw new ConflictException('DEMO_CHAT_ACTIVE');
+        // Memories outlive conversation deletion (ON DELETE SET NULL).
+        // Preserve agent settings and usage records across demonstrations.
+        for (const table of ['agent_memories', 'user_notifications', 'user_page_states']) {
+          const result = await m.query(
+            `DELETE item FROM \`${table}\` item JOIN agent_users a ON a.id=item.user_id
+             WHERE a.firebase_id=? AND a.data_owner_firebase_id=?`,
+            [uid, uid],
+          );
+          dbRowsReset[table] = result.affectedRows;
+        }
+        if (chat.length) {
+          const deleted = await m.query(
+            `DELETE c FROM agent_chat_conversations c JOIN agent_users a ON a.id=c.user_id
+             WHERE a.firebase_id=? AND a.data_owner_firebase_id=?
+               AND (c.business_number=? OR c.business_number IS NULL)`,
+            [uid, uid, root.business_number],
+          );
+          dbRowsReset.chatConversations = deleted.affectedRows;
+        }
         // Clear consent before deleting the synthetic onboarding data.
         await OnboardingService.eraseAll(
           m,
@@ -297,17 +330,20 @@ export class DemoDataService {
         await m.query('DELETE FROM imported_documents WHERE firebase_id=?', [
           uid,
         ]);
-        // Reuse existing graph purge; restore the identical registration primary keys, not auth identities.
-        await this.purgeUserData(m, uid, dbRowsReset);
-        await m.save(User, {
-          ...user,
+        // Keep registration, subscription and business keys in place during reset.
+        await this.purgeUserData(m, uid, dbRowsReset, true);
+        await m.update(User, { firebaseId: uid }, {
           hasOpenBanking: false,
+          directCardNoticeDismissed: false,
           excludeDirectCardBankTransactionsFromCashflow: false,
         });
-        await m.save(Business, businesses);
+        const registration = onboardingRegistration(root.fixture_key, randomBytes(24).toString('base64url'));
+        await m.update(Business, { firebaseId: uid, businessNumber: root.business_number }, {
+          businessName: registration.businesses[0].businessName,
+        });
         await m.query(
-          'UPDATE demo_connection_attempt SET generation=generation+1 WHERE id=? AND owner_uid=?',
-          [root.id, uid],
+          'UPDATE demo_connection_attempt SET generation=generation+1, payload=? WHERE id=? AND owner_uid=?',
+          [JSON.stringify({ syntheticOpenBanking: true, fixtureVersion: 1 }), root.id, uid],
         );
         await m.query(
           'DELETE FROM demo_connection_attempt WHERE owner_uid=? AND record_kind=?',
@@ -333,9 +369,42 @@ export class DemoDataService {
   }
 
   private async onboardingAdminEnabled(): Promise<boolean> {
-    if (process.env.DB_DATABASE !== 'keepintax-dev' || process.env.ONBOARDING_DEMO_ENABLED !== 'true') return false;
-    const [{ db }] = await this.dataSource.query('SELECT DATABASE() db');
-    return db === 'keepintax-dev';
+    if (!onboardingEnabled()) return false;
+    const [result] = await this.dataSource.query(
+      `SELECT DATABASE() db, EXISTS (
+        SELECT 1 FROM INFORMATION_SCHEMA.TABLES
+        WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='demo_connection_attempt'
+      ) hasDemoTable`,
+    );
+    return !!result?.db && onboardingEnabled(result.db) && Number(result.hasDemoTable) === 1;
+  }
+
+  private assertOnboardingAccount(account: admin.auth.UserRecord, uid: string, email: string) {
+    if (account.uid !== uid || account.email !== email || account.disabled !== false ||
+        !account.emailVerified || Object.keys(account.customClaims ?? {}).length ||
+        account.providerData.some(provider => provider.providerId !== 'password')) {
+      throw new ForbiddenException('DEMO_AUTH_IDENTITY_MISMATCH');
+    }
+  }
+
+  // Registration and reset only, inside the verified demo transaction. Never
+  // convert a paying account or create a real billing operation.
+  private async ensureOnboardingSubscription(manager: EntityManager, uid: string) {
+    if (!onboardingDemoKey(uid)) throw new ForbiddenException('DEMO_OWNER_NOT_FOUND');
+    const existing = await manager.findOne(Subscription, {
+      where: { firebaseId: uid }, lock: { mode: 'pessimistic_write' },
+    });
+    if (existing && (existing.paymentMethodId != null || existing.planId != null ||
+        existing.activePaymentMethodUpdateAttemptId != null || existing.nextBillingDate != null ||
+        ![SubscriptionStatus.TRIAL, SubscriptionStatus.TRIAL_EXPIRED].includes(existing.status))) {
+      throw new ConflictException('DEMO_REAL_BILLING_PRESENT');
+    }
+    if (existing?.billingAccessMode === BillingAccessMode.COMPLIMENTARY_FULL) return;
+    const patch = { billingAccessMode: BillingAccessMode.COMPLIMENTARY_FULL };
+    if (existing) await manager.update(Subscription, { id: existing.id, firebaseId: uid }, patch);
+    else await manager.insert(Subscription, {
+      firebaseId: uid, status: SubscriptionStatus.TRIAL_EXPIRED, ...patch,
+    });
   }
 
   private onboardingOwnerRequest(key: OnboardingDemoKey): AuthenticatedRequest {
@@ -364,20 +433,34 @@ export class DemoDataService {
     try {
       await this.dataSource.transaction(async (manager) => {
         const [{ db }] = await manager.query('SELECT DATABASE() db');
-        if (db !== 'keepintax-dev') throw new ForbiddenException('SYNTHETIC_DEMO_DISABLED');
-        if (await manager.findOneBy(User, [{ email: profile.email }, { firebaseId: uid }]) ||
-            await manager.findOneBy(Business, { businessNumber })) {
+        if (!db || !onboardingEnabled(db)) throw new ForbiddenException('SYNTHETIC_DEMO_DISABLED');
+        if (await manager.findOneBy(User, [{ email: profile.email }, { firebaseId: uid }, { id: businessNumber }]) ||
+            await manager.findOneBy(Business, [{ businessNumber }, { firebaseId: uid }]) ||
+            await manager.findOneBy(Subscription, { firebaseId: uid }) ||
+            (await manager.query(
+              'SELECT id FROM demo_connection_attempt WHERE owner_uid=? OR business_number=? LIMIT 1 FOR UPDATE',
+              [uid, businessNumber],
+            )).length) {
           throw new ConflictException('DEMO_IDENTITY_COLLISION');
         }
 
-        await admin.auth().createUser({
-          uid,
-          email: profile.email,
-          password,
-          emailVerified: true,
-          displayName: 'Keepintax synthetic onboarding demo',
-        });
-        createdAuth = true;
+        // DEV and production may share Firebase. A matching verified identity
+        // can be reused without changing its password, claims or provider data.
+        const accounts = await admin.auth().getUsers([{ uid }, { email: profile.email }]);
+        const matches = new Map(accounts.users.map(account => [account.uid, account]));
+        if (matches.size) {
+          if (matches.size !== 1 || !matches.has(uid)) throw new ConflictException('DEMO_IDENTITY_COLLISION');
+          this.assertOnboardingAccount(matches.get(uid), uid, profile.email);
+        } else {
+          await admin.auth().createUser({
+            uid,
+            email: profile.email,
+            password,
+            emailVerified: true,
+            displayName: 'Keepintax synthetic onboarding demo',
+          });
+          createdAuth = true;
+        }
         await this.seedUserAndData(manager, uid, profile, profile);
         await manager.query(
           'INSERT INTO demo_connection_attempt(id,owner_uid,fixture_key,business_number,record_kind,generation,payload) VALUES(?,?,?,?,?,0,?)',
@@ -402,9 +485,7 @@ export class DemoDataService {
     const connections = new OnboardingDemoConnections(this.dataSource);
     return connections.withOwner(request, async (_manager, _root, user) => {
       const account = await admin.auth().getUser(request.user.firebaseId);
-      if (account.email !== user.email || account.disabled) {
-        throw new ForbiddenException('DEMO_AUTH_IDENTITY_MISMATCH');
-      }
+      this.assertOnboardingAccount(account, request.user.firebaseId, user.email);
       return { token: await admin.auth().createCustomToken(account.uid) };
     });
   }
@@ -1895,7 +1976,7 @@ export class DemoDataService {
   // ---------------- Internals ----------------
 
   private findProfile(id: string): DemoProfile {
-    if (id === 'onboarding-exempt' || id === 'onboarding-licensed') throw new ForbiddenException('Use the private DEV onboarding CLI; generic seed/reset is forbidden');
+    if (id === 'onboarding-exempt' || id === 'onboarding-licensed') throw new ForbiddenException('Use the dedicated onboarding demo action');
     const profile = DEMO_PROFILES.find((p) => p.id === id);
     if (!profile) {
       throw new NotFoundException(`Demo profile "${id}" not found`);
@@ -1994,12 +2075,13 @@ export class DemoDataService {
       }),
     );
 
-    // Subscription row — same trial-creation path as signup()/delegation, so
+    // Ordinary demo subscription row — same trial-creation path as signup()/delegation, so
     // demo users get identical TRIAL/all-modules access to real users instead
     // of a hand-rolled modulesAccess list. Runs outside the `m` transaction
     // (BillingService manages its own repos) but is idempotent by firebaseId,
     // so a retry after a partial failure is safe.
-    await this.usersService.ensureTrialSubscription(firebaseId);
+    if (this.onboardingKey(profile.id)) await this.ensureOnboardingSubscription(m, firebaseId);
+    else await this.usersService.ensureTrialSubscription(firebaseId);
 
     // 2. Businesses — apply VAT/tax defaults the way users.service.signup() does.
     for (const b of data.businesses) {
@@ -2341,6 +2423,7 @@ export class DemoDataService {
     m: EntityManager,
     firebaseId: string,
     deleted: Record<string, number>,
+    preserveRegistration = false,
   ): Promise<void> {
     // Capture business numbers BEFORE deleting Business rows — Documents and
     // bookkeeping rows are scoped by `issuerBusinessNumber`, not by user.
@@ -2427,6 +2510,7 @@ export class DemoDataService {
     await inc('annualReports', this.deleteAndCount(m, AnnualReport, { clientFirebaseId: firebaseId }));
 
     // User-level.
+    if (preserveRegistration) return;
     await inc('moduleSubscriptions', this.deleteAndCount(m, UserModuleSubscription, { firebaseId }));
     await inc('children', this.deleteAndCount(m, Child, { parentUserID: firebaseId }));
     await inc('businesses', this.deleteAndCount(m, Business, { firebaseId }));

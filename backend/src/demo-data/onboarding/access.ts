@@ -14,17 +14,15 @@ export function onboardingDemoKey(uid?: string): OnboardingDemoKey | undefined {
   return undefined;
 }
 
-export function allowedDemoDatabase(
-  database: string, actualDatabase: string, enabled: string,
-): boolean {
-  if (enabled !== 'true' || !database || database !== actualDatabase) return false;
-  if (database === 'keepintax-dev') return true;
-  return database === 'keepintax-prod' && process.env.NODE_ENV === 'production' &&
-    process.env.ONBOARDING_DEMO_PRODUCTION_ENABLED === 'true';
+// Same two onboarding cards as in development. The selected database and
+// the database actually serving the request must be the same named target.
+export function allowedDemoDatabase(database: string, actualDatabase: string): boolean {
+  return database === actualDatabase &&
+    (database === 'keepintax-dev' || database === 'keepintax-prod');
 }
 
 export function onboardingEnabled(actualDatabase = process.env.DB_DATABASE): boolean {
-  return allowedDemoDatabase(process.env.DB_DATABASE, actualDatabase, process.env.ONBOARDING_DEMO_ENABLED);
+  return allowedDemoDatabase(process.env.DB_DATABASE, actualDatabase);
 }
 
 type Query = { query(sql: string, params?: any[]): Promise<any> };

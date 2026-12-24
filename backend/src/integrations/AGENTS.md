@@ -69,3 +69,7 @@ See `docs/features/outlook-email.md` for configuration and the verified DEV-only
 ## Admin historical email import
 
 Explicit admin routes GET admin/users/:firebaseId/email-accounts and POST admin/users/:firebaseId/email-import require FirebaseAuthGuard followed by AdminGuard (real actor). They are the narrow exception to owner-only mailbox actions: list safe mailbox metadata and start a selected owned active mailbox scan. Valid historical dates have no current-year lower bound; future and reversed/invalid ranges remain rejected. The run is MANUAL and never changes initial completion or nightly cursors. Gmail and Outlook are supported. Settings owner routes remain owner-only.
+
+The two synthetic webinar UIDs must not reach the Composio SDK. Keep the
+owner check in ComposioClientService.userId so account linking, background
+reads and retries are fenced even when invoked outside an HTTP request.

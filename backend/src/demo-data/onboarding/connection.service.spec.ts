@@ -9,22 +9,22 @@ describe('server-side synthetic fixture capabilities', () => {
   let environment: NodeJS.ProcessEnv;
   beforeEach(() => {
     environment = { ...process.env };
-    process.env.ONBOARDING_DEMO_ENABLED = 'true';
+    delete process.env.ONBOARDING_DEMO_ENABLED;
     process.env.DB_DATABASE = 'keepintax-dev';
   });
   afterEach(() => {
     process.env = environment;
   });
   const req = {
-    user: { firebaseId: 'pinned', actorFirebaseId: 'pinned', role: 'user' },
+    user: { firebaseId: 'onboarding-demo-exempt-v1', actorFirebaseId: 'onboarding-demo-exempt-v1', role: 'user' },
   } as any;
   function fixture(
     payload: any = { syntheticOpenBanking: true, fixtureVersion: 1 },
     actualDatabase = 'keepintax-dev',
   ) {
     const root = {
-      id: 'owner:pinned',
-      owner_uid: 'pinned',
+      id: 'owner:onboarding-demo-exempt-v1',
+      owner_uid: 'onboarding-demo-exempt-v1',
       fixture_key: 'exempt',
       business_number: ONBOARDING_IDENTITIES.exempt.id,
       generation: 1,
@@ -37,12 +37,12 @@ describe('server-side synthetic fixture capabilities', () => {
       findOne: jest.fn(async (entity: any) =>
         entity === User
           ? {
-              firebaseId: 'pinned',
+              firebaseId: 'onboarding-demo-exempt-v1',
               email: ONBOARDING_IDENTITIES.exempt.email,
               id: ONBOARDING_IDENTITIES.exempt.id,
               role: ['REGULAR'],
             }
-          : { businessNumber: ONBOARDING_IDENTITIES.exempt.id },
+          : { businessNumber: ONBOARDING_IDENTITIES.exempt.id, businessType: 'EXEMPT', proprietorRole: 'PRIMARY' },
       ),
     };
     const ds = { transaction: jest.fn(async (work: any) => work(m)) };
@@ -64,9 +64,14 @@ describe('server-side synthetic fixture capabilities', () => {
     await expect(service.withOwner(req, work)).rejects.toThrow();
     expect(work).not.toHaveBeenCalled();
   });
-  it('denies non-DEV configuration before a transaction', async () => {
-    const { service, ds } = fixture();
+  it('accepts a matching production owner without any extra feature setting', async () => {
     process.env.DB_DATABASE = 'keepintax-prod';
+    const { service } = fixture(undefined, 'keepintax-prod');
+    await expect(service.withOwner(req, async () => true)).resolves.toBe(true);
+  });
+  it('denies a copy configuration before a transaction', async () => {
+    const { service, ds } = fixture();
+    process.env.DB_DATABASE = 'keepintax_prodcopy';
     await expect(service.withOwner(req, jest.fn())).rejects.toThrow();
     expect(ds.transaction).not.toHaveBeenCalled();
   });

@@ -3,8 +3,8 @@ import { onboardingDemoKey, onboardingEnabled, verifiedDemoOwner } from './acces
 describe('webinar actor and database identity', () => {
   const env = process.env;
   beforeEach(() => {
-    process.env = { ...env, NODE_ENV: 'production', DB_DATABASE: 'keepintax-prod',
-      ONBOARDING_DEMO_ENABLED: 'true', ONBOARDING_DEMO_PRODUCTION_ENABLED: 'true' };
+    process.env = { ...env, NODE_ENV: 'production', DB_DATABASE: 'keepintax-prod' };
+    delete process.env.ONBOARDING_DEMO_ENABLED;
   });
   afterEach(() => { process.env = env; });
   const uid = 'onboarding-demo-exempt-v1';
@@ -25,8 +25,7 @@ describe('webinar actor and database identity', () => {
     await expect(verifiedDemoOwner(amit, 'onboarding-demo-licensed-v1')).resolves.toMatchObject({ key: 'licensed' });
   });
   it.each([
-    { ONBOARDING_DEMO_ENABLED: 'false' }, { ONBOARDING_DEMO_PRODUCTION_ENABLED: 'false' },
-    { NODE_ENV: 'test' }, { DB_DATABASE: 'keepintax_prodcopy' }, { DB_DATABASE: '' },
+    { DB_DATABASE: 'keepintax_prodcopy' }, { DB_DATABASE: '' }, { DB_DATABASE: 'production' },
   ])('disables activation without losing provider isolation (%j)', async patch => {
     Object.assign(process.env, patch);
     const db = repo(example);
@@ -50,9 +49,8 @@ describe('webinar actor and database identity', () => {
     await expect(verifiedDemoOwner(db, 'onboarding-demo-exempt-v1-fake')).resolves.toBeUndefined();
     expect(db.query).not.toHaveBeenCalled();
   });
-  it('keeps the existing development switch independent of production', () => {
+  it('accepts only matching development or production targets without a switch', () => {
     process.env.DB_DATABASE = 'keepintax-dev';
-    delete process.env.ONBOARDING_DEMO_PRODUCTION_ENABLED;
     expect(onboardingEnabled()).toBe(true);
     expect(onboardingEnabled('keepintax-prod')).toBe(false);
   });

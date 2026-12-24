@@ -152,6 +152,31 @@ describe('owner setup API', () => {
       else process.env.DB_DATABASE = prior;
     }
   });
+  it('exposes the synthetic connector only for the verified production owner', async () => {
+    const prior = process.env.DB_DATABASE;
+    try {
+      process.env.DB_DATABASE = 'keepintax-prod';
+      const f = fixture();
+      f.scope.owner = 'onboarding-demo-licensed-v1';
+      f.scope.business = '999410020';
+      f.scope.directory[0].businessNumber = f.scope.business;
+      const actor: any = { user: { firebaseId: f.scope.owner } };
+      f.db.query.mockImplementation(async (sql: string) => sql.includes('FROM demo_connection_attempt') ? [{
+        db: 'keepintax-prod', generation: 2, fixture_key: 'licensed', id: '999410020',
+        email: 'demo+onboarding-licensed@keepintax.local', role: 'REGULAR',
+        businessNumber: '999410020', businessType: 'LICENSED', proprietorRole: 'PRIMARY',
+        payload: { syntheticOpenBanking: true, fixtureVersion: 1 },
+      }] : []);
+      await expect(f.service.read(actor, f.scope.business)).resolves.toMatchObject({
+        syntheticConnections: true, classificationPreviewEnabled: true, devExperiment: false,
+      });
+      f.db.query.mockResolvedValue([]);
+      await expect(f.service.read(actor, f.scope.business)).rejects.toThrow('SYNTHETIC_DEMO_NOT_ALLOWED');
+    } finally {
+      if (prior === undefined) delete process.env.DB_DATABASE;
+      else process.env.DB_DATABASE = prior;
+    }
+  });
   it('requires authentication and the admin/demo onboarding AI guard', () =>
     expect(Reflect.getMetadata(GUARDS_METADATA, SetupController)).toEqual([
       FirebaseAuthGuard,

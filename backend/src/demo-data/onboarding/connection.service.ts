@@ -1,3 +1,4 @@
+import { onboardingEnabled } from './access';
 import { Subscription } from 'src/billing/entities/subscription.entity';
 import { SubscriptionPlan } from 'src/billing/entities/subscription-plan.entity';
 import { SubscriptionAccessService } from 'src/billing/services/subscription-access.service';
@@ -58,10 +59,7 @@ export class OnboardingDemoConnections {
     request: AuthenticatedRequest,
     work: (m: EntityManager, root: DemoRecord, user: User) => Promise<T>,
   ): Promise<T> {
-    if (
-      process.env.ONBOARDING_DEMO_ENABLED !== 'true' ||
-      process.env.DB_DATABASE !== 'keepintax-dev'
-    )
+    if (!onboardingEnabled())
       throw new ConflictException('SYNTHETIC_DEMO_DISABLED');
     return this.ds.transaction(async (m) => {
       const [{ db }] = await m.query('SELECT DATABASE() db');
@@ -75,7 +73,6 @@ export class OnboardingDemoConnections {
       if (!root || !user) throw new NotFoundException('DEMO_OWNER_NOT_FOUND');
       assertDemoIdentity(
         {
-          enabled: process.env.ONBOARDING_DEMO_ENABLED,
           database: process.env.DB_DATABASE,
           actualDatabase: db,
         },
@@ -103,6 +100,8 @@ export class OnboardingDemoConnections {
       });
       if (
         !business ||
+        business.businessType !== root.fixture_key.toUpperCase() ||
+        business.proprietorRole !== 'PRIMARY' ||
         business.businessNumber !== ONBOARDING_IDENTITIES[root.fixture_key].id
       )
         throw new NotFoundException('DEMO_BUSINESS_NOT_FOUND');
