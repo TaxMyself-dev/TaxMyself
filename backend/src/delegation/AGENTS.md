@@ -1,9 +1,9 @@
 ## Purpose
-Manages accountant-client relationships ("delegations"): granting/viewing permissions on another user's data, inviting/approving access by email+JWT token, and letting accountants create and manage client accounts.
+Manages accountant-client relationships ("delegations"): granting/viewing permissions on another user's data, referral signup/consent, and accountant client management. Legacy email-link approval and accountant-created accounts are retired.
 
 ## Key entities/files
 - `delegation.entity.ts` — `Delegation` entity: `userId` (owner, Firebase UID), `agentId` (delegate/accountant), `externalCustomerId`, `status` (`ACTIVE`/`REVOKED`), `scopes` (e.g. `DOCUMENTS_READ`, `DOCUMENTS_WRITE`). Unique index on `(agentId, externalCustomerId)`.
-- `delegation.service.ts` — `DelegationService`: invitation/JWT email flow, permission queries, accountant client CRUD, Firebase user provisioning for new clients, Google Drive provisioning/revocation hooks (via `UsersService`).
+- `delegation.service.ts` — `DelegationService`: referral signup/consent, permission queries, accountant client management, dormant Firebase provisioning, Google Drive provisioning/revocation hooks (via `UsersService`).
 - `delegation.controller.ts` — `DelegationController` at route `delegations`.
 - `dtos/create-client-by-accountant.dto.ts` — `CreateClientByAccountantDto`: email, phone, name, dateOfBirth, businessType/name/number, address for accountant-created clients.
 
@@ -16,8 +16,16 @@ Manages accountant-client relationships ("delegations"): granting/viewing permis
   never calls provisioning; direct clients must use the accountant referral signup
   link and complete their own Firebase registration. Existing clients are unchanged.
   The older service implementation is dormant, not an approved activation flow.
-- `POST /delegations/invite` — accountant invites a user by email; sends a JWT-token approval link via `MailService`.
-- `GET /delegations/approve-delegation?token=` — user approves the delegation, creating an `ACTIVE` `Delegation` row.
+- `POST /delegations/invite` — retired, HTTP 410 with referral-link instructions;
+  never sends email or looks up the invitee.
+- `GET /delegations/approve-delegation?token=` — retired, HTTP 410 with a Hebrew
+  plain-text message (no-store); does not consume the token, access dependencies,
+  redirect, grant or reactivate access. Legacy invitation service helpers were
+  removed. Old links must be replaced with the existing accountant referral link.
+- `GET /delegations/my-referral-code` remains the accountant's onboarding link.
+  Existing users consent while authenticated; new users follow the existing
+  registration flow. Retirement does not change active grants or the separately
+  planned consent wording.
 - `GET /delegations/users-for-agent/:agentId` — list of users (with business rows) delegated to a given agent/accountant; backend requires the real actor to be an ACCOUNTANT querying themself or an ADMIN.
 - `GET /delegations/my-permissions` (auth) — list of agents who have permission on the current user's data.
 - `POST /delegations/grant-view` (auth) — grant `DOCUMENTS_READ` scope to another user by email, with a notification email.

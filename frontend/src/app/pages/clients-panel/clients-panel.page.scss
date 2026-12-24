@@ -209,14 +209,16 @@
     white-space: nowrap;
   }
 
-  .referral-link-input {
+  .referral-link-help {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .referral-link-value {
     flex: 1;
-    min-width: 220px;
-    padding: 6px 10px;
-    border: 1px solid #d0d0d5;
-    border-radius: 6px;
-    background: #fff;
-    font-family: monospace;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    user-select: text;
   }
 }
 

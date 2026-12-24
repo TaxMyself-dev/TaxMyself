@@ -2,7 +2,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  UnauthorizedException,
   ConflictException,
   BadRequestException,
   InternalServerErrorException,
@@ -10,7 +9,6 @@ import {
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import * as admin from 'firebase-admin';
-import * as jwt from 'jsonwebtoken';
 import * as crypto from 'crypto';
 import { Delegation, DelegationStatus, DelegationScope } from './delegation.entity';
 import { User } from 'src/users/user.entity';
@@ -50,98 +48,6 @@ export class DelegationService {
     this.firebaseAuth = admin.auth();
   }
 
-
-  async handleInvitation(email: string, agentId: string): Promise<any> {
-
-    // Find the user by email
-    const user = await this.userRepository.findOne({ where: { email } });
-
-    // If no user is found, throw an error
-    if (!user) {
-      throw new NotFoundException(`No user found with the email: ${email}`);
-    }
-
-    // Find the agent by his firebaseId
-    const agent = await this.userRepository.findOne({ where: { firebaseId: agentId } });
-
-    // If no accountant is found, throw an error
-    if (!agent) {
-      throw new NotFoundException(`No accountant found with firebaseId: ${agentId}`);
-    }
-
-    // Send permission request email to the user
-    await this.sendPermissionRequestEmail(user, agent);
-
-    return {
-      message: `Permission request sent to user with email: ${email}`
-    };
- 
-  }
-
-
-  private async sendPermissionRequestEmail(user: any, agent: any): Promise<void> {
-
-    const token = await this.generateDelegationToken(user.firebaseId, agent.firebaseId);
-    const approveLink = `https://${process.env.APP_URL}/delegations/approve-delegation?token=${token}`;
-  
-    const emailContent = `
-      Dear ${user.name},
-  
-      ${agent.name} has requested access to your account. 
-      You can approve the request using the following link:
-
-      ${approveLink}
-  
-      Thank you.
-    `;
-  
-    await this.mailService.sendMail(user.email, 'Permission Request', emailContent);
-  }
-
-
-  private async generateDelegationToken( userId: string, agentId: string): Promise<string> {
-    const payload = { userId, agentId };
-    const secret = process.env.JWT_SECRET;
-    return jwt.sign(payload, secret);
-  }
-
-
-  async grantPermission(delegationToken: string): Promise<{ success: boolean; message: string }> {
-
-    const secret = process.env.JWT_SECRET;
-
-    // Verify and decode the token
-    let payload;
-    try {
-      payload = jwt.verify(delegationToken, secret);
-    } catch (error) {
-      console.error('JWT verification error:', error.message);
-      throw new UnauthorizedException('Invalid or expired token');
-    }
-    const { userId, agentId } = payload;
-
-    // Create and save the delegation entry
-    try {
-      // Invite flow is the accountant-onboarding path — grant full scopes,
-      // matching createClientByAccountant (NULL scopes are read-only in the guard).
-      // EXPENSES_APPROVE is always included — approval authority over pending
-      // expenses is not a client-configurable permission (see DelegationScope).
-      const delegation = this.delegationRepository.create({
-        userId,
-        agentId,
-        status: DelegationStatus.ACTIVE,
-        scopes: [DelegationScope.DOCUMENTS_READ, DelegationScope.DOCUMENTS_WRITE, DelegationScope.EXPENSES_APPROVE],
-      });
-      await this.delegationRepository.save(delegation);
-      return {
-        success: true,
-        message: `Delegation created successfully`,
-      };
-    } catch (error) {
-      console.error('Database error:', error.message);
-      throw new Error('Failed to save delegation to the database');
-    }
-  }
 
   /**
    * Get list of users who have view (or other) permission on the current user's data.

@@ -18,8 +18,8 @@
 | S3 | `users.controller.ts:devBackfillInboxFolders` has no authentication or role guard. No global auth guard was found. | High: public request can initiate Drive provisioning for all users. Live reachability unverified. | Local real-admin guard added; initial focused tests passed. |
 | S4 | `delegation.controller.ts:grantViewByEmail/referralConsent` use the effective owner ID after impersonation without requiring the actual owner. | High: a delegate with sufficient write scope can extend access to another recipient. | Local owner-only checks added; initial focused tests passed. |
 | S5 | `delegation.service.ts:revokeDelegation` saves REVOKED but never revokes Drive shares. `revokeAccountantDriveAccess` also swallows per-folder failures when called by other paths. | High where direct Drive shares exist: UI success does not mean all access ended. | Open. Must implement verified external revocation, truthful pending/failure state and retries per agreed specification. |
-| S6 | `delegation.controller.ts:ApproveDelegation` is a public mutating GET; service grants access from the invitation alone, without an authenticated owner action. | High: opening a link can grant access without the agreed explicit owner approval. | Open. Replace legacy acceptance with authenticated explicit approval; handle old links and revoked grants. |
-| S7 | `delegation.service.ts:createClientByAccountant` derives the initial password from contact information. | High: predictable initial credentials; existing affected account population unknown. | Elazar approved temporary retirement. HTTP route now returns 410 before provisioning; existing frontend displays the server's referral-link instruction. The dormant service is not reachable from this route. Existing affected users still require an operator-led assessment and credential-reset plan; no existing credentials accessed. |
+| S6 | `delegation.controller.ts:ApproveDelegation` is a public mutating GET; service grants access from the invitation alone, without an authenticated owner action. | High: opening a link can grant access without the agreed explicit owner approval. | Locally retired after Elazar's approval: legacy invite and approval routes return 410, service helpers removed, client panel uses the existing referral link. Tests/build deliberately deferred to the combined pass; not deployed. See `security-legacy-invitation-retirement.md`. |
+| S7 | `delegation.service.ts:createClientByAccountant` derives the initial password from contact information. | High: predictable initial credentials; existing affected account population unknown. | Elazar approved temporary retirement. HTTP route returns 410 before provisioning; local client panel now offers the existing referral link instead of the creation form. The dormant service is not reachable from this route. Existing affected users still require an operator-led assessment and credential-reset plan; no existing credentials accessed. Latest UI change awaits combined verification. |
 | S8 | `app.controller.ts:triggerDailyTask` is public and invokes expiry/cache maintenance. | High operational abuse potential. Existing cloud scheduler contract is unknown. | Open: identify scheduler and require verified machine identity or a real-admin manual route. No scheduler/settings changes made. |
 
 ## Additional checks required before launch
@@ -65,7 +65,7 @@
 ## Work ordering
 
 1. December 24: verify and review S1–S4, S7 retirement and actual-actor/revocation checks.
-2. December 25: close remaining launch blockers S5, S6 and S8; resolve Feezback
+2. December 25: close remaining launch blockers S5 and S8; verify retired S6; resolve Feezback
    webhook authentication, assess existing S7 accounts, verify account blocking,
    and complete consent/revocation flows. Actual-actor checks are already locally
    corrected and tested.
@@ -77,6 +77,11 @@
    prevents use of an advertised feature.
 
 ## Verification
+
+The results below apply to the initial boundary patch `1679233b6`, not the later
+legacy-invitation/UI retirement. Elazar requested completing approved critical
+fixes before a combined test/build pass. That later change has source/diff review
+only so far; no tests or compilation have been run for it.
 
 - First focused regression pass: 10 suites / 85 tests passed, exit 0.
 - After the additional actor/authentication/retirement changes: 11 suites / 116

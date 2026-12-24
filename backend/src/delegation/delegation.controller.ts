@@ -5,9 +5,8 @@ import {
   Delete,
   Patch,
   Body,
-  Headers,
+  Header,
   UseGuards,
-  Query,
   Param,
   ParseIntPipe,
   Req,
@@ -31,28 +30,19 @@ export class DelegationController {
 
 
   @Post('invite')
-  async sendInvitation(
-    @Body('email') email: string, 
-    @Headers('token') token: string): Promise<any> {
-      console.log("delegation invite - start");
-      const userId = await this.usersService.getFirbsaeIdByToken(token);
-      return this.delegationService.handleInvitation(email, userId);
+  async sendInvitation(): Promise<never> {
+    throw new GoneException('מסלול ההזמנה הישן נסגר. יש להעתיק את קישור ההפניה האישי ממסך הלקוחות ולשלוח אותו ללקוח.');
   }
 
 
   @Get('approve-delegation')
-  async ApproveDelegation(@Query('token') token: string): Promise<any> {
-
-    const result = await this.delegationService.grantPermission(token);
-
-    if (result.success) {
-      return {
-        message: result.message, // Provide a success message only
-      };
-    } else {
-      throw new Error('Delegation failed'); // This would rarely trigger as exceptions are thrown for errors
-    }
-
+  @HttpCode(HttpStatus.GONE)
+  @Header('Content-Type', 'text/plain; charset=utf-8')
+  @Header('Cache-Control', 'no-store')
+  async ApproveDelegation(): Promise<string> {
+    // Old links remain readable but cannot grant or reactivate access.
+    // Never consume their token or redirect it into the referral consent flow.
+    return 'קישור האישור הזה אינו פעיל עוד. פתיחתו כעת אינה מעניקה הרשאה. יש לבקש מרואה החשבון קישור הפניה חדש ולהמשיך דרכו.';
   }
 
 
@@ -207,18 +197,6 @@ export class DelegationController {
     if (!isAccountant) throw new ForbiddenException('גישה מותרת רק לרואה חשבון');
     await this.delegationService.deleteClientByAccountant(firebaseId, clientId);
   }
-
-  /**
-   * Grant permission to a delegate
-   * POST /delegations
-   */
-  // @Post()
-  // async grantPermission(
-  //   @Body('ownerId') ownerId: string, // User granting access
-  //   @Body('delegateId') delegateId: string, // User receiving access
-  // ) {
-  //   return this.delegationService.grantPermission(ownerId, delegateId);
-  // }
 
   /**
    * Revoke permission from a delegate

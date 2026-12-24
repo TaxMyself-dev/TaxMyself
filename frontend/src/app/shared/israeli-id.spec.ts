@@ -3,7 +3,6 @@ import { RegisterPage } from '../pages/register/register.page';
 import { ElementRef, signal } from '@angular/core';
 import { FormBuilder, FormControl, Validators } from '@angular/forms';
 import { SettingsNewPage } from '../pages/settings-new/settings-new.page';
-import { ClientPanelPage } from '../pages/clients-panel/clients-panel.page';
 import { israeliIdValidator, isValidIsraeliId } from './israeli-id';
 
 describe('Israeli ID input', () => {
@@ -50,13 +49,4 @@ describe('Israeli ID input', () => {
     }
   });
 
-  it('blocks a bad client ID and allows an omitted one', () => {
-    const page: any = Object.create(ClientPanelPage.prototype);
-    page.createClientErrors = signal({});
-    page.createClientFormData = { phone: '0501234567', email: 'sample@example.com' };
-    expect(page.validateCreateClientForm()).toBeTrue();
-    page.createClientFormData.id = '012345675';
-    expect(page.validateCreateClientForm()).toBeFalse();
-    expect(page.createClientErrors().id).toBeTruthy();
-  });
 });
