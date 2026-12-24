@@ -1,3 +1,4 @@
+import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { ContinuationComponent } from './continuation.component';
 import { CommonModule } from '@angular/common';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
@@ -225,8 +226,25 @@ export class HomeBetaComponent {
   ), { initialValue: false });
   private readonly showMailOutcome = computed(() => this.agent.onboardingContext() === this.owner() &&
     (this.onboardingMailArrival() || this.mailJobs().length > 0 || !!this.mailRun()));
+  readonly webinar = computed(() => isWebinarOwner(this.owner()) && this.agent.onboardingContext() === this.owner());
+  readonly demoMail = computed(() => this.webinar() ? this.mailJobs().find(j => !!j.demoAttemptId && j.state === 'running')
+    ?? this.mailJobs().find(j => !!j.demoAttemptId) : undefined);
+  reviewDemoDocuments() {
+    if (this.webinar()) void this.router.navigate(['/settings'], {queryParams:{section:'permissions'}});
+  }
   readonly mailImportStatus = computed(() => {
     if (!this.showMailOutcome() && !this.mailImportActive()) return null;
+    if (this.webinar()) {
+      const job = this.demoMail();
+      if (this.mailJobs().some(j => j.state === 'failed')) return {message:'האיסוף נעצר. אפשר לנסות שוב בהגדרות.', busy:false};
+      if (job?.progress) {
+        const {completed,total,matched,review} = job.progress;
+        return {
+          message: 'נקלטו ' + completed + ' מתוך ' + total + ' מסמכים · ' + matched + ' שויכו · ' + review + ' לבדיקה',
+          busy: this.mailImportActive(),
+        };
+      }
+    }
 
     const jobs = this.mailJobs();
     if (this.mailImportActive() || jobs.some(job =>

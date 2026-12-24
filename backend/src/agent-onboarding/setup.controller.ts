@@ -69,7 +69,7 @@ import { User } from '../users/user.entity';
 import { Source } from '../transactions/source.entity';
 import { TransactionsService } from '../transactions/transactions.service';
 import { SourceType } from '../enum';
-import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/registration.fixture';
+import { verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
 import { accountPlan, prepareAccounts } from './setup-accounts';
 import { readBusinessIntroductions } from './business-introductions';
@@ -253,6 +253,7 @@ export class SetupController {
     const activeIds = new Set(
       activeRows.map((row: { id: number }) => Number(row.id)),
     );
+    const webinar = await verifiedDemoOwner(this.db, scope.owner, scope.business);
     // Preserve owner/AI authorization across the asynchronous reads.
     await this.domain.assertAiAccess(user);
     const answers = {
@@ -260,7 +261,7 @@ export class SetupController {
       ...setupAdditionalFromFacts(snapshot.facts),
     };
     return {
-      devExperiment: devExperimentEnabled(),
+      devExperiment: !webinar && devExperimentEnabled(),
       experimentWindow: experimentWindow(user.firebaseId),
       businessNumber: scope.business,
       setupDeferred: snapshot.setupDeferred === true,
@@ -279,13 +280,8 @@ export class SetupController {
       })),
       ownerName: owner?.fName || '',
       spouseName: owner?.spouseFName || '',
-      classificationPreviewEnabled: process.env.DB_DATABASE === 'keepintax-dev',
-      syntheticConnections:
-        process.env.ONBOARDING_DEMO_ENABLED === 'true' &&
-        process.env.DB_DATABASE === 'keepintax-dev' &&
-        Object.values(ONBOARDING_IDENTITIES).some(
-          (identity) => identity.email === owner?.email,
-        ),
+      classificationPreviewEnabled: !!webinar || process.env.DB_DATABASE === 'keepintax-dev',
+      syntheticConnections: !!webinar,
       version: snapshot.version,
       answers: { ...answers, businessStory: setupStory(snapshot.facts) },
       missing: [
@@ -298,7 +294,7 @@ export class SetupController {
             ?.vatReportingType,
         ),
       ],
-      accountsNeedSetup: accountPlan(scope.directory, bills, owner?.fName).some(target => target.needed),
+      accountsNeedSetup: accountPlan(scope.directory, bills, owner?.fName, scope.owner).some(target => target.needed),
       bills: bills.map((b) => ({
         id: b.id,
         name: b.billName,

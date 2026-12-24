@@ -116,6 +116,34 @@ describe('Home beta', () => {
     return { f, http, overview, view, files, collection };
   }
 
+  it('uses the webinar settings instead of a live bank enrollment link', () => {
+    const page: any = Object.create(MyAccountPage.prototype);
+    page.userData = {firebaseId:'onboarding-demo-exempt-v1'};
+    page.router = {navigateByUrl:jasmine.createSpy('navigate')};
+    page.connectToOpenBanking();
+    expect(page.router.navigateByUrl).toHaveBeenCalledOnceWith('/settings?section=banking');
+    expect(page.checkNewHomeCache()).toBeUndefined();
+  });
+
+  it('renders mail batch counts and links the owner to the settings review', () => {
+    const {f, http, overview, view, collection} = setup();
+    overview.flush(view);
+    const uid='onboarding-demo-exempt-v1';
+    spyOn(TestBed.inject(MyAgentService), 'onboardingContext').and.returnValue(uid);
+    f.componentRef.setInput('owner',uid);
+    collection.jobs.set([{key:'mail:m',kind:'mail',demoAttemptId:'m',state:'running',label:'Gmail',startedAt:'now',
+      progress:{completed:12,total:30,matched:10,review:2}}]);
+    collection.mailActive.set(true);
+    f.detectChanges();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.mail-import-status').textContent).toContain('12 מתוך 30');
+    const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);
+    f.nativeElement.querySelector('.mail-import button').click();
+    expect(navigate).toHaveBeenCalledWith(['/settings'],{queryParams:{section:'permissions'}});
+    f.destroy();
+  });
+
   for (const phase of ['WAITING', 'DELAYED', 'STOPPING', 'STOPPED', 'CANCELLED'] as const) {
     it('shows the expected mail banner for ' + phase, () => {
       const {f,http,overview,view,collection}=setup();

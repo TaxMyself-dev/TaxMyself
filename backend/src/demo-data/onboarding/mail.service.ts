@@ -16,7 +16,8 @@ import {
   decodeDemoPayload,
 } from './connection.service';
 import { DemoAttempt, validateRange } from './connection.domain';
-import { waitingOnboardingFixture } from './registration.fixture';
+import { batch, webinar } from './webinar-scenario';
+import { fileKey, webinarLinks } from './webinar-links';
 import { syntheticReceiptPdf } from './receipt-pdf';
 
 @Injectable()
@@ -25,12 +26,18 @@ export class OnboardingDemoMail {
   async collect(
     request: AuthenticatedRequest,
     id: string,
-    body: { from: string; to: string; outcome: string },
+    input: { from?: string; to?: string; outcome?: string } = {},
   ) {
-    validateRange(body?.from, body?.to);
-    if (!['running', 'completed', 'empty', 'failed'].includes(body.outcome))
-      throw new BadRequestException('INVALID_DEMO_COLLECTION_OUTCOME');
     return this.connections.withOwner(request, async (m, root, user) => {
+      const scenario = webinar(root);
+      const body = {
+        from: input?.from ?? scenario.from,
+        to: input?.to ?? scenario.to,
+        outcome: input?.outcome ?? 'completed',
+      };
+      validateRange(body.from, body.to);
+      if (!['running', 'completed', 'empty', 'failed'].includes(body.outcome))
+        throw new BadRequestException('INVALID_DEMO_COLLECTION_OUTCOME');
       const row = await this.connections.attempt(m, root, id),
         payload: DemoAttempt = decodeDemoPayload(row);
       if (payload.provider === 'bank' || payload.authorization !== 'verified')
@@ -44,6 +51,8 @@ export class OnboardingDemoMail {
         ],
       );
       if (!mailbox) throw new ConflictException('SYNTHETIC_MAILBOX_NOT_FOUND');
+      if (payload.imported === 'completed' || payload.imported === 'empty')
+        return this.connections.view(row);
       const mailboxState: DemoAttempt = decodeDemoPayload(mailbox);
       if (
         mailboxState.imported === 'running' &&
@@ -59,16 +68,19 @@ export class OnboardingDemoMail {
       payload.to = body.to;
       payload.imported = body.outcome as DemoAttempt['imported'];
       if (payload.imported === 'completed') {
-        const documents = waitingOnboardingFixture(
-          root.fixture_key,
-        ).documents.filter(
+        const documents = scenario.documents.filter(
           (d) => d.documentDate >= body.from && d.documentDate <= body.to,
         );
-        payload.documents = [];
-        for (const document of documents) {
+        const offset = payload.progress?.completed ?? 0;
+        payload.progress = batch(documents.length, offset, 4);
+        payload.documents ??= [];
+        for (const document of documents.slice(
+          offset,
+          payload.progress.completed,
+        )) {
           const bytes = await syntheticReceiptPdf(document);
           const md5 = createHash('md5').update(bytes).digest('hex');
-          const driveFileId = `synthetic-onboarding:${root.owner_uid}:${root.generation}:${document.fixtureId}`;
+          const driveFileId = fileKey(root, document.fixtureId);
           const existing = await m.findOne(ExtractedDocument, {
             where: {
               userId: user.index,
@@ -90,7 +102,7 @@ export class OnboardingDemoMail {
               driveFileName: `${document.fixtureId}-DEMO-ONLY.pdf`,
               subIndex: 0,
               month: document.documentDate.slice(0, 7),
-              supplier: document.description.split(' — מסמך')[0],
+              supplier: document.supplier,
               date: document.documentDate,
               invoiceNumber: document.fixtureId,
               amount: document.amount.toFixed(2),
@@ -101,7 +113,9 @@ export class OnboardingDemoMail {
               category: null,
               subCategory: null,
               status: ExtractedDocStatus.PENDING_REVIEW,
-              documentType: ExtractedDocumentType.RECEIPT,
+              documentType: document.paymentFixtureId
+                ? ExtractedDocumentType.TAX_INVOICE_RECEIPT
+                : ExtractedDocumentType.INVOICE,
               documentKind: DocumentKind.EXPENSE_INVOICE,
               source: RecordSource.EMAIL,
               rawResponse: JSON.stringify({
@@ -117,7 +131,21 @@ export class OnboardingDemoMail {
           );
           payload.documents.push(saved.id);
         }
-        if (!documents.length) payload.imported = 'empty';
+        const linked = await webinarLinks(m, root, user.index, {
+          automatic: true,
+        });
+        const visible = linked.documents.filter((d) =>
+          documents
+            .slice(0, payload.progress.completed)
+            .some((f) => f.fixtureId === d.id),
+        );
+        payload.progress.matched = visible.filter((d) => d.matched).length;
+        payload.progress.review = visible.length - payload.progress.matched;
+        payload.imported = !documents.length
+          ? 'empty'
+          : payload.progress.completed < documents.length
+          ? 'running'
+          : 'completed';
       }
       await this.connections.save(m, row, payload);
       await m.query(
@@ -132,9 +160,32 @@ export class OnboardingDemoMail {
       return this.connections.view({ ...row, payload });
     });
   }
+  list(request: AuthenticatedRequest) {
+    return this.connections.withOwner(request, (m, root, user) =>
+      webinarLinks(m, root, user.index),
+    );
+  }
+  match(
+    request: AuthenticatedRequest,
+    document: string,
+    body: { generation: number; externalId: string },
+  ) {
+    return this.connections.withOwner(request, (m, root, user) => {
+      if (
+        body?.generation !== root.generation ||
+        typeof body.externalId !== 'string' ||
+        !document
+      )
+        throw new ConflictException('STALE_DEMO_EVENT');
+      return webinarLinks(m, root, user.index, {
+        document,
+        externalId: body.externalId,
+      });
+    });
+  }
   async document(request: AuthenticatedRequest, fixtureId: string) {
     return this.connections.withOwner(request, async (m, root, user) => {
-      const fixture = waitingOnboardingFixture(root.fixture_key).documents.find(
+      const fixture = webinar(root).documents.find(
         (d) => d.fixtureId === fixtureId,
       );
       if (!fixture) throw new BadRequestException('UNKNOWN_DEMO_DOCUMENT');

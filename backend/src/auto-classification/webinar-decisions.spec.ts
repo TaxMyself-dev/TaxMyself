@@ -1,0 +1,71 @@
+import { SYSTEM_SUB_CATEGORIES } from '../bookkeeping/catalog.seed';
+import scenarios = require('../demo-data/onboarding/webinar.json');
+import { webinarDecision } from './webinar-decisions';
+import { classificationWindow, classificationDateSql } from './classification-window';
+
+const catalog = SYSTEM_SUB_CATEGORIES.map((c, i) => ({
+  id: i + 1, name: c.name, isPrivate: !!c.isPrivate, approvalStatus: 'APPROVED',
+  account: c.isPrivate ? undefined : { isActive: true, reportScope: 'pnl' },
+}));
+const cache = (row: typeof scenarios[number]['transactions'][number]) => ({
+  id: 1, externalTransactionId: row.id, merchantName: row.merchant,
+  paymentIdentifier: row.source, currency: 'ILS', amount: row.amount,
+});
+
+describe('webinar synthetic decisions', () => {
+  it.each(['exempt', 'licensed'] as const)('accounts for every expense and answer for %s', key => {
+    const rows = scenarios[key === 'exempt' ? 0 : 1].transactions.filter(row => row.amount < 0);
+    const fuel = rows.filter(row => row.merchant === 'פז');
+    expect(fuel).toHaveLength(6);
+    for (const month of ['09', '10', '11']) {
+      const fills = fuel.filter(row => row.date.slice(5, 7) === month);
+      expect(fills).toHaveLength(2);
+      for (const fill of fills) {
+        const decision = webinarDecision(key, cache(fill), catalog).result.decision;
+        expect(catalog.find(c => c.id === decision.classification.subCategoryId)?.name).toBe('דלק');
+        expect(decision.purpose).toBe('business');
+        expect(fill.account).toBe('מעורב');
+        expect(fill.source).toBe(key === 'exempt' ? '9412' : '9423');
+        expect(fill.document).toBeTruthy();
+      }
+    }
+    const counts = { manual: 0, question: 0, automatic: 0 };
+    for (const row of rows) {
+      const item = cache(row);
+      const result = webinarDecision(key, item, catalog);
+      if (row.classification === 'ידני') {
+        expect(result.manualEvidenceReview).toBe(true);
+        counts.manual++;
+        continue;
+      }
+      if (row.answer) {
+        counts.question++;
+        expect(result.result?.decision.purpose).toBe('clarify');
+        expect(webinarDecision(key, item, catalog, 'אולי לבית וגם לעסק').manualEvidenceReview).toBe(true);
+        expect(webinarDecision(key, item, catalog, 'לא יודע').manualEvidenceReview).toBe(true);
+        expect(webinarDecision(key, item, catalog, 'פרטי').result?.decision.purpose).toBe('private');
+        expect(webinarDecision(key, item, catalog, 'לעסק').result?.decision.purpose).toBe('business');
+      } else counts.automatic++;
+      const saved = webinarDecision(key, item, catalog, row.answer);
+      expect([row.id, saved.result?.decision.purpose]).toEqual([row.id, row.kind === 'פרטי' ? 'private' : 'business']);
+      expect(saved.result?.decision.classification?.status).toBe('selected');
+    }
+    expect(counts).toEqual({ manual: 1, question: 2, automatic: key === 'exempt' ? 111 : 165 });
+  });
+
+  it('routes missing catalog, other owner, unknown row or changed purchase to manual review', () => {
+    const row = cache(scenarios[0].transactions[0]);
+    expect(webinarDecision('exempt', row, []).manualEvidenceReview).toBe(true);
+    expect(webinarDecision('licensed', row, catalog).manualEvidenceReview).toBe(true);
+    for (const patch of [{ amount: -10 }, { merchantName: 'changed' }, { externalTransactionId: 'unknown' },
+      { paymentIdentifier: 'other' }, { currency: 'USD' }])
+      expect(webinarDecision('exempt', { ...row, ...patch }, catalog).manualEvidenceReview).toBe(true);
+  });
+
+  it('covers the three complete months pinned at reset, including year and leap boundaries', () => {
+    expect(classificationWindow({ webinarMonth: '2026-12' })).toEqual({ from: '2026-09-01', to: '2026-11-30' });
+    expect(classificationWindow({ webinarMonth: '2027-01' })).toEqual({ from: '2026-10-01', to: '2026-12-31' });
+    expect(classificationDateSql({ webinarMonth: '2024-03' })).toContain('2024-02-29');
+    expect(() => classificationDateSql({ webinarMonth: 'wrong' })).toThrow();
+  });
+});

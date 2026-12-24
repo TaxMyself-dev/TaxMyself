@@ -76,6 +76,19 @@ describe('AuthGuard MFA enforcement', () => {
     expect(authService.recoverBankingOnEntry).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps both webinar identities out of paid banking entry points without bypassing MFA', async () => {
+    for (const uid of ['onboarding-demo-exempt-v1','onboarding-demo-licensed-v1']) {
+      authService.getCurrentAuthUser = () => ({uid});
+      mfa.sessionState = async () => 'NOT_ENROLLED';
+      expect(await guard.canActivate({} as any, {url:'/billing/open-banking'} as any) as any).toBe('/mfa/setup');
+      mfa.sessionState = async () => 'VERIFIED';
+      for (const url of ['/billing/open-banking?resumeCard=1','/billing/open-banking/manage'])
+        expect(await guard.canActivate({} as any, {url} as any) as any).toBe('/settings');
+      expect(await guard.canActivate({} as any, {url:'/agent/classification-preview'} as any) as any).toBe('/agent/setup');
+      expect(await guard.canActivate({} as any, {url:'/agent/demo-connection/id'} as any)).toBeTrue();
+    }
+  });
+
   it('allows a verified MFA session with a cached profile', async () => {
     const result = await guard.canActivate({} as any, {} as any);
 

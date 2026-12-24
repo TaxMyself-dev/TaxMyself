@@ -1,3 +1,4 @@
+import { onboardingDemoKey } from '../demo-data/onboarding/access';
 import { hasDebitCardEvidence, MONTHLY_CARD_CHARGE } from './card-charge';
 import { MatchingService } from '../reports/matching.service';
 import { cashflowExcludedSql } from './cashflow-exclusion';
@@ -2068,6 +2069,7 @@ export class TransactionProcessingService {
     return {
       id: row.id,
       slimTransactionId: decision?.id ?? null,
+      ...(onboardingDemoKey(row.userId) && { webinarHasDocument: !!(decision?.matchedDocumentId || decision?.hasPhysicalDocument) }),
       isRejected: decision?.isRejected === true,
       externalTransactionId: row.externalTransactionId,
       classificationSource: row.classificationSource ?? null,

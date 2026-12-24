@@ -1,3 +1,4 @@
+import {onboardingDemoKey} from '../demo-data/onboarding/access';
 import { closeQuotaPool } from '../ai-quota/quota-mysql';
 import { AgentMediaEstimate } from './agent-media-estimate';
 import { AiCostsService } from '../ai-costs/ai-costs.service';
@@ -105,7 +106,8 @@ export class AgentHarnessService implements OnModuleDestroy {
           ),
         ...this.agentBooks.forUser(user),
         ...this.classification.forUser(user),
-        ...this.documents?.forUser(user),
+        // The webinar uses read tools and local classifications, never client or issuance mutations.
+        ...(onboardingDemoKey(user.firebaseId) ? {} : this.documents?.forUser(user)),
         startAutomaticClassification: () =>
           this.automation
             ? this.automation.start(user)

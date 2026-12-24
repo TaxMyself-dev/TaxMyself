@@ -19,6 +19,18 @@ describe('Composio read-only SDK boundary', () => {
     (service as any).sdk = sdk;
   });
   afterAll(() => { process.env = originalEnv; });
+  it.each(['onboarding-demo-exempt-v1', 'onboarding-demo-licensed-v1'])(
+    'blocks linking, scheduled imports and deletion before the SDK for %s', async firebaseId => {
+      const demo = { ...account, firebaseId };
+      for (const toolkit of ['gmail', 'outlook'] as const)
+        await expect(service.link(firebaseId, 'https://example.invalid', toolkit)).rejects.toMatchObject({ category: 'ACCESS' });
+      await expect(service.execute(demo, 'GMAIL_FETCH_EMAILS', {})).rejects.toMatchObject({ category: 'ACCESS' });
+      await expect(service.remove(demo)).rejects.toMatchObject({ category: 'ACCESS' });
+      expect(sdk.connectedAccounts.link).not.toHaveBeenCalled();
+      expect(sdk.connectedAccounts.list).not.toHaveBeenCalled();
+      expect(sdk.connectedAccounts.delete).not.toHaveBeenCalled();
+      expect(sdk.tools.execute).not.toHaveBeenCalled();
+    });
   it('uses an explicit account, pinned toolkit and authenticated me', async () => {
     await service.execute(account, 'GMAIL_FETCH_EMAILS', { ids_only: true, user_id: 'other' });
     expect(sdk.connectedAccounts.list).toHaveBeenCalledWith(expect.objectContaining({ userIds: [service.userId('user-a')], authConfigIds: ['ac-dev'] }));

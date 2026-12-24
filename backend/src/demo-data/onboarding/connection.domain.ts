@@ -1,3 +1,4 @@
+import { allowedDemoDatabase, onboardingDemoKey } from './access';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import {
   ONBOARDING_IDENTITIES,
@@ -19,10 +20,11 @@ export interface DemoAttempt {
   from?: string;
   to?: string;
   documents?: number[];
+  progress?: { completed: number; total: number; matched: number; review: number };
 }
 /** Requires the caller to supply DB-verified identity, never an HTTP body. */
 export function assertDemoIdentity(
-  environment: { enabled: string; database: string; actualDatabase: string },
+  environment: { database: string; actualDatabase: string },
   actor: {
     uid: string;
     actorUid: string;
@@ -40,9 +42,8 @@ export function assertDemoIdentity(
   const key = persisted?.key as OnboardingDemoKey;
   const identity = ONBOARDING_IDENTITIES[key];
   if (
-    environment.enabled !== 'true' ||
-    environment.database !== 'keepintax-dev' ||
-    environment.actualDatabase !== 'keepintax-dev' ||
+    !allowedDemoDatabase(environment.database, environment.actualDatabase) ||
+    onboardingDemoKey(actor?.uid) !== key ||
     !identity ||
     !actor?.uid ||
     actor.uid !== actor.actorUid ||

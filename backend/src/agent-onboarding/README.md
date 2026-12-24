@@ -206,3 +206,11 @@ Setup/profile APIs, onboarding chat access and onboarding-only automation handle
 share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
 retain their existing AI policy. No schema or existing automation-state change.
 This supersedes the earlier all-AI-owners onboarding rollout.
+
+### Webinar profiles
+
+Tamar and Amit use the same structured form validation, explicit confirmation
+and signed preview as ordinary owners. For a verified synthetic profile, the
+server summarizes the submitted activity, workplace and optional story locally.
+No fixture payments, future outcomes or model requests are used. Continuations
+are bound to the demo generation, so a reset invalidates an old preview.

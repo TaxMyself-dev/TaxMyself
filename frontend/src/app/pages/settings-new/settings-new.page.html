@@ -254,6 +254,9 @@
 
       <section data-settings-section="permissions" id="new-permissions" class="subscription-section panel" aria-labelledby="permissions-heading">
         <h2 id="permissions-heading">הרשאות וחשבונות</h2>
+        @if (webinarOwner()) {
+          @if (connectionsActivated()) { <app-webinar-connections /> }
+        } @else {
         <div class="integration-area">
           <h3>חיבור לרשות המסים</h3>
           <p class="section-description">החיבור משמש לבקשת מספרי הקצאה עבור מסמכי העסק.</p>
@@ -302,6 +305,7 @@
           <div class="integration-area"><app-inbound-email /></div>
           -->
         }
+      }
       </section>
 
       <section data-settings-section="banking" id="new-banking" class="subscription-section" aria-labelledby="banking-heading">
@@ -309,7 +313,9 @@
           <h2 id="banking-heading">בנקאות פתוחה</h2>
           <p class="section-description">בנקאות פתוחה מאפשרת, בהסכמתך, לשתף מידע פיננסי עם אפליקציות מורשות, לרכז חשבונות במקום אחד ולעקוב אחר ההוצאות.</p>
           <h3>ניהול הרשאות</h3>
-          @if (bankingActivated()) {
+          @if (webinarOwner() && bankingActivated()) {
+            <app-webinar-connections [bank]="true" />
+          } @else if (bankingActivated()) {
             @if (hasOpenBankingAccess()) {
               @if (accountSourcesLoading()) { <p class="empty-state" role="status">טוען חשבונות...</p> }
               <div class="connection-list" [paymentList]="accountSourcesTableData()" #payments="paymentList">
@@ -339,7 +345,7 @@
             <app-open-banking-error [issue]="bankingError()" />
           } @else { <p class="empty-state">החשבונות ייטענו בעת מעבר לאזור זה.</p> }
         </div>
-        @if (bankingActivated()) {
+        @if (bankingActivated() && !webinarOwner()) {
           <app-open-banking-management #bankingManagement [embedded]="true"
             [externalBusy]="accountSourcesLoading() || retryingSourceId() !== null || deletingSourceId() !== null"
             (connectionChanged)="onBankingConnectionChanged()" />

@@ -1,3 +1,4 @@
+import { onboardingDemoKey } from '../../demo-data/onboarding/access';
 import { gmailBatchBody, parseGmailMessageBatch } from '../providers/gmail-message-batch';
 import { pipelineTimed, pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { Injectable, Logger } from '@nestjs/common';
@@ -72,6 +73,9 @@ export class ComposioClientService {
   }
 
   userId(firebaseId: string): string {
+    // Includes scheduled imports, link creation and owner-scoped retries.
+    if (onboardingDemoKey(firebaseId))
+      throw new EmailProviderError('ACCESS', { providerCode: 'SYNTHETIC_MAILBOX' });
     return `keepintax:${this.environment()}:${createHash('sha256').update(firebaseId).digest('hex')}`;
   }
 

@@ -379,6 +379,35 @@ describe('AgentBooksService access', () => {
 });
 
 describe('AgentBooksService.queryTransactions', () => {
+  it('reports webinar cash flow from visible, synced owner rows and their current links only', async () => {
+    const userId = 'onboarding-demo-exempt-v1';
+    const demo = { ...owner, firebaseId: userId, actorFirebaseId: userId };
+    const cache = {
+      expenses: [
+        cacheRow({ userId, id: 1, webinarHasDocument: true, name: 'Adobe Premiere Pro', sum: '-100' }),
+        cacheRow({ userId, id: 2, name: 'מכולת', category: 'מזון', subCategory: 'סופרמרקט', sum: '-50' }),
+        cacheRow({ userId, id: 3, name: 'קרביץ', sum: '-160' }),
+        cacheRow({ userId, id: 4, businessNumber: '999999999' }),
+        cacheRow({ userId: 'other', id: 5 }),
+      ],
+    };
+    const before = setup({ cache, sync: null });
+    expect(await before.service.forUser(demo).queryTransactions(range)).toMatchObject({
+      webinarCashFlow: { months: [], missingDocuments: [] },
+    });
+    const { service, catalogService } = setup({ cache });
+    catalogService.getMergedExpenseCatalog.mockResolvedValue([
+      { name: 'סופרמרקט', category: { name: 'מזון' }, isPrivate: true },
+    ]);
+    expect(await service.forUser(demo).queryTransactions(range)).toMatchObject({
+      webinarCashFlow: {
+        months: [{ month: '2026-03', householdOut: 50, businessOut: 260, subscriptions: 100, net: -310 }],
+        missingDocuments: [{ merchant: 'קרביץ', amount: 160 }],
+      },
+    });
+    expect(await service.forUser(owner).queryTransactions(range)).not.toHaveProperty('webinarCashFlow');
+  });
+
   it("sums one business's transactions exactly in agorot, apart from unlinked and unconverted ones", async () => {
     const { service, transactionProcessing } = setup({
       cache: {

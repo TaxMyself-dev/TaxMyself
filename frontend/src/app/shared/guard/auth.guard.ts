@@ -1,3 +1,4 @@
+import { isWebinarOwner } from '../../pages/onboarding-demo-provider/onboarding-demo-connector.service';
 import { Injectable } from '@angular/core';
 import {
   ActivatedRouteSnapshot,
@@ -55,6 +56,15 @@ export class AuthGuard implements CanActivate, CanActivateChild {
     }
 
     const userData = this.authService.getUserDataFromLocalStorage();
+    // Redirect protected entry points only after restoring authentication and MFA.
+    // No provider enrollment, even via direct links from older application pages.
+    if (isWebinarOwner(this.authService.getCurrentAuthUser?.()?.uid)) {
+      const path = state.url?.split(/[?#]/, 1)[0].replace(/\/$/, '');
+      if (path === '/billing/open-banking' || path === '/billing/open-banking/manage')
+        return this.router.createUrlTree(['/settings'], {queryParams:{section:'banking'}});
+      if (path === '/agent/classification-preview')
+        return this.router.createUrlTree(['/agent/setup']);
+    }
     if (userData) {
       if (userData.hasOpenBanking) await this.authService.recoverBankingOnEntry(userData);
       return true;

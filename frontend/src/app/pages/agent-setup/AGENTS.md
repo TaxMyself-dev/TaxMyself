@@ -53,3 +53,16 @@ that business through the existing owner-scoped loader and uses the same
 return screen and saved position as the AI invitation. A pending provider return overrides the home invitation.
 This presentation choice grants no access, connection, consent or automation.
 Other entry points retain their existing step selection.
+
+## Webinar collection
+
+For Tamar and Amit the server confirms syntheticConnections. A reserved UID
+alone never authorizes a request. The setup host must not substitute an OAuth
+URL, banking enrollment, live recovery, or an identity lookup if this check
+fails. SetupCollectionService POSTs empty bodies to the verified demo collect
+endpoints. Each response contains persisted progress. A running response
+schedules the next batch after 700 ms. Refresh validates the saved owner and
+attempt IDs against current server state before continuing. An owner change
+or a reset invalidates delayed responses. Confirmed mail waits behind bank
+collection. The progress bar labels imported rows separately from classified
+expenses. Ordinary owner collection and provider polling remain independent.

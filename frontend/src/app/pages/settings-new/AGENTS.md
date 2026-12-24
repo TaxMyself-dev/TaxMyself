@@ -123,3 +123,13 @@ The standalone settings page must import both ConversationHistoryComponent and
 BusinessDocumentNumberingComponent. Preserve the existing AI conversation-history
 section alongside the separate business bank/numbering sections and their scoped
 business-settings-section.scss styles when merging feature branches.
+
+## Webinar settings
+
+The two reserved onboarding demo identities use WebinarConnectionsComponent
+in permissions and banking. Open the relevant section via section=permissions
+or section=banking. Connect through the guarded provider, return to the host,
+then explicitly collect. Never mount real mail or provider management widgets
+for these owners. Review only server-returned candidates, using the current
+generation and external transaction ID. Reload links after saving. The PDF
+is fetched with authenticated HTTP and opened in a separate tab.

@@ -1,3 +1,4 @@
+import { isWebinarOwner } from '../pages/onboarding-demo-provider/onboarding-demo-connector.service';
 import { Injectable, Injector, NgZone, computed, signal } from '@angular/core';
 import { ClientPanelService } from './clients-panel.service';
 import { AngularFirestore } from '@angular/fire/compat/firestore';
@@ -432,7 +433,7 @@ export class AuthService {
   /** Once per app load, after Firebase and MFA. Do not delay navigation for the provider pull. */
   async recoverBankingOnEntry(profile: IUserData, resume = false): Promise<void> {
     const uid = this.getCurrentAuthUser()?.uid;
-    if (!uid || uid !== profile.firebaseId || (!resume && this.bankingEntryOwner === uid) ||
+    if (!uid || isWebinarOwner(uid) || uid !== profile.firebaseId || (!resume && this.bankingEntryOwner === uid) ||
         this.isViewingAsClient() || sessionStorage.getItem('tm.selectedClientId')) return;
     this.bankingEntryOwner = uid;
     try {

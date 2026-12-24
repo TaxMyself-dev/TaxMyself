@@ -1,3 +1,5 @@
+import { SetupCollectionService } from '../agent-setup/setup-collection.service';
+import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { SubscriptionHistoryNoticeComponent } from '../../components/subscription-history-notice.component';
 import { TrialHistoryNoticeComponent } from 'src/app/components/trial-history-notice.component';
 import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
@@ -452,6 +454,8 @@ export class MyAccountPage implements OnInit {
     return this.clientPanelService.getSelectedClientId() != null;
   }
 
+  private readonly setupCollection = inject(SetupCollectionService);
+
   resetDemoData(): void {
     if (!this.userData?.canSelfResetDemoData || this.isDelegatedClientView() || this.isResettingDemoData()) return;
     if (!window.confirm('לאפס את סביבת הדמו? כל השינויים שביצעת בנתוני הדמו יימחקו.')) return;
@@ -463,7 +467,10 @@ export class MyAccountPage implements OnInit {
         next: (result) => {
           if (result.restartOnboarding) {
             const owner = this.authService.getCurrentAuthUser()?.uid;
-            if (owner) clearOwnerSetupReturn(owner);
+            if (owner) {
+              clearOwnerSetupReturn(owner);
+              this.setupCollection.resetForOwner(owner);
+            }
             void this.router.navigateByUrl('/agent/setup', { replaceUrl: true });
             return;
           }
@@ -612,7 +619,7 @@ export class MyAccountPage implements OnInit {
   });
 
   private checkNewHomeCache(): Subscription | undefined {
-    if (!this.directNoticeActive() || !this.hasOpenBanking() || !this.canReadHomeOverview() ||
+    if (isWebinarOwner(this.userData?.firebaseId) || !this.directNoticeActive() || !this.hasOpenBanking() || !this.canReadHomeOverview() ||
         this.isDelegatedClientView() || this.authService.isViewingAsClient()) return undefined;
 
     return this.syncStatusService.syncIfCacheEmpty().subscribe({
@@ -641,6 +648,12 @@ export class MyAccountPage implements OnInit {
     this.transactionService.getAllBills();
     this.accountsList = this.transactionService.accountsList;
 
+    if (isWebinarOwner(this.userData?.firebaseId)) {
+      // Re-read the true connection state after a synthetic consent or reset.
+      // Do not start a live sync or a post-login Feezback fallback.
+      this.authService.refreshOwnerProfile().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe();
+      return;
+    }
     if (this.hasOpenBanking()) {
       // Read cached rows while polling determines whether a job is running.
       this.syncProcessStatus.set(null);
@@ -1486,6 +1499,10 @@ export class MyAccountPage implements OnInit {
   }
 
   connectToOpenBanking(): void {
+    if (isWebinarOwner(this.userData?.firebaseId)) {
+      void this.router.navigateByUrl('/settings?section=banking');
+      return;
+    }
     const result = this.accessHandlerService.handleFeatureAccess(AppFeature.OPEN_BANKING_CONNECT);
     if (!result.allowed) return;
     this.consentChecked.set(false);
@@ -1494,7 +1511,8 @@ export class MyAccountPage implements OnInit {
 
   confirmConsentAndConnect(): void {
     this.consentDialogVisible.set(false);
-    this.router.navigate(['/billing/open-banking']);
+    if (isWebinarOwner(this.userData?.firebaseId)) void this.router.navigateByUrl('/settings?section=banking');
+    else this.router.navigate(['/billing/open-banking']);
   }
 
   private doConnectToOpenBanking(): void {

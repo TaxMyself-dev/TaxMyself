@@ -1,3 +1,8 @@
+import { setupRoute } from './setup.route';
+import { GenericService } from '../../services/generic.service';
+import { AuthGuard } from '../../shared/guard/auth.guard';
+import { BillingGuard } from '../../shared/guard/billing.guard';
+import { ModuleAccessGuard } from '../../shared/guard/module-access.guard';
 import { environment } from 'src/environments/environment';
 import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { EMPTY as noConnectionUpdates } from 'rxjs';
@@ -27,6 +32,7 @@ class OnboardingProbe implements OnDestroy {
 describe('AI-authorized onboarding host', () => {
   let fixture: ComponentFixture<SetupHostComponent>;
   let allowed: ReturnType<typeof signal<boolean>>;
+  const loadBusinesses = jasmine.createSpy('loadBusinesses');
   let uid: ReturnType<typeof signal<{uid:string}|null>>;
   let client: BehaviorSubject<string|null>;
   let profile: ReturnType<typeof signal<any>>;
@@ -35,6 +41,7 @@ describe('AI-authorized onboarding host', () => {
   beforeEach(() => {
     environment.enableAiOnboardingForAllEntitledOwners = false;
     created=destroyed=0;
+    loadBusinesses.calls.reset();
     allowed=signal(false);
     uid=signal<{uid:string}|null>({uid:'owner'});
     client=new BehaviorSubject<string|null>(null);
@@ -43,7 +50,15 @@ describe('AI-authorized onboarding host', () => {
     TestBed.configureTestingModule({
       imports:[SetupHostComponent],
       providers:[
-        provideHttpClient(),provideHttpClientTesting(),provideRouter([]),
+        provideHttpClient(),provideHttpClientTesting(),provideRouter([setupRoute,{path:'my-account',component:OnboardingProbe}]),
+        {provide:GenericService,useValue:{businesses:()=>[],loadBusinessesFromServer:loadBusinesses}},
+        {provide:AuthGuard,useValue:{canActivate:async()=>{
+          await Promise.resolve();
+          profile.set({firebaseId:uid()?.uid,role:['REGULAR'],isDemo:true});
+          return true;
+        }}},
+        {provide:BillingGuard,useValue:{canActivate:async()=>true}},
+        {provide:ModuleAccessGuard,useValue:{canActivate:async()=>{await Promise.resolve();allowed.set(true);return true;}}},
         {provide:AccessService,useValue:{canAccessModule:(module:ModuleName)=>module===ModuleName.AI&&allowed()}},
         {provide:AuthService,useValue:{currentUser:uid,isViewingAsClient:()=>false,ownerProfileUpdates$:new BehaviorSubject(null),getRealUserDataFromLocalStorage:profile}},
         {provide:ClientPanelService,useValue:{selectedClientId$:client}},
@@ -51,6 +66,26 @@ describe('AI-authorized onboarding host', () => {
     }).overrideComponent(SetupHostComponent,{set:{imports:[OnboardingProbe]}});
     fixture=TestBed.createComponent(SetupHostComponent);
     fixture.detectChanges();
+  });
+  for (const key of ['exempt','licensed']) {
+    it('waits for the cold admin tab profile and loads businesses for '+key, async()=>{
+      uid.set({uid:'onboarding-demo-'+key+'-v1'});
+      profile.set(null);
+      const router=TestBed.inject(Router);
+      await router.navigateByUrl('/agent/setup');
+      expect(router.url).toBe('/agent/setup');
+      expect(loadBusinesses).toHaveBeenCalledTimes(1);
+      fixture.detectChanges();
+      expect(mounted()).toBeTrue();
+    });
+  }
+  it('keeps represented clients out after the cold profile resolves', async()=>{
+    uid.set({uid:'onboarding-demo-exempt-v1'});
+    client.next('represented-client');
+    const router=TestBed.inject(Router);
+    await router.navigateByUrl('/agent/setup');
+    expect(router.url).toBe('/my-account');
+    expect(loadBusinesses).not.toHaveBeenCalled();
   });
   it('opens setup for ordinary AI owners when the wider rollout is enabled', () => {
     environment.enableAiOnboardingForAllEntitledOwners = true;
