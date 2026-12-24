@@ -2,9 +2,14 @@
 const { presenting = false } = Astro.props;
 ---
 
-<section class="slide" data-slide={presenting ? '4' : undefined} hidden={presenting} aria-labelledby="title1">
-  <p class="eyebrow">מבינים את המשמעות</p><h2 id="title1">כמה ההוצאה הזאת באמת שווה?</h2><p class="sub">
-    משנים נתון אחד ורואים איך אומדן החיסכון משתנה.
+<section
+  class="slide expense-demo"
+  data-slide={presenting ? '4' : undefined}
+  hidden={presenting}
+  aria-labelledby="title1"
+>
+  <h2 id="title1">כמה ההוצאה הזאת באמת שווה?</h2><p class="sub">
+    גררו את המחוונים או בחרו אחוז בלחיצה כדי לראות איך אומדן החיסכון משתנה.
   </p>
   <div class="calc-grid">
     <section class="panel" aria-label="נתוני הדוגמה">
@@ -12,10 +17,11 @@ const { presenting = false } = Astro.props;
         <button type="button" data-business="exempt" aria-pressed="false">עוסק פטור</button><button
           type="button"
           data-business="authorized"
-          aria-pressed="true">עוסק מורשה</button>
-      </div><p class="route">מסלול הוצאות בפועל · דוגמה לימודית</p>
+          aria-pressed="true">עוסק מורשה</button
+        >
+      </div>
       <div class="amount-field">
-        <label for="expenses">סך ההוצאות ששולמו</label><div class="amount-input">
+        <label for="expenses">סכום ההוצאה כולל מע״מ</label><div class="amount-input">
           <input
             id="expenses"
             type="text"
@@ -26,7 +32,7 @@ const { presenting = false } = Astro.props;
             step="0.01"
             value="1180"
           /><span>₪</span>
-        </div><label class="sr-only" for="expenseRange">שינוי סך ההוצאות</label><input
+        </div><label class="sr-only" for="expenseRange">שינוי סכום ההוצאה</label><input
           id="expenseRange"
           type="range"
           min="0"
@@ -35,32 +41,60 @@ const { presenting = false } = Astro.props;
           value="1180"
         />
       </div>
-      <div class="rates">
-        <label for="taxPercent"
-          >מס שולי (%)<input id="taxPercent" type="number" min="0" max="50" step="0.1" value="20" /></label
-        ><label for="insurancePercent"
-          >ב״ל ובריאות (%)<input
-            id="insurancePercent"
-            type="number"
-            min="0"
-            max="18"
-            step="0.1"
-            value={presenting ? 0 : 18}
-          /></label>
-      </div><p class="hint">השיעורים הם הנחות לדוגמה, לא קביעה של השיעור האישי שלכם. אין חבות? בחרו 0%.</p><p
-        id="calcError"
-        class="calc-warning"
-        role="alert"
-      >
-      </p>
+      <div class="deductible">
+        <span>הוצאה מוכרת למס הכנסה</span><strong class="number" id="deductible">—</strong>
+      </div>
     </section>
-    <section class="receipt" aria-label="הוצאות הדוגמה">
-      <span class="receipt-heading">סכום מוכר למס לפי ההנחות</span><strong
-        class="receipt-total number"
-        id="deductible">—</strong
-      ><ul class="receipt-list" id="items"></ul><button class="primary" id="openExpense"
-        >+ הוסיפו הוצאה שנשכחה</button
-      ><p class="change" id="delta" aria-live="polite">מה יקרה אם נמצא עוד מסמך?</p>
+    <section class="rate-panel" aria-label="שיעורים להמחשה">
+      {
+        [
+          { id: 'taxPercent', title: 'מס שולי', max: 50, initial: 20, choices: [0, 10, 20, 31, 47] },
+          {
+            id: 'insurancePercent',
+            title: 'ביטוח לאומי ובריאות',
+            max: 18,
+            initial: presenting ? 0 : 18,
+            choices: [0, 7.7, 12, 18],
+          },
+        ].map(({ id, title, max, initial, choices }) => (
+          <div class="rate-control">
+            <div class="rate-header">
+              <label for={id}>{title}</label>
+              <div dir="ltr">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  id={id}
+                  value={initial}
+                  maxlength="5"
+                  min="0"
+                  max={max}
+                  data-money
+                  autocomplete="off"
+                  aria-describedby="calcError"
+                />
+                %
+              </div>
+            </div>
+            <input
+              class="rate-slider"
+              type="range"
+              aria-label={'שינוי באחוזים של ' + title}
+              min="0"
+              max={max}
+              step="1"
+              value={initial}
+            />
+            <div class="shortcuts" dir="ltr" role="group" aria-label={'בחירה מהירה · ' + title}>
+              {choices.map((n) => (
+                <button type="button" data-rate={n} aria-pressed={n === initial}>
+                  {n}%
+                </button>
+              ))}
+            </div>
+          </div>
+        ))
+      }
     </section>
     <section class="result" aria-label="תוצאת הדוגמה" aria-live="polite">
       <div>
@@ -74,71 +108,217 @@ const { presenting = false } = Astro.props;
       </dl>
     </section>
   </div>
+  <p id="calcError" class="calc-warning" role="alert"></p>
   <div class="calc-foot">
-    <p class="qualification">
-      אומדן לימודי בהנחת רווח חייב מספיק ותחולת השיעורים שנבחרו על כל ההוצאה המוכרת. אחוזי ההכרה והזכאות
-      לקיזוז מע״מ הם נתוני הדוגמה. אינו חישוב מס אישי ואינו מיועד למסלול הניכוי הקבוע של עסק זעיר או לחברה.
-    </p><button class="outline small" id="reset">איפוס הדוגמה</button>
+    <details class="assumptions">
+      <summary>הנחות וגבולות החישוב</summary><p>
+        הדוגמה מניחה הוצאה מוכרת במלואה, מע״מ של 18% וקיזוז מלא של המע״מ לעוסק מורשה. האומדן מניח רווח חייב
+        מספיק ותחולה של השיעורים שנבחרו על מלוא הסכום המוכר. הוא אינו מביא בחשבון מעבר בין מדרגות, תקרות,
+        מינימום או הטבות אישיות ואינו מיועד למסלול הניכוי הקבוע של עסק זעיר או לחברה.
+      </p>
+    </details>
+    <button type="button" class="outline small" id="reset">איפוס הדוגמה</button>
   </div>
-  <details class="assumptions">
-    <summary>הנחות וגבולות החישוב</summary><p>
-      מבוסס על המחשבון הלימודי הקיים ב־KeepInTax. הדוגמה משתמשת במע״מ של 18% כשחל ומניחה הכרה מיידית לפי
-      האחוזים שנבחרו. אינה מחשבת מדרגות מס, נקודות זיכוי, מינימום ותקרת ביטוח לאומי, השפעות שכר, פחת או הטבות
-      אישיות. שינוי הסכום הכולל משנה את סכומי ההוצאות ביחס שווה ושומר על אחוזי ההכרה שלהן. אין בכך אישור
-      שהוצאה מסוימת מוכרת או זכאית לקיזוז.
-    </p>
-  </details>
 </section>
-<dialog id="expenseDialog" aria-labelledby="dialogTitle">
-  <form id="expenseForm">
-    <h3 id="dialogTitle">מצאנו עוד הוצאה</h3><p class="sub">מוסיפים לדוגמה ובודקים את ההבדל.</p><div
-      class="form-grid"
-    >
-      <label class="wide" for="newAmount"
-        >סכום ששולם, כולל מע״מ אם חל (₪)<input
-          id="newAmount"
-          type="text"
-          data-money
-          inputmode="decimal"
-          required
-          min="0.01"
-          max="100000"
-          step="0.01"
-          value="1180"
-        /></label
-      ><label for="newTaxRecognition"
-        >אחוז מוכר למס (%)<input
-          id="newTaxRecognition"
-          type="number"
-          required
-          min="0"
-          max="100"
-          step="0.01"
-          value="100"
-        /></label
-      ><label for="newVatRecognition"
-        >אחוז מהמע״מ לקיזוז (%)<input
-          id="newVatRecognition"
-          type="number"
-          required
-          min="0"
-          max="100"
-          step="0.01"
-          value="100"
-        /></label>
-    </div><p class="hint" id="vatHint">אין מע״מ שניתן לקזז? בחרו 0%. האחוז חל על המע״מ הכלול בסכום.</p><div
-      class="error"
-      id="formError"
-      role="alert"
-    >
-    </div><div class="dialog-actions">
-      <button class="primary dark" type="submit">הוסיפו וחשבו</button><button
-        class="outline"
-        type="button"
-        id="cancelExpense">ביטול</button>
-    </div>
-  </form>
-</dialog>
 <script>
   import './expense.js';
 </script>
+<style>
+  .expense-demo {
+    padding: clamp(20px, 4vh, 50px) 4vw;
+  }
+  .expense-demo h2 {
+    font-size: clamp(32px, 4vw, 55px);
+    margin-bottom: 12px;
+  }
+  .expense-demo .sub {
+    font-size: clamp(18px, 1.7vw, 23px);
+    margin-bottom: 0;
+  }
+  .calc-grid {
+    grid-template-columns: 1fr 1.1fr 1fr;
+    gap: 18px;
+  }
+  .panel,
+  .rate-panel,
+  .result {
+    padding: clamp(18px, 1.9vw, 32px);
+    border-radius: 22px;
+    min-width: 0;
+  }
+  .panel,
+  .rate-panel {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 18px;
+  }
+  .amount-field {
+    margin: 0;
+    background: #fff;
+    border-radius: 14px;
+    padding: 15px;
+  }
+  .amount-input {
+    font-size: 26px;
+    direction: rtl;
+  }
+  .amount-input input {
+    border-bottom: 0;
+    font-size: clamp(25px, 2.5vw, 36px);
+  }
+  .amount-field input[type='range'] {
+    cursor: pointer;
+  }
+  .deductible {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 18px;
+  }
+  .deductible strong {
+    font-size: clamp(26px, 2.6vw, 40px);
+    text-align: right;
+  }
+  .rate-panel {
+    background: white;
+    border: 1px solid var(--line);
+  }
+  .rate-control + .rate-control {
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+  }
+  .rate-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .rate-header label {
+    font-weight: 700;
+    font-size: clamp(17px, 1.55vw, 22px);
+  }
+  .rate-header div {
+    font-size: 24px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    color: #135746;
+    background: #e6f8f1;
+    border-radius: 10px;
+    padding: 3px 8px;
+  }
+  .rate-header input {
+    width: 3.8ch;
+    min-width: 0;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    text-align: right;
+    font: inherit;
+    color: inherit;
+  }
+  .rate-slider {
+    width: 100%;
+    direction: ltr;
+    appearance: none;
+    cursor: pointer;
+    display: block;
+    height: 32px;
+    margin: 6px 0 8px !important;
+    background: linear-gradient(to right, #1bb88f var(--fill), #e3eae7 var(--fill)) center/100% 8px no-repeat;
+  }
+  .rate-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 23px;
+    height: 23px;
+    border-radius: 50%;
+    border: 3px solid white;
+    background: #111733;
+    box-shadow: 0 0 0 2px #33c9a3;
+    transition: transform 0.12s;
+  }
+  .rate-slider:active::-webkit-slider-thumb {
+    transform: scale(1.18);
+  }
+  .rate-slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 3px solid white;
+    background: #111733;
+    box-shadow: 0 0 0 2px #33c9a3;
+  }
+  .shortcuts {
+    display: flex;
+    gap: 5px;
+  }
+  .shortcuts button {
+    flex: 1;
+    color: var(--navy);
+    font-size: 16px;
+    font-weight: bold;
+    background: #f0f4f2;
+    border: 0;
+    border-radius: 10px;
+    min-height: 35px;
+    padding: 3px;
+    transition: background 0.15s;
+  }
+  .shortcuts button:hover {
+    background: #cbf5e9;
+  }
+  .shortcuts button[aria-pressed='true'] {
+    background: var(--navy);
+    color: var(--lime);
+  }
+  .result-total {
+    font-size: clamp(40px, 4.4vw, 72px);
+  }
+  .calc-foot {
+    align-items: center;
+  }
+  .assumptions {
+    margin: 0;
+  }
+  .calc-warning:empty {
+    display: none;
+  }
+  @media (max-width: 1000px) {
+    .calc-grid {
+      grid-template-columns: 1fr 1.1fr;
+    }
+    .result {
+      display: grid;
+      grid-column: 1/-1;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      align-items: center;
+    }
+    .breakdown {
+      margin: 0;
+    }
+    .breakdown div {
+      padding: 8px 0;
+    }
+  }
+  @media (max-width: 650px) {
+    .calc-grid,
+    .result {
+      grid-template-columns: 1fr;
+    }
+    .calc-foot {
+      flex-wrap: wrap;
+    }
+    .panel,
+    .rate-panel {
+      gap: 12px;
+    }
+    .expense-demo {
+      padding: 22px 5vw;
+    }
+    .result-total {
+      font-size: 44px;
+    }
+  }
+</style>
