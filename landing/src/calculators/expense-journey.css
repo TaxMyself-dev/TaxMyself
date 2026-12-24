@@ -1,0 +1,105 @@
+.slide.journey {
+  background: var(--navy);
+  color: white;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  padding: 2.5vh 4vw;
+  gap: clamp(16px, 3vh, 40px);
+}
+.journey .closing-line {
+  align-self: center;
+  border-top: 1px solid #ffffff35;
+  padding: 2vh 2vw 0;
+  font-size: clamp(21px, 2.2vw, 36px);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.journey h2 {
+  margin: 0;
+  color: white;
+  font-size: clamp(32px, 4.2vw, 72px);
+  text-wrap: balance;
+}
+.journey em {
+  color: var(--lime);
+  font-style: normal;
+}
+.journey .trail {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+  max-width: 1450px;
+  margin: 0 auto;
+}
+.journey .trail > div {
+  position: relative;
+}
+.journey .trail > div:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: min(9vw, 11.4vh, 135px);
+  left: 0;
+  width: 32%;
+  transform: translateX(-50%);
+  height: 16px;
+  background:
+    linear-gradient(45deg, transparent 42%, var(--mint) 43% 60%, transparent 61%) left bottom/9px 9px
+      no-repeat,
+    linear-gradient(135deg, transparent 42%, var(--mint) 43% 60%, transparent 61%) left top/9px 9px
+      no-repeat,
+    repeating-linear-gradient(to right, var(--mint) 0 6px, transparent 6px 13px) left center/100% 2px
+      no-repeat;
+}
+.journey svg {
+  display: block;
+  width: min(24vw, 30vh, 356px);
+  margin: 0 auto 2vh;
+}
+.journey h3 {
+  margin: 0;
+  color: var(--mint);
+  font-size: clamp(19px, 2.25vw, 36px);
+  line-height: 1.16;
+}
+.journey p {
+  font-size: clamp(16px, 1.6vw, 25px);
+  color: #ecf1fa;
+  max-width: 28ch;
+  line-height: 1.4;
+  margin: 12px auto 0;
+  padding-inline: 10px;
+  text-wrap: balance;
+}
+@media (max-width: 760px) {
+  .journey .trail {
+    grid-template-columns: 1fr;
+    gap: 16px;
+    max-width: 550px;
+  }
+  .journey .trail > div {
+    display: flex;
+    align-items: center;
+    text-align: right;
+    gap: 12px;
+  }
+  .journey .trail > div:not(:last-child)::after {
+    display: none;
+  }
+  .journey svg {
+    width: 32%;
+    margin: 0;
+    flex: none;
+  }
+  .journey p {
+    margin: 6px 0 0;
+    padding: 0;
+    max-width: 36ch;
+    text-wrap: pretty;
+    font-size: clamp(16px, 2.8vw, 19px);
+  }
+  .journey h3 {
+    font-size: clamp(20px, 3.8vw, 26px);
+  }
+}
