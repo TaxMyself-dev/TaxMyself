@@ -141,4 +141,7 @@ Focused Angular component/template tests: 6 passed, exit 0, using
 `ng test --ts-config tsconfig.notice-local.json --watch=false --browsers=ChromeHeadless --progress=false --source-map=false --include=src/app/components/subscription-history-notice.component.spec.ts`
 with the same isolated config as above (only this spec). Temporary config removed.
 No package build required for this isolated component change; no backend/data changes.
-Change remains on the feature branch pending separate main-integration approval.
+Elazar subsequently explicitly approved this fix for local main; main fast-forwarded
+from ac745528 to the exact tested 83d65567. Reused the six passing component/template
+tests for the identical tree; port check again confirmed 4200/3000 and localhost:3000.
+No push or deployment was performed.
