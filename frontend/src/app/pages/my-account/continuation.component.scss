@@ -85,6 +85,8 @@ progress::-webkit-progress-value {
   margin-top: -10px;
 }
 .payment {
+  display: grid;
+  gap: 8px;
   background: #f1f6f7;
   padding: 22px;
   border-radius: 16px;
@@ -134,7 +136,7 @@ a {
   }
   .navigation,
   .send,
-  .payment {
+  .payment .line {
     flex-wrap: wrap;
   }
   .send {

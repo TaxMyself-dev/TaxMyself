@@ -23,7 +23,7 @@ notice() || error()) {
     <strong>הבדיקה הסתיימה</strong>
     <span>עסקיות {{ done.business }} · פרטיות {{ done.private }} · נדרשת הבהרה נוספת {{ done.waiting }}</span>
     } @if (s.count) {
-    <strong>{{ s.count === 1 ? 'נשארה תנועה אחת להבהרה' : 'נשארו ' + s.count + ' תנועות להבהרה' }}</strong>
+    <strong>{{ s.count === 1 ? 'נשארה שאלה אחת להבהרה' : 'נשארו ' + s.count + ' שאלות להבהרה' }}</strong>
     <span>{{
       s.drafts ? 'תשובות שנשמרו כטיוטה · ' + s.drafts : 'כמה תשובות קצרות יעזרו לסוכן להשלים את הסיווג.'
     }}</span>
@@ -87,18 +87,25 @@ notice() || error()) {
     @if ((status()?.count || 0) > items.length) { <small>שאלות נוספות יחכו לסבב הבא.</small> } @if (current;
     as q) {
     <div class="line step" aria-live="polite">
-      <b>תנועה {{ index + 1 }} מתוך {{ items.length }}</b
+      <b>שאלה {{ index + 1 }} מתוך {{ items.length }}</b
       ><span>{{ saving() ? 'שומר טיוטה…' : 'ענית על ' + answered + ' שאלות' }}</span>
     </div>
     <progress [value]="index + 1" [max]="items.length" aria-label="התקדמות בשאלות"></progress>
-    <div class="payment line">
-      <div class="merchant">
-        <strong>{{ q.merchant || 'תשלום' }}</strong
-        ><small>{{ q.date | date : 'dd.MM.yyyy' }} · {{ q.account }}</small
-        >@if (q.note) { <small>{{ q.note }}</small> }
+    <div class="payment">
+      <strong>{{ q.merchant || 'תשלום' }}</strong>
+      @for (transaction of q.transactions || [q]; track transaction.id) {
+      <div class="line">
+        <div class="merchant">
+          <small>{{ transaction.date | date : 'dd.MM.yyyy' }} · {{ transaction.account }}</small>
+          @if (transaction.note) { <small>{{ transaction.note }}</small> }
+        </div>
+        <bdi>{{ -transaction.amount | currency : transaction.currency }}</bdi>
       </div>
-      <bdi>{{ -q.amount | currency : q.currency }}</bdi>
+      }
     </div>
+    @if (q.transactions) {
+    <small>התשובה תחול על כל {{ q.transactions.length }} התנועות שמופיעות כאן.</small>
+    }
     <label for="clarification-answer">{{ q.question }}</label>
     <div class="answer">
       <textarea
@@ -120,7 +127,7 @@ notice() || error()) {
     @if (voice.error()) { <span role="alert">{{ voice.error() }}</span> } @if (q.draft.length>1500) {
     <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> } @if (q.rounds>=2) {
     <a routerLink="/agent/chat" [queryParams]="{ classificationNotice: q.id }">לבדיקה ולסיווג ידני בצ׳אט</a> }
-    @if (confirmSkip) { <span role="alert">דילוג ימחק את התשובה לתנועה הזו. ללחוץ שוב כדי לדלג.</span> } }
+    @if (confirmSkip) { <span role="alert">דילוג ימחק את התשובה לשאלה הזו. ללחוץ שוב כדי לדלג.</span> } }
     @else {
     <h3>הגעת לסוף הסבב</h3>
     <p>ענית על {{ answered }} מתוך {{ items.length }} שאלות. התנועות שדילגת עליהן יישארו לפעם הבאה.</p>
@@ -137,7 +144,7 @@ notice() || error()) {
       />
       @if (current) {
       <app-p-button
-        [buttonText]="confirmSkip ? 'מחיקה ודילוג' : 'דלג על התנועה'"
+        [buttonText]="confirmSkip ? 'מחיקה ודילוג' : 'דלג על השאלה'"
         variant="text"
         [buttonSize]="size.AUTO"
         [disabled]="busy() || voice.active || conflict()"

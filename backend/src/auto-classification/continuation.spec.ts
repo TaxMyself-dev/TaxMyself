@@ -38,7 +38,10 @@ describe('home continuation', () => {
       if (sql.startsWith('UPDATE agent_auto_items')) {
         const current = rows.find((r) => r.id === values[values.length - 1]);
         current.progress = JSON.parse(values[0]);
-        if (sql.includes("state='pending'")) current.state = 'pending';
+        if (sql.includes("state='pending'")) {
+          current.state = 'pending';
+          current.answer = values[1];
+        }
       }
       return { affectedRows: 1 };
     });
@@ -46,7 +49,7 @@ describe('home continuation', () => {
   }
   it('resumes on the saved question without enqueueing, rejects stale drafts and hides text in summaries', async () => {
     const a = row('1'),
-      b = row('2'),
+      b = row('2', { merchant: 'Other shop' }),
       db = fixture([a, b]);
     const change = {
       id: a.id,
@@ -76,7 +79,7 @@ describe('home continuation', () => {
   it('queues selected drafts once, excluding manual edits, skips and new questions', async () => {
     const a = row('1', { progress: { draft: 'עסק' } }),
       b = row('2', { eligible: 0 }),
-      c = row('3');
+      c = row('3', { merchant: 'Other shop' });
     const db = fixture([a, b, c]);
     const body = {
       items: [a, b].map((r) => ({ id: r.id, version: version(r) })),
@@ -95,6 +98,46 @@ describe('home continuation', () => {
       private: 1,
     });
   });
+  it('groups eight open questions into four and queues the full supplier group with one answer', async () => {
+    const merchants = ['אלכסנדר דיבקה', 'אלכסנדר דיבקה', ' אלכסנדר  דיבקה ',
+      'לאומי ויזה', 'לאומי ויזה', 'בי פרקטי', 'בי פרקטי', 'ספק נוסף'];
+    const rows = merchants.map((merchant, i) => row(String(i + 1), { merchant }));
+    const db = fixture(rows);
+    const page = overview(rows, true);
+    expect(page.count).toBe(4);
+    expect(page.items.map((item) => item.transactions?.length ?? 1)).toEqual([3, 2, 2, 1]);
+    const [{ id, version: before }] = page.items;
+    const { version: saved } = await saveDraft(db, 'owner', 'biz', {
+      id, version: before, cursor: id, draft: 'ציוד לעסק',
+    });
+    await expect(queueAnswers(db, 'owner', 'biz', { items: [{ id, version: saved }] }))
+      .resolves.toMatchObject({ queued: 3, skipped: 0 });
+    for (const item of rows.slice(0, 3)) {
+      expect(item).toMatchObject({ state: 'pending', answer: 'ציוד לעסק' });
+      expect(item.progress.previous).toContain('ציוד לעסק');
+    }
+    expect(rows.slice(3).every((item) => item.state === 'waiting')).toBe(true);
+    expect(overview(rows, false)).toMatchObject({ count: 3, batch: { pending: 3 } });
+  });
+
+  it('rejects a stale group when another transaction joins after the draft is saved', async () => {
+    const rows = [row('1'), row('2')];
+    const db = fixture(rows);
+    const [{ id, version: before }] = overview(rows, true).items;
+    const { version: saved } = await saveDraft(db, 'owner', 'biz', {
+      id, version: before, cursor: id, draft: 'ציוד',
+    });
+    rows.push(row('3'));
+    await expectAsyncConflict(queueAnswers(db, 'owner', 'biz', { items: [{ id, version: saved }] }));
+    expect(rows.every((item) => item.state === 'waiting')).toBe(true);
+  });
+
+  it('preserves pre-existing individual drafts from the same supplier', () => {
+    const a = row('1', { progress: { draft: 'עסקי' } });
+    const b = row('2', { progress: { draft: 'פרטי' } });
+    expect(overview([a, b], true)).toMatchObject({ count: 2, drafts: 2 });
+  });
+
   it('separates technical failures and retries without fabricating an answer', async () => {
     const item = row('1', { reason: 'בדיקת הסיווג לא הושלמה; לא הוצע סיווג' });
     expect(overview([item], true)).toMatchObject({ retryable: 1, count: 0 });

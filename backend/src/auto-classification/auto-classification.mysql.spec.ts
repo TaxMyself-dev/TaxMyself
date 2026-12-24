@@ -360,8 +360,11 @@ suite('automatic classifier on disposable real MySQL', () => {
        FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=?`,
       [randomUUID(), APPROVED_BUSINESS_PREFIX + 'test', randomUUID(), owner, business],
     );
-    for (const id of ['a','b']) {
-      await transaction(id, { transactionDate: new Date() });
+    for (const id of ['a','b','c']) {
+      await transaction(id, {
+        transactionDate: new Date(),
+        merchantName: id === 'c' ? 'ספק אחר' : 'ספק משותף',
+      });
       await db.query(
         `INSERT INTO agent_auto_items(id,owner_uid,external_id,business_number,state,question,display_json)
          VALUES (?,?,?,?,'waiting','מה נקנה?',JSON_OBJECT('onboardingModelLabel','clarification'))`,
@@ -370,14 +373,16 @@ suite('automatic classifier on disposable real MySQL', () => {
     }
     const initial = await service.continuation(user, business, true);
     expect(initial.count).toBe(2);
+    const group = initial.items.find(row => row.transactions?.length === 2)!;
+    expect(group.transactions.map(row => row.id).sort()).toEqual(['a', 'b']);
     const items = [];
     for (const row of initial.items) {
       const saved = await service.changeContinuation(user, business, 'draft', {
-        id:row.id, version:row.version, draft:'תשובה ' + row.id, cursor:'a',
+        id:row.id, version:row.version, draft:'תשובה ' + row.merchant, cursor:group.id,
       });
       items.push({id:row.id,version:('version' in saved && saved.version)});
     }
-    expect((await service.continuation(user, business, true)).cursor).toBe('a');
+    expect((await service.continuation(user, business, true)).cursor).toBe(group.id);
     expect(JSON.stringify(await service.inbox(user))).not.toContain('תשובה ');
     await expect(service.changeContinuation(user,business,'submit',{
       items:[items[0],{...items[1],version:'0'.repeat(64)}],
@@ -386,15 +391,15 @@ suite('automatic classifier on disposable real MySQL', () => {
     const outcomes = await Promise.allSettled([1,2].map(() =>
       service.changeContinuation(user,business,'submit',{items})));
     expect(outcomes.filter(r=>r.status==='fulfilled')).toHaveLength(1);
-    expect((await service.continuation(user,business,false)).batch.pending).toBe(2);
+    expect((await service.continuation(user,business,false)).batch.pending).toBe(3);
     expect(model.decide).not.toHaveBeenCalled();
     const cache = await db.getRepository(FullTransactionCache).findBy({userId:owner});
     const rows = cache.map(c=>({id:c.id,externalId:c.externalTransactionId,merchant:c.merchantName,
       date:c.transactionDate,amount:Number(c.amount),accountId:billId,accountPurpose:'business',snapshotId:'test'}));
     const bulk = jest.fn(async (_user, body, admission) => {
       await admission.beforeSend();
-      return {results:body.requests.map((q,index)=>({transactionId:q.transactionId,status:200,
-        result:{modelCalled:true,decision:index===0
+      return {results:body.requests.map(q=>({transactionId:q.transactionId,status:200,
+        result:{modelCalled:true,decision:q.answer.includes('ספק משותף')
           ? {purpose:'business',reason:'ציוד',classification:{status:'selected',subCategoryId:5}}
           : {purpose:'clarify',reason:'פירוט',question:'איזה ציוד?',classification:{status:'clarify'}}}}))};
     });
@@ -406,11 +411,11 @@ suite('automatic classifier on disposable real MySQL', () => {
       await service.tick(owner);
       expect(bulk).toHaveBeenCalledTimes(1);
       expect(bulk.mock.calls[0][1].requests.map(q=>q.answer)).toEqual(
-        rows.map(row=>expect.stringContaining('תשובה '+row.externalId)));
+        rows.map(row=>expect.stringContaining('תשובה '+row.merchant)));
       const finished=await service.continuation(user,business,true);
-      expect(finished.batch).toMatchObject({pending:0,waiting:1,business:1});
+      expect(finished.batch).toMatchObject({pending:0,waiting:1,business:2});
       expect(finished.items).toMatchObject([{question:'איזה ציוד?',draft:'',rounds:1}]);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(1);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(2);
     } finally {
       worker.billing=oldBilling;
       worker.preview=oldPreview;

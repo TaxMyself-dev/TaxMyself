@@ -1412,12 +1412,16 @@ export class AutoClassificationService {
         .map((row) => loadedById.get(row.id))
         .filter((cache) => cache?.userId === owner),
     ));
+    const continuationAnswers = new Set<number>();
     for (const row of eligible) {
+      const item = seen.find((s) => Number(s.id) === row.id);
+      const answer = item?.answer;
+      if (answer && item.continuationRun) continuationAnswers.add(row.id);
       const cache = loadedById.get(row.id);
       if (!cache || cache.userId !== owner) continue;
       const rules = preparedRules.get(windowRuleKey(cache));
       if (!rules) throw Error('MISSING_PREPARED_RULES');
-      if (this.processing.automaticRule(cache, rules)) {
+      if (!continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
         if (analysis) {
           analysis.writes.push(() => this.process(owner, row.id, consentVersion, true));
@@ -1441,8 +1445,6 @@ export class AutoClassificationService {
           account: row.accountName,
         }),
       ]);
-      const item = seen.find((s) => Number(s.id) === row.id);
-      const answer = item?.answer;
       if (answer && item.clarificationKind === 'technical' && item.continuationRun)
         answeredRetries.add(row.id);
       if (answer && item.previous?.endsWith(answer)) {
@@ -1519,7 +1521,9 @@ export class AutoClassificationService {
         continue;
       }
       const key = onboardingRuleGroupKey(cache);
-      if (key === null) {
+      // An explicit answer must reach the model with each transaction's own
+      // evidence. A recurring rule can otherwise mask a different purchase.
+      if (key === null || continuationAnswers.has(request.transactionId)) {
         leaders.push(request);
         continue;
       }

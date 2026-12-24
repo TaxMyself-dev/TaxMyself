@@ -83,6 +83,42 @@ function waiting(row: Item) {
   );
 }
 
+function questionGroups(rows: Item[]): Item[][] {
+  const byMerchant = new Map<string, Item[]>();
+  for (const row of rows) {
+    if (!waiting(row) || technical(row) || manual(row)) continue;
+    const merchant = row.merchant?.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+    const key = merchant
+      ? JSON.stringify([merchant, progress(row).previous || ''])
+      : JSON.stringify([row.id]);
+    const group = byMerchant.get(key) || [];
+    group.push(row);
+    byMerchant.set(key, group);
+  }
+  return [...byMerchant.values()].flatMap((group) => {
+    // Existing individual answers belong to their original transactions.
+    if (group.filter((row) => progress(row).draft?.trim()).length > 1)
+      return group.map((row) => [row]);
+    const representative = group.find((row) => progress(row).draft?.trim()) ||
+      group.reduce((latest, row) => (progress(row).touched || 0) >
+        (progress(latest).touched || 0) ? row : latest);
+    return [[representative, ...group.filter((row) => row !== representative)]];
+  });
+}
+
+function groupVersion(group: Item[]) {
+  return group.length === 1 ? version(group[0]) : fingerprint(group.map(version));
+}
+
+function groupQuestion(group: Item[]) {
+  const [row] = group;
+  if (group.length === 1) return row.question;
+  const questions = [...new Set(group.map((item) => item.question.trim()))];
+  return questions.length === 1
+    ? `לגבי ${group.length} התנועות של ${row.merchant}: ${questions[0]}`
+    : `מה מטרת ${group.length} התנועות של ${row.merchant}, והאם הן עסקיות או פרטיות? אם המטרה שונה בין התנועות, אפשר לפרט לפי תאריך או סכום.`;
+}
+
 // Only committed items participate. A run survives restarts and remains traceable
 // after a guarded financial write removes the transaction from the eligible set.
 export async function readItems(
@@ -118,6 +154,17 @@ export async function readItems(
   );
 }
 
+function transactionDetails(row: Item) {
+  return {
+    id: row.id,
+    amount: Number(row.amount),
+    currency: row.currency,
+    date: row.date,
+    account: row.account,
+    note: row.note && row.note !== row.merchant ? row.note : undefined,
+  };
+}
+
 export function overview(rows: Item[], details: boolean) {
   const open = rows.filter(waiting);
   const newest = rows.reduce<Item | undefined>(
@@ -142,8 +189,9 @@ export function overview(rows: Item[], details: boolean) {
           : prev,
       undefined,
     );
-  const cursor = last ? progress(last).cursor : undefined;
-  const questions = open.filter((row) => !technical(row) && !manual(row));
+  const questions = questionGroups(open);
+  const savedCursor = last ? progress(last).cursor : undefined;
+  const cursor = questions.find((group) => group.some((row) => row.id === savedCursor))?.[0].id ?? savedCursor;
   // Keep the user's place and saved work even when more than a page arrived.
   if (details && questions.length > 300) {
     const priority = (r: Item) =>
@@ -152,28 +200,27 @@ export function overview(rows: Item[], details: boolean) {
         : progress(r).draft?.trim()
         ? -1
         : progress(r).touched || 0;
-    questions.sort((a, b) => priority(a) - priority(b));
+    questions.sort(([a], [b]) => priority(a) - priority(b));
   }
   return {
     count: questions.length,
-    drafts: questions.filter((row) => progress(row).draft?.trim()).length,
+    drafts: questions.filter(([row]) => progress(row).draft?.trim()).length,
     retryable: open.filter(technical).length,
     manualReview: open.filter(manual).map(({ id, merchant, date }) => ({ id, merchant, date })),
     cursor,
     items: details
-      ? questions.slice(0, 300).map((row) => ({
-          id: row.id,
-          version: version(row),
-          question: row.question,
-          merchant: row.merchant,
-          amount: Number(row.amount),
-          currency: row.currency,
-          date: row.date,
-          account: row.account,
-          draft: progress(row).draft || '',
-          rounds: progress(row).rounds || 0,
-          note: row.note && row.note !== row.merchant ? row.note : undefined,
-        }))
+      ? questions.slice(0, 300).map((group) => {
+          const [row] = group;
+          return {
+            version: groupVersion(group),
+            question: groupQuestion(group),
+            merchant: row.merchant,
+            ...transactionDetails(row),
+            transactions: group.length > 1 ? group.map(transactionDetails) : undefined,
+            draft: progress(row).draft || '',
+            rounds: progress(row).rounds || 0,
+          };
+        })
       : undefined,
     batch: run
       ? {
@@ -186,8 +233,7 @@ export function overview(rows: Item[], details: boolean) {
           private: batch.filter(
             (row) => row.state === 'classified' && row.label === 'private',
           ).length,
-          waiting: batch.filter((row) => waiting(row) && !technical(row) && !manual(row))
-            .length,
+          waiting: questionGroups(batch).length,
         }
       : null,
   };
@@ -226,13 +272,10 @@ export async function saveDraft(
     change.cursor.length > 36
   )
     throw new BadRequestException('Invalid draft');
-  const [row] = await readItems(db, owner, business, [change.id]);
-  if (
-    !row ||
-    !waiting(row) ||
-    technical(row) || manual(row) ||
-    (version(row) !== change.version && progress(row).draft !== change.draft)
-  )
+  const group = questionGroups(await readItems(db, owner, business))
+    .find(([row]) => row.id === change.id);
+  const row = group?.[0];
+  if (!group || !row || groupVersion(group) !== change.version)
     throw new ConflictException('Question changed');
   const meta = {
     ...progress(row),
@@ -245,7 +288,7 @@ export async function saveDraft(
     WHERE owner_uid=? AND business_number=? AND id=? AND state='waiting'`,
     [JSON.stringify(meta), owner, business, row.id],
   );
-  return { version: version({ ...row, progress: meta }) };
+  return { version: groupVersion([{ ...row, progress: meta }, ...group.slice(1)]) };
 }
 
 // Caller holds the owner and consent locks. No model calls under transaction locks.
@@ -257,29 +300,41 @@ export async function queueAnswers(
   retry = false,
 ) {
   if (!retry) validateItems(body?.items);
+  const snapshot = await readItems(db, owner, business);
+  const groups = retry
+    ? snapshot.filter((row) => waiting(row) && technical(row)).slice(0, 300).map((row) => [row])
+    : questionGroups(snapshot);
   const candidates = retry
-    ? (await readItems(db, owner, business))
-        .filter((r) => waiting(r) && technical(r))
-        .slice(0, 300)
-        .map((row) => ({ id: row.id, version: version(row) }))
+    ? groups.map(([row]) => ({ id: row.id, version: version(row) }))
     : body.items;
-  if (!candidates.length) throw new ConflictException('No items');
-  const rows = await readItems(
-    db,
-    owner,
-    business,
-    candidates.map((i) => i.id),
-  );
-  const run = randomUUID(),
-    submitted = Date.now();
-  let queued = 0;
-  for (const row of rows) {
-    if (!waiting(row) || manual(row) || technical(row) !== retry) continue;
-    const meta = progress(row);
-    if (version(row) !== candidates.find((i) => i.id === row.id)?.version)
+  const byId = new Map(groups.map((group) => [group[0].id, group]));
+  const selected = candidates.flatMap((candidate) => {
+    const group = byId.get(candidate.id);
+    if (!group) return [];
+    if (candidate.version !== groupVersion(group))
       throw new ConflictException('Draft changed');
-    const answer = meta.draft?.trim();
+    const answer = progress(group[0]).draft?.trim();
     if (!retry && !answer) throw new ConflictException('Missing draft');
+    const question = groupQuestion(group);
+    return group.map((row) => ({ row, answer, question }));
+  });
+  if (!selected.length) throw new ConflictException('No questions left');
+  const run = randomUUID(), submitted = Date.now();
+  let queued = 0;
+  // Lock and verify the exact selected membership before making any writes.
+  for (let start = 0; start < selected.length; start += 300) {
+    const chunk = selected.slice(start, start + 300);
+    const locked = await readItems(db, owner, business, chunk.map(({ row }) => row.id));
+    const lockedById = new Map(locked.map((row) => [row.id, row]));
+    for (const { row } of chunk) {
+      const current = lockedById.get(row.id);
+      if (!current || !waiting(current) || manual(current) || technical(current) !== retry ||
+        version(current) !== version(row))
+        throw new ConflictException('Question changed');
+    }
+  }
+  for (const { row, answer, question } of selected) {
+    const meta = progress(row);
     const next: Progress = {
       run,
       submitted,
@@ -288,7 +343,7 @@ export async function queueAnswers(
         ? meta.previous
         : [
             meta.previous,
-            'שאלת הסוכן: ' + row.question,
+            'שאלת הסוכן: ' + question,
             'תשובת המשתמש: ' + answer,
           ]
             .filter(Boolean)
@@ -301,12 +356,13 @@ export async function queueAnswers(
       WHERE owner_uid=? AND business_number=? AND id=? AND state='waiting'`,
       [JSON.stringify(next), retry ? null : answer, owner, business, row.id],
     );
-    queued += Number(result.affectedRows);
+    if (Number(result.affectedRows) !== 1) throw new ConflictException('Question changed');
+    queued++;
   }
   if (!queued) throw new ConflictException('No questions left');
   await db.query(
     'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=NOW(3) WHERE owner_uid=?',
     [owner],
   );
-  return { run, queued, skipped: candidates.length - queued };
+  return { run, queued, skipped: candidates.filter(({ id }) => !byId.has(id)).length };
 }

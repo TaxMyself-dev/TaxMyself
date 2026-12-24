@@ -98,7 +98,7 @@ describe('home clarification dialog', () => {
       expect(root.textContent).not.toContain('תנועות השתנו או לא סווגו');
       expect(root.textContent).not.toContain('בדיקה חוזרת');
       if (count) {
-        expect(root.querySelector('.card')?.textContent).toContain('נשארו 11 תנועות להבהרה');
+        expect(root.querySelector('.card')?.textContent).toContain('נשארו 11 שאלות להבהרה');
         expect(root.querySelector('.card button')?.textContent).toContain('המשך סיווג');
       } else {
         expect(root.querySelector('.card')).toBeNull();
@@ -107,6 +107,47 @@ describe('home clarification dialog', () => {
       http.verify();
     }));
   }
+  it('shows the grouped transactions and submits a single question identifier', fakeAsync(() => {
+    const { f, c, request, http } = setup({ count: 1, batch: null });
+    const first = question('a');
+    c.open();
+    request().flush({
+      count: 1,
+      batch: null,
+      items: [{
+        ...first,
+        transactions: [first, { ...question('b'), date: '2026-11-16' }, question('c')],
+      }],
+    });
+    flushMicrotasks();
+    f.detectChanges();
+    tick(0);
+    const dialog = f.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    const rows = Array.from(dialog.querySelectorAll('.payment .line'));
+    const bounds = dialog.getBoundingClientRect();
+    expect(bounds.width).toBeGreaterThan(0);
+    expect(rows.length).toBe(3);
+    for (const row of rows) {
+      const rect = row.getBoundingClientRect();
+      expect(rect.height).toBeGreaterThan(0);
+      expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+      expect(rect.right).toBeLessThanOrEqual(bounds.right);
+    }
+    expect(dialog.textContent).toContain('התשובה תחול על כל 3 התנועות');
+    c.inputText('ציוד לעסק');
+    void c.submit();
+    flushMicrotasks();
+    request('draft').flush({ version: 'v2' });
+    flushMicrotasks();
+    const submitted = request('submit');
+    expect(submitted.request.body).toEqual({ items: [{ id: 'a', version: 'v2' }] });
+    submitted.flush({ run: 'r', queued: 3 });
+    flushMicrotasks();
+    request().flush({ count: 0, batch: null });
+    flushMicrotasks();
+    http.verify();
+    f.destroy();
+  }));
   it('saves even unfinished text on X and restores the cursor without submitting', fakeAsync(() => {
     const { f, c, request, http } = setup();
     c.move(1, true);
