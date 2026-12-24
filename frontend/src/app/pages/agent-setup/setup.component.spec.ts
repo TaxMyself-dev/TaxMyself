@@ -100,6 +100,16 @@ describe("owner setup state and tenant boundaries", () => {
     sessionStorage.removeItem("keepintax.setup.bank-return");
     localStorage.removeItem("keepintax.setup.pending-bank-return:owner");
   });
+  async function flushBankReadiness(status: "ready" | "partial") {
+    fixture.detectChanges();
+    // The initial timer runs outside Angular, so whenStable alone cannot await it.
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    http.expectOne({
+      method: "GET",
+      url: environment.apiUrl + "api/agent-automation/onboarding/bank-readiness",
+    }).flush({ status });
+    fixture.detectChanges();
+  }
   async function load() {
     http.expectOne(base).flush(data());
     await fixture.whenStable();
@@ -637,9 +647,7 @@ describe("owner setup state and tenant boundaries", () => {
     } finally {
       document.body.style.setProperty('display', bodyDisplay, bodyDisplayPriority);
     }
-    await new Promise(resolve => setTimeout(resolve, 0));
-    http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'partial'});
-    fixture.detectChanges();
+    await flushBankReadiness("partial");
     expect(start.disabled).toBeFalse();
     expect(fixture.nativeElement.querySelector('.bank-pull-warning').textContent).toContain('משיכה חלקית');
     start.click();
@@ -668,6 +676,8 @@ describe("owner setup state and tenant boundaries", () => {
         http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
         const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
         expect(start.textContent).toContain("התחל סיווג");
+        expect(start.disabled).toBeTrue();
+        await flushBankReadiness("ready");
         expect(start.disabled).toBeFalse();
       }
     });
@@ -773,6 +783,8 @@ describe("owner setup state and tenant boundaries", () => {
         if (step === 3) {
           const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
           expect(start.textContent).toContain("התחל סיווג");
+          expect(start.disabled).toBeTrue();
+          await flushBankReadiness("ready");
           expect(start.disabled).toBeFalse();
           http.expectNone(r => r.url.endsWith("/onboarding/result"));
         }
@@ -881,6 +893,11 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.welcome()).toBeFalse();
       expect(component.step()).toBe(step);
       expect(component.visible()).toBeTrue();
+      if (step === 1) {
+        expect(component.bankPullStatus()).toBe("waiting");
+        await flushBankReadiness("ready");
+        expect(component.bankPullStatus()).toBe("ready");
+      }
     });
   }
   it("opens payment methods for an old browser return marker pointing to results", async () => {
@@ -1706,6 +1723,8 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.step()).toBe(1);
     expect(component.state()!.sources[0].billId).toBe(2);
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
+    expect(component.canEnable()).toBeFalse();
+    await flushBankReadiness("ready");
     expect(component.canEnable()).toBeTrue();
     fixture.destroy();
   });
