@@ -402,7 +402,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       expect(initial.importedCount).toBe(rows.length);
       expect(initial.pending).toBe(0);
       expect(initial.respondedOutgoingCount).toBe(rows.filter(row => row.amount < 0).length);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 108 : 162);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 114 : 165);
       expect((await db.getRepository(SlimTransaction).findOneBy({userId: uid, externalTransactionId: linked.id})).matchedDocumentId).toBe(43);
       const waiting = await db.query("SELECT id, external_id FROM agent_auto_items WHERE owner_uid=? AND state='waiting'", [uid]);
       expect(waiting).toHaveLength(3);
@@ -413,7 +413,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       }
       await service.tick(uid);
       expect(await db.query("SELECT id FROM agent_auto_items WHERE state='waiting' OR state='pending'")).toEqual([]);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 111 : 165);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 117 : 168);
       expect(await db.getRepository(ClassifiedTransactions).count()).toBe(0);
       expect(live).not.toHaveBeenCalled();
       expect(model.decide).not.toHaveBeenCalled();

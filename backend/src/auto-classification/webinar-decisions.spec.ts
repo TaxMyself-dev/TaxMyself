@@ -15,6 +15,17 @@ const cache = (row: typeof scenarios[number]['transactions'][number]) => ({
 describe('webinar synthetic decisions', () => {
   it.each(['exempt', 'licensed'] as const)('accounts for every expense and answer for %s', key => {
     const rows = scenarios[key === 'exempt' ? 0 : 1].transactions.filter(row => row.amount < 0);
+    const fuel = rows.filter(row => row.merchant === 'פז');
+    expect(fuel).toHaveLength(6);
+    for (const month of ['09', '10', '11']) {
+      const fills = fuel.filter(row => row.date.slice(5, 7) === month);
+      expect(fills.map(row => row.kind).sort()).toEqual(['הוצאה עסקית', 'פרטי']);
+      for (const fill of fills) {
+        const decision = webinarDecision(key, cache(fill), catalog).result.decision;
+        expect(catalog.find(c => c.id === decision.classification.subCategoryId)?.name).toBe('דלק');
+        expect(decision.purpose).toBe(fill.document ? 'business' : 'private');
+      }
+    }
     const counts = { manual: 0, question: 0, automatic: 0 };
     for (const row of rows) {
       const item = cache(row);
@@ -36,7 +47,7 @@ describe('webinar synthetic decisions', () => {
       expect([row.id, saved.result?.decision.purpose]).toEqual([row.id, row.kind === 'פרטי' ? 'private' : 'business']);
       expect(saved.result?.decision.classification?.status).toBe('selected');
     }
-    expect(counts).toEqual({ manual: 1, question: 2, automatic: key === 'exempt' ? 108 : 162 });
+    expect(counts).toEqual({ manual: 1, question: 2, automatic: key === 'exempt' ? 114 : 165 });
   });
 
   it('routes missing catalog, other owner, unknown row or changed purchase to manual review', () => {

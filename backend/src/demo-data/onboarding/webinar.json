@@ -1563,6 +1563,84 @@
         "classification": "אוטומטי",
         "source": "9412",
         "document": null
+      },
+      {
+        "id": "T1-41",
+        "date": "2026-09-15",
+        "merchant": "פז",
+        "amount": -185,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "תחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": "TD31"
+      },
+      {
+        "id": "T1-42",
+        "date": "2026-09-26",
+        "merchant": "פז",
+        "amount": -146,
+        "kind": "פרטי",
+        "account": "מעורב",
+        "category": "תחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": null
+      },
+      {
+        "id": "T2-41",
+        "date": "2026-10-15",
+        "merchant": "פז",
+        "amount": -204,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "תחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": "TD32"
+      },
+      {
+        "id": "T2-42",
+        "date": "2026-10-26",
+        "merchant": "פז",
+        "amount": -162,
+        "kind": "פרטי",
+        "account": "מעורב",
+        "category": "תחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": null
+      },
+      {
+        "id": "T3-41",
+        "date": "2026-11-15",
+        "merchant": "פז",
+        "amount": -192,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "תחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": "TD33"
+      },
+      {
+        "id": "T3-42",
+        "date": "2026-11-26",
+        "merchant": "פז",
+        "amount": -158,
+        "kind": "פרטי",
+        "account": "מעורב",
+        "category": "תחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9412",
+        "document": null
       }
     ],
     "documents": [
@@ -1924,6 +2002,42 @@
         "candidates": [],
         "target": null,
         "type": "חשבונית שטרם שולמה"
+      },
+      {
+        "id": "TD31",
+        "date": "2026-09-15",
+        "supplier": "פז",
+        "amount": 185,
+        "status": "אוטומטי",
+        "candidates": [
+          "T1-41"
+        ],
+        "target": "T1-41",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TD32",
+        "date": "2026-10-15",
+        "supplier": "פז",
+        "amount": 204,
+        "status": "אוטומטי",
+        "candidates": [
+          "T2-41"
+        ],
+        "target": "T2-41",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TD33",
+        "date": "2026-11-15",
+        "supplier": "פז",
+        "amount": 192,
+        "status": "אוטומטי",
+        "candidates": [
+          "T3-41"
+        ],
+        "target": "T3-41",
+        "type": "חשבונית וקבלה"
       }
     ]
   },
@@ -4271,6 +4385,45 @@
         "classification": "אוטומטי",
         "source": "9422",
         "document": null
+      },
+      {
+        "id": "A1-61",
+        "date": "2026-09-15",
+        "merchant": "פז",
+        "amount": -232,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "תחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9423",
+        "document": "AD46"
+      },
+      {
+        "id": "A2-61",
+        "date": "2026-10-15",
+        "merchant": "פז",
+        "amount": -248,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "תחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9423",
+        "document": "AD47"
+      },
+      {
+        "id": "A3-61",
+        "date": "2026-11-15",
+        "merchant": "פז",
+        "amount": -275,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "תחבורה",
+        "recurring": "",
+        "classification": "אוטומטי",
+        "source": "9423",
+        "document": "AD48"
       }
     ],
     "documents": [
@@ -4812,6 +4965,42 @@
         "candidates": [],
         "target": null,
         "type": "חשבונית שטרם שולמה"
+      },
+      {
+        "id": "AD46",
+        "date": "2026-09-15",
+        "supplier": "פז",
+        "amount": 232,
+        "status": "אוטומטי",
+        "candidates": [
+          "A1-61"
+        ],
+        "target": "A1-61",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AD47",
+        "date": "2026-10-15",
+        "supplier": "פז",
+        "amount": 248,
+        "status": "אוטומטי",
+        "candidates": [
+          "A2-61"
+        ],
+        "target": "A2-61",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AD48",
+        "date": "2026-11-15",
+        "supplier": "פז",
+        "amount": 275,
+        "status": "אוטומטי",
+        "candidates": [
+          "A3-61"
+        ],
+        "target": "A3-61",
+        "type": "חשבונית וקבלה"
       }
     ]
   }

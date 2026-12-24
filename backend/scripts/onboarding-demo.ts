@@ -319,8 +319,8 @@ async function smoke(
     );
     assert(
       after.sources === sources.length &&
-        after.transactions === (entry.key === 'exempt' ? 120 : 180) &&
-        after.documents === (entry.key === 'exempt' ? 30 : 45) &&
+        after.transactions === (entry.key === 'exempt' ? 126 : 183) &&
+        after.documents === (entry.key === 'exempt' ? 33 : 48) &&
         !after.bills,
       'Post-import counts mismatch',
     );

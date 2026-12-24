@@ -24,20 +24,20 @@ describe('webinar chat facts from currently visible data', () => {
       );
       const result = webinarSummary(rows, evidence);
       expect(result.months.map((m) => m.net)).toEqual(
-        i ? [15271, 16710, 18363] : [-1055, 86, -558],
+        i ? [15039, 16462, 18088] : [-1386, -280, -908],
       );
       expect(result.months[2]).toMatchObject(
         i
           ? {
               householdIn: 10600,
               businessIn: 24600,
-              businessOut: 7546,
+              businessOut: 7821,
               subscriptions: 403,
             }
           : {
               householdIn: 0,
               businessIn: 7800,
-              businessOut: 3049,
+              businessOut: 3241,
               subscriptions: 212,
             },
       );
@@ -55,7 +55,7 @@ describe('webinar chat facts from currently visible data', () => {
       expect(webinarSummary(rows, evidence).missingDocuments).toEqual([]);
       evidence.get(pending).personal = true;
       expect(webinarSummary(rows, evidence).months[2]).toMatchObject({
-        businessOut: i ? 7197 : 2889,
+        businessOut: i ? 7472 : 3081,
       });
       expect(webinarSummary([], evidence).months).toEqual([]);
     },

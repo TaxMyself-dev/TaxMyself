@@ -229,7 +229,7 @@ suite('webinar on isolated, socket-only MySQL', () => {
           for (let n = 0; n < 16 && run.imported === 'running'; n++)
             run = await mail.collect(req, inbox.id, {});
           expect(run.imported).toBe('completed');
-          expect(run.progress.total).toBe(a ? 45 : 30);
+          expect(run.progress.total).toBe(a ? 48 : 33);
           expect((await mail.collect(req, inbox.id, {})).progress).toEqual(
             run.progress,
           );
@@ -258,11 +258,11 @@ suite('webinar on isolated, socket-only MySQL', () => {
           run = await bank.collectBank(req, b.id);
         expect(run.imported).toBe('completed');
         await bank.collectBank(req, b.id);
-        expect(await count()).toBe(a ? 180 : 120);
+        expect(await count()).toBe(a ? 183 : 126);
         if (!generation) await collectMail();
         const review = await mail.list(req);
         expect(review.documents.filter((d) => d.matched)).toHaveLength(
-          a ? 41 : 27,
+          a ? 44 : 30,
         );
         const ambiguous = review.documents.find(
           (d) => d.candidates.length === 2,
@@ -294,9 +294,9 @@ suite('webinar on isolated, socket-only MySQL', () => {
           if ((await mail.collect(req, second.id, {})).imported === 'completed')
             break;
         const final = await mail.list(req);
-        expect(final.documents).toHaveLength(a ? 45 : 30);
+        expect(final.documents).toHaveLength(a ? 48 : 33);
         expect(final.documents.filter((d) => d.matched)).toHaveLength(
-          a ? 44 : 29,
+          a ? 47 : 32,
         );
         expect(
           (await mail.document(req, ambiguous.id)).subarray(0, 4).toString(),
