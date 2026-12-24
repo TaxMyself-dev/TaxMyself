@@ -1,3 +1,4 @@
+import { ONBOARDING_PATH } from './pages/agent-onboarding/onboarding-navigation';
 import { AiChatService } from './components/ai-chat/ai-chat.service';
 import { DocumentRetryMonitor } from './services/document-retry-monitor.service';
 import { environment } from '../environments/environment';
@@ -52,7 +53,8 @@ export class AppComponent implements OnInit {
   // but never on auth or billing routes (avoids dialog-loop when navigating to /billing/plans).
   protected readonly showBillingDialog = computed(() => {
     const url = this.currentUrl();
-    if (!url || ['/login', '/register'].includes(url) || url.startsWith('/billing')) {
+    if (!url || ['/login', '/register'].includes(url) || url.startsWith('/billing') ||
+        url.split(/[?#]/, 1)[0] === ONBOARDING_PATH) {
       return false;
     }
     if (

@@ -53,6 +53,19 @@ describe('Complimentary billing access in the app shell', () => {
     expect(app.router.navigate).toHaveBeenCalledOnceWith(['/billing/plans']);
   });
 
+  it('keeps an expired owner’s setup route available through the shell', () => {
+    billing.billingState.set({
+      subscription: { status: 'TRIAL_EXPIRED', billingAccessMode: 'STANDARD' },
+      access: { isPaymentRequired: true },
+    } as any);
+    app.currentUrl.set('/agent/setup?from=home-beta');
+    expect(app.showBillingDialog()).toBeFalse();
+    app.currentUrl.set('/my-account');
+    expect(app.showBillingDialog()).toBeTrue();
+    app.currentUrl.set('/agent/setup-other');
+    expect(app.showBillingDialog()).toBeTrue();
+  });
+
   for (const status of ['TRIAL_EXPIRED', 'PAST_DUE', 'CANCELED']) {
     it(`does not show the payment dialog for complimentary access with ${status}`, () => {
       billing.billingState.set({
