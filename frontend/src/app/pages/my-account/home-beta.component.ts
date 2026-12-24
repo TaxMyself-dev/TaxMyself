@@ -166,6 +166,7 @@ export class HomeBetaComponent {
   readonly refreshKey = input(0);
   readonly owner = input.required<string>();
   readonly bankConnected = input.required<boolean>();
+  readonly canReadOverview = input(true);
   readonly canConnect = input(true);
   readonly color = ButtonColor;
   readonly size = ButtonSize;
@@ -447,7 +448,7 @@ export class HomeBetaComponent {
     this.reads
       .pipe(
         switchMap((background) => {
-          if (!this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
+          if (!this.canReadOverview() || !this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
           this.loading.set(true);
           if (!background) this.error.set('');
           const mailRuns = this.mailRunIds().join(',');
@@ -525,7 +526,7 @@ export class HomeBetaComponent {
       .subscribe();
     effect(() => {
       const business = this.business()?.businessNumber;
-      const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected()]);
+      const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected(), this.canReadOverview()]);
       this.refreshKey();
       this.mailRunIds();
       untracked(() => {

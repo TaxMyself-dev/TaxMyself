@@ -31,16 +31,16 @@ describe('Home beta', () => {
     );
     expect(periodFor(new Date(2024, 1, 1)).endDate).toBe('2024-02-29');
   });
-  it('keeps the original home for a real client under an administrator', () => {
+  it('blocks protected overview reads for a real client under an administrator', () => {
     const page: any = {
       userData: { firebaseId: 'client', role: ['ADMIN'], isDemo: false },
       isDelegatedClientView: () => true,
       authService: { canAdminOperateViewingDemoUser: () => false },
     };
-    expect(MyAccountPage.prototype.canPreviewHome.call(page)).toBeFalse();
+    expect(MyAccountPage.prototype.canReadHomeOverview.call(page)).toBeFalse();
     page.userData.isDemo = true;
     page.authService.canAdminOperateViewingDemoUser = () => true;
-    expect(MyAccountPage.prototype.canPreviewHome.call(page)).toBeTrue();
+    expect(MyAccountPage.prototype.canReadHomeOverview.call(page)).toBeTrue();
   });
   function fixture(bankConnected = true, multipleBusinesses = false) {
     const files = { downloadFile: jasmine.createSpy() };
@@ -72,6 +72,17 @@ describe('Home beta', () => {
     f.detectChanges();
     return { f, http, files, collection };
   }
+  it('cancels protected reads and keeps the home mounted when overview access changes', () => {
+    const { f, http } = fixture();
+    const request = http.expectOne(r => r.url.endsWith('/overview'));
+    f.componentRef.setInput('canReadOverview', false);
+    f.detectChanges();
+    expect(request.cancelled).toBeTrue();
+    expect(f.nativeElement.textContent).toContain('סיכום התקופה אינו זמין');
+    f.componentInstance.reload();
+    http.expectNone(r => r.url.endsWith('/overview'));
+    http.verify();
+  });
   function setup(multiple = false) {
     const { f, http, files, collection } = fixture(true, multiple);
     http.expectNone(r => r.method !== 'GET');

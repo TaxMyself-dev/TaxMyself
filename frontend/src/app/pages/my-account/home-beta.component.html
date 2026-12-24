@@ -37,6 +37,11 @@
         }
       </div>
     </div>
+  } @else if (business() && !canReadOverview()) {
+    <div class="tools">
+      <p>סיכום התקופה אינו זמין בהרשאות הנוכחיות.</p>
+      <ng-content />
+    </div>
   } @else {
   <div class="tools">
     @if (business(); as b) {

@@ -3,7 +3,7 @@
   (preferenceSaved)="getTransToClassify()"></app-direct-card-notice>
 <app-open-banking-error [issue]="bankingError()" [fullSyncRetry]="bankingFullSyncRetry"></app-open-banking-error>
 
-<div class="page-wrapper" [class.page-wrapper--beta]="showNewHome()" [class.page-wrapper--delegated]="isDelegatedClientView()">
+<div class="page-wrapper page-wrapper--beta" [class.page-wrapper--delegated]="isDelegatedClientView()">
     @if (feezbackDialogVisible()) {
       <div class="feezback-dialog-backdrop" (click)="closeFeezbackDialog()">
         <div class="feezback-dialog" (click)="$event.stopPropagation()">
@@ -428,10 +428,6 @@
         </div>
         }
         <div class="dashboard-actions" [class.dashboard-actions--delegated]="isDelegatedClientView()">
-            @if (canPreviewHome()) {
-              <app-p-button [buttonText]="showNewHome() ? 'חזרה לדף הבית הקודם' : 'דף הבית החדש'"
-                [buttonColor]="buttonColor.YELLOW" [buttonSize]="buttonSize.AUTO" (onButtonClicked)="toggleHome()" />
-            }
             <app-menu-button
                 class="vat-report-payment-button"
                 icon="pi pi-chevron-down"
@@ -453,12 +449,17 @@
         </div>
      </div>
     @if (!isDelegatedClientView()) { <app-subscription-history-notice /><app-trial-history-notice /> }
-    @if (showNewHome()) {
+    @if (userData?.firebaseId) {
       <app-home-beta [owner]="userData.firebaseId" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
         [canConnect]="!isDelegatedClientView()" (connect)="connectToOpenBanking()" (upload)="openQuickUploadToDrive(undefined, $event)"
-        (associate)="onAssociateAccount($event)" />
-    } @else {
-     <!-- ─── Open Banking CTA Banner (Figma nodes 2520:53911 → 2520:53930) ─── -->
+        (associate)="onAssociateAccount($event)" [canReadOverview]="canReadHomeOverview()">
+        @if (access.transactionsRecommended().visible) {
+          <app-p-button buttonText="לתזרים שלי" [buttonColor]="buttonColor.BLACK"
+            [buttonSize]="buttonSize.AUTO" (onButtonClicked)="onTransactionsCardClick()" />
+        }
+      </app-home-beta>
+    }
+    <!-- Legacy home disabled.
      @if (!isDelegatedClientView() && !hasOpenBanking()) {
      <div class="banking-banner">
 
@@ -569,7 +570,7 @@
 
 }
 
-    }
+    -->
 @if (visibleAccountAssociationDialog()) {
     <app-account-association-dialog
         (visibleChange)="closeAccountAssociation($event)"

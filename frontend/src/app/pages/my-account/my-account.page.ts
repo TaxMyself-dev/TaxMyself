@@ -23,8 +23,6 @@ import { AddCategoryComponent } from 'src/app/components/add-category/add-catego
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
 import { ClassifyTranComponent } from 'src/app/components/classify-tran/classify-tran.component';
-import { DashboardNavigateComponent } from 'src/app/components/dashboard-navigate/dashboard-navigate.component';
-import { GenericTableComponent } from 'src/app/components/generic-table/generic-table.component';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { MannualExpenseComponent } from 'src/app/components/mannual-expense/mannual-expense.component';
 import { MenuButtonComponent } from 'src/app/components/menu-button/menu-button.component';
@@ -62,12 +60,10 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
     FormsModule,
     IonicModule,
     SharedModule,
-    DashboardNavigateComponent,
     AvatarModule,
     AvatarGroupModule,
     ButtonComponent,
     MenuButtonComponent,
-    GenericTableComponent,
     AccountAssociationDialogComponent,
     AddBillComponent,
     ClassifyTranComponent,
@@ -80,10 +76,9 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
 export class MyAccountPage implements OnInit {
   // Root uses Angular router-outlet; Ionic entry hooks are not guaranteed.
   readonly directNoticeActive = signal(true);
-  private readonly homeOverride = signal<{ owner: string; newHome: boolean } | null>(null);
   readonly betaRefresh = signal(0);
 
-  canPreviewHome(): boolean {
+  canReadHomeOverview(): boolean {
     if (!this.userData?.firebaseId) return false;
     if (this.isDelegatedClientView() || this.authService.isViewingAsClient()) {
       return this.authService.canAdminOperateViewingDemoUser() && this.userData.isDemo === true;
@@ -92,17 +87,6 @@ export class MyAccountPage implements OnInit {
       this.accessService.canAccessModule(ModuleName.AI);
   }
 
-  showNewHome(): boolean {
-    if (!this.canPreviewHome()) return false;
-    const override = this.homeOverride();
-    if (override?.owner === this.userData.firebaseId) return override.newHome;
-    return !this.isDelegatedClientView() && !this.authService.isViewingAsClient();
-  }
-
-  toggleHome(): void {
-    if (!this.canPreviewHome()) return;
-    this.homeOverride.set({ owner: this.userData.firebaseId, newHome: !this.showNewHome() });
-  }
   readonly agentConsentReturn=signal(false);
   readonly directNoticeRefresh = signal(0);
   readonly bankingError = signal<BankingSupportError | null>(null);
@@ -628,7 +612,7 @@ export class MyAccountPage implements OnInit {
   });
 
   private checkNewHomeCache(): Subscription | undefined {
-    if (!this.directNoticeActive() || !this.hasOpenBanking() || !this.showNewHome() ||
+    if (!this.directNoticeActive() || !this.hasOpenBanking() || !this.canReadHomeOverview() ||
         this.isDelegatedClientView() || this.authService.isViewingAsClient()) return undefined;
 
     return this.syncStatusService.syncIfCacheEmpty().subscribe({
@@ -643,12 +627,6 @@ export class MyAccountPage implements OnInit {
     console.log("MyAccountPage initialized");
 
     this.userData = this.authService.getUserDataFromLocalStorage();
-    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
-      if (params.get('onboarding') === 'documents' && this.canPreviewHome()) {
-        this.homeOverride.set({ owner: this.userData.firebaseId, newHome: true });
-      }
-    });
-
     if (this.userData?.employmentStatus === 'employee' && this.userData?.spouseEmploymentStatus === 'employee') {
       this.isOnlyEmployer.set(true);
     }
@@ -1727,10 +1705,8 @@ export class MyAccountPage implements OnInit {
       focusOnShow: false,
       data: business ?? (capturedFile ? { capturedFile } : undefined),
     });
-    if (this.showNewHome()) {
-      ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(result => {
-        if (result?.uploaded) this.betaRefresh.update(n => n + 1);
-      });
-    }
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(result => {
+      if (result?.uploaded) this.betaRefresh.update(n => n + 1);
+    });
   }
 }

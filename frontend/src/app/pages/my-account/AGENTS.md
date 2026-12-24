@@ -104,11 +104,12 @@ The page wrapper uses its parent's available width (100%), not viewport width
 routed content area. This is a presentation invariant; accounting, data and
 authorization behavior are unchanged.
 
-## Opt-in home beta
+## Default home
 
-The existing dashboard is the default. The new section replaces the suggested
-actions and transaction area only after an admin or demo owner opts in. Admin
-impersonation is limited to a demo profile. Never infer authorization from the UI.
+/my-account always renders HomeBetaComponent for the loaded profile. The old
+dashboard markup is commented out and there is no switch. Overview reads
+retain the server eligibility rules. Connected users without overview access
+see a notice and a link to cash flow when permitted.
 HomeBetaComponent resets detail and package state on identity, business, period
 or banking changes. The initial period is the current Jan–Feb style pair. The
 filters only affect the displayed list. External users download a ZIP with no delivery state.
@@ -116,8 +117,7 @@ Document search filters by name, type, date or amount before pagination and
 updates the filter counts. It resets on scope changes independently of the
 transaction search.
 Represented users filter archive approval/rejection and linkage independently. Rejection
-reasons are optional, never an additional task. Returning to the old home
-does not reset accounting permissions for enrolled businesses.
+reasons are optional, never an additional task. Home navigation preserves accounting permissions for enrolled businesses.
 
 Loading the home dashboard is read-only. Do not post enter or management on
 opening, switching businesses or changing the reporting period. Leave existing
