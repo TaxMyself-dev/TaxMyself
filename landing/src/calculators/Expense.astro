@@ -37,7 +37,7 @@ const { presenting = false } = Astro.props;
           type="range"
           min="0"
           max="100000"
-          step="0.01"
+          step="100"
           value="1180"
         />
       </div>
@@ -98,7 +98,7 @@ const { presenting = false } = Astro.props;
     </section>
     <section class="result" aria-label="תוצאת הדוגמה" aria-live="polite">
       <div>
-        <span class="result-label">אומדן החיסכון בדוגמה</span><div class="result-total number" id="total">
+        <span class="result-label">כמה חסכתי?</span><div class="result-total number" id="total">
           —
         </div><span class="result-percent" id="percent">—</span>
       </div><dl class="breakdown">
@@ -273,6 +273,7 @@ const { presenting = false } = Astro.props;
     color: var(--lime);
   }
   .result-total {
+    text-align: right;
     font-size: clamp(40px, 4.4vw, 72px);
   }
   .calc-foot {
