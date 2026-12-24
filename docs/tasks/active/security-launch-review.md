@@ -1,0 +1,92 @@
+# Initial marketing security review — 2026-12-24
+
+- Status: `IN_PROGRESS`
+- Reviewer: security review chat
+- Reviewed base: `3afdfc723ced8a4928bb72bdc2b62415ea740a85`
+- Local fix branch: `codex/security-launch-boundaries`
+- Intended marketing date: 2026-12-27 (Asia/Jerusalem)
+- This is source review and mocked local verification, not penetration testing,
+  a production inspection, or a guarantee of absence of vulnerabilities.
+- No live data/providers, backups, credentials or environment files were accessed.
+
+## Release-blocking findings and disposition
+
+| ID | Evidence in reviewed base | Impact / priority | Disposition |
+| --- | --- | --- | --- |
+| S1 | `users.controller.ts:updateUser` accepts `any`; `users.service.ts:updateUser` assigns arbitrary input to the entity, excluding only a few fields. | Critical: a regular authenticated user can supply persisted role/identity/storage fields. | Local explicit field selection implemented; initial focused tests passed. |
+| S2 | `users.controller.ts:createUser` is public; `UsersService.signup` spreads nested personal/spouse/child/business input into TypeORM entities. | Critical: registration identity is unverified and supplied primary keys can target existing rows. | Local Firebase bootstrap guard, verified UID/email binding, nested field selection, existing-profile rejection and non-echo response implemented; initial focused tests passed. |
+| S3 | `users.controller.ts:devBackfillInboxFolders` has no authentication or role guard. No global auth guard was found. | High: public request can initiate Drive provisioning for all users. Live reachability unverified. | Local real-admin guard added; initial focused tests passed. |
+| S4 | `delegation.controller.ts:grantViewByEmail/referralConsent` use the effective owner ID after impersonation without requiring the actual owner. | High: a delegate with sufficient write scope can extend access to another recipient. | Local owner-only checks added; initial focused tests passed. |
+| S5 | `delegation.service.ts:revokeDelegation` saves REVOKED but never revokes Drive shares. `revokeAccountantDriveAccess` also swallows per-folder failures when called by other paths. | High where direct Drive shares exist: UI success does not mean all access ended. | Open. Must implement verified external revocation, truthful pending/failure state and retries per agreed specification. |
+| S6 | `delegation.controller.ts:ApproveDelegation` is a public mutating GET; service grants access from the invitation alone, without an authenticated owner action. | High: opening a link can grant access without the agreed explicit owner approval. | Open. Replace legacy acceptance with authenticated explicit approval; handle old links and revoked grants. |
+| S7 | `delegation.service.ts:createClientByAccountant` derives the initial password from contact information. | High: predictable initial credentials; existing affected account population unknown. | Elazar approved temporary retirement. HTTP route now returns 410 before provisioning; existing frontend displays the server's referral-link instruction. The dormant service is not reachable from this route. Existing affected users still require an operator-led assessment and credential-reset plan; no existing credentials accessed. |
+| S8 | `app.controller.ts:triggerDailyTask` is public and invokes expiry/cache maintenance. | High operational abuse potential. Existing cloud scheduler contract is unknown. | Open: identify scheduler and require verified machine identity or a real-admin manual route. No scheduler/settings changes made. |
+
+## Additional checks required before launch
+
+- The base `FirebaseAuthGuard.validateToken` omitted the SDK's revoked/disabled
+  check. Locally corrected to `verifyIdToken(token, true)`, including the legacy
+  invitation identity helper. Runtime account blocking and in-flight work still
+  require operational validation; provider account-status availability now matters.
+- Legacy Feezback/transaction/user/demo admin checks used the effective impersonated
+  UID. Locally corrected to the actual actor; regression checks cover the
+  non-admin-delegated-to-admin case and legitimate admin view-as behavior.
+- Feezback webhook authentication is skipped when its configured secret is absent.
+  The actual setting is unknown because environment files/production are out of
+  scope. Fail-closed behavior and supplier compatibility need resolution.
+- Consent wording and additional-business/account acknowledgement remain agreed
+  product tasks. Current consent records and rollout for existing clients are not
+  yet implemented by this security patch.
+- MFA enforcement depends on a flag; existence of MFA code is not proof it is
+  enabled in the live system. Authorized operators must verify separately.
+- The signup existing-profile precheck is not a DB uniqueness guarantee under
+  concurrent requests. Schema/concurrency validation is a separate scoped task.
+
+## Reviewed boundaries with positive evidence (not blanket approval)
+
+- Controller-decorator inventory covers all local Nest controller files and
+  identifies routes without guard decorators. Public callbacks were then sampled
+  for in-handler authentication, not automatically labeled vulnerable.
+- `getExtractedDocumentFile` checks owner and business and loads the document by
+  owner/business/document ID before retrieving Drive bytes.
+- `ClientsService` validates owned business scope and constrains contact CRUD.
+- Transaction source assignment checks the owned bill and source inside a
+  transaction; source listing includes the owner.
+- Agent request business selection checks owned businesses; delegated tools
+  recheck ACTIVE access before further reads. This does not cover every AI tool.
+- Mailbox owner routes reject impersonation; dedicated administrator routes use
+  real-admin guards. SHAAM callback consumes state then revalidates ownership.
+- Cardcom processing independently retrieves provider results and validates their
+  correlation before applying payment success; billing owner mutations and admin
+  billing distinguish real actor from effective owner.
+- Document-AI internal task handlers verify authorization before executing work.
+- Lychee ingress checks configured authentication and event structure before intake.
+
+## Work ordering
+
+1. December 24: verify and review S1–S4, S7 retirement and actual-actor/revocation checks.
+2. December 25: close remaining launch blockers S5, S6 and S8; resolve Feezback
+   webhook authentication, assess existing S7 accounts, verify account blocking,
+   and complete consent/revocation flows. Actual-actor checks are already locally
+   corrected and tested.
+3. Before December 27: integrate through the authorized manager, perform matching
+   release verification, separately verify runtime controls and approved deployment.
+   Do not treat a local commit or passing unit tests as a deployed repair.
+4. Provider inventory/agreement review, retention and detailed procedures remain
+   tracked; prioritize a specific unresolved legal/provider restriction if it
+   prevents use of an advertised feature.
+
+## Verification
+
+- First focused regression pass: 10 suites / 85 tests passed, exit 0.
+- After the additional actor/authentication/retirement changes: 11 suites / 116
+  tests passed, exit 0. Includes document, AI domain and Drive access regression
+  tests. Counts overlap with the first pass and must not be added as unique tests.
+- Final legacy invitation authentication regression: 3 tests passed, exit 0.
+- Backend `npm run build`: passed, exit 0; compiles new guard/module wiring without
+  booting the application. Initial filesystem EPERM was resolved by rerunning
+  with filesystem permission.
+- No full release, browser, Docker, cloud or live provider verification has been
+  performed. New signup token propagation and retired-route UX need isolated
+  browser checks before release. These local results do not establish that the
+  deployed service is repaired or that the remaining blockers are resolved.

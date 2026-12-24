@@ -24,6 +24,7 @@ import { SubscriptionPlan } from '../billing/entities/subscription-plan.entity';
 import { SignupDto } from './dtos/signup.dto';
 import { ISRAELI_ID_ERROR, isValidIsraeliId } from '../shared/israeli-id';
 import { ISRAELI_PHONE_MESSAGE, isValidIsraeliPhone } from '../shared/israeli-phone';
+import { profileInput, signupPersonalInput, signupSpouseInput, signupChildInput, signupBusinessInput } from './user-input';
 
 
 @Injectable()
@@ -135,6 +136,9 @@ export class UsersService {
 
   async signup({ personal, spouse, children, business, referralCode }: SignupDto) {
 
+    personal = signupPersonalInput(personal);
+    spouse = signupSpouseInput(spouse);
+
     // -------------------------------------------------------
     // 1️⃣ SAFE NORMALIZATION
     // -------------------------------------------------------
@@ -160,14 +164,14 @@ export class UsersService {
 
     // children may be undefined
     const newChildren = Array.isArray(children?.childrenArray)
-      ? children.childrenArray
+      ? children.childrenArray.map(signupChildInput)
       : [];
 
     // businesses may be undefined
     const newBusinesses: Partial<Business>[] = Array.isArray(
       business?.businessArray,
     )
-      ? business.businessArray
+      ? business.businessArray.map(signupBusinessInput)
       : [];
 
     // Reject a businessType/proprietor that doesn't match the registration kind.
@@ -437,6 +441,7 @@ export class UsersService {
 
 
   async updateUser(userId: string, updateUserDto: UpdateUserDto): Promise<User> {
+    updateUserDto = profileInput(updateUserDto);
     if ((updateUserDto.id !== undefined && !isValidIsraeliId(updateUserDto.id)) ||
         (updateUserDto.spouseId != null && updateUserDto.spouseId !== '' && !isValidIsraeliId(updateUserDto.spouseId))) {
       throw new BadRequestException(ISRAELI_ID_ERROR);
@@ -600,7 +605,7 @@ export class UsersService {
     let uid: string;
     try {
       if (token != null && token != '') {
-        const firebaseUserData = await this.firebaseAuth.verifyIdToken(token);
+        const firebaseUserData = await this.firebaseAuth.verifyIdToken(token, true);
         uid = firebaseUserData.uid;
         if (uid != null && uid != '') {
           return uid

@@ -197,7 +197,7 @@ export class FeezbackController {
     @Req() req: AuthenticatedRequest,
     @Query('firebaseId') firebaseId: string,
   ) {
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     if (!adminFirebaseId) throw new ForbiddenException('Admin authentication required');
 
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
@@ -360,7 +360,7 @@ export class FeezbackController {
       persistTransactions = true,
       selectedSources,
     } = body ?? {} as any;
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     if (!adminFirebaseId) throw new ForbiddenException('Admin authentication required');
 
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
@@ -408,7 +408,7 @@ export class FeezbackController {
     @Req() req: AuthenticatedRequest,
     @Param('firebaseId') targetFirebaseId: string,
   ): Promise<{ accounts: any; cards: any }> {
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
     if (!isAdmin) throw new ForbiddenException('Admin access required');
     if (!targetFirebaseId) throw new ForbiddenException('firebaseId path parameter is required');
@@ -426,7 +426,7 @@ export class FeezbackController {
     @Req() req: AuthenticatedRequest,
     @Param('firebaseId') targetFirebaseId: string,
   ): Promise<{ status: string }> {
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
     if (!isAdmin) throw new ForbiddenException('Admin access required');
     if (!targetFirebaseId) throw new ForbiddenException('firebaseId path parameter is required');
@@ -452,7 +452,7 @@ export class FeezbackController {
     @Param('firebaseId') targetFirebaseId: string,
     @Body() body: { type: 'bank' | 'card'; sourceId: string; sourceRecordId?: number },
   ): Promise<SourceResult> {
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
     if (!isAdmin) throw new ForbiddenException('Admin access required');
     if (!targetFirebaseId) throw new ForbiddenException('firebaseId path parameter is required');

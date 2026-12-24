@@ -95,6 +95,15 @@ describe('FirebaseAuthGuard', () => {
     expect(request.user.actorFirebaseId).toBe(AGENT);
     expect(request.user.role).toBe('user');
     expect(delegationRepo.findOne).not.toHaveBeenCalled();
+    expect(admin.auth().verifyIdToken).toHaveBeenCalledWith('fake-token', true);
+  });
+
+  it('rejects a revoked or disabled session before performing delegation lookups', async () => {
+    (admin.auth().verifyIdToken as jest.Mock).mockRejectedValue(new Error('auth/user-disabled'));
+    const { context } = makeContext('GET');
+    await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 401 });
+    expect(delegationRepo.findOne).not.toHaveBeenCalled();
+    expect(userRepo.findOne).not.toHaveBeenCalled();
   });
 
   it('rejects a valid first-factor-only token when MFA enforcement is enabled', async () => {

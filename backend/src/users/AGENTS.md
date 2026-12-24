@@ -21,6 +21,20 @@ Owns the user account entity/lifecycle (signup, signin, profile update, children
 - `users.controller.ts` — REST endpoints at the app root (`/signup`, `/signin`, `/get-user`, `/update-user`, `/children`, `/get-cities`, `/all-users`, plus Drive dev/admin endpoints).
 
 ## Main flows
+
+- Registration requires `SignupAuthGuard`: Firebase identity (including disabled/
+  revoked-session checks) is verified before creating the application profile.
+  This bootstrap route does not require completed email verification or MFA
+  enrollment. It forbids impersonation, binds UID/email to the verified identity,
+  rejects an existing application profile, and returns `{ success: true }` rather
+  than echoing registration input/passwords.
+- `user-input.ts` explicitly selects writable profile/signup fields before
+  persistence. Nested spouse/business/child payloads cannot override identity,
+  primary keys, roles, referral codes, storage pointers, or provider-owned state.
+  Personal contact email editing remains an existing separate behavior; it does
+  not change Firebase credentials.
+- Both manual Drive creation and whole-user Drive backfill require
+  `FirebaseAuthGuard` followed by `AdminGuard` (real actor role).
 - Verified signup referrals explicitly assign the subscription REFERRAL catalog
   in the same transaction as referral benefits. Catalog visibility is persisted
   independently of the current plan or banking connection.

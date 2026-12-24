@@ -12,6 +12,7 @@ import { SharedModule } from 'src/shared/shared.module';
 import { Delegation } from 'src/delegation/delegation.entity';
 import { Business } from 'src/business/business.entity';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
+import { SignupAuthGuard } from './signup-auth.guard';
 import { AdminGuard } from '../guards/admin.guard';
 import { FeezbackModule } from '../feezback/feezback.module';
 import { SettingDocuments } from 'src/documents/settingDocuments.entity';
@@ -32,6 +33,7 @@ import { BillingModule } from '../billing/billing.module';
     UsersService,
     AuthService,
     FirebaseAuthGuard,
+    SignupAuthGuard,
     AdminGuard,
   ],
   exports: [UsersService, FirebaseAuthGuard, AdminGuard],

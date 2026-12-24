@@ -14,6 +14,7 @@ import {
   HttpCode,
   HttpStatus,
   ForbiddenException,
+  GoneException,
 } from '@nestjs/common';
 import { DelegationService } from './delegation.service';
 import { UsersService } from 'src/users/users.service';
@@ -99,6 +100,9 @@ export class DelegationController {
     @Req() request: AuthenticatedRequest,
     @Body('email') email: string,
   ): Promise<{ message: string }> {
+    if (request.user?.role === 'agent' || request.user?.actorFirebaseId !== request.user?.firebaseId) {
+      throw new ForbiddenException('רק בעל החשבון יכול להעניק הרשאה');
+    }
     const firebaseId = request.user?.firebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
     if (!email || typeof email !== 'string' || !email.trim()) {
@@ -161,6 +165,9 @@ export class DelegationController {
     @Req() request: AuthenticatedRequest,
     @Body('code') code: string,
   ): Promise<{ message: string; accountantName: string }> {
+    if (request.user?.role === 'agent' || request.user?.actorFirebaseId !== request.user?.firebaseId) {
+      throw new ForbiddenException('רק בעל החשבון יכול להעניק הרשאה');
+    }
     const firebaseId = request.user?.firebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
     if (!code || typeof code !== 'string' || !code.trim()) {
@@ -170,9 +177,8 @@ export class DelegationController {
   }
 
   /**
-   * Create a new client by an accountant (רואה חשבון).
-   * Requires: Bearer token, user must have role ACCOUNTANT.
-   * Creates Firebase user (email + password = "KE" + phone), User in DB, and Delegation.
+   * Temporarily retired for launch: clients complete their own registration.
+   * Keep a clear response for older frontends; never invoke account provisioning.
    */
   @Post('create-client')
   @UseGuards(FirebaseAuthGuard)
@@ -181,17 +187,7 @@ export class DelegationController {
     @Req() request: AuthenticatedRequest,
     @Body() dto: CreateClientByAccountantDto,
   ): Promise<{ firebaseId: string; fullName: string }> {
-    const firebaseId = request.user?.firebaseId;
-    if (!firebaseId) {
-      throw new ForbiddenException('לא אותחל משתמש');
-    }
-
-    const isAccountant = await this.usersService.isAccountant(firebaseId);
-    if (!isAccountant) {
-      throw new ForbiddenException('גישה מותרת רק לרואה חשבון');
-    }
-
-    return this.delegationService.createClientByAccountant(firebaseId, dto);
+    throw new GoneException('יצירת לקוח בידי רואה החשבון הושבתה זמנית. יש לשלוח ללקוח את קישור ההרשמה האישי כדי שישלים את ההרשמה בעצמו.');
   }
 
   /**
