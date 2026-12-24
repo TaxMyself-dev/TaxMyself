@@ -765,7 +765,7 @@ describe('CatalogService', () => {
       expect(delek[0].chartOwnerKey).toBe(CLIENT);
     });
 
-    it('excludes INCOME categories', async () => {
+    it('keeps the income and expense catalogs separate', async () => {
       categoryRepo.rows.push({ id: 2, name: 'שכר', type: CategoryType.INCOME, chartOwnerKey: SYS, isActive: true });
       subCategoryRepo.rows.push({
         id: 20, categoryId: 2, name: 'משכורת', chartOwnerKey: SYS, isActive: true, accountId: null, account: null,
@@ -773,6 +773,8 @@ describe('CatalogService', () => {
 
       const catalog = await service.getMergedExpenseCatalog({ businessNumber: '123456789' });
       expect(catalog.find((s) => s.name === 'משכורת')).toBeUndefined();
+      const incomes = await service.getMergedIncomeCatalog({ businessNumber: '123456789' });
+      expect(incomes.map(s => s.id)).toEqual([20]);
     });
   });
 

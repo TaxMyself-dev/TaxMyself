@@ -707,7 +707,8 @@ export class TransactionProcessingService {
 
   // Home owns the transaction and the document/exception checks. Keep legacy
   // rule dates and approval paths unchanged for all other callers.
-  async classifyForHome(manager: EntityManager, userId: string, dto: ClassifyManuallyDto,
+  async classifyForHome(manager: EntityManager, userId: string,
+    dto: ClassifyManuallyDto & { selectionType?: CategoryType; confirmOverride?: boolean },
     history?: HomeHistory, sourceBusiness = dto.businessNumber) {
     const scoped = this.withManager(manager);
     if (!history) return scoped.classifyManually(userId, dto, true);

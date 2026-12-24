@@ -1,5 +1,7 @@
-<app-segmented-control [options]="types" [allowEmpty]="false" ariaLabel="סוג ההוצאה"
-  [ngModel]="type()" (valueChange)="selectType($event)" />
+@if(!income()) {
+  <app-segmented-control [options]="types" [allowEmpty]="false" ariaLabel="סוג ההוצאה"
+    [ngModel]="type()" (valueChange)="selectType($event)" />
+}
 @if(type()==='business' && businessItems().length > 1) {
   <app-input-select [items]="businessItems()" [parentForm]="form" controlName="business" [showClear]="false"
     labelText="שיוך לעסק" ariaLabel="שיוך לעסק" [disabled]="busy()"
@@ -10,7 +12,7 @@
     <small role="alert">לא הצלחנו לטעון את הקטגוריות של העסק.</small>
     <app-p-button buttonText="ניסיון נוסף" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="selectBusiness()" />
   } @else if(moving()) {
-    <small>לאחר השמירה {{row().documentId ? 'התנועה והמסמכים המשויכים אליה יעברו' : 'התנועה תעבור'}} לעסק שבחרת. אחוזי ההכרה נקבעים לפי הכללים שלו.</small>
+    <small>לאחר השמירה {{row().documentId ? 'התנועה והמסמכים המשויכים אליה יעברו' : 'התנועה תעבור'}} לעסק שבחרת.@if(!income()){ אחוזי ההכרה נקבעים לפי הכללים שלו. }</small>
   }
 }
 <div class="fields">
@@ -22,7 +24,7 @@
 @if(type()==='private') {
   <small>הוצאה פרטית אינה נכללת באומדני העסק.</small>
 }
-@if(type()==='business' && choice(); as pick) {
+@if(!income() && type()==='business' && choice(); as pick) {
   @if(custom()){
     <b>אחוזי הכרה לתנועה הזו בלבד</b>
     <div class="fields">
@@ -42,7 +44,7 @@
     </div>
   }
 }
-@if(row().name?.trim()){
+@if(!income() && row().name?.trim()){
   <div class="scope">
     <b>על אילו תנועות יחול השינוי?</b>
     <app-segmented-control [options]="scopes" [allowEmpty]="false" ariaLabel="תחולת הסיווג"

@@ -7,7 +7,7 @@ import {
   ExtractedDocStatus as Status,
   ExtractedDocumentType as Type,
 } from '../documents/extracted-document.entity';
-import { DocumentKind, ExpenseApprovalStatus, ExpenseReportScope } from '../enum';
+import { CategoryType, DocumentKind, ExpenseApprovalStatus, ExpenseReportScope } from '../enum';
 import { Expense } from '../expenses/expenses.entity';
 import { Bill } from '../transactions/bill.entity';
 import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity';
@@ -54,7 +54,7 @@ async function focus(manager: EntityManager, uid: string, bn: string, row: Row, 
     !c.billId ||
     c.billId !== row.billId ||
     c.merchantName !== row.name ||
-    !(Number(c.amount) < 0) ||
+    !(row.kind === 'income' && !evidenceOnly ? Number(c.amount) > 0 : Number(c.amount) < 0) ||
     Number(c.amount) !== row.amount ||
     (!evidenceOnly && (c.confirmed || c.isLocked)) ||
     (s?.id ?? null) !== row.transactionId ||
@@ -308,6 +308,9 @@ export async function classifyHome(
   )
     stale();
   const { s, bill } = await focus(manager, uid, source, row);
+  const income = row.kind === 'income';
+  if (income && (body.applyToMerchant || body.privateOverride || body.tax != null || body.vat != null))
+    throw new BadRequestException();
   if (body.applyToMerchant && (!row.name?.trim() || !bill.businessNumber))
     throw new BadRequestException();
   const d = row.documentId ? await pendingDocument(manager, uid, owner, source, row.documentId, s.id) : null;
@@ -330,12 +333,13 @@ export async function classifyHome(
     }
   }
   if (moving && docs.length && !transfer) stale();
-  const sub = (await catalog.getMergedExpenseCatalog(context)).find((x) => x.id === body.subId);
-  if (!sub || sub.systemKey || (!sub.isPrivate && !usableSub(sub))) throw new BadRequestException();
+  const options = income ? await catalog.getMergedIncomeCatalog(context) : await catalog.getMergedExpenseCatalog(context);
+  const sub = options.find((x) => x.id === body.subId);
+  if (!sub || sub.systemKey || (!income && !sub.isPrivate && !usableSub(sub))) throw new BadRequestException();
   if (body.privateOverride !== undefined && typeof body.privateOverride !== 'boolean')
     throw new BadRequestException();
   const privateOverride = body.privateOverride === true && !sub.isPrivate;
-  if (moving && (privateOverride || sub.isPrivate)) throw new BadRequestException();
+  if (!income && moving && (privateOverride || sub.isPrivate)) throw new BadRequestException();
   const custom = body.tax != null || body.vat != null;
   if (
     custom &&
@@ -346,7 +350,8 @@ export async function classifyHome(
   await processing.classifyForHome(
     manager,
     uid,
-    { ...fields, privateOverride, businessNumber: bn, externalTransactionId: row.id },
+    { ...fields, privateOverride, businessNumber: bn, externalTransactionId: row.id,
+      ...(income ? { selectionType: CategoryType.INCOME, confirmOverride: true } : {}) },
     body.applyToMerchant ? protectHistory(manager, uid, owner, source, row, moving) : undefined,
     source,
   );

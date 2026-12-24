@@ -133,4 +133,6 @@ only these four additive tables with --apply and checks column names with --chec
 
 ### Home beta classification
 
+Open income editing uses the target business income catalog and saves one payment. Income selection is validated by category type at save time.
+
 The home editor distinguishes source business from targetBusiness. Validate both via scope before reading the target catalog or writing. An explicit linked payment moves the pending document and reciprocal partner together, including the imported file ledger and Drive parents. A shared multi-document file, duplicate import, unexpected parent, frozen expense or incomplete pair must not partially cross businesses. HomeFileMove is per-request and restores attempted Drive moves on a failed save. Historical transfers only include open rows without a document, retaining one-time decisions. No change to report approval permissions.

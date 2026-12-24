@@ -108,6 +108,7 @@ interface Overview {
   missing: number;
   rejected: number;
   classificationOptions?: ClassificationOption[];
+  incomeClassificationOptions?: ClassificationOption[];
   exportCount: number;
   readyCount?: number;
   excludedFiles: number;

@@ -169,6 +169,8 @@ See the home-beta branch entry in the setup topic.
 
 ### Home beta classification
 
+The payment popup uses a separate income catalog for positive transactions. Changing the selected business loads its income options and retains matching names when available. The income editor saves a single payment.
+
 Home classification keeps the selected expense category on a private draft. Hide upload, matching and the business picker for private drafts. Both scopes use the same Save action. With multiple businesses, switching an expense to another one reloads only that business's options, cancels obsolete requests and displays the destination VAT treatment. Preserve the category by name if available. Never reuse another business's percentages or subcategory ID.
 
 
