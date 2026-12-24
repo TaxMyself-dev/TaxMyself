@@ -30,7 +30,7 @@ export function onboardingEnabled(actualDatabase = process.env.DB_DATABASE): boo
 type Query = { query(sql: string, params?: any[]): Promise<any> };
 /** Only non-demo users return undefined. Any inconsistent demo fails closed. */
 export async function verifiedDemoOwner(db: Query, uid: string, businessNumber?: string): Promise<{
-  key: OnboardingDemoKey; generation: number;
+  key: OnboardingDemoKey; generation: number; webinarMonth?: string;
 } | undefined> {
   const key = onboardingDemoKey(uid);
   if (!key) return undefined;
@@ -57,5 +57,5 @@ export async function verifiedDemoOwner(db: Query, uid: string, businessNumber?:
       !Number.isSafeInteger(row.generation) || row.generation < 0 ||
       payload?.syntheticOpenBanking !== true || payload?.fixtureVersion !== 1)
     throw new ForbiddenException('SYNTHETIC_DEMO_NOT_ALLOWED');
-  return { key, generation: row.generation };
+  return { key, generation: row.generation, webinarMonth: payload.webinarMonth };
 }
