@@ -1,5 +1,11 @@
 # Primary manager state
 
+## Default home — 2026-12-24
+
+Local integration of 1d300aea on b85a9569. The existing /my-account route now
+shows only the new home, with overview permissions preserved. Reused 45 passing
+Angular tests on identical frontend code. No schema changes, deployment or push.
+
 ## Shared home accounts — 2026-12-23
 
 Local integration of 2bd463f4 on 3afdfc72. Reused passing focused checks on unchanged code
