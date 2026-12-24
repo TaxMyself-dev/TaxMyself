@@ -43,6 +43,8 @@ export interface AutomationBulkAdmission {
     entries: readonly any[],
     validate: () => Promise<void>,
   ) => Promise<void>;
+  /** An oversized recurring group will receive separate decisions with no shared rule. */
+  onOversizedGroup?: (leaderId: number, memberIds: readonly number[]) => Promise<void>;
   /** Internal worker only: fresh consent/profile checks, never an HTTP option. */
   beforeSend?: () => Promise<void>;
   canStart?: () => boolean;
@@ -784,7 +786,7 @@ export class ClassificationPreviewService {
     const diagnostic = automation
       ? classificationDiagnostic(user.firebaseId, body.businessNumber)
       : undefined;
-    if (!automation && (admission.onGroup || admission.groundedResponse))
+    if (!automation && (admission.onGroup || admission.onOversizedGroup || admission.groundedResponse))
       throw new BadRequestException('INTERNAL_HANDOFF_ONLY');
     return this.exclusive(user, async () => {
       const publications: Promise<void>[] = [];
@@ -804,7 +806,9 @@ export class ClassificationPreviewService {
             pending = undefined;
           }));
         const results: any[] = [];
-        const eligible: { row: PreviewRow; input: PurposeInput; members: PreviewRow[] }[] = [];
+        const requestedIds = new Set(requests.map(request => request.transactionId));
+        type PreparedRow = { row: PreviewRow; input: PurposeInput };
+        const eligible: (PreparedRow & { members: PreparedRow[] })[] = [];
         for (const request of requests) {
           try {
             const prepared = this.prepareRow(snapshot, request);
@@ -816,17 +820,11 @@ export class ClassificationPreviewService {
                 result: prepared.blocked,
               });
             } else {
-              const members: PreviewRow[] = [];
+              const members: PreparedRow[] = [];
               for (const request of admission.groupMembers?.get(prepared.row.id) ?? []) {
                 const member = this.prepareRow(snapshot, this.request({ ...request, businessNumber: body.businessNumber }));
                 if (member.blocked) throw new ConflictException('Grouped transaction is no longer eligible');
-                members.push(member.row);
-                for (const evidence of member.input.sources.filter(source => !source.id.startsWith('profile:'))) {
-                  prepared.input.sources.push({
-                    id: 'group:' + member.row.id + ':' + evidence.id,
-                    text: evidence.text,
-                  });
-                }
+                members.push({ row: member.row, input: member.input });
               }
               eligible.push({ row: prepared.row, input: prepared.input, members });
             }
@@ -861,7 +859,7 @@ export class ClassificationPreviewService {
           await assertAdmission();
           const now = await fresh();
           if (
-            entries.some(({ row, members }) => [row, ...members].some(
+            entries.some(({ row, members }) => [row, ...members.map(member => member.row)].some(
               expected => now.rows.find(r => r.id === expected.id)?.snapshotId !== expected.snapshotId,
             ))
           )
@@ -897,24 +895,39 @@ export class ClassificationPreviewService {
               results.push(this.failure(e.row.id, error, automation ? 'activity_map' : undefined));
           }
           if (mapReady) {
-            const groups = planBulkGroups(
-              eligible.map(({ row, input, members }) => ({
-                row,
-                members,
-                id: row.id,
-                input: {
-                  ...input,
-                  ...(activityMap ? { activityMap } : {}),
-                  ...(automation && {
-                    allowPrivateOverride: true,
-                    answerContext: admission.answerContexts?.get(row.id),
-                    annualRouting: { businessCreditCard: row.accountPurpose === 'business' && row.sourceType === 'CREDIT_CARD' },
-                  }),
-                },
-              })),
-              automation,
-            );
-            trace?.stage('batch.planned', { groups: groups.length, rows: eligible.length });
+            const entryFor = ({ row, input }: PreparedRow, members: PreparedRow[] = []) => ({
+              row,
+              members,
+              id: row.id,
+              input: {
+                ...input,
+                sources: [...input.sources, ...members.flatMap(member => member.input.sources
+                  .filter(source => !source.id.startsWith('profile:'))
+                  .map(source => ({ id: 'group:' + member.row.id + ':' + source.id, text: source.text })))],
+                ...(activityMap ? { activityMap } : {}),
+                ...(automation && {
+                  allowPrivateOverride: true,
+                  answerContext: admission.answerContexts?.get(row.id),
+                  annualRouting: { businessCreditCard: row.accountPurpose === 'business' && row.sourceType === 'CREDIT_CARD' },
+                }),
+              },
+            });
+            const planned: ReturnType<typeof entryFor>[] = [];
+            for (const prepared of eligible) {
+              const combined = entryFor(prepared, prepared.members);
+              if (prepared.members.length && admission.onOversizedGroup &&
+                  planBulkGroups([combined], automation)[0].oversized) {
+                const memberIds = prepared.members.map(member => member.row.id);
+                await admission.onOversizedGroup(prepared.row.id, memberIds);
+                memberIds.forEach(id => requestedIds.add(id));
+                planned.push(entryFor(prepared), ...prepared.members.map(member => entryFor(member)));
+                diagnostic?.('preview.recurring_group_split', () => ({ leaderId: prepared.row.id, memberIds }));
+              } else {
+                planned.push(combined);
+              }
+            }
+            const groups = planBulkGroups(planned, automation);
+            trace?.stage('batch.planned', { groups: groups.length, rows: planned.length });
             const plannedAt = trace?.clock() ?? 0;
             await forEachConcurrent(
               groups,
@@ -1005,20 +1018,18 @@ export class ClassificationPreviewService {
         const current = await fresh();
         return {
           readOnly: !admission.onGroup,
-          results: requests.map((request) => {
-            const item = results.find(
-              (r) => r.transactionId === request.transactionId,
-            );
+          results: [...requestedIds].map((transactionId) => {
+            const item = results.find((r) => r.transactionId === transactionId);
             if (!item)
-              return this.failure(request.transactionId, new Error('MISSING'), automation ? 'recheck' : undefined);
+              return this.failure(transactionId, new Error('MISSING'), automation ? 'recheck' : undefined);
             if (
-              !handed.has(request.transactionId) &&
+              !handed.has(transactionId) &&
               item.result &&
-              current.rows.find((r) => r.id === request.transactionId)
+              current.rows.find((r) => r.id === transactionId)
                 ?.snapshotId !== item.result.snapshotId
             )
               return this.failure(
-                request.transactionId,
+                transactionId,
                 new ConflictException(),
                 automation ? 'recheck' : undefined,
               );

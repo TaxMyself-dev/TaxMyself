@@ -1102,6 +1102,31 @@ describe('standing-consent classifier', () => {
     expect(f.states.get('tx-1')).toBe('classified');
   });
 
+  it('saves split recurring transactions individually without creating a shared rule', async () => {
+    const f = progressive();
+    f.rows[1].merchant = f.rows[0].merchant;
+    f.caches[1].merchantName = f.caches[0].merchantName;
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        expect(admission.groupMembers.get(1).map(row => row.transactionId)).toEqual([2]);
+        await admission.onOversizedGroup(1, [2]);
+        const selected = f.entry(1);
+        const clarification = f.entry(2);
+        clarification.result.decision.purpose = 'clarify';
+        await admission.onGroup([selected, clarification], async () => {});
+        return { results: [selected, clarification] };
+      },
+    };
+
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+
+    expect(f.committed).toEqual(['tx-1']);
+    expect(f.states.get('tx-2')).toBe('waiting');
+    expect(f.processing.classifyPendingForAgent.mock.calls.find(([, id]) => id === 'tx-1')?.slice(3))
+      .toEqual([true, { oneTime: true }]);
+  });
+
   it('stores an evidence rejection for manual review without classifying the transaction', async () => {
     const f = progressive();
     const entry = { transactionId: 1, status: 503, manualEvidenceReview: true };

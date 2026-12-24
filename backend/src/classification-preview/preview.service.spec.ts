@@ -997,6 +997,38 @@ describe('provider bulk preview', () => {
     expect(entries.map(entry => entry.id)).toEqual([requests[0].transactionId]);
     expect(entries[0].input.sources.some(source => source.id.startsWith('group:' + requests[1].transactionId + ':'))).toBe(true);
   });
+  it('splits oversized recurring evidence into complete individual inputs within the bulk budget', async () => {
+    const f = setup(20);
+    const query = f.db.query.getMockImplementation();
+    const note = 'פרטי תנועה "מלאים" '.repeat(100);
+    f.db.query.mockImplementation(async (sql, args) => {
+      const result = await query(sql, args);
+      return sql.includes('FROM full_transactions_cache')
+        ? result.map(row => ({ ...row, note }))
+        : result;
+    });
+    const snapshot = await f.service.readForAutomation(user, '999410012');
+    const { requests, businessNumber } = body(snapshot);
+    const [leader, ...members] = requests;
+    const onOversizedGroup = jest.fn().mockResolvedValue(undefined);
+
+    const result = await f.service.bulkForAutomation(user, { businessNumber, requests: [leader] }, {
+      groupMembers: new Map([[leader.transactionId, members]]),
+      onOversizedGroup,
+    });
+
+    expect(onOversizedGroup).toHaveBeenCalledWith(leader.transactionId, members.map(member => member.transactionId));
+    const calls = f.model.decideMany.mock.calls.map(([entries]) => entries);
+    expect(calls.length).toBeGreaterThan(1);
+    for (const entries of calls) {
+      expect(JSON.stringify(bulkInput(entries, true)).length).toBeLessThanOrEqual(MAX_PREVIEW_INPUT_CHARS);
+    }
+    expect(calls.flat().map(entry => entry.id)).toEqual(requests.map(request => request.transactionId));
+    expect(calls.flat().every(entry => entry.input.sources.some(source =>
+      source.id === 'transaction' && source.text.endsWith(note),
+    ))).toBe(true);
+    expect(result.results.map(row => row.status)).toEqual(Array(20).fill(200));
+  });
   it('does not undo saved groups after a later provider failure or turn invalid rows into saved classifications', async () => {
     const f = setup(54),
       snapshot = await f.service.readForAutomation(user, '999410012');

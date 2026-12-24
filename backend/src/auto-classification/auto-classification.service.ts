@@ -1971,6 +1971,7 @@ export class AutoClassificationService {
       if (!selected.length) return;
       trace?.count('requested_model_rows', selected.length);
       diagnostic?.('preview.request', () => ({ requests: selected }));
+      const splitMembers = new Set<number>();
       const batch = await withPerformanceProbe(
         (sample) => experimentSample(owner, sample.phase, sample.ms),
         () =>
@@ -1981,6 +1982,18 @@ export class AutoClassificationService {
               groundedResponse: options?.groundedResponse,
               answerContexts,
               groupMembers: members,
+              onOversizedGroup: async (leaderId, memberIds) => {
+                const group = chargeById.get(leaderId);
+                if (!group || group.leaderId !== leaderId) throw new ConflictException('GROUP_CHANGED');
+                members.delete(leaderId);
+                chargeById.delete(leaderId);
+                for (const id of memberIds) {
+                  chargeById.delete(id);
+                  splitMembers.add(id);
+                }
+                recurring.delete(group.key);
+                await claims.release(group.key);
+              },
               ...(excluded?.length ? { excludeTransactionIds: excluded } : {}),
               onGroup: (entries, validate) => {
                 const unique = entries.filter((entry) => {
@@ -2017,7 +2030,8 @@ export class AutoClassificationService {
             error instanceof NotFoundException || error instanceof BadRequestException) throw error;
         trace?.count('model_batch_errors');
         this.logger.warn('ONBOARDING_CLASSIFICATION_BATCH_FAILED');
-        return { results: selected.map(request => ({ transactionId: request.transactionId, status: 503 })) };
+        const failedIds = [...selected.map(request => request.transactionId), ...splitMembers];
+        return { results: failedIds.map(transactionId => ({ transactionId, status: 503 })) };
       });
       await acceptGroup(expand(batch.results.filter(entry => !handed.has(entry.transactionId))));
     };
