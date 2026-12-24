@@ -667,7 +667,9 @@ describe("owner setup state and tenant boundaries", () => {
       [2, 0, ".mail-step-content"],
     ] as const) {
       const verified = selector === ".mail-step-content";
-      it(`restores ${selector} after Later and a fresh setup host via ${path}`, async () => {
+      const entryStep = step === 3 ? 1 : step;
+      const entrySelector = step === 3 ? ".bank-step" : selector;
+      it(`opens ${entrySelector} after Later from ${selector} via ${path}`, async () => {
         await load();
         const profile = {
           ...data(), answers: {...data().answers, activity:"צילום"},
@@ -697,19 +699,24 @@ describe("owner setup state and tenant boundaries", () => {
         Object.defineProperty(TestBed.inject(Router), "url", {value:path, configurable:true});
         fixture = TestBed.createComponent(SetupComponent);
         component = fixture.componentInstance;
-        spyOn(component as any, "readResults").and.resolveTo();
         fixture.detectChanges();
         http.expectOne(req => req.url === base).flush({...profile, setupDeferred:true, setupResume});
         await fixture.whenStable(); fixture.detectChanges();
-        expect(component.stepIndex()).toBe([0,1,3,2].indexOf(step));
+        expect(component.stepIndex()).toBe([0,1,3,2].indexOf(entryStep));
         http.expectNone(base + "/entry");
         fixture.nativeElement.querySelector(".welcome button").click();
         const resume = http.expectOne(base + "/entry");
         expect(resume.request.body).toEqual({businessNumber:"biz", action:"resume"});
         resume.flush({setupDeferred:false});
         await fixture.whenStable(); fixture.detectChanges();
-        expect(component.step()).toBe(step);
-        expect(fixture.nativeElement.querySelector(selector)).toBeTruthy();
+        expect(component.step()).toBe(entryStep);
+        expect(fixture.nativeElement.querySelector(entrySelector)).toBeTruthy();
+        if (step === 3) {
+          const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
+          expect(start.textContent).toContain("התחל סיווג");
+          expect(start.disabled).toBeFalse();
+          http.expectNone(r => r.url.endsWith("/onboarding/result"));
+        }
         if (step === 0) expect(component.introductionSection()).toBe(section);
         expect(consent).not.toHaveBeenCalled();
       });
@@ -738,7 +745,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.state()?.businessNumber).toBe("second");
     expect(TestBed.inject(SetupReminderService).owner()).toBeNull();
   });
-  for (const step of [1,2,3]) {
+  for (const step of [1,2]) {
     it("restores saved step "+step+" when earlier requirements are met", async () => {
       const saved = {...data(),businessUnderstood:true,missing:[],unassigned:[],sources:[],
         setupDeferred:true,setupResume:{businessNumber:"biz",step,section:0}};
@@ -765,6 +772,23 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.visible()).toBeTrue();
     });
   }
+  it("opens payment methods for an old browser return marker pointing to results", async () => {
+    await load();
+    fixture.destroy();
+    sessionStorage.setItem("keepintax.setup.return", JSON.stringify({
+      owner:"owner", business:"biz", path:"/", step:3,
+    }));
+    fixture = TestBed.createComponent(SetupComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    http.expectOne(r => r.url === base && r.params.get("businessNumber") === "biz").flush({...data(), businessUnderstood:true, missing:[], unassigned:[], sources:[]});
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.visible()).toBeTrue();
+    expect(component.welcome()).toBeFalse();
+    expect(component.step()).toBe(1);
+    http.expectNone(r => r.url.endsWith("/onboarding/result"));
+  });
   it("routes an eligible bank demo through the guarded provider and retains its origin", async () => {
     await load();
     component.state.update((state) => ({

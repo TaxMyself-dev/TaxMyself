@@ -1550,14 +1550,14 @@ export class SetupComponent implements OnDestroy {
       }
       const resolveStep = () =>
         currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
-          ? marker.step ?? 1
+          ? (marker.step === 3 ? 1 : marker.step ?? 1)
           : resume?.step === 0 ? 0
           : this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
-          : resume?.step === 1 || this.needsSourceAssignment() || !this.status()?.connected
-          ? 1
-          : resume?.step ?? 1;
+          : resume?.step === 2 && !this.needsSourceAssignment() && this.status()?.connected
+          ? 2
+          : 1;
       this.step.set(resolveStep());
       const pending = this.pendingIntroduction();
       if (resume?.step !== 0 && pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
