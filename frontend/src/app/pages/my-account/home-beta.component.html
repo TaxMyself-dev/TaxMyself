@@ -158,8 +158,9 @@
         <div class="payment" (click)="openPayment(row)">
           <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
           <span>{{row.subCategory || row.category || (row.annual ? 'דוח שנתי' : 'טרם סווגה')}}</span>
-          <span [class.missing]="row.evidence==='missing'" [class.linked]="row.evidence==='linked'">
-            {{row.kind==='business' && d.expenses ? evidenceLabels[row.evidence] : row.kind==='income' ? 'הכנסה' : '—'}}
+          @let hasDocument = !!(row.documentIds?.length || row.documentId);
+          <span [class.missing]="d.expenses && !hasDocument" [class.linked]="d.expenses && hasDocument">
+            {{d.expenses ? (hasDocument ? 'יש מסמך' : 'חסר מסמך') : '—'}}
           </span>
           <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" />
           <app-p-button [buttonText]="'פרטי התנועה '+row.name" [iconOnly]="true" icon="pi pi-chevron-left" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="openPayment(row)" />
@@ -271,6 +272,9 @@
           @if(selecting()){
             @for(doc of picked();track doc.id){<p class="linked">נבחרה {{docLabels[doc.type]}} · {{doc.name}}</p>}
             <b>מסמכים בסכום התנועה</b>
+            @if(!candidates().length && !comparing()){
+              <p>אין מסמכים זמינים לשיוך בסכום התנועה.</p>
+            }
             @for(doc of candidates();track doc.id){
               <app-p-button [buttonText]="(docLabels[doc.type] || 'מסמך')+' · '+doc.name+' · '+(doc.date|date:'dd.MM')"
                 [buttonSize]="size.AUTO" [buttonColor]="comparing()?.id===doc.id ? color.BLACK : color.WHITE_BORDER_LIGHT"
@@ -288,17 +292,13 @@
             <app-p-button buttonText="חזרה לתנועה" variant="text" [buttonSize]="size.AUTO"
               (onButtonClicked)="selecting.set(false);picked.set([]);comparing.set(null)" />
           } @else {
-            @if (!privateDraft() && !movingDraft()) {
+            @if (canLinkEvidence(row) && !privateDraft() && !movingDraft()) {
             <div class="evidence-actions">
-              @if(candidates().length){
-                <app-p-button [buttonText]="attached().length?'הוספת מסמך לתנועה':'צפייה במסמכים מתאימים ('+candidates().length+')'"
-                  icon="pi pi-file" [buttonSize]="size.AUTO" variant="text" (onButtonClicked)="startComparison()" />
-              }
-              @if(row.editable && row.evidence==='missing' && row.transactionId){
-                <input #file hidden type="file" accept="application/pdf,image/jpeg,image/png,image/webp" (change)="attach(file,row)">
-                <app-p-button buttonText="צילום או העלאת מסמך" icon="pi pi-upload" variant="text" [isLoading]="busy()"
-                  [buttonSize]="size.AUTO" (onButtonClicked)="file.click()" />
-              }
+              <app-p-button buttonText="שיוך מסמך קיים" icon="pi pi-file" [buttonSize]="size.AUTO"
+                variant="text" (onButtonClicked)="startComparison()" />
+              <input #file hidden type="file" accept="application/pdf,image/jpeg,image/png,image/webp" (change)="attach(file,row)">
+              <app-p-button buttonText="צילום או העלאת מסמך" icon="pi pi-upload" variant="text" [isLoading]="busy()"
+                [buttonSize]="size.AUTO" (onButtonClicked)="file.click()" />
             </div>
             }
           }
@@ -310,7 +310,33 @@
             <app-home-classification [row]="row" [businesses]="businesses()" [source]="business().businessNumber"
               (moveChange)="movingDraft.set($event)" [options]="data().classificationOptions" [sourceVat]="data().calculation?.showVat"
               [exception]="exception()" (privateChange)="privateDraft.set($event)" [busy]="busy() || loading()" (save)="saveClassification(row,$event)" (cancel)="closeDetail()" />
-          } @else {<p>{{row.category}} {{row.subCategory}} · לצפייה בלבד</p>}
+          } @else {
+            <p role="status">צפייה בלבד@if(row.readOnlyReason; as reason){ · {{readOnlyLabels[reason]}}}</p>
+            <div class="payment-readonly">
+              <label>סוג התנועה
+                <app-input-text labelText="סוג התנועה" [value]="filterLabels[row.kind]" [disabled]="true" />
+              </label>
+              <label>שיוך לעסק
+                <app-input-text labelText="שיוך לעסק" [value]="business().businessName || '—'" [disabled]="true" />
+              </label>
+              <label>קטגוריה
+                <app-input-text labelText="קטגוריה" [value]="row.category || '—'" [disabled]="true" />
+              </label>
+              <label>תת־קטגוריה
+                <app-input-text labelText="תת־קטגוריה" [value]="row.subCategory || '—'" [disabled]="true" />
+              </label>
+              @if(data()?.calculation?.showVat){
+                <label>מוכר למע״מ
+                  <app-input-text labelText="מוכר למע״מ" [disabled]="true"
+                    [value]="row.vatPercent == null ? '—' : (row.vatPercent | number:'1.0-2')+'%'" />
+                </label>
+              }
+              <label>מוכר למס הכנסה
+                <app-input-text labelText="מוכר למס הכנסה" [disabled]="true"
+                  [value]="row.taxPercent == null ? '—' : (row.taxPercent | number:'1.0-2')+'%'" />
+              </label>
+            </div>
+          }
         </div>
         @if(error()){<p role="alert">{{error()}}</p>}
       </div>

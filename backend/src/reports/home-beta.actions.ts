@@ -42,10 +42,13 @@ function stale(): never {
   throw new ConflictException('התנועה או המסמך השתנו. יש לרענן את הנתונים ולנסות שוב.');
 }
 
-async function focus(manager: EntityManager, uid: string, bn: string, row: Row) {
+async function focus(manager: EntityManager, uid: string, bn: string, row: Row, evidenceOnly = false) {
   const where = { userId: uid, externalTransactionId: row.id };
   const c = await manager.findOne(Cache, { where, lock });
   const s = await manager.findOne(Slim, { where, lock });
+  const scope = s?.reportScope ?? c?.reportScope;
+  const allowAnnualEvidence = evidenceOnly && (s?.confirmed || s?.isLocked) &&
+    (scope === ExpenseReportScope.ANNUAL || s?.reviewDisposition === 'annual');
   if (
     !c ||
     !c.billId ||
@@ -53,23 +56,22 @@ async function focus(manager: EntityManager, uid: string, bn: string, row: Row) 
     c.merchantName !== row.name ||
     !(Number(c.amount) < 0) ||
     Number(c.amount) !== row.amount ||
-    c.confirmed ||
-    c.isLocked ||
+    (!evidenceOnly && (c.confirmed || c.isLocked)) ||
     (s?.id ?? null) !== row.transactionId ||
-    s?.confirmed ||
-    s?.isLocked ||
+    (!evidenceOnly && (s?.confirmed || s?.isLocked)) ||
     s?.isRejected ||
-    s?.reviewDisposition ||
-    (s?.matchedDocumentId ?? null) !== row.documentId ||
+    (s?.reviewDisposition && !allowAnnualEvidence) ||
+    (!evidenceOnly && (s?.matchedDocumentId ?? null) !== row.documentId) ||
     (s?.category ?? c.category) !== row.category ||
     (s?.subCategory ?? c.subCategory) !== row.subCategory ||
-    [ExpenseReportScope.ANNUAL, ExpenseReportScope.TECHNICAL].includes(s?.reportScope ?? c.reportScope)
+    (scope === ExpenseReportScope.ANNUAL && !allowAnnualEvidence) ||
+    scope === ExpenseReportScope.TECHNICAL
   )
     stale();
   const bill = await manager.findOne(Bill, { where: { userId: uid, id: c.billId }, lock });
   if (!bill || (s?.businessNumber ?? c.businessNumber ?? bill.businessNumber) !== bn) stale();
   if (
-    await manager.findOne(Expense, {
+    !evidenceOnly && await manager.findOne(Expense, {
       where: [
         { ...where, approvalStatus: ExpenseApprovalStatus.APPROVED },
         { ...where, isReported: true },
@@ -116,6 +118,17 @@ async function pendingDocument(
   return doc;
 }
 
+function documentMatchesPayment(doc: Doc, row: Row): boolean {
+  const amount = Number(doc.amount);
+  if (!doc.driveFileId || !(amount > 0) || (row.cardFxFee && doc.currency !== 'ILS')) return false;
+  const cents = (value: number) => Math.round(Math.abs(value) * 100);
+  if (row.originalCurrency === doc.currency && row.originalAmount != null)
+    return cents(amount) === cents(row.originalAmount);
+  if (row.currency === doc.currency) return cents(amount) === cents(row.amount);
+  const ils = doc.currency === 'ILS' ? amount : doc.ilsAmount == null ? null : Number(doc.ilsAmount);
+  return ils != null && row.ils != null && Math.abs(cents(ils) - cents(row.ils)) <= 100;
+}
+
 export async function linkHomeDocuments(
   manager: EntityManager,
   uid: string,
@@ -124,20 +137,40 @@ export async function linkHomeDocuments(
   row: Row,
   ids: number[],
 ) {
-  const { s } = await focus(manager, uid, bn, row);
-  if (!s || !s.isRecognized || s.privateOverride || !ids.length) stale();
-  const selected = row.documentId ? [row.documentId, ...ids] : ids;
+  const { c, s } = await focus(manager, uid, bn, row, true);
+  if (!s || s.privateOverride || !ids.length) stale();
+  const where = { userId: uid, externalTransactionId: row.id };
+  const closed = c.confirmed || c.isLocked || s.confirmed || s.isLocked ||
+    !!await manager.findOne(Expense, {
+      where: [
+        { ...where, approvalStatus: ExpenseApprovalStatus.APPROVED },
+        { ...where, isReported: true },
+      ],
+      lock,
+    });
+  const currentPrimary = s.matchedDocumentId && await manager.findOne(Doc, {
+    where: { id: s.matchedDocumentId, userId: owner, businessNumber: bn,
+      matchedTransactionId: s.id, deletedAt: IsNull() },
+    lock,
+  });
+  const canPair = !closed && currentPrimary && row.documentId === currentPrimary.id &&
+    currentPrimary.status === Status.PENDING_REVIEW && !currentPrimary.confirmedExpenseId &&
+    !currentPrimary.pairedWithDocumentId && [Type.INVOICE, Type.RECEIPT].includes(currentPrimary.documentType);
+  if (closed || (currentPrimary && !canPair)) {
+    for (const id of [...ids].sort((a, b) => a - b)) {
+      const doc = await pendingDocument(manager, uid, owner, bn, id, null);
+      if (doc.pairedWithDocumentId || !documentMatchesPayment(doc, row)) stale();
+      await manager.update(Doc, { id, userId: owner, businessNumber: bn },
+        { status: Status.ATTACHED, matchedTransactionId: s.id, matchStatus: 'manual_link' });
+    }
+    return { ok: true };
+  }
+  const selected = canPair ? [currentPrimary.id, ...ids] : ids;
   if (new Set(selected).size !== selected.length || selected.length > 2) stale();
   const docs: Doc[] = [];
   for (const id of [...selected].sort((a, b) => a - b)) {
     const d = await pendingDocument(manager, uid, owner, bn, id, id === row.documentId ? s.id : null);
-    if (
-      !d.driveFileId ||
-      d.currency !== row.currency ||
-      Number(d.amount) <= 0 ||
-      Math.round(Number(d.amount) * 100) !== Math.round(Math.abs(row.amount) * 100)
-    )
-      stale();
+    if (!documentMatchesPayment(d, row)) stale();
     docs.push(d);
   }
   let primary = docs[0];
@@ -149,6 +182,7 @@ export async function linkHomeDocuments(
       !receipt ||
       invoice.pairedWithDocumentId ||
       receipt.pairedWithDocumentId ||
+      invoice.currency !== receipt.currency || Number(invoice.amount) !== Number(receipt.amount) ||
       (invoice.supplierId && receipt.supplierId && invoice.supplierId !== receipt.supplierId)
     )
       throw new BadRequestException('ניתן לשייך יחד חשבונית וקבלה מאותו ספק בלבד.');
@@ -295,7 +329,18 @@ export async function classifyHome(
         partner.documentType !== Type.INVOICE) stale();
     docs.push(partner);
   }
-  if (moving && d && (!transfer || (d.documentType === Type.INVOICE_RECEIPT_PAIR && docs.length !== 2))) stale();
+  if (moving && d?.documentType === Type.INVOICE_RECEIPT_PAIR && docs.length !== 2) stale();
+  if (moving && s) {
+    const where = { userId: owner, businessNumber: source, matchedTransactionId: s.id,
+      status: Status.ATTACHED, deletedAt: IsNull() };
+    const linked = await manager.find(Doc, { where, select: { id: true }, order: { id: 'ASC' } });
+    for (const { id } of linked) {
+      const doc = await manager.findOne(Doc, { where: { ...where, id }, lock });
+      if (!doc) stale();
+      docs.push(doc);
+    }
+  }
+  if (moving && docs.length && !transfer) stale();
   const sub = (await catalog.getMergedExpenseCatalog(context)).find((x) => x.id === body.subId);
   if (!sub || sub.systemKey || (!sub.isPrivate && !usableSub(sub))) throw new BadRequestException();
   if (body.privateOverride !== undefined && typeof body.privateOverride !== 'boolean')

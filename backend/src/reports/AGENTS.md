@@ -114,6 +114,12 @@ The archive includes eligible pending and approved invoices, deduplicated by
 Drive file, plus an XLSX summary. Shared originals with ineligible sibling rows
 are withheld. Dashboard ZIP downloads exclude documentless payments and do not track delivery.
 Both eligible files of a reciprocal invoice/receipt pair may be downloaded.
+The dashboard document column shows the primary reciprocal link and supporting
+documents linked with status ATTACHED. Supporting documents may be added to a
+closed payment or alongside a primary document, without replacing that evidence
+or entering expense review. The ordinary report-review upload retains its
+stricter eligibility. Automatic matching and classification still require an
+editable row.
 POST home-beta/link locks owned evidence and payment records, keeping the receipt
 as the primary. POST home-beta/classify validates the pending row, catalog and
 business, and applies one-time or merchant/bill classification and item rates

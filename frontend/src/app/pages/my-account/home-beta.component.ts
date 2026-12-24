@@ -42,7 +42,11 @@ export interface Payment {
   currency: string;
   kind: Filter;
   annual: boolean;
-  evidence: 'linked' | 'rejected' | 'missing' | 'unknown';
+  evidence: 'linked' | 'rejected' | 'missing';
+  canAttachDocument?: boolean;
+  readOnlyReason?: 'reported' | 'locked' | 'approved' | null;
+  taxPercent?: number | null;
+  vatPercent?: number | null;
   documentIds?: number[];
   subId?: number;
   documentId: number | null;
@@ -294,7 +298,7 @@ export class HomeBetaComponent {
   ]);
   readonly docLabels: Record<string,string> = { invoice:'חשבונית מס', receipt:'קבלה', tax_invoice_receipt:'חשבונית מס־קבלה',
     invoice_receipt_pair:'קבלה עם חשבונית משויכת' };
-  readonly statusLabels: Record<string,string> = { approved:'אושר', rejected:'נדחה', pending_review:'ממתין לאישור' };
+  readonly statusLabels: Record<string,string> = { approved:'אושר', rejected:'נדחה', pending_review:'ממתין לאישור', attached:'שויך לתנועה' };
   private readonly searchedDocuments = computed(() => {
     const documents = this.data()?.documents ?? [];
     const term = this.documentQuery().trim().toLowerCase().replace(/,/g, '');
@@ -310,7 +314,7 @@ export class HomeBetaComponent {
     (this.documentLink()==='all' || !!d.transactionId===(this.documentLink()==='linked'))));
   readonly statuses = computed(()=>[
     {value:'all',label:'הכול',count:this.searchedDocuments().length},
-    ...[['pending_review','ממתינים לאישור'],['approved','אושרו'],['rejected','נדחו']].map(([value,label])=>({
+    ...[['pending_review','ממתינים לאישור'],['approved','אושרו'],['rejected','נדחו'],['attached','שויכו לתנועה']].map(([value,label])=>({
       value,label,count:this.searchedDocuments().filter(d=>d.status===value).length,
     })),
   ]);
@@ -326,9 +330,12 @@ export class HomeBetaComponent {
   });
   readonly candidates = computed(()=>{
     const row=this.detail();
-    if(!row || row.kind!=='business' || !row.editable || !row.transactionId ||
-       !['missing','linked'].includes(row.evidence))return [];
-    const existing=[...this.attached(),...this.picked()];
+    if(!row || !this.canLinkEvidence(row))return [];
+    const existing = [
+      ...this.attached().filter(d => row.editable && d.status === 'pending_review' &&
+        d.id === row.documentId && !d.pairedId && ['invoice', 'receipt'].includes(d.type)),
+      ...this.picked(),
+    ];
     if(existing.length>=2)return [];
     const canAdd=(doc:Evidence)=>!existing.length || (existing[0].type==='invoice' && doc.type==='receipt') ||
       (existing[0].type==='receipt' && doc.type==='invoice');
@@ -336,9 +343,12 @@ export class HomeBetaComponent {
       this.documentFitsPayment(d, row))
       .sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(row.date))-Math.abs(Date.parse(b.date)-Date.parse(row.date)));
   });
+  canLinkEvidence(row: Payment) {
+    return row.canAttachDocument ?? (!!row.transactionId && row.kind === 'business');
+  }
   possiblePayments(doc: Evidence) {
-    return (this.data()?.rows??[]).filter(r=>r.editable && r.kind==='business' && r.transactionId &&
-      r.evidence==='missing' && this.documentFitsPayment(doc, r));
+    return (this.data()?.rows??[]).filter(r=>this.canLinkEvidence(r) &&
+      (!r.documentId || !r.editable) && this.documentFitsPayment(doc, r));
   }
   private documentFitsPayment(doc: Evidence, row: Payment): boolean {
     if (doc.amount == null || (row.cardFxFee && doc.currency !== 'ILS')) return false;
@@ -388,7 +398,8 @@ export class HomeBetaComponent {
     this.comparing.set(this.candidates()[0]??null);
   }
   hasComplement(doc:Evidence){
-    return !this.attached().length && !this.picked().length && this.candidates().some(other=>
+    const row = this.detail();
+    return !!row?.editable && !row.documentId && !this.picked().length && this.candidates().some(other=>
       (doc.type==='invoice' && other.type==='receipt') || (doc.type==='receipt' && other.type==='invoice'));
   }
   linkDocuments(row:Payment){
@@ -403,11 +414,10 @@ export class HomeBetaComponent {
       expectedCategory:row.category??null,expectedSubCategory:row.subCategory??null,expectedDocument:row.documentId??null},
       done:()=>{this.closeDetail();this.message.set(change.targetBusiness ? 'הסיווג נשמר בעסק שנבחר.' : change.applyToMerchant?'כלל הסיווג נשמר.':'הסיווג נשמר לתנועה הזו בלבד.');}});
   }
-  readonly evidenceLabels = {
-    linked: 'יש מסמך',
-    rejected: 'המסמך נדחה',
-    missing: 'חסר מסמך',
-    unknown: 'טרם שויך',
+  readonly readOnlyLabels = {
+    reported: 'התנועה כבר דווחה',
+    approved: 'התנועה כבר אושרה',
+    locked: 'התנועה נעולה',
   };
   readonly filterLabels: Record<Filter, string> = {
     all: 'הכל',

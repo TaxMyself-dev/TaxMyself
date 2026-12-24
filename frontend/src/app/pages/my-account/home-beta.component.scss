@@ -417,3 +417,14 @@ article i + h2 {
     padding: 12px;
   }
 }
+
+.payment-readonly {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .75rem;
+  margin-block: 1rem;
+
+  label { display: grid; gap: .25rem; min-width: 0; }
+  app-input-text { min-width: 0; }
+  app-input-text ::ng-deep input { width: 100%; min-width: 0; }
+}

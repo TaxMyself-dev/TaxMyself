@@ -177,6 +177,15 @@ export class HomeBetaController {
         })
       : null;
     const linkedIds = payments.flatMap(payment => payment.slim?.matchedDocumentId ? [payment.slim.matchedDocumentId] : []);
+    const paymentIds = payments.flatMap(payment => payment.slim ? [payment.slim.id] : []);
+    const linkedDocScope = [
+      ...(linkedIds.length ? ['d.id IN (:...linkedIds)'] : []),
+      ...(paymentIds.length ? ['(d.status = :attached AND d.matchedTransactionId IN (:...paymentIds))'] : []),
+    ];
+    const docScopeParams = {
+      ...(linkedIds.length ? { linkedIds } : {}),
+      ...(paymentIds.length ? { paymentIds, attached: ExtractedDocStatus.ATTACHED } : {}),
+    };
     const docs: Array<ExtractedDocument & { sub?: SubCategory }> = expenses
       ? await this.db
           .getRepository(ExtractedDocument)
@@ -228,11 +237,16 @@ export class HomeBetaController {
             userId: owner.index,
             businessNumber: bn,
             deletedAt: IsNull(),
-            status: In([ExtractedDocStatus.APPROVED, ExtractedDocStatus.PENDING_REVIEW, ExtractedDocStatus.REJECTED, ExtractedDocStatus.PAIRED]),
+            status: In([ExtractedDocStatus.APPROVED, ExtractedDocStatus.PENDING_REVIEW, ExtractedDocStatus.REJECTED,
+              ExtractedDocStatus.PAIRED, ExtractedDocStatus.ATTACHED]),
           })
-          .andWhere(linkedIds.length ? '((d.date>=:from AND d.date<:until) OR d.id IN (:...linkedIds))'
-            : 'd.date>=:from AND d.date<:until', { ...range, ...(linkedIds.length ? { linkedIds } : {}) })
-          .andWhere('(sub.isPrivate IS NULL OR sub.isPrivate=false)')
+          .andWhere(
+            '(' + [
+              '(d.date>=:from AND d.date<:until AND (sub.isPrivate IS NULL OR sub.isPrivate=false))',
+              ...linkedDocScope,
+            ].join(' OR ') + ')',
+            { ...range, ...docScopeParams },
+          )
           .orderBy('d.date', 'DESC')
           .addOrderBy('d.id', 'DESC')
           .getMany()
@@ -385,8 +399,8 @@ export class HomeBetaController {
     @Body() body: {business: string; period: string; id: string; documentIds: number[]}) {
     const { ctx, result } = await this.read(req, body?.business, body?.period);
     const row = result.rows.find(r => r.id === body.id);
-    if (!ctx.banking || !ctx.expenses || !row?.editable || !row.transactionId || row.kind !== 'business' ||
-        !['missing','linked'].includes(row.evidence)) throw new ForbiddenException();
+    if (!ctx.banking || !ctx.expenses || !row?.canAttachDocument)
+      throw new ForbiddenException();
     const ids = body.documentIds;
     if (!Array.isArray(ids) || !ids.length || ids.length > (row.documentId ? 1 : 2) ||
         new Set(ids).size !== ids.length || !ids.every(id => result.documents.some(d => d.id === id && d.linkable)))
@@ -406,7 +420,7 @@ export class HomeBetaController {
       )
       .map((d) => d.id);
     const transactions = result.rows
-      .filter((t) => t.editable && t.evidence === 'missing')
+      .filter((t) => t.kind === 'business' && t.editable && t.evidence === 'missing')
       .map((t) => t.transactionId);
     if (!documents.length || !transactions.length) return { paired: 0 };
     const { from, until } = homePeriod(body.period);
@@ -433,7 +447,7 @@ export class HomeBetaController {
       !ctx.banking ||
       !ctx.expenses ||
       !file ||
-      !result.rows.some((r) => r.transactionId === id && r.editable && r.evidence === 'missing')
+      !result.rows.some((r) => r.transactionId === id && r.canAttachDocument)
     )
       throw new ForbiddenException();
     if (
@@ -442,7 +456,7 @@ export class HomeBetaController {
     )
       throw new BadRequestException();
     file.originalname = Buffer.from(file.originalname, 'latin1').toString('utf8');
-    return this.review.uploadDocAndLinkToTx(ctx.uid, bn, id, file, req.user.actorFirebaseId || ctx.uid);
+    return this.review.uploadDocAndLinkToTx(ctx.uid, bn, id, file, req.user.actorFirebaseId || ctx.uid, true);
   }
 
   @Get('zip')

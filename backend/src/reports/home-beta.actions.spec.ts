@@ -66,12 +66,22 @@ describe('home beta writes', () => {
       { matchedDocumentId: 11 },
     );
   });
-  it('rejects stale, foreign or locked targets before writes', async () => {
-    for (const changed of [
-      { ...cache, confirmed: true },
-      { ...cache, isLocked: true },
-      { ...cache, amount: -119 },
-    ]) {
+  it.each([{ confirmed: true }, { isLocked: true }])(
+    'links missing evidence without changing closed accounting fields (%j)',
+    async (closed) => {
+      const m = fixture();
+      m.findOne.mockResolvedValueOnce({ ...cache, ...closed })
+        .mockResolvedValueOnce({ ...slim, ...closed });
+      await linkHomeDocuments(m, 'owner', 1, 'A', { ...row, editable: false }, [10]);
+      expect(m.update).toHaveBeenCalledTimes(1);
+      expect(m.update).toHaveBeenCalledWith(
+        ExtractedDocument, { id: 10, userId: 1, businessNumber: 'A' },
+        { status: 'attached', matchedTransactionId: 1, matchStatus: 'manual_link' },
+      );
+    },
+  );
+  it('rejects stale or foreign targets before writes', async () => {
+    for (const changed of [{ ...cache, amount: -119 }]) {
       const m = fixture();
       m.findOne.mockResolvedValueOnce(changed);
       await expect(linkHomeDocuments(m, 'owner', 1, 'A', row, [10])).rejects.toThrow();

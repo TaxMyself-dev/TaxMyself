@@ -116,6 +116,35 @@ describe('Home beta', () => {
     return { f, http, overview, view, files, collection };
   }
 
+  it('shows disabled fields and evidence actions for a reported payment', () => {
+    const { f, http, overview, view } = setup();
+    const row = { ...view.rows[0], transactionId: 17, billId: 4, editable: false, evidence: 'linked',
+      documentIds: [9], category: 'ציוד', subCategory: 'מחשוב', taxPercent: 75, readOnlyReason: 'reported' };
+    overview.flush({ ...view, rows: [row], missing: 0, linked: 1,
+      documents: [{ id: 9, name: 'אסמכתא', type: 'receipt', status: 'attached', hasFile: true }] });
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('יש מסמך');
+    f.componentInstance.openPayment(row as any);
+    f.detectChanges();
+    expect(root.textContent).toContain('התנועה כבר דווחה');
+    expect(root.textContent).toContain('אסמכתא');
+    expect(root.textContent).toContain('צילום או העלאת מסמך');
+    expect(root.textContent).toContain('שיוך מסמך קיים');
+    const fields = root.querySelectorAll<HTMLInputElement>('.payment-readonly input');
+    expect(Array.from(fields).every(field => field.disabled)).toBeTrue();
+    expect(Array.from(fields).map(field => field.value)).toContain('מחשוב');
+    expect(Array.from(fields).map(field => field.value)).toContain('75%');
+    expect(root.querySelector('app-home-classification')).toBeNull();
+    const grid = root.querySelector<HTMLElement>('.payment-readonly')!;
+    for (const width of [280, 510]) {
+      grid.style.width = width + 'px';
+      expect(grid.getBoundingClientRect().height).toBeGreaterThan(0);
+      expect(grid.scrollWidth).toBeLessThanOrEqual(grid.clientWidth + 1);
+    }
+    http.verify();
+  });
+
   it('uses the webinar settings instead of a live bank enrollment link', () => {
     const page: any = Object.create(MyAccountPage.prototype);
     page.userData = {firebaseId:'onboarding-demo-exempt-v1'};

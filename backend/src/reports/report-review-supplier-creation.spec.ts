@@ -22,15 +22,18 @@ import { Expense } from '../expenses/expenses.entity';
  * the real prototype chain) while mocking only the injected repos/services.
  */
 import { ReportReviewService } from './report-review.service';
-import { ExtractedDocStatus } from '../documents/extracted-document.entity';
+import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-document.entity';
 import { DocumentKind } from '../enum';
 
 const FIREBASE_ID = 'client-1';
 const BUSINESS_NUMBER = '123456789';
 
-function makeFakeManager(findOne: any) {
-  const repo = { findOne, update: jest.fn().mockResolvedValue({ affected: 1 }) };
-  return { getRepository: jest.fn().mockReturnValue(repo) };
+function makeFakeManager(findSlim: any, findDocument: any) {
+  const update = jest.fn().mockResolvedValue({ affected: 1 });
+  return { getRepository: jest.fn((entity) => ({
+    findOne: entity === ExtractedDocument ? findDocument : findSlim,
+    update,
+  })) };
 }
 
 function makeService(addExpenseResult: any = { id: 999 }) {
@@ -52,7 +55,7 @@ function makeService(addExpenseResult: any = { id: 999 }) {
   svc.businessRepo = { findOne: jest.fn().mockResolvedValue({ businessType: 'LICENSED', vatReportingType: 'MONTHLY_REPORT' }) };
   svc.expensesService = { addExpense: jest.fn().mockResolvedValue(addExpenseResult) };
   svc.sharedService = { buildReportPeriodLabel: jest.fn().mockReturnValue('1/2026') };
-  svc.dataSource = { transaction: jest.fn((cb: any) => cb(makeFakeManager(svc.slimRepo.findOne))) };
+  svc.dataSource = { transaction: jest.fn((cb: any) => cb(makeFakeManager(svc.slimRepo.findOne, svc.docRepo.findOne))) };
   return svc;
 }
 

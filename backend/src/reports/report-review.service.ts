@@ -977,6 +977,12 @@ export class ReportReviewService {
 
     return this.dataSource.transaction(async manager => {
       await this.emailStore?.assertRetained(doc.driveFileId,manager);
+      const current = await manager.getRepository(ExtractedDocument).findOne({
+        where: { id: doc.id, userId: doc.userId, businessNumber },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!current || current.deletedAt || current.status !== ExtractedDocStatus.PENDING_REVIEW)
+        throw new BadRequestException('המסמך השתנה ואינו זמין לאישור');
       // Phase 4.1: joins this transaction (see approveMatched).
       const expense = await this.expensesService.addExpense(
         {
@@ -1284,10 +1290,10 @@ export class ReportReviewService {
     return { ok: true };
   }
   /** Validate immediately; queued completion rechecks and links atomically after the AI wait. */
-  async uploadDocAndLinkToTx(firebaseId:string,businessNumber:string,slimTransactionId:number,file:{buffer:Buffer;originalname:string;mimetype:string;size:number},actor=firebaseId):Promise<any>{
-    const {slim}=await this.loadTxPair(firebaseId,businessNumber,slimTransactionId);
-    if(slim.matchedDocumentId)throw new BadRequestException('Transaction is already linked');
-    return this.documentsService.uploadAndOcrDoc(firebaseId,businessNumber,file.buffer,file.originalname,file.mimetype,slimTransactionId,actor);
+  async uploadDocAndLinkToTx(firebaseId:string,businessNumber:string,slimTransactionId:number,file:{buffer:Buffer;originalname:string;mimetype:string;size:number},actor=firebaseId,homeEvidenceOnly=false):Promise<any>{
+    const {slim}=await this.loadTxPair(firebaseId,businessNumber,slimTransactionId,homeEvidenceOnly);
+    if(slim.matchedDocumentId && !homeEvidenceOnly)throw new BadRequestException('Transaction is already linked');
+    return this.documentsService.uploadAndOcrDoc(firebaseId,businessNumber,file.buffer,file.originalname,file.mimetype,slimTransactionId,actor,homeEvidenceOnly);
   }
 
 
@@ -1523,11 +1529,15 @@ export class ReportReviewService {
     firebaseId: string,
     businessNumber: string,
     slimTransactionId: number,
+    homeEvidenceOnly = false,
   ): Promise<{ slim: SlimTransaction; cache: FullTransactionCache }> {
     const slim = await this.slimRepo.findOne({ where: { id: slimTransactionId } });
     if (!slim) throw new NotFoundException(`Transaction ${slimTransactionId} not found`);
     if (slim.userId !== firebaseId) throw new ForbiddenException('Transaction does not belong to caller');
-    if (slim.reviewDisposition) throw new BadRequestException('התנועה סווגה לטיפול אחר; יש לשנות את הסיווג לפני אישור או קישור');
+    const closedAnnualEvidence = homeEvidenceOnly && slim.reviewDisposition === 'annual' &&
+      (slim.isLocked || slim.confirmed);
+    if (slim.reviewDisposition && !closedAnnualEvidence)
+      throw new BadRequestException('התנועה סווגה לטיפול אחר; יש לשנות את הסיווג לפני אישור או קישור');
     if (slim.isRejected) throw new BadRequestException('התנועה נדחתה; יש לבטל את הדחייה לפני אישור או קישור');
     if (slim.businessNumber !== businessNumber) {
       throw new ForbiddenException(`Transaction ${slimTransactionId} is not in business ${businessNumber}`);
@@ -1536,7 +1546,7 @@ export class ReportReviewService {
       .where('slim.id = :id AND slim.userId = :uid', { id: slim.id, uid: slim.userId })
       .andWhere(cashflowExcludedSql('slim')).getCount();
     if (excluded) throw new BadRequestException('התנועה מוחרגת מהתזרים ולא ניתן לאשרה כהוצאה');
-    if (slim.confirmed) {
+    if (slim.confirmed && !homeEvidenceOnly) {
       throw new BadRequestException(`Transaction ${slimTransactionId} is already confirmed`);
     }
     const cache = await this.cacheRepo.findOne({

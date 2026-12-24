@@ -142,8 +142,29 @@ describe('home beta', () => {
       ] as any,
       [{ id: 7, matchedTransactionId: 1 }] as any,
     );
-    expect(data).toMatchObject({ businessCount: 4, linked: 1, missing: 2, total: 40 });
-    expect(data.rows[5].documentId).toBeNull();
+    expect(data).toMatchObject({ businessCount: 4, linked: 1, missing: 3, total: 40 });
+    expect(data.rows[5]).toMatchObject({ documentId: null, evidence: 'missing' });
+  });
+
+  it('keeps missing evidence actionable for approved and reported payments', () => {
+    const payment = { category: 'work', amount: -10 };
+    const data = summarizeHome([
+      { ...payment, slim: { id: 1, isRecognized: true, confirmed: true, taxPercent: 75 } },
+      { ...payment, slim: { id: 2, isRecognized: true, isLocked: true, vatReportingDate: '10/2026' } },
+      { ...payment, slim: { id: 3, reviewDisposition: 'annual', isLocked: true, annualReportingYear: 2026 } },
+    ] as any, []);
+    expect(data.missing).toBe(2);
+    expect(data.rows).toMatchObject([
+      { evidence: 'missing', editable: false, readOnlyReason: 'approved', taxPercent: 75 },
+      { evidence: 'missing', editable: false, readOnlyReason: 'reported', canAttachDocument: true },
+      { evidence: 'missing', editable: false, readOnlyReason: 'reported', canAttachDocument: true, annual: true },
+    ]);
+    const attached = summarizeHome([
+      { ...payment, slim: { id: 1, isRecognized: true, confirmed: true } },
+    ] as any, [{ id: 7, matchedTransactionId: 1, status: 'attached' }] as any);
+    expect(attached.rows[0]).toMatchObject({
+      evidence: 'linked', editable: false, documentId: null, documentIds: [7],
+    });
   });
   it('distinguishes annual classification and manual routing from other blocked rows', () => {
     const base = { amount: -12, category: 'test', reportScope: 'annual' };
@@ -167,7 +188,7 @@ describe('home beta', () => {
       { ...sharedCategory, amount: -206.04, slim: { id: 2, privateOverride: false, isRecognized: true } },
     ] as any, []);
     expect(overview.rows.map(row => [row.kind, row.evidence])).toEqual([
-      ['private', 'unknown'],
+      ['private', 'missing'],
       ['business', 'missing'],
     ]);
     expect(overview).toMatchObject({ businessCount: 1, total: 206.04, missing: 1 });
@@ -330,8 +351,9 @@ describe('home beta', () => {
         ],
         result: {
           rows: [
-            { transactionId: 3, editable: true, evidence: 'missing', ils: 1 },
-            { transactionId: 2, editable: false, evidence: 'missing', ils: 1 },
+            { transactionId: 3, kind: 'business', editable: true, evidence: 'missing', ils: 1 },
+            { transactionId: 2, kind: 'business', editable: false, evidence: 'missing', ils: 1 },
+            { transactionId: 9, kind: 'private', editable: true, evidence: 'missing', ils: 1 },
           ],
         },
       }),
