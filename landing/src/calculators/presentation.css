@@ -2503,7 +2503,7 @@ footer.nav {
   gap: .5em;
   padding: .35em .65em;
   border-radius: 16px;
-  background: var(--mint);
+  background: var(--lime);
   color: var(--navy);
   font-size: clamp(21px, min(2.4vw, 4vh), 42px);
   font-weight: 900;
