@@ -2742,12 +2742,13 @@ footer.nav {
 .slide.ni-intro {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
+  padding-block: clamp(20px, 5vh, 64px) 2vh;
 }
 .ni-intro h2 {
   font-size: clamp(29px, 3.8vw, 68px);
   line-height: 1.35;
-  margin: 0;
+  margin: 0 0 clamp(18px, 5vh, 70px);
   text-wrap: balance;
 }
 .ni-chart, .ni-example {
