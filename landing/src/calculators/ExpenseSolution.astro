@@ -1,7 +1,7 @@
 ---
 import ExpenseJourney from './ExpenseJourney.astro';
 
-const demoUrl = '';
+const demoUrl = 'https://app.keepintax.co.il/login';
 const demoLabel = 'בואו נראה איך זה עובד';
 ---
 
@@ -22,13 +22,9 @@ const demoLabel = 'בואו נראה איך זה עובד';
     </p></Fragment
   >
   <Fragment slot="closing">מה חסר, מה נקלט וכמה נשלם? <em>הכול מול העיניים.</em></Fragment>
-  <Fragment slot="action">
-    {demoUrl ? (
-      <a class="primary dark demo-link" href={demoUrl} target="_blank" rel="noopener noreferrer">{demoLabel}</a>
-    ) : (
-      <button class="primary dark demo-link" type="button" disabled title="קישור לדמו יתווסף בהמשך">{demoLabel}</button>
-    )}
-  </Fragment>
+  <a slot="action" class="primary dark demo-link" href={demoUrl} target="_blank" rel="noopener noreferrer">
+    {demoLabel}
+  </a>
 </ExpenseJourney>
 
 <style>
