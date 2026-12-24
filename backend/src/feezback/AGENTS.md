@@ -1,6 +1,6 @@
 ## Purpose
 Main integration retains MailService for provider duplicate alerts alongside the optional OpenBankingEnrollmentService for server-verified future billing. Tests supply both dependencies in that order.
-The temporary legacy diagnostic bypass was removed. Consent-link enforces the enrollment/card prerequisite, then creates the onboarding link without provider data discovery or /token requests. Connection proof remains in post-consent/webhook discovery and daily pending recovery. Inherited legacy diagnostic flags have no effect. Local backend launch remains start:watch.
+The temporary legacy diagnostic bypass was removed. Consent-link checks owner and subscription eligibility, then creates the onboarding link without provider data discovery or /token requests. Connection proof remains in post-consent/webhook discovery and daily pending recovery. Inherited legacy diagnostic flags have no effect. Local backend launch remains start:watch.
 Integrates with Feezback, the Open Banking (AISP) data provider: handles the consent flow, fetches bank account/card transactions, normalizes them into the app's transaction pipeline, and processes async webhooks that signal consent/data-availability changes.
 
 ## Key entities/files
@@ -29,9 +29,9 @@ Integrates with Feezback, the Open Banking (AISP) data provider: handles the con
   failed reads preserve prior state unless a positive connection is proved.
   Terminal consent webhooks rediscover all consents so another bank remains
   connected. Browser return never sets the DB flag.
-- Trial consent-link creation requires owner-authorized OPEN_BANKING plan
-  terms and a saved card via OpenBankingEnrollmentService. Verified discovery
-  arms that pending enrollment; existing paid/complimentary owners retain
+- OpenBankingEnrollmentService allows eligible trial owners to connect
+  without a card or enrollment. Verified discovery only arms an existing
+  approved enrollment with a saved card; existing paid/complimentary owners retain
   access. PREPARE recovery runs daily at 02:45 (original trial plus seven-day
   recovery window), using existing read-only provider endpoints; errors are
   isolated per user. Source discovery itself persists flag/source metadata.

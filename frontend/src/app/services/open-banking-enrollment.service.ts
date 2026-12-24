@@ -8,6 +8,7 @@ export interface OpenBankingEnrollmentOptions {
   nonBankingPlans: { id: number; name: string }[];
   trialEnd: string | null;
   status: string;
+  skipTrialEnrollment?: boolean;
   hasSavedCard: boolean;
   complimentary: boolean;
   enrollment: { eventId: number; planId: number; status: 'PREPARE' | 'READY'; firstBillingAt: string } | null;
