@@ -433,3 +433,15 @@ redundant bills. Already classified, locked or confirmed transactions keep their
 business attribution. Rules scoped to a bill could otherwise apply to new sources,
 so any rules on a duplicate group stop preparation with a conflict and rollback.
 No schema change or change to classification rules.
+
+### Transaction readiness on the payment methods step
+
+The data-ready webhook starts the existing onboarding prefetch after verifying
+the linked sources. The payment methods step reads persisted readiness every
+500 ms with one request in flight. Account purpose selection stays available
+while the footer shows progress. Start classification is enabled after a
+terminal successful or partial pull with outgoing bank transactions in the
+classification window. A terminal partial pull shows a muted warning. An empty
+or failed pull keeps classification disabled. The start endpoint applies the
+same readiness check before dispatch. Synthetic webinar and DEV experiment
+collection retain their existing flows.

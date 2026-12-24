@@ -598,7 +598,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.state()?.setupDeferred).toBeFalse();
   });
   it("opens payment methods for an existing bank connection and waits for the start button", async () => {
-    const dispatch = spyOn(component, "collectAndClassify").and.resolveTo();
+    const dispatch = spyOn(component, "collectAndClassify").and.resolveTo(true);
     const move = spyOn(component, "move").and.resolveTo();
     http.expectOne(base).flush({
       ...data(), businessUnderstood: true, missing: [], unassigned: [],
@@ -614,8 +614,30 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
     const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
     expect(start.textContent).toContain("התחל סיווג");
+    expect(start.disabled).toBeTrue();
+    const loader = fixture.nativeElement.querySelector('.footer .bank-pull-status') as HTMLElement;
+    expect(loader.textContent).toContain('מושכים את התנועות');
+    expect(fixture.nativeElement.querySelector('.payment-purpose-table')).not.toBeNull();
+    const bodyDisplay = document.body.style.getPropertyValue('display');
+    const bodyDisplayPriority = document.body.style.getPropertyPriority('display');
+    document.body.style.setProperty('display', 'block', 'important');
+    try {
+      const loaderBounds = loader.getBoundingClientRect();
+      const buttonBounds = start.getBoundingClientRect();
+      expect(loaderBounds.width).toBeGreaterThan(0);
+      expect(loaderBounds.left >= buttonBounds.right - 1 || buttonBounds.left >= loaderBounds.right - 1).toBeTrue();
+      expect(loaderBounds.top).toBeLessThan(buttonBounds.bottom);
+      expect(buttonBounds.top).toBeLessThan(loaderBounds.bottom);
+    } finally {
+      document.body.style.setProperty('display', bodyDisplay, bodyDisplayPriority);
+    }
+    await new Promise(resolve => setTimeout(resolve, 0));
+    http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'partial'});
+    fixture.detectChanges();
     expect(start.disabled).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.bank-pull-warning').textContent).toContain('משיכה חלקית');
     start.click();
+    await Promise.resolve();
     expect(dispatch).toHaveBeenCalledOnceWith(true);
     expect(move).toHaveBeenCalledOnceWith(3);
   });
@@ -1381,7 +1403,8 @@ describe("owner setup state and tenant boundaries", () => {
       component.step.set(1);
       component.classificationRequested.set(pending > 0);
       component.results.set({pending:1 - pending, importedOutgoingCount:253, rows:[]});
-      const dispatch = spyOn(component, 'collectAndClassify').and.resolveTo();
+      component['bankReadiness'].set('ready');
+      const dispatch = spyOn(component, 'collectAndClassify').and.resolveTo(true);
       const move = spyOn(component, 'move').and.resolveTo();
       const next = component.next();
       await component.next();
@@ -1405,6 +1428,7 @@ describe("owner setup state and tenant boundaries", () => {
     component.state.set({...data(), businessUnderstood:true, missing:[], unassigned:[]});
     component.status.update(status => ({...status!, enabled:true}));
     component.step.set(1);
+    component['bankReadiness'].set('ready');
     const dispatch = spyOn(component, 'collectAndClassify');
     const next = component.next();
     http.expectOne(r => r.url.endsWith('/onboarding/result')).flush({}, {status:503,statusText:'Unavailable'});
@@ -1768,12 +1792,13 @@ describe("owner setup state and tenant boundaries", () => {
 
 
   for (const incomplete of [true, false]) {
-    it('dispatches once without waiting for a complete bank pull (incomplete: ' + incomplete + ')', async () => {
+    it('dispatches once after a terminal bank pull (partial: ' + incomplete + ')', async () => {
       await load();
       component.state.set({...data(), businessUnderstood:true, missing:[], unassigned:[]});
       const collection = spyOn((component as any).collection, 'startBankForClassification');
       spyOn(component, 'readResults').and.resolveTo();
       component.step.set(1);
+      component['bankReadiness'].set(incomplete ? 'partial' : 'ready');
       const pending = component.collectAndClassify();
       const duplicate = component.collectAndClassify();
       http.expectOne(environment.apiUrl + 'api/agent-automation/onboarding/authorize').flush({authorized:true});

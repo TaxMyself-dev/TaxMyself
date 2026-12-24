@@ -9,7 +9,7 @@ const compactContextPattern = /^ob1_[A-Za-z0-9_-]{43}$/;
 const legacyContextPattern = /^([\w-]{1,128})_context_(.+)$/;
 const attempts = new Map<string, {
   id: string; context: string; role: Role; expiry: number; baseline: Set<string>;
-  phase: BankingAttemptPhase; revision: number; classificationStarted?: boolean;
+  phase: BankingAttemptPhase; revision: number; classificationStarted?: boolean; dataReady?: boolean;
 }>();
 const ownersByContext = new Map<string, string>();
 
@@ -68,6 +68,11 @@ export function onboardingBankingBlocksClassification(owner: string): boolean {
   return !!attempt && attempt.expiry > Date.now() && !attempt.classificationStarted;
 }
 
+export function onboardingBankDataPending(owner: string): boolean {
+  const attempt = attempts.get(owner);
+  return !!attempt && attempt.expiry > Date.now() && !attempt.dataReady;
+}
+
 export function releaseOnboardingClassification(owner: string) {
   const attempt = attempts.get(owner);
   if (attempt) attempt.classificationStarted = true;
@@ -79,10 +84,11 @@ export function bankingAttemptPhase(owner: string, id?: string) {
 
 export function trackBankingAttempt(
   owner: string, id: string | undefined, source: 'webhook' | 'manual',
-  options?: { role?: Role; consentId?: string; terminal?: boolean },
+  options?: { role?: Role; consentId?: string; terminal?: boolean; dataReady?: boolean },
 ) {
   const attempt = current(owner, id);
-  if (!attempt || attempt.phase === 'ready' || (options?.role && options.role !== attempt.role)) return;
+  if (!attempt || (options?.role && options.role !== attempt.role) ||
+      (attempt.phase === 'ready' && (!options?.dataReady || attempt.dataReady))) return;
   const revision = ++attempt.revision;
   function update(phase: BankingAttemptPhase) {
     if (current(owner, id) !== attempt || revision !== attempt.revision || attempt.phase === phase) return false;
@@ -90,7 +96,7 @@ export function trackBankingAttempt(
     publishBankingSources(owner);
     return true;
   }
-  if (source === 'webhook' && !options?.terminal) update('processing');
+  if (source === 'webhook' && !options?.terminal && attempt.phase !== 'ready') update('processing');
   return {
     fail: () => update('failed'),
     finish(result: DisconnectionTargets) {
@@ -101,8 +107,11 @@ export function trackBankingAttempt(
       const verified = result.hasOpenBanking && relevant.some(consent =>
         consent.status.toLowerCase() === 'valid' && consent.sources.some(item => item.sourceRecordId !== null));
       const failed = relevant.some(consent => /failed|invalid|reject|revok|terminat|expired/i.test(consent.status));
-      const changed = update(verified ? 'ready' : failed ? 'failed' : 'waiting');
-      return verified && changed;
+      if (current(owner, id) !== attempt || revision !== attempt.revision) return false;
+      if (attempt.phase !== 'ready') update(verified ? 'ready' : failed ? 'failed' : 'waiting');
+      if (!verified || !options?.dataReady || attempt.dataReady) return false;
+      attempt.dataReady = true;
+      return true;
     },
   };
 }
