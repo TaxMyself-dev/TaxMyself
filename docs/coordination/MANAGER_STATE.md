@@ -1,5 +1,13 @@
 # Primary manager state
 
+## Trial open banking — 2026-12-24
+
+Local fast-forward from 61192556 to 4dffdfd1. Eligible trial owners can connect
+without card enrollment. Existing approvals and standard expiry remain effective.
+Reused matching checks across focused runs (27 Jest, 27 banking and 6 shell
+Angular tests) and both production builds. Verified local ports 4200/3000
+and API http://localhost:3000/. No schema changes, live provider test or push.
+
 ## Default home — 2026-12-24
 
 Local integration of 1d300aea on b85a9569. The existing /my-account route now
