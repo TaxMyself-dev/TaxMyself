@@ -206,13 +206,39 @@ describe('home beta', () => {
     return calculateHome(payments, summarizeHome(payments, docs).rows, docs, period, showVat, rules, catalog);
   }
   it('excludes missing, private and income rows from the document estimate', () => {
-    const c = project([payment, missing, { ...missing, amount: 30 }, { ...missing, sub: { isPrivate: true } }],
+    const c = project([payment, missing, { ...missing, externalTransactionId: 'income', amount: 30 },
+      { ...missing, externalTransactionId: 'private', sub: { isPrivate: true } }],
       [{ ...doc, vat: '12' }]);
     expect(c.documented).toEqual({ vat: 6, tax: 56 });
-    expect(c.amounts).toEqual({ vat: 6, tax: 56 });
+    expect(c.estimated).toEqual({ vat: 9, tax: 54.5 });
+    expect(c.amounts).toEqual({ vat: 15, tax: 110.5 });
     expect(c.categories[0].gross).toBe(118);
-    expect(project([missing], []).amounts.vat).toBeNull();
-    expect(project([payment, missing], [doc], false).amounts).toEqual({ vat: null, tax: 59 });
+    expect(project([missing], []).amounts.vat).toBe(9);
+    expect(project([payment, missing], [doc], false).amounts).toEqual({ vat: null, tax: 118 });
+  });
+  it('reserves ambiguous payments and replaces the estimate with actual evidence', () => {
+    const tx = { ...missing, transactionDate: '2026-11-04' };
+    const pending = { ...doc, matchedTransactionId: null, date: '2026-11-01', amount: '117',
+      vat: '12', category: 'transport', subCategory: 'fuel' };
+    const other = { ...tx, externalTransactionId: 'three', slim: { id: 3, isRecognized: true } };
+    const result = project([tx, other], [pending], true, new Map(), '2026-11', [payment.sub]);
+    expect(result.estimateIds).toEqual([]);
+    expect(result.amounts).toEqual({ vat: 6, tax: 55.5 });
+    expect(project([{ ...tx, transactionDate: '2026-11-05' }], [pending]).estimateIds).toEqual(['two']);
+    expect(project([tx], [{ ...pending, date: '2026-11-20', amount: '118', driveFileId: 'manual' }]).estimateCount).toBe(0);
+    expect(project([tx, tx], []).estimateCount).toBe(1);
+    const linked = project([{ ...tx, slim: { ...tx.slim, matchedDocumentId: 7 } }],
+      [{ ...pending, matchedTransactionId: 2 }]);
+    expect(linked.estimateCount).toBe(0);
+    expect(linked.documented).toEqual(result.amounts);
+    expect(linked.amounts).toEqual(linked.documented);
+  });
+  it('uses item rates, preserves agorot and skips incomplete links and missing FX', () => {
+    const rules = new Map([['transaction:2', { category: 'transport', subCategory: 'fuel', vat: 25, tax: 34 }]]);
+    expect(project([missing], [], true, rules).estimated).toEqual({ vat: 4.5, tax: 38.59 });
+    expect(project([payment], []).estimateCount).toBe(0);
+    expect(project([{ ...missing, currency: 'USD' }], []).estimateCount).toBe(0);
+    expect(project([{ ...missing, vatPercent: 0, taxPercent: 75 }], []).estimated).toEqual({ vat: 0, tax: 88.5 });
   });
   it('counts standalone invoices for VAT, receipts for tax, a linked pair once and no rejected evidence', () => {
     const invoice = { ...doc, documentType: 'invoice', category:'transport', subCategory:'fuel', matchedTransactionId:null };

@@ -113,7 +113,7 @@
           }
         </article>
         @if(d.calculation; as calc) {
-          <app-home-calculation [calculation]="calc" [rows]="d.rows" [gross]="d.total"
+          <app-home-calculation [calculation]="calc" (showEstimated)="showEstimated()" [rows]="d.rows" [gross]="d.total"
             [subtitle]="(business().businessName || business().businessNumber) + ' · ' + period().label"
             [busy]="busy() || loading()" [error]="error()" (saveRule)="saveRule($event)" (editPayment)="openPayment($event)" />
         }

@@ -152,3 +152,14 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
     })),
   };
 }
+
+export function documentMatchesPayment(doc: ExtractedDocument, row: ReturnType<typeof summarizeHome>['rows'][number]): boolean {
+  const amount = Number(doc.amount);
+  if (!doc.driveFileId || !(amount > 0) || (row.cardFxFee && doc.currency !== 'ILS')) return false;
+  const cents = (value: number) => Math.round(Math.abs(value) * 100);
+  if (row.originalCurrency === doc.currency && row.originalAmount != null)
+    return cents(amount) === cents(row.originalAmount);
+  if (row.currency === doc.currency) return cents(amount) === cents(row.amount);
+  const ils = doc.currency === 'ILS' ? amount : doc.ilsAmount == null ? null : Number(doc.ilsAmount);
+  return ils != null && row.ils != null && Math.abs(cents(ils) - cents(row.ils)) <= 100;
+}

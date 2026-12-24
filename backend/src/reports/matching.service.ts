@@ -49,6 +49,11 @@ function matchStrength(doc: ExtractedDocument, tx: Omit<TxForMatching, 'slimId' 
     Math.abs(Math.abs(Number(txIls)) - Number(docIls)) <= AMOUNT_TOLERANCE_ILS ? 1 : 0;
 }
 
+export function intakeStrength(document: ExtractedDocument, cached: FullTransactionCache): number {
+  const days = (new Date(document.date).getTime() - new Date(cached.transactionDate).getTime()) / 86_400_000;
+  return Math.abs(Math.round(days)) <= DATE_TOLERANCE_DAYS ? matchStrength(document, cached) : 0;
+}
+
 @Injectable()
 export class MatchingService {
   /**
@@ -122,9 +127,7 @@ export class MatchingService {
   }
 
   private intakeStrength(document: ExtractedDocument, cached: FullTransactionCache): number {
-    return Math.abs(this.daysBetween(new Date(document.date), new Date(cached.transactionDate))) <= DATE_TOLERANCE_DAYS
-      ? matchStrength(document, cached)
-      : 0;
+    return intakeStrength(document, cached);
   }
 
   private async linkIntakeCandidate(owner: string, document: ExtractedDocument, candidate: FullTransactionCache): Promise<boolean> {

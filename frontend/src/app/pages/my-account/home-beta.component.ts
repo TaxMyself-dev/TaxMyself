@@ -451,7 +451,20 @@ export class HomeBetaComponent {
     if (!pending.length || pending.some(row => row.ils == null)) return null;
     return pending.reduce((sum, row) => sum + Math.round(Math.abs(row.ils) * 100), 0) / 100;
   });
-  readonly visible = computed(() => filterPayments(this.searched(), this.filter()));
+  private readonly estimatesOnly = signal(false);
+  readonly visible = computed(() => {
+    const rows = filterPayments(this.searched(), this.filter());
+    if (!this.estimatesOnly()) return rows;
+    const ids = new Set(this.data()?.calculation?.estimateIds);
+    return rows.filter(row => ids.has(row.id));
+  });
+
+  showEstimated() {
+    this.tab.set('tx');
+    this.search('');
+    this.select('missing');
+    this.estimatesOnly.set(true);
+  }
   readonly periodItems: MenuButtonItem[] = this.periods.map((p) => ({
     type: 'action',
     label: p.label,
@@ -611,6 +624,7 @@ export class HomeBetaComponent {
     this.docLimit.set(20);
   }
   select(f: Filter) {
+    this.estimatesOnly.set(false);
     this.filter.set(f);
     this.limit.set(20);
   }

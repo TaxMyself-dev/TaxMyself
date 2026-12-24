@@ -135,7 +135,9 @@ control defaults are unchanged elsewhere. Search narrows counts and rows before
 pagination. Income uses the existing kind. Annual covers annual report scope
 or explicit annual routing, independently of income. Reset search on scope changes. HomeCalculationComponent shows
 the full period totals even while a list filter is active. Omit the VAT
-metric, column and editor for exempt businesses. Keep the calculation table
+metric, column and editor for exempt businesses. The yellow card rounds only
+for display. Its completion action narrows missing rows to estimateIds until
+another filter is selected. The rule dialog retains document-only totals. Keep the calculation table
 inside the dialog. An absent number is unknown, never the same as zero.
 The editor distinguishes a business-wide subcategory default from an
 individual decision. Changing the default applies to open and future items

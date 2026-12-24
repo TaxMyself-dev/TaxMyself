@@ -16,7 +16,7 @@ import { HomeFileMove } from './home-beta.move';
 import { HomeHistory, TransactionProcessingService } from '../transactions/transaction-processing.service';
 import { ClassificationType } from '../transactions/enums/classification-type.enum';
 import { usableSub, validRuleRate } from './home-beta.calculation';
-import { summarizeHome } from './home-beta.model';
+import { documentMatchesPayment, summarizeHome } from './home-beta.model';
 import { loadItemOverrides } from './home-beta.overrides';
 
 type Row = ReturnType<typeof summarizeHome>['rows'][number];
@@ -116,17 +116,6 @@ async function pendingDocument(
   )
     stale();
   return doc;
-}
-
-function documentMatchesPayment(doc: Doc, row: Row): boolean {
-  const amount = Number(doc.amount);
-  if (!doc.driveFileId || !(amount > 0) || (row.cardFxFee && doc.currency !== 'ILS')) return false;
-  const cents = (value: number) => Math.round(Math.abs(value) * 100);
-  if (row.originalCurrency === doc.currency && row.originalAmount != null)
-    return cents(amount) === cents(row.originalAmount);
-  if (row.currency === doc.currency) return cents(amount) === cents(row.amount);
-  const ils = doc.currency === 'ILS' ? amount : doc.ilsAmount == null ? null : Number(doc.ilsAmount);
-  return ils != null && row.ils != null && Math.abs(cents(ils) - cents(row.ils)) <= 100;
 }
 
 export async function linkHomeDocuments(

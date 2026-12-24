@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  container-type: inline-size;
   color: #1a2551;
 }
 .potential {
@@ -20,43 +21,67 @@
   margin-inline-end: clamp(6px, 1cqi, 14px);
   text-align: end;
 }
-.metrics, .fields {
+.potential-table {
+  margin-inline: 3cqi;
+  border-bottom: 1px solid #204f563b;
+  padding-bottom: 4cqi;
+}
+.potential-row {
+  display: grid;
+  grid-template-columns: 32% repeat(2, minmax(0, 1fr));
+  align-items: center;
+  padding-block: 1.2cqi;
+  font-size: clamp(12px, 2.8cqi, 17px);
+  line-height: 1.2;
+  font-weight: 700;
+  > :first-child { text-align: start; }
+  bdi { white-space: nowrap; font-size: min(3.85cqi, 25px); }
+}
+.exempt .potential-row { grid-template-columns: 50% 50%; }
+.headings { align-items: end; padding-bottom: 0; }
+.full {
+  border-bottom: 1px solid #204f563b;
+  padding-bottom: 2.5cqi;
+  margin-bottom: 1.3cqi;
+  font-size: clamp(13px, 3.2cqi, 21px);
+  font-weight: 900;
+  bdi { font-size: min(5.15cqi, 38px); }
+}
+.received { font-weight: 500; bdi { font-weight: 700; } }
+.completion {
+  position: relative;
+  color: #166451;
+  background: #ffffff30;
+  border-radius: 9px;
+}
+:host ::ng-deep .p-button.estimate-link {
+  position: static;
+  color: #166451;
+  font-size: clamp(12px, 2.8cqi, 17px);
+  font-weight: 800;
+  padding: 0;
+  gap: 1cqi;
+  white-space: normal;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  .p-button-icon { font-size: .82em; }
+  &:enabled::after { content: ''; position: absolute; inset: 0; }
+}
+.fields {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
 }
-.metric {
-  text-align: start;
-  padding-inline: clamp(12px, 1.7cqi, 26px);
-  & + & { border-inline-start: 1px solid #204f563b; }
-}
-h2, .split, .actions, .name, .footer {
+.actions, .name, .footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
 }
-h2 { font-size: clamp(17px, 1.95cqi, 23px); margin: 0; }
-h2 i { font-size: 19px; }
-strong { display: block; font-size: clamp(26px, 4cqi, 52px); font-weight: 900; line-height: 1.2; margin-block: 6px 12px; }
-.meter {
-  height: 9px;
-  border-radius: 20px;
-  overflow: hidden;
-  background: repeating-linear-gradient(135deg,#204f56 0 2px,transparent 2px 5px);
-  &.empty { background: #204f5618; }
-  span { display: block; background: #204f56; height: 100%; }
-}
-.split {
-  margin-top: 12px;
-  font-size: clamp(15px, 1.55cqi, 18px);
-  bdi { font-weight: 700; flex-shrink: 0; }
-  span::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #204f56; margin-inline-end: 5px; }
-  &.estimate span::before { background: linear-gradient(135deg, transparent 42%,#204f56 42% 58%,transparent 58%); box-shadow: 0 0 0 1px #204f56; }
-}
 :host ::ng-deep .p-button.calculation-link:enabled {
   color: #244397;
-  font-size: 17px;
+  font-size: clamp(13px, 3cqi, 17px);
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -127,12 +152,6 @@ mark { background: #ebfd71; color: inherit; padding: 2px 6px; border-radius: 5px
   .editor .fields { grid-auto-flow: row; grid-template-columns: minmax(0,1fr); }
 }
 @container (max-width: 560px) {
-  .metric { padding-inline: 10px; }
-  h2 { font-size: clamp(15px,4.4cqi,19px); min-height: 2.3em; }
-  h2 i { display: none; }
-  strong { font-size: clamp(21px,6.1cqi,32px); }
-  .split { flex-direction: column; align-items: start; gap: 3px; font-size: 14px; }
-  .split bdi { font-size: 16px; }
   .footer { flex-wrap: wrap; }
 }
 .editor app-input-select { display: block; margin-top: 12px; min-width: 0; }

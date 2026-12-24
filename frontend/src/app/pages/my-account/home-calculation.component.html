@@ -3,14 +3,34 @@
   <bdi>{{value == null ? '—' : (value | currency:'ILS':'symbol':'1.0-2')}}</bdi>
 </ng-template>
 <article class="potential" dir="rtl">
-  <div class="metrics">
-    @for (m of metrics(); track m.key) {
-      <div class="metric">
-        <h2>{{m.title}} <i [class]="m.key==='vat' ? 'pi pi-wallet' : 'pi pi-file-check'" aria-hidden="true"></i></h2>
-        <strong><ng-container *ngTemplateOutlet="money; context: {$implicit: m.value}" /></strong>
-        <small>{{m.key==='vat'?'אומדן לפי מסמכי המס שהתקבלו':'אומדן לפי מסמכי התשלום שהתקבלו'}}</small>
-      </div>
-    }
+  <ng-template #whole let-value>
+    <bdi dir="ltr">{{value == null ? '—' : '₪' + (value | number:'1.0-0')}}</bdi>
+  </ng-template>
+  <div class="potential-table" [class.exempt]="!c.showVat">
+    <div class="potential-row headings">
+      <span></span>
+      @for (m of metrics(); track m.key) { <span class="metric">{{m.titleCard}}</span> }
+    </div>
+    <div class="potential-row full">
+      <span>פוטנציאל מלא</span>
+      @for (m of metrics(); track m.key) {
+        <ng-container *ngTemplateOutlet="whole; context: {$implicit: c.amounts[m.key]}" />
+      }
+    </div>
+    <div class="potential-row received">
+      <span>לפי מסמכים שהתקבלו</span>
+      @for (m of metrics(); track m.key) {
+        <ng-container *ngTemplateOutlet="whole; context: {$implicit: c.documented[m.key]}" />
+      }
+    </div>
+    <div class="potential-row completion">
+      <app-p-button class="estimate-link" buttonText="בהשלמת מסמכים" variant="text"
+        [buttonSize]="size.AUTO" icon="pi pi-arrow-left" iconPosition="right"
+        [disabled]="!c.estimateCount" (onButtonClicked)="showEstimated.emit()" />
+      @for (m of metrics(); track m.key) {
+        <ng-container *ngTemplateOutlet="whole; context: {$implicit: c.estimated[m.key]}" />
+      }
+    </div>
   </div>
   @if (c.categories.length || c.standalone.length) {
     <app-p-button class="calculation-link" buttonText="לצפייה בחישוב ועדכון כללי סיווג" variant="text"

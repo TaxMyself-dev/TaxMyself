@@ -387,6 +387,33 @@ describe('Home beta', () => {
       categories: [{ target: 'group', name: 'דלק', parent: 'תחבורה', subId: 6, gross: 118, amounts, lines: [line], editable: true, rule: rates }] };
   }
 
+  it('keeps six-digit amounts on one line and filters only projected payments', () => {
+    const { f, overview, view, http } = setup();
+    overview.flush({ ...view, rows: [...view.rows, { ...view.rows[0], id: 'pending' }],
+      calculation: { ...calculation(), estimateIds: ['a'], amounts: { vat: 118864.15, tax: 660354.98 },
+        documented: { vat: 102664.15, tax: 570354.98 }, estimated: { vat: 16200, tax: 90000 } } });
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const amounts = Array.from(root.querySelectorAll<HTMLElement>('.potential bdi'));
+    expect(amounts.map(el => el.textContent)).toEqual(['₪118,864', '₪660,355', '₪102,664', '₪570,355', '₪16,200', '₪90,000']);
+    for (const width of [320, 390, 820, 1140, 1800]) {
+      root.style.width = width + 'px';
+      for (const el of amounts) {
+        expect(el.scrollWidth).withContext(width + ' ' + el.textContent).toBeLessThanOrEqual(el.clientWidth + 1);
+        expect(el.getBoundingClientRect().height).toBeLessThan(parseFloat(getComputedStyle(el).fontSize) * 1.5);
+      }
+    }
+    f.componentInstance.tab.set('docs');
+    f.componentInstance.search('unrelated');
+    root.querySelector<HTMLButtonElement>('.estimate-link button')!.click();
+    f.detectChanges();
+    expect(f.componentInstance.tab()).toBe('tx');
+    expect(f.componentInstance.visible().map(r => r.id)).toEqual(['a']);
+    f.componentInstance.select('missing');
+    expect(f.componentInstance.visible().length).toBe(2);
+    http.verify();
+  });
+
   it('uses seven stable compact filters and a single selected value, including zero counts', async () => {
     const { f, overview, view, http } = setup();
     overview.flush({ ...view, calculation: calculation() });
