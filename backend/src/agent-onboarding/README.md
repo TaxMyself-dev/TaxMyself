@@ -194,7 +194,16 @@ Comparison uses real HTTP/model/dev-DB requests with isolated synthetic owners
 and the user's reported message sequence, alternating mode order by turn. It
 excludes browser/Firebase latency and does not mutate the real user's profile.
 
-## Temporary onboarding rollout — 2026-12-09
+## Owner setup access
+
+`/api/agent-setup` requires Firebase authentication and verified self-service
+ownership. Account owners can read and save the introduction and entry position
+regardless of subscription. AI-backed understanding, bank setup operations and
+onboarding automation require the owner's own AI entitlement. An active trial
+already includes AI. Roles and demo flags no longer gate the backend onboarding
+AI guard. Demo-only operations retain their own eligibility checks.
+
+## Previous onboarding rollout — 2026-12-09
 
 Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
 role or registered demo identity. The server reads persisted role/email and uses

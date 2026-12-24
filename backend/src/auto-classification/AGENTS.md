@@ -40,7 +40,11 @@ POST onboarding/reset-demo is explicit, owner+AI guarded, restricted to keepinta
 
 Readiness additionally loads the five supplemental onboarding facts by owner/business, with FOR UPDATE under a write boundary, and incorporates them into the profile fingerprint. Missing/cleared/invalid answers block activation and ongoing batches even if an older profile was approved; no default no inference for legacy users.
 
-## Temporary onboarding rollout — 2026-12-09
+## Owner setup access
+
+Onboarding automation requires the real account owner and their own AI entitlement. Demo-only operation checks still apply. See ../agent-onboarding/README.md for the current policy.
+
+## Previous onboarding rollout — 2026-12-09
 
 Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
 role or registered demo identity. The server reads persisted role/email and uses

@@ -53,7 +53,7 @@ import {
 import { Type } from 'class-transformer';
 import { DataSource } from 'typeorm';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
-import { OnboardingAiGuard } from './onboarding.controller';
+import { OnboardingAiGuard, SetupOwnerGuard } from './onboarding.controller';
 import { AuthenticatedRequest } from '../interfaces/authenticated-request.interface';
 import { OnboardingService } from './onboarding.service';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
@@ -112,7 +112,7 @@ function identity(req: AuthenticatedRequest) {
 }
 
 @Controller('api/agent-setup')
-@UseGuards(FirebaseAuthGuard, OnboardingAiGuard)
+@UseGuards(FirebaseAuthGuard, SetupOwnerGuard)
 export class SetupController {
   private readonly logger = new Logger(SetupController.name);
   constructor(
@@ -132,7 +132,6 @@ export class SetupController {
     const user = identity(req);
     assertSelf(user);
     const scope = await this.profiles.scope(user, body.businessNumber);
-    await this.domain.assertAiAccess(user);
     const later = body.action === 'later';
     // Keep the cursor separate from answer keys and update it atomically with deferral.
     const savePosition = later && body.step != null;
@@ -150,6 +149,7 @@ export class SetupController {
     return { setupDeferred: later };
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Get('connection-updates')
   async connectionUpdates(
     @Req() req: AuthenticatedRequest,
@@ -179,6 +179,7 @@ export class SetupController {
     }
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('understanding') preview(
     @Req() req: AuthenticatedRequest,
     @Body() body: PreviewRequest,
@@ -186,6 +187,7 @@ export class SetupController {
     return this.understanding.preview(identity(req), body);
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('understanding/accept') async acceptUnderstanding(
     @Req() req: AuthenticatedRequest,
     @Body() body: { businessNumber: string; continuation: string },
@@ -199,6 +201,7 @@ export class SetupController {
       .catch(() => this.logger.warn('ONBOARDING_MAP_PREWARM_UNAVAILABLE'));
     return this.read(req, body.businessNumber);
   }
+  @UseGuards(OnboardingAiGuard)
   @Post('accounts/defaults') async defaults(
     @Req() req: AuthenticatedRequest,
     @Body() body: { businessNumber: string; includeMixed?: boolean },
@@ -254,8 +257,7 @@ export class SetupController {
       activeRows.map((row: { id: number }) => Number(row.id)),
     );
     const webinar = await verifiedDemoOwner(this.db, scope.owner, scope.business);
-    // Preserve owner/AI authorization across the asynchronous reads.
-    await this.domain.assertAiAccess(user);
+    if (webinar) await this.domain.assertAiAccess(user);
     const answers = {
       ...setupFromFields(snapshot.fields),
       ...setupAdditionalFromFacts(snapshot.facts),
@@ -317,6 +319,7 @@ export class SetupController {
     };
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('experiment/start') async startExperiment(
     @Req() req: AuthenticatedRequest,
     @Body() body: { businessNumber: string },
@@ -442,6 +445,7 @@ export class SetupController {
     return this.read(req, body.businessNumber);
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('accounts') async createAccount(
     @Req() req: AuthenticatedRequest,
     @Body() body: AccountDto,
@@ -485,6 +489,7 @@ export class SetupController {
     });
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('sources/:id/assignment') async assign(
     @Req() req: AuthenticatedRequest,
     @Param('id') rawId: string,
@@ -517,6 +522,7 @@ export class SetupController {
     );
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('accounts/:id') async updateAccount(
     @Req() req: AuthenticatedRequest,
     @Param('id') rawId: string,

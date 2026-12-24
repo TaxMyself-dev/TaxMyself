@@ -372,8 +372,10 @@ export class SetupComponent implements OnDestroy {
   private async saveEntry(action: "later" | "resume", owner: string, generation: number) {
     const businessNumber = this.state()?.businessNumber;
     if (!businessNumber || !this.valid(owner, generation)) return;
+    const savedPosition = this.state()?.setupResume;
+    const unavailableStep = !this.hasAiAccess() && !!savedPosition?.step;
     const position = action === "later"
-      ? {businessNumber, step: this.step(), section: this.introductionSection()}
+      ? unavailableStep ? savedPosition : {businessNumber, step: this.step(), section: this.introductionSection()}
       : undefined;
     const result = await firstValueFrom(this.http.post<{setupDeferred:boolean}>(
       this.base + "/entry", {
@@ -389,7 +391,7 @@ export class SetupComponent implements OnDestroy {
     const owner = this.owner, generation = this.generation;
     if (!owner || !this.welcome() || this.busy()) return;
     this.error.set("");
-    if (this.state()?.setupDeferred) {
+    if (this.state()?.setupDeferred && (this.hasAiAccess() || !this.state()?.setupResume?.step)) {
       this.busy.set(true);
       try {
         await this.saveEntry("resume", owner, generation);
@@ -868,6 +870,10 @@ export class SetupComponent implements OnDestroy {
 
   }
 
+  hasAiAccess(): boolean {
+    return !!this.owner && this.agent.context() === this.owner;
+  }
+
   async next() {
     if (this.step() === 2) {
       await this.finish();
@@ -910,6 +916,10 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     if (!this.canUnderstand()) return;
+    if (!this.hasAiAccess()) {
+      await this.close();
+      return;
+    }
     const owner = this.owner,
       generation = this.generation;
     this.busy.set(true);
@@ -1352,7 +1362,7 @@ export class SetupComponent implements OnDestroy {
       })
     );
     effect(() => {
-      const owner = this.agent.context();
+      const owner = this.agent.setupOwnerContext();
       const eligible = this.state()?.setupDeferred && owner && owner === this.owner &&
         !this.resolvingEntry() && !this.visible() && (this.state()?.setupResume || this.incomplete());
       this.reminder.owner.set(eligible ? owner : null);
@@ -1418,7 +1428,7 @@ export class SetupComponent implements OnDestroy {
       untracked(() => this.syncResultFeed(key, ids, live));
     });
     effect(() => {
-      const owner = this.agent.context();
+      const owner = this.agent.setupOwnerContext();
       this.startup.ready();
       if (owner !== this.owner) this.changeOwner(owner);
       if (owner) void this.maybeOpen();
@@ -1494,7 +1504,7 @@ export class SetupComponent implements OnDestroy {
   private valid(owner: string, generation: number) {
     return (
       this.owner === owner &&
-      this.agent.context() === owner &&
+      this.agent.setupOwnerContext() === owner &&
       generation === this.generation
     );
   }
@@ -1507,7 +1517,7 @@ export class SetupComponent implements OnDestroy {
     );
   }
   async maybeOpen() {
-    const owner = this.agent.context();
+    const owner = this.agent.setupOwnerContext();
     if (owner) this.captureReturnFeedback(this.router.url);
     const manual = this.router.url.startsWith("/agent/setup");
     const marker = this.readReturn();
@@ -1537,6 +1547,9 @@ export class SetupComponent implements OnDestroy {
       this.openWhenClear();
     }
     try {
+      const access = this.agent.loadSetupAccess();
+      if (access) await access;
+      if (!this.valid(owner, generation)) return;
       await this.load(marker?.business ?? bankReturn?.business ?? homeBusiness, owner, generation);
       if (!this.valid(owner, generation)) return;
       this.mailBusinessForm.reset();
@@ -1565,7 +1578,7 @@ export class SetupComponent implements OnDestroy {
         if (!this.valid(owner, generation)) return;
       }
       const resolveStep = () =>
-        currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
+        !this.hasAiAccess() ? 0 : currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? (marker.step === 3 ? 1 : marker.step ?? 1)
           : resume?.step === 0 ? 0
           : this.state()!.businessUnderstood === false ||
@@ -1681,23 +1694,26 @@ export class SetupComponent implements OnDestroy {
     // A provider callback uses the original ordering so the just-persisted sources
     // and its connection status are read at the same point in the return flow.
     let state: SetupState;
-    let status: Awaited<ReturnType<MyAgentService['status']>>;
+    let status: Awaited<ReturnType<MyAgentService['status']>> | null;
     let mail: Awaited<ReturnType<SetupComponent["readMail"]>>;
     const requestState = () => firstValueFrom(this.http.get<SetupState>(this.base, {
       params: business ? { businessNumber: business } : {},
     }));
+    const requestStatus = () => this.hasAiAccess() ? this.agent.status() : Promise.resolve(null);
     const requestMail = (current: SetupState) => {
       if (isWebinarOwner(owner) && !current.syntheticConnections) throw Error('DEMO_SESSION_UNAVAILABLE');
-      return this.readMail(!!current.syntheticConnections);
+      return this.hasAiAccess()
+        ? this.readMail(!!current.syntheticConnections)
+        : Promise.resolve({ demo: null, mail: null });
     };
     if (revealBankSources) {
       // Use the live status after the source read for this callback.
       state = await requestState();
       if (!this.valid(owner, generation)) return false;
-      [status, mail] = await Promise.all([this.agent.status(), requestMail(state)]);
+      [status, mail] = await Promise.all([requestStatus(), requestMail(state)]);
     } else {
       const setup = requestState();
-      [state, status, mail] = await Promise.all([setup, this.agent.status(), setup.then(requestMail)]);
+      [state, status, mail] = await Promise.all([setup, requestStatus(), setup.then(requestMail)]);
     }
     if (!this.valid(owner, generation)) return false;
     if (serial !== this.readSerial || (revealBankSources &&
@@ -1712,7 +1728,7 @@ export class SetupComponent implements OnDestroy {
       }));
       state = { ...state, sources, unassigned: sources.filter(row=>row.active && row.billId == null).map(row=>row.id) };
     }
-    this.status.set(preserveSources ? { ...status, connected: banking.connected } : status);
+    this.status.set(preserveSources && status ? { ...status, connected: banking.connected } : status);
     this.mailStatus.set(mail.mail);
     if (this.dirty || connectionsOnly) {
       // Keep unsaved answers while accepting server-owned connection metadata.
@@ -1821,6 +1837,9 @@ export class SetupComponent implements OnDestroy {
     });
   }
   incomplete() {
+    if (!this.hasAiAccess()) {
+      return !this.state()?.businessUnderstood || !!this.state()?.missing.length || !!this.pendingIntroduction();
+    }
     return (
       !!this.pendingIntroduction() ||
       this.state()?.businessUnderstood === false ||
@@ -2588,6 +2607,7 @@ export class SetupComponent implements OnDestroy {
 
   private startPolling() {
     this.stopPolling();
+    if (!this.hasAiAccess()) return;
     this.startBankWatch();
     let reading = false;
     const pollGeneration = this.pollGeneration;

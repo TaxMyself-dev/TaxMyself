@@ -187,7 +187,7 @@ export class HomeBetaComponent {
     ? [JSON.stringify([this.owner(),this.business().businessNumber])] : []);
 
   canStartSetup(): boolean {
-    return this.canConnect() && this.showInvitation() && this.agent.onboardingContext() === this.owner();
+    return this.canConnect() && this.showInvitation() && this.agent.setupOwnerContext() === this.owner();
   }
 
   startSetup(): void {

@@ -11,7 +11,16 @@ Live progress: poll starts on every popup entry and explicit classification acti
 
 Five additional required questions: paidPremises, businessTravelAbroad, subcontractors, imports and deductedExpenses. Each supports yes/no/other, with required detail for other. Existing workplace and paid premises are independent; do not infer lease costs from office work. Development navigation remains free, but understanding and actual automation require all new answers. Extra answers are server-projected from separately replaceable business facts; no schema columns.
 
-## Temporary onboarding rollout — 2026-12-09
+## Owner setup access
+
+The setup host, direct `/agent/setup` route and Home invitation use the signed-in
+account owner independently of AI entitlement. Owners can read and save the
+introduction and defer/resume. AI-enabled owners, including active trial users,
+continue through the existing banking, classification and mailbox flow. Billing
+checkout recovery takes priority over direct setup navigation. The legacy profile
+editor and AI menu retain their existing frontend rollout behavior.
+
+## Previous onboarding rollout — 2026-12-09
 
 Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
 role or registered demo identity. The server reads persisted role/email and uses

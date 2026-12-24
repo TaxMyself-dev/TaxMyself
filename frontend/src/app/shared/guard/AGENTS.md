@@ -65,7 +65,11 @@ entitlements, referral consent, offline navigation and view-only delegation.
 - `backend/src/billing/AGENTS.md`
 - `backend/src/delegation/AGENTS.md`
 
-## Temporary onboarding rollout — 2026-12-09
+## Owner setup access
+
+The owner-only /agent/setup route uses its own setup context and a billing exemption that preserves pending checkout recovery. See ../../pages/agent-setup/AGENTS.md for the current rollout.
+
+## Previous onboarding rollout — 2026-12-09
 
 Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
 role or registered demo identity. The server reads persisted role/email and uses
