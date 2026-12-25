@@ -1,4 +1,12 @@
 <section dir="rtl" [class.mobile-home]="mobile() && data()?.banking && !showInvitation()" [attr.aria-label]="showInvitation() ? 'היכרות עם ניהול הוצאות' : 'סיכום התקופה'">
+  @if (!webinar() && canReadOverview() && (!data() || showInvitation() || !data()?.banking) && mailImportStatus(); as status) {
+    <div class="mail-import">
+      <div class="mail-import-status" role="status">
+        @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }
+        {{status.message}}
+      </div>
+    </div>
+  }
   @if (showInvitation()) {
     <div class="invitation" role="region" aria-labelledby="expense-intro">
       <div class="pitch">
@@ -117,7 +125,7 @@
           @if (activityNotice(); as update) {
             <app-work-activity [notice]="update" />
           }
-          @if (!activityNotice() && d.expenses && mailImportStatus(); as status) {
+          @if ((!activityNotice() || !mailImportStatus()?.busy) && d.expenses && mailImportStatus(); as status) {
             <div class="mail-import">
               <div class="mail-import-status" role="status">
                 @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }

@@ -135,9 +135,9 @@ export class IntegrationsService {
   }
 
   /** משיכה אוטומטית בטווח החודשים האחרון; משיכה מוקדמת יותר נבחרת ידנית. */
-  startRecentMailboxImport(integrationId: number): Observable<{started:boolean;alreadyRunning?:boolean;runId?:string}> {
+  startRecentMailboxImport(integrationId: number, onboarding = false): Observable<{started:boolean;alreadyRunning?:boolean;runId?:string;reused?:boolean;completed?:boolean}> {
     return this.http.post<{started:boolean;alreadyRunning?:boolean;runId?:string}>(
-      environment.apiUrl+'integrations/email/'+integrationId+'/sync-recent',{});
+      environment.apiUrl+'integrations/email/'+integrationId+'/sync-recent'+(onboarding ? '?source=onboarding' : ''),{});
   }
 
   startInitialGmailImport(

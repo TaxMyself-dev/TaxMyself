@@ -25,6 +25,10 @@ export interface EmailRun {
   business_number: string;
   integration_id: number;
   sync_type: string;
+  pull_state?: string;
+  pull_finished_at?: Date | null;
+  processing_state?: string;
+  error_code?: string | null;
   query_text: string;
   from_date?: string | Date;
   to_date?: string | Date;

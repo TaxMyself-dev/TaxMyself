@@ -348,8 +348,13 @@ export class SetupCollectionService {
               ]);
               this.save();
               try {
-                const result=await firstValueFrom(this.mail.startRecentMailboxImport(account.id));
-                if(this.valid(owner) && result.runId)this.update(key,{runId:result.runId});
+                const result=await firstValueFrom(this.mail.startRecentMailboxImport(account.id, true));
+                if (this.valid(owner) && result.runId) {
+                  this.update(key, {
+                    runId: result.runId,
+                    ...(result.reused && result.completed ? {state: 'success' as const} : {}),
+                  });
+                }
               } catch (error) {
                 if (this.valid(owner)) this.update(key, { state: "failed", mailStartFailure: mailStartFailure(error) });
               }

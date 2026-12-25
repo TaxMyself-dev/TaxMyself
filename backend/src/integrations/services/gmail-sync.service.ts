@@ -38,13 +38,13 @@ const ISRAEL_TIMEZONE = 'Asia/Jerusalem';
  */
 const STALE_RUNNING_SYNC_MS = 6 * 60 * 60 * 1000;
 
-/**
- * Overlap subtracted from the cursor on nightly syncs. Gmail's after: matches
- * on receive time; indexing lag, clock skew and the UTC-midnight cursor of the
- * initial import all create boundary slop — re-scanning a few extra hours is
- * free because re-imports dedup on content hash.
- */
-const NIGHTLY_SYNC_OVERLAP_MS = 3 * 60 * 60 * 1000;
+// Allow for delayed provider indexing. The mailbox and plan boundaries still apply.
+const SYNC_OVERLAP_MS = 24 * 60 * 60 * 1000;
+const REUSE_RECENT_MS = 5 * 60 * 1000;
+
+function incrementalAfter(cursor: Date, minimum: string) {
+  return Math.floor(Math.max(cursor.getTime() - SYNC_OVERLAP_MS, billingBoundary(minimum).getTime()) / 1000);
+}
 
 /**
  * Identity of one sync run, threaded through its START/FINISH/FAILED logs so
@@ -145,7 +145,58 @@ export class GmailSyncService {
       ' before:' + billingBoundary(this.dayAfter(end)).getTime() / 1000;
   }
 
-  /** Connection and onboarding scans always use the recent calendar window, including paid owners. */
+  /** Onboarding can follow the scan started by the mailbox connection. */
+  async startOnboardingImport(owner: string, integrationId: number) {
+    const account = await this.getConnectedIntegration(owner, integrationId);
+    if (!this.durableRuns?.enabled()) return this.startRecentImport(owner, integrationId);
+    const runs = await this.durableRuns.mailboxRuns(owner, integrationId);
+    const active = runs.find(run => ['RUNNING', 'RETRY'].includes(run.pull_state || ''));
+    if (active || this.hasLiveRunningSync(account))
+      return { started: false, alreadyRunning: true, runId: active?.id };
+
+    const window = onboardingWindow();
+    const plan = await this.billing?.importWindow(owner);
+    const from = plan?.mailFrom && plan.mailFrom > window.from ? plan.mailFrom : window.from;
+    if (from > window.to) throw new BadRequestException('Mailbox range is unavailable');
+    if (!account.initialImportCompletedAt)
+      return this.startInitialImport(owner, integrationId, from, window.to);
+
+    const latest = runs[0];
+    const finished = latest?.pull_finished_at && new Date(latest.pull_finished_at).getTime();
+    const recent = latest?.pull_state === 'COMPLETE' && !latest.error_code &&
+      finished && finished <= Date.now() && Date.now() - finished <= REUSE_RECENT_MS;
+    const reuse = () => ({
+      started: false, reused: true, runId: latest.id, completed: latest.processing_state === 'COMPLETE',
+    });
+    // Reconnecting a previously initialized mailbox starts a full MANUAL scan.
+    // Only an exact range match can satisfy onboarding. Never move its cursor.
+    if (recent && latest.sync_type === 'MANUAL' &&
+        latest.query_text === await this.ownerQuery(owner, from, window.to)) return reuse();
+
+    // A user-selected history range might start after the required window.
+    // A timestamp alone is not proof that the earlier days were scanned.
+    const cursor = account.lastSuccessfulSyncAt;
+    if (!cursor || !Number.isFinite(cursor.getTime()) || cursor.getTime() > Date.now() ||
+        !account.initialImportFromDate || account.initialImportFromDate > from ||
+        !account.initialImportToDate || cursor.getTime() < billingBoundary(from).getTime()) {
+      const query = await this.ownerQuery(owner, from, window.to);
+      const runId = await this.durableRuns.start(account, {type:'INITIAL', query, from, to:window.to});
+      this.durableRuns.requestWake();
+      return {started:true, runId};
+    }
+
+    // MySQL stores the integration cursor at second precision.
+    if (recent && ['INITIAL','NIGHTLY'].includes(latest.sync_type) &&
+        account.lastSyncStatus === IntegrationSyncStatus.SUCCESS &&
+        Math.abs(new Date(latest.started_at).getTime() - cursor.getTime()) < 1000) return reuse();
+
+    // Use the automatic worker path so only a complete pull advances the cursor.
+    const query = 'after:' + incrementalAfter(cursor, from);
+    const runId = await this.durableRuns.start(account, {type:'NIGHTLY', query});
+    return {started:true, runId};
+  }
+
+  /** Connection and settings scans always use the recent calendar window, including paid owners. */
   async startRecentImport(owner: string, integrationId: number) {
     const integration = await this.getConnectedIntegration(owner, integrationId);
     if (this.hasLiveRunningSync(integration)) return {started:false,alreadyRunning:true};
@@ -440,9 +491,8 @@ export class GmailSyncService {
     }
 
     const ownerMinimum = (await this.billing?.importWindow(integration.firebaseId))?.mailFrom;
-    const minimum = [ownerMinimum, onboardingWindow().from].filter(Boolean).sort().pop();
-    const after = Math.floor(Math.max(integration.lastSuccessfulSyncAt.getTime() - NIGHTLY_SYNC_OVERLAP_MS,
-      minimum ? billingBoundary(minimum).getTime() : 0) / 1000);
+    const {from} = onboardingWindow();
+    const after = incrementalAfter(integration.lastSuccessfulSyncAt, ownerMinimum && ownerMinimum > from ? ownerMinimum : from);
     if(this.durableRuns?.enabled()) {
       await this.durableRuns.start(integration,{type:'NIGHTLY',query:'after:'+after});
       return { outcome: 'queued', detail: 'Durable scan queued; completion tracked separately' };

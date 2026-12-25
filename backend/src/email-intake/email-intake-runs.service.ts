@@ -120,6 +120,9 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     for (const row of rows) runIds.push(await this.start(row, options));
     return { started: true, runIds };
   }
+  async mailboxRuns(owner: string, integrationId: number) {
+    return (await this.store.runs(owner)).filter(run => run.integration_id === integrationId);
+  }
   async status(owner: string) {
     const runs = await this.store.runs(owner);
     return Promise.all(

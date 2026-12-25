@@ -11,6 +11,66 @@ describe('Email history date and ownership boundaries', () => {
     service = new GmailSyncService(integrations, importer, undefined, durable);
   });
   afterEach(() => jest.useRealTimers());
+  describe('onboarding mailbox coverage', () => {
+    const cursor = new Date('2026-11-27T09:00:00Z');
+    const account = {id:7, firebaseId:'client', provider:'GOOGLE', status:'ACTIVE',
+      initialImportCompletedAt:cursor, initialImportFromDate:'2026-09-01', initialImportToDate:'2026-11-27',
+      lastSuccessfulSyncAt:cursor, lastSyncStatus:'SUCCESS'};
+    beforeEach(() => {
+      durable.mailboxRuns = jest.fn().mockResolvedValue([]);
+      durable.requestWake = jest.fn();
+      integrations.findOwnedByIdOrThrow.mockResolvedValue(account);
+    });
+    it('initializes a new mailbox and tracks its exact run', async () => {
+      integrations.findOwnedByIdOrThrow.mockResolvedValue({...account, initialImportCompletedAt:null});
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:true,runId:'run-1'});
+      expect(durable.start).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({
+        type:'INITIAL', from:'2026-09-01', to:'2026-11-28'}));
+    });
+    it('attaches to the scoped running pull even before the integration marker changes', async () => {
+      durable.mailboxRuns.mockResolvedValue([{id:'active',pull_state:'RUNNING'}]);
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:false,alreadyRunning:true,runId:'active'});
+      expect(durable.mailboxRuns).toHaveBeenCalledWith('client',7);
+      expect(durable.start).not.toHaveBeenCalled();
+    });
+    it.each(['COMPLETE','RUNNING'])('reuses a recent full scan with processing %s', async processing_state => {
+      durable.mailboxRuns.mockResolvedValue([{id:'previous',sync_type:'INITIAL',pull_state:'COMPLETE',
+        started_at:new Date(cursor.getTime()+230),pull_finished_at:new Date(Date.now()-60000),processing_state}]);
+      expect(await service.startOnboardingImport('client',7)).toEqual({
+        started:false,reused:true,runId:'previous',completed:processing_state==='COMPLETE'});
+      expect(durable.start).not.toHaveBeenCalled();
+    });
+    it('reuses an exact recent connection scan without advancing the automatic cursor', async () => {
+      const query_text = await service.ownerQuery('client','2026-09-01','2026-11-28');
+      durable.mailboxRuns.mockResolvedValue([{id:'reconnected',sync_type:'MANUAL',query_text,
+        pull_state:'COMPLETE',pull_finished_at:new Date(),processing_state:'COMPLETE'}]);
+      expect(await service.startOnboardingImport('client',7)).toEqual({
+        started:false,reused:true,completed:true,runId:'reconnected'});
+      expect(durable.start).not.toHaveBeenCalled();
+    });
+    it.each(['PARTIAL','FAILED','COMPLETE'])('uses the last good cursor after %s with 24 hours of overlap',async pull_state=>{
+      durable.mailboxRuns.mockResolvedValue([{sync_type:'NIGHTLY',pull_state,started_at:cursor,pull_finished_at:cursor}]);
+      await service.startOnboardingImport('client',7);
+      expect(durable.start).toHaveBeenCalledWith(account,{type:'NIGHTLY',query:'after:'+Date.parse('2026-11-26T09:00:00Z')/1000});
+    });
+    it('clamps both automatic paths to the plan boundary in Jerusalem and ignores manual recency',async()=>{
+      service = new GmailSyncService(integrations,importer,undefined,durable,
+        {importWindow:async()=>({mailFrom:'2026-11-27'})} as any);
+      durable.mailboxRuns.mockResolvedValue([{sync_type:'MANUAL',pull_state:'COMPLETE',started_at:cursor,pull_finished_at:new Date()}]);
+      await service.startOnboardingImport('client',7);
+      await service.runIncrementalSync(account as any);
+      expect(durable.start).toHaveBeenCalledTimes(2);
+      for (const [,opts] of durable.start.mock.calls)
+        expect(opts).toEqual({type:'NIGHTLY',query:'after:'+Date.parse('2026-11-26T22:00:00Z')/1000});
+    });
+    it.each([{lastSuccessfulSyncAt:null},{initialImportFromDate:'2026-10-01'}])('repairs missing coverage %j',async patch=>{
+      integrations.findOwnedByIdOrThrow.mockResolvedValue({...account,...patch});
+      await service.startOnboardingImport('client',7);
+      expect(durable.start).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({
+        type:'INITIAL',from:'2026-09-01',to:'2026-11-28'}));
+      expect(durable.requestWake).toHaveBeenCalled();
+    });
+  });
   it('bounds trial fallback and initial imports in Jerusalem and rejects raw query overrides', async () => {
     service = new GmailSyncService(integrations, importer, undefined, durable, { importWindow: async () => ({trial:true,mailFrom: onboardingWindow().from}) } as any);
     await expect(service.ownerQuery('client')).resolves.toBe('after:' + Date.parse('2026-08-31T21:00:00Z')/1000 +
