@@ -54,3 +54,25 @@ release suite or application boot; test coverage is not a production attestation
 - Schema / production / accounting impact: none intended.
 - Security impact: restrict untrusted registration/profile fields and access grants.
 - Integration/push/deployment: not authorized by this chat's scope.
+
+## Release preparation follow-up — 2026-12-25
+
+- Elazar requested delivery of the approved critical fixes before the webinar;
+  scope is frozen to the existing fixes. New consent/permission redesign and
+  unresolved supplier/privacy work remain separate follow-ups.
+- Focused verification now includes Drive revocation, retired invitation paths,
+  authentication and Feezback callback authentication across 13 selected suites.
+  The attempt produced no completed test result: Node terminated with
+  `Fatal process out of memory: Zone` (exit 2147483651).
+- The initial local write-permission failure was resolved with narrow execution
+  permission. Windows then reported approximately 292 MiB of available virtual
+  memory; a subsequent diagnostic PowerShell process also failed out of memory.
+  This is an environment blocker, not evidence of a code test failure or success.
+- Frontend locked dependency installation did not complete (exit 1); no frontend
+  test or production-build success is claimed for this release candidate.
+- The user allowed only the official release script to hash local environment
+  configuration without displaying/copying its contents. No broader environment
+  file inspection or live provider/customer-data access was performed.
+- No release verification, integration, push or production deployment completed.
+  Restore available memory, rerun the interrupted checks, then complete the
+  official local release gate before declaring the candidate locally verified.
