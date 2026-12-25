@@ -15,7 +15,7 @@ import { environment } from 'src/environments/environment';
     }
   `,
   styles: [`
-    :host { display: grid; place-items: center; background: #0a1028; color: white; }
+    :host { position: fixed; inset: 0; display: grid; place-items: center; background: #0a1028; color: white; }
     iframe { width: 100%; height: 100dvh; border: 0; }
   `],
 })

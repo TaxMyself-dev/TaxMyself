@@ -9,9 +9,11 @@ A mobile-accessible calculators link, four public 2026 calculator routes and an 
 ## Scope and constraints
 Astro landing, pure TypeScript estimates and compatibility exports, no database, production, analytics or external data changes. Read AGENTS, coordination workflow, quality gates and admin-panel guidance. No release or main integration.
 ## Current handoff
-The admin content card opens /admin-panel/webinar/2026 in a new tab. The protected admin/webinars/2026 endpoint supplies the bundled presenter. The public site serves /calculators/ and four calculators.
+The admin content card opens /admin-panel/webinar/2026 in the authenticated tab because Firebase sessions are tab-scoped. Browser Back returns to the panel. The protected admin/webinars/2026 endpoint supplies the bundled presenter. The public site serves /calculators/ and four calculators.
 
 After changing presenter or shared calculator sources, run npm run build:webinar from landing and include backend/src/assets/webinars/2026.html with the backend build. Run npm run build from landing for the public site. Run node tests/calculators.mjs and node tests/webinar-boundary.mjs from landing. Both passed locally, as did Angular template compilation. Preview uses a standalone copy of the admin content section. Authenticated end-to-end testing is pending before release.
+
+The development backend built with the packaged deck identical to the source asset. An anonymous GET of /admin/webinars/2026 returned HTTP 401. The layout fixture now checks the same-tab link separately from the existing guide button.
 
 ## Earlier iterations (superseded)
 Check Astro build, annual boundary examples, shared imports and interactive routes locally.

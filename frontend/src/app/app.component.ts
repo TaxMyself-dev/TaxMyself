@@ -316,7 +316,7 @@ export class AppComponent implements OnInit {
     ).subscribe((e: NavigationEnd) => {
       const url = e.urlAfterRedirects || e.url;
       this.currentUrl.set(url);
-      this.showTopNav.set(!(['/login', '/register'].includes(url)));
+      this.showTopNav.set(!['/login', '/register', '/admin-panel/webinar/2026'].includes(url));
       // עדכון תפריט (כולל משרד לרואה חשבון) בכל ניווט – כך שהטאב יופיע גם אחרי כניסה מהדף לוגין
       const userFromStorage = this.authService.getUserDataFromLocalStorage();
       if (userFromStorage) {

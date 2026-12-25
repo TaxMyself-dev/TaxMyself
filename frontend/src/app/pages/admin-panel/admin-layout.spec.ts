@@ -127,7 +127,10 @@ describe('Admin action layout', () => {
         }
         if (tab.value === 'content') {
           const content: AdminContentComponent = fixture.debugElement.query(By.directive(AdminContentComponent)).componentInstance;
-          host.querySelector<HTMLButtonElement>('.guide-card')!.click();
+          const webinar = host.querySelector<HTMLAnchorElement>('a.webinar-card')!;
+          expect(webinar.pathname).toBe('/admin-panel/webinar/2026');
+          expect(webinar.target).toBe('');
+          host.querySelector<HTMLButtonElement>('button.guide-card')!.click();
           expect(content.guideOpen).toBeTrue();
           content.closeGuide();
           expect(content.guideOpen).toBeFalse();
