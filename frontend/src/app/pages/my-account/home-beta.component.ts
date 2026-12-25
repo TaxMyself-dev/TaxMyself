@@ -42,7 +42,7 @@ export interface Payment {
   currency: string;
   kind: Filter;
   annual: boolean;
-  evidence: 'linked' | 'rejected' | 'missing';
+  evidence: 'linked' | 'rejected' | 'missing' | 'not-required';
   canAttachDocument?: boolean;
   readOnlyReason?: 'reported' | 'locked' | 'approved' | null;
   taxPercent?: number | null;
@@ -107,6 +107,7 @@ interface Overview {
   linked: number;
   missing: number;
   rejected: number;
+  notRequired?: number;
   classificationOptions?: ClassificationOption[];
   incomeClassificationOptions?: ClassificationOption[];
   exportCount: number;

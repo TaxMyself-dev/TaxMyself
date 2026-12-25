@@ -74,8 +74,10 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
     const documentId = doc && doc.matchedTransactionId === s.id ? doc.id : null;
     const attachedIds = attachments.get(s?.id) ?? [];
     const rejected = documentId && doc.status === ExtractedDocStatus.REJECTED;
+    const noDocumentRequired = kind === 'income' ||
+      (kind === 'business' && (cardFxFee || ['61100', '61110', '61120'].includes(c.sub?.account?.code)));
     const evidence = attachedIds.length || (documentId && !rejected)
-      ? 'linked' : rejected ? 'rejected' : 'missing';
+      ? 'linked' : rejected ? 'rejected' : noDocumentRequired ? 'not-required' : 'missing';
     const editable = !(blocked || locked || approved);
     return {
       id: c.externalTransactionId,
@@ -127,6 +129,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
     businessCount: business.length,
     linked: business.filter((t) => t.evidence === 'linked').length,
     missing: business.filter((t) => t.evidence === 'missing').length,
+    notRequired: business.filter((t) => t.evidence === 'not-required').length,
     rejected: business.filter((t) => t.evidence === 'rejected').length,
     documents: documents.map((d) => ({
       id: d.id,

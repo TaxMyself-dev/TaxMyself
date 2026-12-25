@@ -246,8 +246,9 @@ article i + h2 {
   margin-top: -18px;
   padding-block: 12px;
   cursor: pointer;
-  .linked, .missing { justify-self: start; border-radius: 18px; padding: 4px 10px; font-size: 16px; }
+  .linked, .missing, .not-required { justify-self: start; border-radius: 18px; padding: 4px 10px; font-size: 16px; }
   .linked { background: #e2f6ef; }
+  .not-required { background: #e1efff; color: #244a78; }
   .missing { background: #fff0df; }
 }
 

@@ -146,6 +146,18 @@ describe('home beta', () => {
     expect(data.rows[5]).toMatchObject({ documentId: null, evidence: 'missing' });
   });
 
+  it('exempts income and bank fees from missing evidence while keeping fees in business totals', () => {
+    const fee = { category: 'bank', amount: -10,
+      sub: { isPrivate: false, account: { code: '61100' } } };
+    const data = summarizeHome([
+      fee,
+      { category: 'office', amount: -20, slim: { id: 1, isRecognized: true } },
+      { amount: 334 },
+    ] as any, []);
+    expect(data).toMatchObject({ businessCount: 2, total: 30, missing: 1, notRequired: 1 });
+    expect(data.rows.map(row => row.evidence)).toEqual(['not-required', 'missing', 'not-required']);
+  });
+
   it('keeps missing evidence actionable for approved and reported payments', () => {
     const payment = { category: 'work', amount: -10 };
     const data = summarizeHome([

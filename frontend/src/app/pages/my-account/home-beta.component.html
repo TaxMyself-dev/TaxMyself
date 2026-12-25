@@ -96,7 +96,8 @@
             </div>
             <div class="legend">
               <span>{{d.linked}} עם מסמך</span><span [hidden]="!d.rejected">{{d.rejected}} נדחו</span><span>{{d.missing}} חסר מסמך</span>
-              @if (d.businessCount-d.linked-(d.rejected || 0)-d.missing; as rest) { <span>{{rest}} לבדיקה</span> }
+              @if (d.notRequired; as count) { <span>{{count}} לא נדרש מסמך</span> }
+              @if (d.businessCount-d.linked-(d.rejected || 0)-d.missing-(d.notRequired || 0); as rest) { <span>{{rest}} לבדיקה</span> }
             </div>
           } @else { <p>{{d.businessCount ? 'הצגת המסמכים אינה זמינה במינוי הנוכחי' : 'עדיין לא זוהו הוצאות עסקיות בתקופה הזו'}}</p> }
           <div class="gross"><span>סך ההוצאות העסקיות</span>
@@ -168,8 +169,10 @@
           <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
           <span>{{row.subCategory || row.category || (row.annual ? 'דוח שנתי' : 'טרם סווגה')}}</span>
           @let hasDocument = !!(row.documentIds?.length || row.documentId);
-          <span [class.missing]="d.expenses && !hasDocument" [class.linked]="d.expenses && hasDocument">
-            {{d.expenses ? (hasDocument ? 'יש מסמך' : 'חסר מסמך') : '—'}}
+          @let notRequired = row.evidence === 'not-required';
+          <span [class.missing]="d.expenses && !hasDocument && !notRequired" [class.linked]="d.expenses && hasDocument"
+            [class.not-required]="d.expenses && !hasDocument && notRequired">
+            {{d.expenses ? (hasDocument ? 'יש מסמך' : notRequired ? 'לא נדרש מסמך' : 'חסר מסמך') : '—'}}
           </span>
           <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" />
           <app-p-button [buttonText]="'פרטי התנועה '+row.name" [iconOnly]="true" icon="pi pi-chevron-left" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="openPayment(row)" />

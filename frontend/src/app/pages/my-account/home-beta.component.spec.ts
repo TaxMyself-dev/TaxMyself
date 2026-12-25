@@ -170,6 +170,19 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  it('renders the no-document-required badge for income and fees', () => {
+    const { f, http, overview, view } = setup();
+    overview.flush({ ...view, missing: 0, notRequired: 1, rows: [
+      { ...view.rows[0], evidence: 'not-required' },
+      { ...view.rows[0], id: 'income', kind: 'income', amount: 334, evidence: 'not-required' },
+    ] });
+    f.detectChanges();
+    const badges = (f.nativeElement as HTMLElement).querySelectorAll('.payment .not-required');
+    expect(badges.length).toBe(2);
+    expect(badges[0].textContent).toContain('לא נדרש מסמך');
+    http.verify();
+  });
+
   it('shows disabled fields and evidence actions for a reported payment', () => {
     const { f, http, overview, view } = setup();
     const row = { ...view.rows[0], transactionId: 17, billId: 4, editable: false, evidence: 'linked',
