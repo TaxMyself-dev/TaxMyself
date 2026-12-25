@@ -4,7 +4,7 @@ import { webinarDecision } from './webinar-decisions';
 import { classificationWindow, classificationDateSql } from './classification-window';
 
 const catalog = SYSTEM_SUB_CATEGORIES.map((c, i) => ({
-  id: i + 1, name: c.name, isPrivate: !!c.isPrivate, approvalStatus: 'APPROVED',
+  id: i + 1, name: c.name, category: { name: c.category }, isPrivate: !!c.isPrivate, approvalStatus: 'APPROVED',
   account: c.isPrivate ? undefined : { isActive: true, reportScope: 'pnl' },
 }));
 const cache = (row: typeof scenarios[number]['transactions'][number]) => ({
@@ -15,6 +15,14 @@ const cache = (row: typeof scenarios[number]['transactions'][number]) => ({
 describe('webinar synthetic decisions', () => {
   it.each(['exempt', 'licensed'] as const)('accounts for every expense and answer for %s', key => {
     const rows = scenarios[key === 'exempt' ? 0 : 1].transactions.filter(row => row.amount < 0);
+    const fees = rows.filter(row => row.category === 'עמלות');
+    expect(fees).toHaveLength(3);
+    const bank = catalog.filter(c => c.category.name === 'בנק, אשראי ותנועות' && c.name === 'עמלות ודמי כרטיס');
+    expect(bank).toHaveLength(1);
+    for (const fee of fees) {
+      expect(webinarDecision(key, cache(fee), catalog).result.decision.classification.subCategoryId).toBe(bank[0].id);
+      expect(webinarDecision(key, cache(fee), catalog.filter(c => c !== bank[0])).needsClarification).toBe(true);
+    }
     const fuel = rows.filter(row => row.merchant === 'פז');
     expect(fuel).toHaveLength(6);
     for (const month of ['09', '10', '11']) {
@@ -50,7 +58,7 @@ describe('webinar synthetic decisions', () => {
       expect([row.id, saved.result?.decision.purpose]).toEqual([row.id, row.kind === 'פרטי' ? 'private' : 'business']);
       expect(saved.result?.decision.classification?.status).toBe('selected');
     }
-    expect(counts).toEqual({ manual: 1, question: 2, automatic: key === 'exempt' ? 111 : 165 });
+    expect(counts).toEqual({ manual: 1, question: 2, automatic: key === 'exempt' ? 117 : 168 });
   });
 
   it('routes missing catalog, other owner, unknown row or changed purchase to clarification', () => {

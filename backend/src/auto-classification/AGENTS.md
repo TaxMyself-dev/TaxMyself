@@ -118,6 +118,10 @@ to an account by their UUID alone.
 
 ## Webinar onboarding (2026-12-24)
 
+The webinar bank fee resolves עמלות ודמי כרטיס under בנק, אשראי ותנועות
+because the same subcategory name also exists under עסק. Missing or ambiguous
+matches still require review. Amit's sound editor resolves to ספקים.
+
 The two reserved webinar UIDs never use legacy classification, activity mapping,
 live preview or bulk inference. They require the shared verifiedDemoOwner gate,
 a confirmed understanding, standing consent, assigned sources, AI and banking

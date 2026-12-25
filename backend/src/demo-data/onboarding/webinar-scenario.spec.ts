@@ -44,7 +44,7 @@ describe('webinar date and input boundaries', () => {
         ),
       ).toBe('2027-04');
       expect(new Set(f.payments.map((p) => p.fixtureId)).size).toBe(
-        fixture_key === 'licensed' ? 183 : 126,
+        fixture_key === 'licensed' ? 186 : 132,
       );
       const sources = webinarSources(fixture_key).map(
         (s) => s.sourceName,

@@ -211,6 +211,19 @@
         "document": null
       },
       {
+        "id": "AV1-43",
+        "date": "2026-09-10",
+        "merchant": "עמלת ניהול חשבון",
+        "amount": -18,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "עמלות",
+        "recurring": "חודשי קבוע",
+        "classification": "אוטומטי",
+        "source": "99410001",
+        "document": "AVD37"
+      },
+      {
         "id": "AV1-15",
         "date": "2026-09-11",
         "merchant": "משכורת עמית – חצי משרה",
@@ -391,6 +404,19 @@
         "classification": "אוטומטי",
         "source": "9412",
         "document": null
+      },
+      {
+        "id": "AV1-44",
+        "date": "2026-09-18",
+        "merchant": "גל סאונד – עריכת קול",
+        "amount": -450,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "הפקה",
+        "recurring": "חודשי קבוע",
+        "classification": "אוטומטי",
+        "source": "99410001",
+        "document": "AVD40"
       },
       {
         "id": "AV1-03",
@@ -770,6 +796,19 @@
         "document": "AVD17"
       },
       {
+        "id": "AV2-43",
+        "date": "2026-10-10",
+        "merchant": "עמלת ניהול חשבון",
+        "amount": -18,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "עמלות",
+        "recurring": "חודשי קבוע",
+        "classification": "אוטומטי",
+        "source": "99410001",
+        "document": "AVD38"
+      },
+      {
         "id": "AV2-15",
         "date": "2026-10-11",
         "merchant": "משכורת עמית – חצי משרה",
@@ -950,6 +989,19 @@
         "classification": "אוטומטי",
         "source": "9412",
         "document": null
+      },
+      {
+        "id": "AV2-44",
+        "date": "2026-10-18",
+        "merchant": "גל סאונד – עריכת קול",
+        "amount": -450,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "הפקה",
+        "recurring": "חודשי קבוע",
+        "classification": "אוטומטי",
+        "source": "99410001",
+        "document": "AVD41"
       },
       {
         "id": "AV2-29",
@@ -1317,6 +1369,19 @@
         "document": null
       },
       {
+        "id": "AV3-43",
+        "date": "2026-11-10",
+        "merchant": "עמלת ניהול חשבון",
+        "amount": -18,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "עמלות",
+        "recurring": "חודשי קבוע",
+        "classification": "אוטומטי",
+        "source": "99410001",
+        "document": "AVD39"
+      },
+      {
         "id": "AV3-15",
         "date": "2026-11-11",
         "merchant": "משכורת עמית – חצי משרה",
@@ -1497,6 +1562,19 @@
         "classification": "אוטומטי",
         "source": "9412",
         "document": null
+      },
+      {
+        "id": "AV3-44",
+        "date": "2026-11-18",
+        "merchant": "גל סאונד – עריכת קול",
+        "amount": -450,
+        "kind": "הוצאה עסקית",
+        "account": "מעורב",
+        "category": "הפקה",
+        "recurring": "חודשי קבוע",
+        "classification": "אוטומטי",
+        "source": "99410001",
+        "document": "AVD42"
       },
       {
         "id": "AV3-03",
@@ -1729,6 +1807,18 @@
         "type": "חשבונית וקבלה"
       },
       {
+        "id": "AVD37",
+        "date": "2026-09-10",
+        "supplier": "עמלת ניהול חשבון",
+        "amount": 18,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV1-43"
+        ],
+        "target": "AV1-43",
+        "type": "אישור חיוב עמלה"
+      },
+      {
         "id": "AVD08",
         "date": "2026-09-14",
         "supplier": "חוות רינדור",
@@ -1750,6 +1840,18 @@
           "AV1-41"
         ],
         "target": "AV1-41",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD40",
+        "date": "2026-09-18",
+        "supplier": "גל סאונד – עריכת קול",
+        "amount": 450,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV1-44"
+        ],
+        "target": "AV1-44",
         "type": "חשבונית וקבלה"
       },
       {
@@ -1873,6 +1975,18 @@
         "type": "חשבונית וקבלה"
       },
       {
+        "id": "AVD38",
+        "date": "2026-10-10",
+        "supplier": "עמלת ניהול חשבון",
+        "amount": 18,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-43"
+        ],
+        "target": "AV2-43",
+        "type": "אישור חיוב עמלה"
+      },
+      {
         "id": "AVD18",
         "date": "2026-10-14",
         "supplier": "חוות רינדור",
@@ -1894,6 +2008,18 @@
           "AV2-41"
         ],
         "target": "AV2-41",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD41",
+        "date": "2026-10-18",
+        "supplier": "גל סאונד – עריכת קול",
+        "amount": 450,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV2-44"
+        ],
+        "target": "AV2-44",
         "type": "חשבונית וקבלה"
       },
       {
@@ -2017,6 +2143,18 @@
         "type": "חשבונית וקבלה"
       },
       {
+        "id": "AVD39",
+        "date": "2026-11-10",
+        "supplier": "עמלת ניהול חשבון",
+        "amount": 18,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-43"
+        ],
+        "target": "AV3-43",
+        "type": "אישור חיוב עמלה"
+      },
+      {
         "id": "AVD28",
         "date": "2026-11-14",
         "supplier": "חוות רינדור",
@@ -2038,6 +2176,18 @@
           "AV3-41"
         ],
         "target": "AV3-41",
+        "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "AVD42",
+        "date": "2026-11-18",
+        "supplier": "גל סאונד – עריכת קול",
+        "amount": 450,
+        "status": "אוטומטי",
+        "candidates": [
+          "AV3-44"
+        ],
+        "target": "AV3-44",
         "type": "חשבונית וקבלה"
       },
       {
@@ -2365,6 +2515,19 @@
         "classification": "אוטומטי",
         "source": "9423",
         "document": null
+      },
+      {
+        "id": "TA1-62",
+        "date": "2026-09-10",
+        "merchant": "עמלת ניהול חשבון",
+        "amount": -32,
+        "kind": "הוצאה עסקית",
+        "account": "עסקי",
+        "category": "עמלות",
+        "recurring": "חודשי קבוע",
+        "classification": "אוטומטי",
+        "source": "99420001",
+        "document": "TAD52"
       },
       {
         "id": "TA1-22",
@@ -3173,6 +3336,19 @@
         "document": null
       },
       {
+        "id": "TA2-62",
+        "date": "2026-10-10",
+        "merchant": "עמלת ניהול חשבון",
+        "amount": -32,
+        "kind": "הוצאה עסקית",
+        "account": "עסקי",
+        "category": "עמלות",
+        "recurring": "חודשי קבוע",
+        "classification": "אוטומטי",
+        "source": "99420001",
+        "document": "TAD53"
+      },
+      {
         "id": "TA2-22",
         "date": "2026-10-11",
         "merchant": "מים בבית",
@@ -3967,6 +4143,19 @@
         "document": null
       },
       {
+        "id": "TA3-62",
+        "date": "2026-11-10",
+        "merchant": "עמלת ניהול חשבון",
+        "amount": -32,
+        "kind": "הוצאה עסקית",
+        "account": "עסקי",
+        "category": "עמלות",
+        "recurring": "חודשי קבוע",
+        "classification": "אוטומטי",
+        "source": "99420001",
+        "document": "TAD54"
+      },
+      {
         "id": "TA3-22",
         "date": "2026-11-11",
         "merchant": "מים בבית",
@@ -4548,6 +4737,18 @@
         "type": "חשבונית וקבלה"
       },
       {
+        "id": "TAD52",
+        "date": "2026-09-10",
+        "supplier": "עמלת ניהול חשבון",
+        "amount": 32,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA1-62"
+        ],
+        "target": "TA1-62",
+        "type": "אישור חיוב עמלה"
+      },
+      {
         "id": "TAD08",
         "date": "2026-09-14",
         "supplier": "אופק מדידות",
@@ -4752,6 +4953,18 @@
         "type": "חשבונית וקבלה"
       },
       {
+        "id": "TAD53",
+        "date": "2026-10-10",
+        "supplier": "עמלת ניהול חשבון",
+        "amount": 32,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA2-62"
+        ],
+        "target": "TA2-62",
+        "type": "אישור חיוב עמלה"
+      },
+      {
         "id": "TAD23",
         "date": "2026-10-14",
         "supplier": "אופק מדידות",
@@ -4954,6 +5167,18 @@
         ],
         "target": "TA3-11",
         "type": "חשבונית וקבלה"
+      },
+      {
+        "id": "TAD54",
+        "date": "2026-11-10",
+        "supplier": "עמלת ניהול חשבון",
+        "amount": 32,
+        "status": "אוטומטי",
+        "candidates": [
+          "TA3-62"
+        ],
+        "target": "TA3-62",
+        "type": "אישור חיוב עמלה"
       },
       {
         "id": "TAD38",
