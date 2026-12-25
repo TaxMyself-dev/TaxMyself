@@ -183,3 +183,17 @@ only so far; no tests or compilation have been run for it.
   the password into validation.password. No external transmission was established.
   Removing that debug log remains a separate change requiring Elazar's approval.
   S8 maintenance authentication and provider configuration checks remain open.
+
+### Concurrent main update included
+
+- Another authorized chat pushed and updated local main to
+  `7941c3ede8916252520423b026e226c549901a96` during preparation (webinar presenter
+  and calculators, followed by its delivery record). The initial 087f57538
+  combined run was stopped during dependency preparation, with no test/build
+  success claimed for it. Only this task's known process tree was stopped.
+- Rebased the unshared integration branch on 7941c3ede without conflicts.
+  Reviewed overlapping UsersModule and admin endpoint fixtures: both the new
+  protected WebinarController and SignupAuthGuard remain registered/tested.
+  All existing main changes are preserved; no production or schema operation.
+- Combined verification must apply to this new candidate. The standing approval
+  to push is conditional on passing checks and a final clean, current-main check.
