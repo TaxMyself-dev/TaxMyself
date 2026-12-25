@@ -17,6 +17,24 @@ Spouse selection is offered only by the existing server condition and remains
 separate from terms acceptance. Owner changes invalidate pending choices/links.
 
 ## Evidence and schema
+Elazar requested the shorter table name terms_acceptance. The existing five
+columns and application consent behavior are unchanged; this is a table rename,
+not an implementation of additional agreement types. Version identifiers remain
+namespaced (currently open-banking-*). The connection_role field is still required
+for this banking flow; future consent types need their own approved data contract.
+The original DEV table was renamed and a current-service write/read/cleanup
+verified after 18 diagnostic-enabled service/HTTP tests passed. Elazar took over
+production creation manually and received matching SQL. He subsequently reported
+the table created; exact production metadata and application-user INSERT access
+have not yet been independently verified. This chat made no production DB connection/change.
+
+For an existing original table, use the guarded, row-preserving
+[rename SQL](terms-acceptance-rename.sql), only when open_banking_terms_acceptance
+exists and terms_acceptance does not. If both exist, stop for review. Fresh
+installations use open-banking-terms.sql. Never create an empty replacement and
+discard existing evidence; the historical cutover retains the original create
+followed by the approved rename, and must not be replayed for this operation.
+
 The POST /feezback/consent-link body now includes termsAcceptance:
 accepted must be the boolean true and version must equal
 open-banking-2026-12-25-v1. Old clients without the field must refresh.
@@ -24,15 +42,15 @@ The authenticated account owner is authoritative; delegate/admin view-as cannot
 accept for that owner. Existing subscription/enrollment checks remain required.
 
 OpenBankingTermsService inserts owner_uid, document_version, connection_role and
-UTC server time into open_banking_terms_acceptance before the sync stamp or
+UTC server time into terms_acceptance before the sync stamp or
 provider link. Missing/stale acceptance returns 400; unavailable persistence
 returns 503 without starting the connection. No raw database error or financial
 data is logged. Link failure after recording does not delete the acceptance:
 the evidence records a choice, not a completed bank connection.
 
 There is no TypeORM entity or runtime table-creation path. The prepared additive
-SQL is [open-banking-terms.sql](open-banking-terms.sql); an identical block was
-appended to historical cutover.sql per repository policy. DO NOT execute the
+SQL is [open-banking-terms.sql](open-banking-terms.sql); the original creation and
+subsequent rename are recorded in historical cutover.sql. DO NOT execute the
 whole historical cutover to install this table.
 
 Elazar initially approved preparing the schema locally ONLY, then explicitly
@@ -41,7 +59,7 @@ approved installation and a critical persistence check on keepintax-dev on
 and actual service persistence through an independent reader were verified.
 The one synthetic record was removed and its absence verified. No customer data,
 financial provider, full application boot or production access was involved.
-Production installation remains unperformed. Before backend deployment an authorized operator must
+Production creation was reported by Elazar after manual execution. Before backend deployment an authorized operator must
 approve the specific target, apply the narrow additive file and verify exact
 columns/index/permissions. IF NOT EXISTS does not repair a mismatched old table.
 Deploying the backend first will deliberately block new banking links.

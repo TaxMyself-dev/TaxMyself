@@ -26,6 +26,7 @@ describe('OpenBankingTermsService', () => {
     await service.record('actual-owner', { ...accepted, owner_uid: 'another', accepted_at: 'forged', bank: 'unneeded' }, spouse);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('UTC_TIMESTAMP(3)'),
       ['actual-owner', OPEN_BANKING_TERMS_VERSION, spouse ? 'spouse' : 'primary']);
+    expect(query.mock.calls[0][0]).toMatch(/^INSERT INTO terms_acceptance /);
     expect(query.mock.calls[0][0]).not.toMatch(/CREATE|UPDATE|DELETE/);
   });
   it('fails closed without returning or logging a raw database error', async () => {

@@ -6,6 +6,13 @@ PUSHED and CLOSED at f2582269f on main and codex/integration. Six commits throug
 
 ## Open banking terms — 2026-12-25
 
+Latest follow-up: Elazar requested terms_acceptance as the shorter table name.
+DEV was renamed without data loss; 18 focused tests and a real single-record
+write/independent read/cleanup passed. Only the INSERT identifier changed in code.
+Elazar took over production creation manually and reported the table created.
+Exact production metadata and application-user INSERT remain unverified; no
+production DB connection or mutation was performed by this chat. No deployment.
+
 Follow-up: Elazar explicitly approved keepintax-dev installation only and minimal
 critical verification. The table was created and checked; the actual service
 persisted one synthetic approval, an independent connection verified its fields
