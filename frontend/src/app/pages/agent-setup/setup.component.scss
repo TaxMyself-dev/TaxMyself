@@ -428,6 +428,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .setup-back { justify-self: start; grid-column: 1; }
 .footer ::ng-deep .setup-back button { color: #204f56; }
+.bank-actions ::ng-deep .setup-back button { border: 1px solid currentColor; border-radius: 50%; }
 .bank-step .payment-purposes > h2, .mailbox-connection h2,
 .classification-card h2, .classification-details h2 {
   font-size: 20px;
