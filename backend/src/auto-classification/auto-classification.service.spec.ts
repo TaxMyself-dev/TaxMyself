@@ -88,7 +88,7 @@ describe('standing-consent classifier', () => {
         if (sql.startsWith('SELECT * FROM agent_auto_preferences'))
           return [{ enabled: true, version: 1 }];
         if (sql.startsWith('SELECT state')) return [{ state: item.state }];
-        if (sql.startsWith("UPDATE agent_auto_items SET state='waiting'")) return { affectedRows: 1 };
+        if (sql.startsWith("UPDATE agent_auto_items SET state='waiting'") || sql.startsWith("UPDATE agent_auto_items SET state='resolved'")) return { affectedRows: 1 };
         return [];
       }),
       getRepository: jest.fn((entity: any) =>
@@ -456,6 +456,20 @@ describe('standing-consent classifier', () => {
     expect(f.model.decide).not.toHaveBeenCalled();
   });
 
+  it.each(['manual', 'unclassified'])('excludes %s outcomes from direct notices', async clarificationKind => {
+    const f = setup();
+    f.db.query.mockResolvedValueOnce([{ display_json: { clarificationKind }, answer: 'private' }]);
+    await expect(f.service.notice(autoIdentity('owner'), 'old')).rejects.toMatchObject({ status: 404 });
+  });
+  it.each([false, true])('filters closed outcomes before inbox pagination and counting (unread=%s)', async unread => {
+    const f = setup();
+    f.db.query.mockResolvedValueOnce([]).mockResolvedValueOnce([{ count: 0 }]);
+    expect(await f.service.inbox(autoIdentity('owner'), undefined, unread)).toMatchObject({ items: [], unread: 0 });
+    for (const [sql, args] of f.db.query.mock.calls) {
+      expect(sql).toContain("NOT IN ('manual','unclassified')");
+      expect(args).toEqual(['owner']);
+    }
+  });
   it('hydrates historical notices from only the same owner cache and source', async () => {
     const f = setup();
     f.db.query.mockResolvedValue([
@@ -982,8 +996,8 @@ describe('standing-consent classifier', () => {
     (f.service as any).preview = { readForAutomation: async () => ({ rows: f.rows }), bulkForAutomation };
     await f.service.processApprovedBatch(owner, business, 1);
     expect(f.committed).toEqual(['AV1-05']);
-    expect(f.effects.filter(effect => effect.args.includes('manual'))).toHaveLength(1);
-    expect(f.effects.filter(effect => effect.args.includes('question'))).toHaveLength(2);
+    expect(f.effects.filter(effect => effect.args.includes('manual'))).toHaveLength(0);
+    expect(f.effects.filter(effect => effect.args.includes('question'))).toHaveLength(3);
     expect(f.savedRules()).toHaveLength(0);
     const query = f.db.query.getMockImplementation();
     f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
@@ -1231,7 +1245,7 @@ describe('standing-consent classifier', () => {
     expect(JSON.parse(audit[1][8])).toMatchObject({ source: 'system', label: 'business', question: null });
   });
 
-  it.each(['invalid', 'clarify', 'failed'])('routes answered %s to manual and skips it in later scans', async failure => {
+  it.each(['invalid', 'clarify', 'failed'])('leaves answered %s unclassified and skips it in later scans', async failure => {
     const f = progressive();
     const query = f.db.query.getMockImplementation();
     f.db.query.mockImplementation((sql, args) => sql.startsWith('SELECT c.id,t.id')
@@ -1244,9 +1258,9 @@ describe('standing-consent classifier', () => {
     (f.service as any).preview = { readForAutomation: async () => ({ rows: f.rows }), bulkForAutomation };
     await f.service.processApprovedBatch('owner', 'biz', 1);
     expect(f.committed).toEqual([]);
-    expect(f.states.get('tx-1')).toBe('waiting');
-    expect(f.effects[0].args[4]).toBe('manual');
-    expect(f.effects[0].args[2]).toContain('הועברה לסיווג ידני');
+    expect(f.states.get('tx-1')).toBe('resolved');
+    expect(f.effects[0].args.slice(2,5)).toEqual([null, null, 'unclassified']);
+    expect(f.effects[0].sql).toContain('read_at=NOW(3)');
     await f.service.processApprovedBatch('owner', 'biz', 1);
     f.states.set('tx-1', 'pending');
     await f.service.processApprovedBatch('owner', 'biz', 1);
@@ -1270,12 +1284,23 @@ describe('standing-consent classifier', () => {
     expect(f.model.decide).toHaveBeenCalledTimes(2);
     expect(f.write).toHaveBeenCalledTimes(1);
   });
+  it('publishes an answerable question after two invalid individual responses', async () => {
+    const f = setup();
+    f.model.decide.mockRejectedValue(Error('INVALID_DECISION'));
+    await f.service.process('owner', 1, 1);
+    expect(f.model.decide).toHaveBeenCalledTimes(2);
+    expect(f.db.query).toHaveBeenCalledWith(
+      expect.stringContaining("'$.onboardingModelLabel','clarification','$.clarificationKind','question'"),
+      [expect.any(String), expect.stringContaining('עסקית או פרטית'), 'item', 'owner'],
+    );
+    expect(f.write).not.toHaveBeenCalled();
+  });
   it('never retries an answered individual decision or a later scan of a manual item', async () => {
     const f = setup();
     f.item.answer = 'תשובה';
     f.model.decide.mockRejectedValue(Error('INVALID_DECISION'));
     await f.service.process('owner', 1, 1);
-    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("'$.clarificationKind','manual'"), expect.any(Array));
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("state='resolved'"), [expect.any(String), null, f.item.id, 'owner']);
     Object.assign(f.item, { display_json: { clarificationKind: 'manual' } });
     await f.service.process('owner', 1, 1);
     expect(f.model.decide).toHaveBeenCalledTimes(1);
@@ -1820,6 +1845,8 @@ describe('standing-consent classifier', () => {
           "state IN ('pending','retry') AND external_id IN (?)",
         );
         expect(updates[0][1]).toEqual(['owner', 'tx-2']);
+        expect(updates[0][0]).toContain("state='resolved',question=NULL");
+        expect(updates[0][0]).toContain("'$.clarificationKind','unclassified'");
       }
       const admission = bulk.mock.calls[0][2];
       expect(admission.canStart()).toBe(true);

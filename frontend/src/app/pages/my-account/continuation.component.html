@@ -1,11 +1,11 @@
 @if (disconnected()) {
 <p role="status">לא ניתן לעדכן כרגע את מצב ההבהרות. ננסה שוב אוטומטית.</p>
-} @if (status(); as s) { @if (s.count || s.batch?.pending || s.active || completed() || s.manualReview?.length ||
+} @if (status(); as s) { @if (s.count || s.batch?.pending || s.active || completed() ||
 notice() || error()) {
-@if (hasActivityPrompt() && s.count && !s.batch?.pending && !s.paused && !s.drafts && !s.manualReview?.length &&
+@if (hasActivityPrompt() && s.count && !s.batch?.pending && !s.paused && !s.drafts &&
     !completed() && !notice() && !error()) {
   <!-- The expense card already opens this dialog. -->
-} @else if (compact() && s.count && !s.batch?.pending && !s.paused && !s.drafts && !s.manualReview?.length &&
+} @else if (compact() && s.count && !s.batch?.pending && !s.paused && !s.drafts &&
     !completed() && !notice() && !error()) {
   <app-p-button [buttonText]="s.count === 1 ? 'המשך סיווג · שאלה אחת' : 'המשך סיווג · ' + s.count + ' שאלות'"
     [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [isLoading]="busy()" (onButtonClicked)="open()" />
@@ -38,11 +38,6 @@ notice() || error()) {
     } @else if (s.active) { <span>סיווג התנועות עדיין מתבצע. שאלות שיישמרו יופיעו כאן.</span> }
     } @if (s.paused && (s.count || s.batch?.pending)) {
     <a routerLink="/settings" [queryParams]="{ section: 'agent' }">הסיווג מושהה. מעבר להגדרות הסוכן</a>
-    }
-    @for (item of s.manualReview; track item.id) {
-      <a routerLink="/agent/chat" [queryParams]="{ classificationNotice: item.id }">
-        לבדיקה ידנית - {{ item.merchant || 'תשלום' }} · {{ item.date | date : 'dd.MM.yyyy' }}
-      </a>
     }
     @if (notice()) { <span>{{ notice() }}</span> } @if (!visible() && error()) {
     <span role="alert">{{ error() }}</span> }
@@ -143,8 +138,7 @@ notice() || error()) {
       />
     </div>
     @if (voice.error()) { <span role="alert">{{ voice.error() }}</span> } @if (q.draft.length>1500) {
-    <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> } @if (q.rounds>=2) {
-    <a routerLink="/agent/chat" [queryParams]="{ classificationNotice: q.id }">לבדיקה ולסיווג ידני בצ׳אט</a> }
+    <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> }
     @if (confirmSkip) { <span role="alert">דילוג ימחק את התשובה לשאלה הזו. ללחוץ שוב כדי לדלג.</span> } }
     @else {
     <h3>הגעת לסוף הסבב</h3>

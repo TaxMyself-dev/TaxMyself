@@ -71,13 +71,10 @@ function technical(row: Item) {
     row.reason === 'הנתונים השתנו או שהסיווג מחייב בדיקה'
   );
 }
-function manual(row: Item) {
-  return row.failureKind === 'manual';
-}
-
 function waiting(row: Item) {
   return (
     row.state === 'waiting' &&
+    row.failureKind !== 'manual' && row.failureKind !== 'unclassified' &&
     row.label === 'clarification' &&
     !!row.question &&
     !!Number(row.eligible)
@@ -87,7 +84,7 @@ function waiting(row: Item) {
 function questionGroups(rows: Item[]): Item[][] {
   const byMerchant = new Map<string, Item[]>();
   for (const row of rows) {
-    if (!waiting(row) || technical(row) || manual(row)) continue;
+    if (!waiting(row) || technical(row)) continue;
     const merchant = row.merchant?.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
     const key = merchant
       ? JSON.stringify([merchant, progress(row).previous || ''])
@@ -208,7 +205,6 @@ export function overview(rows: Item[], details: boolean) {
     count: questions.length,
     drafts: questions.filter(([row]) => progress(row).draft?.trim()).length,
     retryable: open.filter(technical).length,
-    manualReview: open.filter(manual).map(({ id, merchant, date }) => ({ id, merchant, date })),
     cursor,
     items: details
       ? questions.slice(0, 300).map((group) => {
@@ -330,7 +326,7 @@ export async function queueAnswers(
     const lockedById = new Map(locked.map((row) => [row.id, row]));
     for (const { row } of chunk) {
       const current = lockedById.get(row.id);
-      if (!current || !waiting(current) || manual(current) || technical(current) !== retry ||
+      if (!current || !waiting(current) || technical(current) !== retry ||
         version(current) !== version(row))
         throw new ConflictException('Question changed');
     }

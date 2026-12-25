@@ -141,8 +141,11 @@ function recognizedOnboardingCategory(category?: { isPrivate?: boolean; approval
 }
 
 const defaultQuestion = 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?';
-const manualNotice = 'התנועה הועברה לסיווג ידני ברשימת ״טרם סווג״.';
-const manualReason = 'לא ניתן היה להשלים את הסיווג לאחר קבלת התשובה.';
+// Old review records and exhausted answers stay in the normal unclassified list only.
+const closedKinds = ['manual', 'unclassified'];
+const visibleOutcome = (alias: '' | 'i.' = '') =>
+  `COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${alias}display_json,'$.clarificationKind')),'') NOT IN ('manual','unclassified')`;
+const unresolvedReason = 'לא ניתן היה להשלים את הסיווג לאחר קבלת התשובה.';
 const invalidReason = 'לא התקבלה הצעת סיווג תקינה לאחר ניסיון חוזר.';
 
 @Injectable()
@@ -268,7 +271,7 @@ export class AutoClassificationService {
       [owner],
     );
     const counts = await this.db.query(
-      'SELECT state,COUNT(*) AS count FROM agent_auto_items WHERE owner_uid=? GROUP BY state',
+      'SELECT state,COUNT(*) AS count FROM agent_auto_items WHERE owner_uid=? AND ' + visibleOutcome() + ' GROUP BY state',
       [owner],
     );
     const pending = await this.db.query(
@@ -404,8 +407,8 @@ export class AutoClassificationService {
       )
         throw new BadRequestException();
     }
-    const unreadFilter = "read_at IS NULL AND state IN ('waiting','classified','failed')";
-    const historyFilter = "state IN ('waiting','classified','failed','resolved')";
+    const unreadFilter = visibleOutcome() + " AND read_at IS NULL AND state IN ('waiting','classified','failed')";
+    const historyFilter = visibleOutcome() + " AND state IN ('waiting','classified','failed','resolved')";
     const rows = await this.db.query(
       `SELECT id,external_id,business_number,state,reason,question,display_json,category,sub_category,read_at,updated_at FROM agent_auto_items WHERE owner_uid=? AND ${unreadOnly ? unreadFilter : historyFilter} ${
         cursor ? 'AND (updated_at < ? OR (updated_at = ? AND id < ?))' : ''
@@ -441,9 +444,9 @@ export class AutoClassificationService {
       'SELECT * FROM agent_auto_items WHERE id=? AND owner_uid=?',
       [id, user.firebaseId],
     );
-    if (!row) throw new NotFoundException();
+    if (!row || closedKinds.includes(decode(row.display_json)?.clarificationKind)) throw new NotFoundException();
     const [notice] = await this.hydrateNotices(user.firebaseId, [row]);
-    return { ...notice, answer: notice.manualReview ? row.answer : undefined };
+    return { ...notice, answer: undefined };
   }
   private async hydrateNotices(owner: string, rows: any[]) {
     const missing = rows.filter(
@@ -472,7 +475,6 @@ export class AutoClassificationService {
           question: row.question || 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?',
         } : {}),
         external_id: undefined,
-        manualReview: clarificationKind === 'manual' || undefined,
         display_json: undefined,
         display: {
           ...display,
@@ -573,7 +575,7 @@ export class AutoClassificationService {
       if (!pref?.enabled)
         throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
       const result = await manager.query(
-        `UPDATE agent_auto_items SET display_json=JSON_REMOVE(display_json,'$.continuation'),answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('waiting','failed') AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(display_json,'$.clarificationKind')),'')<>'manual'`,
+        `UPDATE agent_auto_items SET display_json=JSON_REMOVE(display_json,'$.continuation'),answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('waiting','failed') AND ${visibleOutcome()}`,
         [answer.trim(), id, user.firebaseId],
       );
       if (!result.affectedRows)
@@ -906,11 +908,13 @@ export class AutoClassificationService {
       'SELECT * FROM agent_auto_items WHERE owner_uid=? AND external_id=?',
       [owner, cache.externalTransactionId],
     );
-    if (!['pending', 'retry'].includes(item.state) || decode(item.display_json)?.clarificationKind === 'manual') return 'skip';
+    if (!['pending', 'retry'].includes(item.state) || closedKinds.includes(decode(item.display_json)?.clarificationKind)) return 'skip';
     const audit = {
       owner, business, runId: classificationTelemetry()?.runId ?? randomUUID(),
       event: 'outcome' as const, transactionId: id,
     };
+    const askOrFinish = (reason: string, question: string, source: 'model' | 'system' = 'system') =>
+      this.issue(item.id, reason, question, audit, item.answer ? 'system' : source, !!item.answer);
     const catalog = await this.catalogFor(owner, business);
     const rules = await this.rules(owner, cache);
     if (
@@ -919,23 +923,13 @@ export class AutoClassificationService {
       catalog.length > 500 ||
       JSON.stringify(profile.context).length > 30000
     ) {
-      await this.issue(
-        item.id,
-        'המידע דורש בדיקה לפני יצירת כלל קבוע',
-        'אפשר לבדוק ולסווג את התנועה בצ׳אט.',
-        audit,
-      );
+      await askOrFinish('המידע דורש בדיקה לפני יצירת כלל קבוע', 'אפשר לבדוק ולסווג את התנועה בצ׳אט.');
       return 'skip';
     }
     const rule = this.processing.automaticRule(cache, rules);
     if (!rule && ruleOnly) return 'skip';
     if (rule?.businessNumber && rule.businessNumber !== business) {
-      await this.issue(
-        item.id,
-        'קיים כלל המשייך את התנועה לעסק אחר',
-        'יש לבדוק את שיוך העסק בצ׳אט.',
-        audit,
-      );
+      await askOrFinish('קיים כלל המשייך את התנועה לעסק אחר', 'יש לבדוק את שיוך העסק בצ׳אט.');
       return 'skip';
     }
     let chosen =
@@ -1001,16 +995,12 @@ export class AutoClassificationService {
           if (!pref?.enabled || Number(pref.version) !== consentVersion) return 'skip';
           result = await attempt();
         }
-        if (item.answer && (!result || result.kind === 'clarify')) {
-          await this.issue(item.id, manualReason, manualNotice, audit, 'system', true);
-          return 'model';
-        }
         if (!result) {
-          await this.issue(item.id, invalidReason, defaultQuestion, audit);
+          await askOrFinish(invalidReason, defaultQuestion);
           return 'model';
         }
         if (result.kind === 'clarify') {
-          await this.issue(item.id, result.reason, result.question, audit, 'model');
+          await askOrFinish(result.reason, result.question, 'model');
           return 'model';
         }
         chosen = result.subCategoryId;
@@ -1018,12 +1008,7 @@ export class AutoClassificationService {
       }
       const target = catalog.find((c) => c.id === chosen);
       if (!target) {
-        await this.issue(
-          item.id,
-          'לכלל הקיים חסר סיווג זמין בקטלוג',
-          'יש לבדוק את הכלל והקטגוריה בצ׳אט.',
-          audit,
-        );
+        await askOrFinish('לכלל הקיים חסר סיווג זמין בקטלוג', 'יש לבדוק את הכלל והקטגוריה בצ׳אט.');
         return usedModel ? 'model' : 'skip';
       }
       const prepared = await this.classification.prepare(user, {
@@ -1129,9 +1114,9 @@ export class AutoClassificationService {
         error instanceof ForbiddenException ||
         error instanceof NotFoundException ||
         (error as { status?: number })?.status === 423;
-      if (usedModel && item.answer && !permanent) {
-        await this.issue(item.id, manualReason, manualNotice, audit, 'system', true);
-        return 'model';
+      if (item.answer) {
+        await this.issue(item.id, unresolvedReason, null, audit, 'system', true);
+        return usedModel ? 'model' : 'skip';
       }
       await this.db.query(
         `UPDATE agent_auto_items SET state='waiting',reason=?,question=?,retry_at=NULL,read_at=NULL,updated_at=NOW(3) WHERE id=? AND state IN ('pending','retry')`,
@@ -1147,24 +1132,29 @@ export class AutoClassificationService {
     return usedModel ? 'model' : 'skip';
   }
   private async issue(
-    id: string, reason: string, question: string,
+    id: string, reason: string, question: string | null,
     audit: { owner: string; business: string; runId: string; event: 'outcome'; transactionId: number },
     source: 'model' | 'system' = 'system',
-    manual = false,
+    exhausted = false,
   ) {
+    if (exhausted) {
+      reason = unresolvedReason;
+      question = null;
+    }
     await this.db.transaction(async (manager) => {
       const result = await manager.query(
-        "UPDATE agent_auto_items SET state='waiting',reason=?,question=?,read_at=NULL," +
-          (manual ? "display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.clarificationKind','manual')," : '') +
+        (exhausted
+          ? "UPDATE agent_auto_items SET state='resolved',reason=?,question=?,read_at=NOW(3),retry_at=NULL,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.clarificationKind','unclassified','$.onboardingModelLabel',NULL),"
+          : "UPDATE agent_auto_items SET state='waiting',reason=?,question=?,read_at=NULL,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel','clarification','$.clarificationKind','question'),") +
           "updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('pending','retry')",
         [reason, question, id, audit.owner],
       );
       if (result.affectedRows !== 1) return;
       await appendClassificationAudit(manager, {
-        ...audit, outcome: 'waiting',
+        ...audit, outcome: exhausted ? 'unclassified' : 'waiting',
         decision: {
-          label: 'clarification', source, reason, question,
-          ...(source === 'model' ? { modelReason: reason, modelQuestion: question } : {}),
+          label: exhausted ? null : 'clarification', source, reason, question,
+          ...(source === 'model' ? { modelReason: reason, modelQuestion: question ?? undefined } : {}),
         },
       });
     });
@@ -1314,7 +1304,7 @@ export class AutoClassificationService {
     const resultScope = JSON.stringify([user.firebaseId, business]);
     const analysis = this.onboardingAnalyses.get(resultScope);
     const rows = await this.db.query(
-      "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.classificationType IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
+      "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND " + visibleOutcome('i.') + " AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.classificationType IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
         (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
         ' ORDER BY c.transactionDate DESC,c.id DESC',
       [user.firebaseId, business],
@@ -1326,7 +1316,7 @@ export class AutoClassificationService {
     const counts = await this.db.query(
       'SELECT i.state,COUNT(*) AS count FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id WHERE i.owner_uid=? AND i.business_number=? ' +
         (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
-        ' GROUP BY i.state',
+        " AND " + visibleOutcome('i.') + ' GROUP BY i.state',
       [user.firebaseId, business],
     );
     const [pending] = await this.db.query(
@@ -1506,7 +1496,7 @@ export class AutoClassificationService {
           seen.some(
             (s) =>
               Number(s.id) === r.id &&
-              !s.slimId && s.clarificationKind !== 'manual' &&
+              !s.slimId && !closedKinds.includes(s.clarificationKind) &&
               (!s.state || ['pending', 'retry'].includes(s.state)),
           ),
       )
@@ -1602,7 +1592,7 @@ export class AutoClassificationService {
         );
       if (longAnswers.length)
         await this.db.query(
-          "UPDATE agent_auto_items SET state='waiting',question='אפשר לקצר את התשובה לעד 1500 תווים?',updated_at=NOW(3) WHERE owner_uid=? AND state IN ('pending','retry') AND external_id IN (" +
+          "UPDATE agent_auto_items SET state='resolved',question=NULL,reason='התשובה ארוכה מדי לסיווג אוטומטי',read_at=NOW(3),retry_at=NULL,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.clarificationKind','unclassified','$.onboardingModelLabel',NULL),updated_at=NOW(3) WHERE owner_uid=? AND state IN ('pending','retry') AND external_id IN (" +
             longAnswers.map(() => '?').join(',') +
             ')',
           [owner, ...longAnswers],
@@ -1859,41 +1849,49 @@ export class AutoClassificationService {
           modelQuestion: proposal.question ?? choice?.question ?? undefined,
         } : {};
         const saveClarification = async (
-          reason: string, question: string, kind: 'question' | 'technical' | 'manual' = 'question',
+          reason: string, question: string | null, kind: 'question' | 'technical' = 'question',
         ) => {
+          const exhausted = continuationAnswers.has(row.id);
+          const state = exhausted ? 'resolved' : 'waiting';
+          const label = exhausted ? null : 'clarification';
+          if (exhausted) {
+            reason = unresolvedReason;
+            question = null;
+          }
           await this.processing.classifyPendingForAgent(
             owner,
             row.externalId,
             async (current, slim, manager, lockedOwner) => {
               await assertWrite(current, slim, manager, lockedOwner, options?.overlapOutcomeChecks);
               await timed('write.update_status', () => manager.query(
-                "UPDATE agent_auto_items SET state=?,reason=?,question=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?,'$.clarificationKind',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
-                ['waiting', reason, question, 'clarification', kind, owner, row.externalId],
+                "UPDATE agent_auto_items SET state=?,reason=?,question=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?,'$.clarificationKind',?),read_at=" +
+                  (exhausted ? "NOW(3)" : "NULL") + ",updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
+                [state, reason, question, label, exhausted ? 'unclassified' : kind, owner, row.externalId],
               ));
               await appendClassificationAudit(manager, {
                 owner, business, runId: trace?.runId ?? randomUUID(),
-                event: 'outcome', transactionId: row.id, outcome: 'waiting',
+                event: 'outcome', transactionId: row.id, outcome: exhausted ? 'unclassified' : 'waiting',
                 decision: {
-                  label: 'clarification',
+                  label,
                   source: fromModel ? 'model' : 'system', reason, question, ...modelDetails,
                 },
               });
-              return { result: { state: 'waiting' } };
+              return { result: { state } };
             },
             true,
             { oneTime: true },
           );
-          trace?.count('waiting');
-          diagnostic?.('write.waiting', () => ({ transactionId: row.id, kind, reason, question }));
+          trace?.count(exhausted ? 'unclassified' : 'waiting');
+          diagnostic?.(exhausted ? 'write.unclassified' : 'write.waiting', () => ({ transactionId: row.id, kind, reason, question }));
         };
         // One stale/error row must not discard later valid neighbors in the group.
         try {
           if (continuationAnswers.has(row.id) && !isClassification(entry)) {
-            await saveClarification(manualReason, manualNotice, 'manual');
+            await saveClarification(unresolvedReason, null);
             return;
           }
-          if (entry.invalidModelOutput) {
-            await saveClarification(invalidReason, defaultQuestion);
+          if (entry.invalidModelOutput || entry.needsClarification) {
+            await saveClarification(entry.needsClarification ? 'חסר מידע לסיווג התנועה' : invalidReason, defaultQuestion);
             return;
           }
           if (createRule && shared) await claims.assertHeld(shared.key);
@@ -2044,6 +2042,7 @@ export class AutoClassificationService {
 
     const publish = (ready: readonly any[]) => {
       for (const entry of ready) {
+        if (continuationAnswers.has(entry.transactionId) && !isClassification(entry)) continue;
         const label = labelFor(entry), row = caches.get(entry.transactionId);
         if (!row) continue;
         const category = label === 'clarification' ? undefined :

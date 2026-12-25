@@ -144,12 +144,12 @@ describe('home continuation', () => {
     await queueAnswers(fixture([item]), 'owner', 'biz', undefined, true);
     expect(item.state).toBe('pending');
   });
-  it('links manual review separately and never queues it from clarification or retry', async () => {
-    const item = row('1', { failureKind: 'manual', merchant: 'פיזבק טכנולו-י' });
+  it.each(['manual', 'unclassified'])('hides %s rows and prevents submission or retry', async failureKind => {
+    const item = row('1', { failureKind, merchant: 'פיזבק טכנולו-י' });
     expect(overview([item], true)).toMatchObject({
       count: 0, retryable: 0, items: [],
-      manualReview: [{ id: item.id, merchant: item.merchant }],
     });
+    expect(overview([item], true)).not.toHaveProperty('manualReview');
     const db = fixture([item]);
     await expectAsyncConflict(queueAnswers(db, 'owner', 'biz', undefined, true));
     await expectAsyncConflict(queueAnswers(db, 'owner', 'biz', {

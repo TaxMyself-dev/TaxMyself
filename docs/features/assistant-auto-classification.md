@@ -76,6 +76,15 @@ with the business and transaction details, never sends or approves it.
 - Requests have a 30-second timeout, 1,200-token output cap and 80,000-character
   complete-input cap. Oversized evidence becomes a question; it is not silently
   truncated. Technical failures retry at most three times, 120 seconds apart.
+- An invalid model response gets one retry before the owner has answered.
+  Keep valid decisions and real clarification questions from the first attempt.
+  If the repeated response is invalid, ask a short question in נדרשת הבהרה.
+- After an owner answer, an unresolved decision closes the automation item as
+  `resolved` with `clarificationKind=unclassified`. This closes only the question.
+  It creates no classification or rule. The transaction stays in טרם סווג.
+  The owner can classify it there. No further question, review link, inbox
+  notice or profile-triggered retry is generated. Legacy `manual` items stay
+  hidden without rewriting the saved answers.
 - Before writing, user/cache/slim locks, consent version, current banking/module
   access, onboarding versions, owned source/bill, catalog and merchant rules
   are checked again. Profile and rule rows are locked during final validation.
