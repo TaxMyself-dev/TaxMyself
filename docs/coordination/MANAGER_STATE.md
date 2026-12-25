@@ -6,6 +6,13 @@ PUSHED and CLOSED at f2582269f on main and codex/integration. Six commits throug
 
 ## Open banking terms — 2026-12-25
 
+Follow-up: Elazar explicitly approved keepintax-dev installation only and minimal
+critical verification. The table was created and checked; the actual service
+persisted one synthetic approval, an independent connection verified its fields
+and UTC time, and the owned test row was removed with absence verified. No customer
+data/provider calls or production access. Production installation remains gated.
+See the task's development activation record; no application code changed.
+
 PUSHED at d51247e66 on main and codex/integration, verified on remote and local
 tracking refs. Elazar approved the revised full terms, local-only
 schema preparation, and subsequent main integration/push. Clean main 3cd5330a2

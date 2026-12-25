@@ -1,7 +1,8 @@
 # Open banking terms and versioned acceptance
 
 - Status: `PUSHED` — source and activation instructions delivered on main at d51247e66.
-  SQL activation and production deployment remain unperformed and separately gated.
+  DEV SQL activation and critical persistence verification completed on 25 December
+  2026 under explicit approval. Production SQL/deployment remain unperformed.
   Wording approved; database activation remains separately gated.
 - Task manager / worker: security review chat, single agent.
 - Worktree: `.test-tmp/open-banking-terms`
@@ -13,7 +14,8 @@ Full terms linked as תנאי השימוש next to explicit consent on all real 
 Elazar approved adapting the recovered draft to current behavior, preparing a first
 publication candidate, and preparing the additive schema locally ONLY. Elazar then
 explicitly approved the revised wording on 25 December 2026. That approval is for
-wording only. No SQL execution or deployment is authorized.
+wording only. SQL execution and deployment were not authorized at that stage;
+the later development-only activation approval is recorded below.
 
 ## Implementation
 - One static RTL document, 14 sections, accountant details in section 10.
@@ -89,9 +91,10 @@ production/customer data, credentials, environment-file inspection or live provi
 
 ## Release prerequisites
 1. Revised wording reviewed and explicitly approved by Elazar (completed).
-2. Separately authorize the exact database target, apply the narrow additive SQL and
-   verify its definition/permissions before deploying the new backend. Without it new
-   bank links intentionally fail closed. No approval to do this has been given here.
+2. Development installation and persistence were subsequently approved and completed.
+   Production still requires separate authorization of the exact target, application
+   of the narrow additive SQL and definition/permission verification before deploying
+   the new backend. Without it new bank links intentionally fail closed.
 3. Deploy matching client/server versions and refresh older clients. Preserve the
    published document/version immutably; future text changes require a new version.
 4. Normal main integration/push, if authorized and gates pass, is not production deployment.
@@ -138,3 +141,39 @@ left untouched. Elazar subsequently requested checking and completing main deliv
 - Retain this active record/worktree for the separately authorized schema
   activation follow-up. The documentation-only delivery record does not change
   verified application inputs or require repeated tests/builds.
+
+## Approved development activation — 25 December 2026
+
+- Elazar explicitly authorized installation and verification in development only,
+  then requested only critical checks. No further application code/test/build work
+  was performed. The source on current main bdf459029 matches the verified compiled
+  consent service used by the probe.
+- Existing local connection configuration was loaded programmatically without
+  displaying credentials. Guards required exact keepintax-dev, the documented
+  development host/port, and no conflicting process connection overrides before
+  connecting. The connection independently reported DATABASE()=keepintax-dev.
+  Production and all other databases were excluded.
+- Initial read-only metadata inspection found the table absent. Applied only the
+  exact single CREATE TABLE statement from docs/features/open-banking-terms.sql.
+  No historical cutover, TypeORM synchronization, migration runner or Nest boot.
+- Verified InnoDB, all five columns/types/nullability/defaults, id auto increment,
+  UTF8 collations, datetime(3), both indexes and absence of table triggers.
+- Critical persistence check used the real compiled OpenBankingTermsService with
+  a real TypeORM DataSource using the application connection credentials. One
+  uniquely marked synthetic owner approved the current version on the primary
+  path. A separate connection read the committed row and verified owner, version,
+  role and recent UTC server time. No bank/Feezback or other provider was called.
+- Deleted only that uniquely marked synthetic row/version, then verified no rows
+  remained for its marker. No existing customer rows were read or modified. The
+  table remains installed; its sequence may have a harmless gap from the probe.
+- The first restricted connection returned EACCES; permitted host execution
+  succeeded. The first apply created the table but the metadata helper used a
+  reserved SQL alias (precision), causing ER_PARSE_ERROR during verification.
+  Corrected only the ignored helper alias, verified the existing schema read-only,
+  then completed persistence/cleanup successfully, exit 0; no DDL was repeated.
+- Evidence: safe structured tool results in the conversation. The temporary helper
+  is ignored under the manager backend/.test-tmp; credentials/results containing
+  customer data were not printed or committed. No broad tests or builds repeated.
+- Remaining gate: independently authorized production installation and verification
+  before deploying the matching backend/frontend; development success is not a
+  production readiness or full browser/provider flow claim.

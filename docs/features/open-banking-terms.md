@@ -35,12 +35,19 @@ SQL is [open-banking-terms.sql](open-banking-terms.sql); an identical block was
 appended to historical cutover.sql per repository policy. DO NOT execute the
 whole historical cutover to install this table.
 
-Elazar approved preparing the schema locally ONLY. No database was accessed and
-no SQL was executed. Before backend deployment an authorized operator must
+Elazar initially approved preparing the schema locally ONLY, then explicitly
+approved installation and a critical persistence check on keepintax-dev on
+25 December 2026. The exact additive SQL was applied there; structure, indexes,
+and actual service persistence through an independent reader were verified.
+The one synthetic record was removed and its absence verified. No customer data,
+financial provider, full application boot or production access was involved.
+Production installation remains unperformed. Before backend deployment an authorized operator must
 approve the specific target, apply the narrow additive file and verify exact
 columns/index/permissions. IF NOT EXISTS does not repair a mismatched old table.
 Deploying the backend first will deliberately block new banking links.
-No connection/disconnection/history backfill is performed.
+No connection/disconnection/history backfill is performed. Development no longer
+requires installation of this table; production still requires separate approval
+and the operator checks below.
 The Hebrew [activation runbook](open-banking-terms-activation.md) explains the
 operator sequence, exact schema check, rolled-back synthetic write probe and
 compatible client/server rollout. It is instructions only, not authorization.
