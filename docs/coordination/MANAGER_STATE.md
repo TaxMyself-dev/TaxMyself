@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Webinar presenter and calculators - 2026-12-25
+
+PUSHED and CLOSED at 02edee8aa on origin/main and codex/integration. Integrated all 44 commits through 81426f19c with 087f57538. Four public calculators, private 18-slide webinar and return to Admin > Content. Angular production, Nest and Astro builds passed. Chrome Headless passed 9 admin and 22 calculator tests, Jest passed 4 guard tests, calculator and public/private boundary scripts passed. Main defaults 4200/3000 with http://localhost:3000/. No deployment. Keep webinar-dev running for the requested demo. Full task at 02edee8aa:docs/tasks/active/webinar-calculators.md.
+
 ## Webinar onboarding — 2026-12-24
 
 Local integration of 897cd12a with 9abe3d0b and origin/main 15bc6eca.
