@@ -22,7 +22,7 @@ export class FeezbackWebhookController {
     assertFeezbackWebhookAuthentication(providedSecret, this.logger);
 
     // ACK immediately — heavy processing runs asynchronously.
-    this.logger.log('[FeezbackWebhook] Authenticated request accepted; async processing starting');
+    this.logger.log('[FeezbackWebhook] Request accepted; async processing starting');
     this.processAsync(body);
 
     return { success: true };
