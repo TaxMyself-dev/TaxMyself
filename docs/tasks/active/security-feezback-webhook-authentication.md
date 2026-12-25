@@ -1,5 +1,23 @@
 # Feezback webhook authentication
 
+## Temporary compatibility pending provider credentials — 2026-12-25
+
+Elazar requested that missing configuration stop blocking delivery.
+On both POST routes, an absent, empty or whitespace-only server secret allows
+unverified processing or forwarding in every environment. A static warning
+records the missing authentication. Anyone who can reach an unconfigured
+route can submit events. Acknowledgement does not prove the sender's identity.
+
+When Feezback can supply the header, configure the matching secret on each
+receiver and router and restart the affected processes. Each configured
+endpoint already rejects missing or incorrect headers before side effects.
+After verifying end-to-end delivery, restore the commented 503 guard and
+Nest import, remove the temporary warning and return, and restore the tests
+for missing server configuration. Keep the configured 401 checks throughout.
+
+## Original security delivery (historical)
+
+
 - Status: `PUSHED` — source delivered; no production deployment.
 - Task manager: security review chat
 - Worktree: `C:/Users/harel/.codex/worktrees/security-launch-boundaries/taxmyself-dev`

@@ -1,4 +1,4 @@
-import { ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { UnauthorizedException } from '@nestjs/common';
 import { assertFeezbackWebhookAuthentication } from './feezback-webhook-auth';
 
 describe('Feezback webhook credential boundary', () => {
@@ -15,14 +15,13 @@ describe('Feezback webhook credential boundary', () => {
     else process.env.FEEZBACK_WEBHOOK_SECRET = originalSecret;
   });
 
-  it.each([undefined, '', '   '])('blocks unconfigured authentication (%s)', configured => {
+  it.each([undefined, '', '   '])('warns without exposing credentials when unconfigured (%s)', configured => {
     if (configured === undefined) delete process.env.FEEZBACK_WEBHOOK_SECRET;
     else process.env.FEEZBACK_WEBHOOK_SECRET = configured;
-    expect(() => assertFeezbackWebhookAuthentication(fixtureSecret, logger))
-      .toThrow(ServiceUnavailableException);
-    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('configuration_error'));
-    expect(logger.warn).not.toHaveBeenCalled();
-    expect(JSON.stringify(logger.error.mock.calls)).not.toContain(fixtureSecret);
+    expect(() => assertFeezbackWebhookAuthentication(fixtureSecret, logger)).not.toThrow();
+    expect(logger.warn).toHaveBeenCalledWith('[FeezbackWebhook] authentication_unconfigured: accepting unverified request');
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(fixtureSecret);
   });
 
   it.each([

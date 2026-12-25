@@ -66,14 +66,23 @@ describe('Feezback authenticated HTTP ingress (mocked downstream)', () => {
   }
 
   describe.each(routes)('%s', route => {
-    it.each([undefined, '', '   '])('returns 503 before work when configuration is %s', async configured => {
+    it.each([undefined, '', '   '])('accepts unsigned delivery when server secret is %s', async configured => {
       if (configured === undefined) delete process.env.FEEZBACK_WEBHOOK_SECRET;
       else process.env.FEEZBACK_WEBHOOK_SECRET = configured;
-      const response = await request(app.getHttpServer()).post(route)
-        .set('x-feezback-secret', fixtureSecret).send(payload).expect(503);
-      expect(response.body.message).toBe('Service Unavailable');
+      const forwarding = route.endsWith('webhook-router');
+      const response = await request(app.getHttpServer()).post(route).send(payload).expect(forwarding ? 200 : 201);
+      expect(response.body).toEqual(forwarding ? { received: true } : { success: true });
+      expect(router.forward).toHaveBeenCalledTimes(forwarding ? 1 : 0);
+      expect(processor.handleWebhook).toHaveBeenCalledTimes(forwarding ? 0 : 1);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('authentication_unconfigured'));
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(payload.payload.user);
+      expect(error).not.toHaveBeenCalled();
+
+      // Setting the secret restores enforcement without another code change.
+      jest.clearAllMocks();
+      process.env.FEEZBACK_WEBHOOK_SECRET = fixtureSecret;
+      await request(app.getHttpServer()).post(route).send(payload).expect(401);
       expectNoWork();
-      expect(error).toHaveBeenCalledWith(expect.stringContaining('configuration_error'));
     });
 
     it.each([undefined, 'wrong-fixture', `${fixtureSecret}, ${fixtureSecret}`])
