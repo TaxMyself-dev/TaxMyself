@@ -815,32 +815,36 @@ export class GoogleDriveService {
    * Remove a single user's access to a folder, looked up by email. The
    * inverse of `shareFolder` — called when a delegation ends so an
    * accountant stops seeing a client's folder. Returns true if a matching
-   * grant was found and deleted, false if the email had no access (or the
-   * folder is already gone). Never deletes an `owner` grant.
+   * grant was found and deleted, false if a successful permissions read confirms
+   * no matching grant. An unreadable/missing folder is not proof of revocation.
+   * Never deletes an `owner` grant; that case requires operator review.
    *
    * Idempotent: safe to call when no share exists (returns false).
    */
   async revokeFolderAccess(folderId: string, email: string): Promise<boolean> {
     const target = email.trim().toLowerCase();
-    if (!target) return false;
+    if (!target) throw new InternalServerErrorException('Missing Drive access recipient');
     try {
       const { drive } = this.getDrive();
       const perms = await this.listFolderPermissions(folderId);
-      const match = perms.find(
-        p => p.emailAddress.toLowerCase() === target && p.role !== 'owner',
-      );
-      if (!match) return false;
-      await drive.permissions.delete({
-        fileId: folderId,
-        permissionId: match.id,
-        supportsAllDrives: true,
-      });
+      const matches = perms.filter(p => p.emailAddress.trim().toLowerCase() === target);
+      if (matches.some(p => p.role === 'owner')) throw new Error('Recipient owns the Drive folder');
+      if (matches.length === 0) return false;
+      for (const match of matches) {
+        try {
+          await drive.permissions.delete({ fileId: folderId, permissionId: match.id, supportsAllDrives: true });
+        } catch (error: any) {
+          // A concurrent delete is harmless only if the subsequent read confirms it.
+          if (Number(error?.code ?? error?.response?.status) !== 404) throw error;
+        }
+      }
+      const remaining = await this.listFolderPermissions(folderId);
+      if (remaining.some(p => p.emailAddress.trim().toLowerCase() === target)) {
+        throw new Error('Drive access removal is not yet confirmed');
+      }
       this.logger.log(`revokeFolderAccess: removed ${email} from folder ${folderId}`);
       return true;
     } catch (error: any) {
-      const status = error?.code ?? error?.response?.status;
-      // Folder or permission already gone — treat as already-revoked.
-      if (status === 404) return false;
       this.logger.error(
         `revokeFolderAccess failed (folderId=${folderId}, email=${email}): ${error?.message ?? error}`,
         (error as Error)?.stack,

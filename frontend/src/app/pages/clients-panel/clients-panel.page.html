@@ -1,105 +1,5 @@
 <p-toast key="br"></p-toast>
 
-<!-- מודל הקמת לקוח -->
-<p-dialog
-  header="הקמת לקוח"
-  [visible]="createClientModalVisible()"
-  [modal]="true"
-  [style]="{ width: '420px' }"
-  [rtl]="true"
-  (onHide)="closeCreateClientModal()"
-  [draggable]="false"
-  [resizable]="false"
->
-  <div class="create-client-form">
-    <div class="form-field">
-      <label class="form-label">אימייל <span class="required">*</span></label>
-      <input
-        type="email"
-        class="form-input"
-        [(ngModel)]="createClientFormData.email"
-        placeholder="example&#64;gmail.com"
-      />
-      @if (createClientErrors()['email']) {
-        <span class="form-error">{{ createClientErrors()['email'] }}</span>
-      }
-    </div>
-    <div class="form-field">
-      <label class="form-label">פלאפון <span class="required">*</span></label>
-      <input
-        type="tel"
-        class="form-input"
-        [(ngModel)]="createClientFormData.phone"
-        placeholder="0500011223"
-      />
-      @if (createClientErrors()['phone']) {
-        <span class="form-error">{{ createClientErrors()['phone'] }}</span>
-      }
-    </div>
-    <div class="form-field">
-      <label class="form-label">שם פרטי</label>
-      <input type="text" class="form-input" [(ngModel)]="createClientFormData.fName" placeholder="שם פרטי" />
-    </div>
-    <div class="form-field">
-      <label class="form-label">שם משפחה</label>
-      <input type="text" class="form-input" [(ngModel)]="createClientFormData.lName" placeholder="שם משפחה" />
-    </div>
-    <div class="form-field">
-      <label class="form-label">תעודת זהות</label>
-      <input type="text" class="form-input" [(ngModel)]="createClientFormData.id" placeholder="ת.ז." />
-      @if (createClientErrors()['id']) {
-        <span class="form-error" role="alert">{{ createClientErrors()['id'] }}</span>
-      }
-    </div>
-    <div class="form-field">
-      <label class="form-label">כתובת</label>
-      <input type="text" class="form-input" [(ngModel)]="createClientFormData.address" placeholder="כתובת" />
-    </div>
-    <div class="form-field">
-      <label class="form-label">תאריך לידה</label>
-      <input
-        type="date"
-        class="form-input"
-        [(ngModel)]="createClientFormData.dateOfBirth"
-        placeholder="תאריך לידה"
-      />
-    </div>
-    <div class="form-field">
-      <label class="form-label">סוג העסק</label>
-      <select class="form-input form-select" [(ngModel)]="createClientFormData.businessType">
-        <option value="">בחר/י</option>
-        @for (opt of businessTypeOptions; track opt.value) {
-          <option [value]="opt.value">{{ opt.name }}</option>
-        }
-      </select>
-    </div>
-    <div class="form-field">
-      <label class="form-label">שם העסק</label>
-      <input type="text" class="form-input" [(ngModel)]="createClientFormData.businessName" placeholder="שם העסק" />
-    </div>
-    <div class="form-field">
-      <label class="form-label">מספר עסק</label>
-      <input type="text" class="form-input" [(ngModel)]="createClientFormData.businessNumber" placeholder="מספר עסק" />
-    </div>
-  </div>
-  <ng-template pTemplate="footer">
-    <app-p-button
-      [buttonText]="'ביטול'"
-      [buttonColor]="ButtonColor.WHITE_BORDER"
-      [buttonSize]="ButtonSize.SMALL"
-      (onButtonClicked)="closeCreateClientModal()"
-    />
-    <app-p-button
-      [buttonText]="'הוסף לקוח'"
-      [buttonColor]="ButtonColor.BLACK"
-      [buttonSize]="ButtonSize.SMALL"
-      (onButtonClicked)="submitCreateClient()"
-      [disabled]="creatingClient()"
-      [isLoading]="creatingClient()"
-    />
-  </ng-template>
-</p-dialog>
-
 <!-- מודל הוספת משימה -->
 <p-dialog
   header="הוסף משימה"
@@ -336,39 +236,35 @@
 
     <p-tabpanels>
       <p-tabpanel [value]="0">
-      <header class="tab-header">
-        <div class="panel-actions">
-          <app-p-button
-            [buttonText]="'הקמת לקוח'"
-            [buttonColor]="ButtonColor.BLACK"
-            [buttonSize]="ButtonSize.SMALL"
-            (onButtonClicked)="openCreateClientModal()"
-          />
-        </div>
-      </header>
-
-      @if (loadingReferralLink() || referralLink()) {
-        <section class="referral-link-section">
-          <span class="referral-link-label">קישור הפניית לקוחות שלך:</span>
+        <section class="referral-link-section" aria-label="צירוף לקוח באמצעות קישור">
+          <span class="referral-link-label">צירוף לקוח באמצעות קישור</span>
+          <p class="referral-link-help">העתיקו את הקישור ושלחו ללקוח. לקוח חדש ישלים הרשמה בעצמו; לקוח שכבר רשום יתחבר ויאשר את החיבור אליכם.</p>
           @if (loadingReferralLink()) {
-            <span class="loading-text">טוען...</span>
-          } @else {
-            <input type="text" class="referral-link-input" [value]="referralLink()" readonly (click)="$any($event.target).select()" />
+            <span class="loading-text" role="status">טוען קישור...</span>
+          } @else if (referralLink()) {
+            <span class="referral-link-value" dir="ltr">{{ referralLink() }}</span>
             <app-p-button
               [buttonText]="'העתק קישור'"
               [buttonColor]="ButtonColor.BLACK"
               [buttonSize]="ButtonSize.SMALL"
               (onButtonClicked)="copyReferralLink()"
             />
+          } @else {
+            <span class="form-error" role="alert">לא ניתן לטעון את הקישור. ודאו שאתם בחשבון רואה החשבון ונסו שוב.</span>
+            <app-p-button
+              [buttonText]="'נסה שוב'"
+              [buttonColor]="ButtonColor.WHITE_BORDER"
+              [buttonSize]="ButtonSize.SMALL"
+              (onButtonClicked)="fetchReferralLink()"
+            />
           }
         </section>
-      }
 
       <section class="clients-list-section">
         @if (loadingClients()) {
           <p class="loading-text">טוען לקוחות...</p>
         } @else if (myClients().length === 0) {
-          <p class="empty-text">אין עדיין לקוחות. השתמש ב״הקמת לקוח״ כדי להוסיף.</p>
+          <p class="empty-text">אין עדיין לקוחות. שלחו ללקוח את קישור ההפניה שמופיע למעלה.</p>
         } @else {
           <app-filter-input [inputLabelName]="'חיפוש לפי שם הלקוח'" (filterBy)="onClientSearch($event)"></app-filter-input>
           <div class="clients-table-wrap">

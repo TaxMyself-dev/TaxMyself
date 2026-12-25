@@ -21,6 +21,20 @@ Owns the user account entity/lifecycle (signup, signin, profile update, children
 - `users.controller.ts` — REST endpoints at the app root (`/signup`, `/signin`, `/get-user`, `/update-user`, `/children`, `/get-cities`, `/all-users`, plus Drive dev/admin endpoints).
 
 ## Main flows
+
+- Registration requires `SignupAuthGuard`: Firebase identity (including disabled/
+  revoked-session checks) is verified before creating the application profile.
+  This bootstrap route does not require completed email verification or MFA
+  enrollment. It forbids impersonation, binds UID/email to the verified identity,
+  rejects an existing application profile, and returns `{ success: true }` rather
+  than echoing registration input/passwords.
+- `user-input.ts` explicitly selects writable profile/signup fields before
+  persistence. Nested spouse/business/child payloads cannot override identity,
+  primary keys, roles, referral codes, storage pointers, or provider-owned state.
+  Personal contact email editing remains an existing separate behavior; it does
+  not change Firebase credentials.
+- Both manual Drive creation and whole-user Drive backfill require
+  `FirebaseAuthGuard` followed by `AdminGuard` (real actor role).
 - Verified signup referrals explicitly assign the subscription REFERRAL catalog
   in the same transaction as referral benefits. Catalog visibility is persisted
   independently of the current plan or banking connection.
@@ -31,6 +45,13 @@ Owns the user account entity/lifecycle (signup, signin, profile update, children
 - `GET /signin` — loads user by `firebaseId`, rolls `lastLoginAt` → `previousLoginAt`.
 - `PATCH /update-user`, `/children` — profile edits.
 - Drive provisioning: `provisionDriveStructure`/`auditDriveShares`/`revokeAccountantDriveAccess`/`getDriveProvisioningStatus` — creates and audits the per-user Google Drive folder structure and accountant sharing.
+- Additional accountant shares are revalidated against current ACTIVE grants
+  under the user Drive lock. `revokeAccountantDriveAccess` uses that same lock
+  and returns explicit pending and independently retained folder IDs; callers
+  must not interpret a resolved promise as unconditional removal.
+  `inspectAccountantDriveAccess` performs read-only fresh verification for revoked
+  rows; ownership/other active grants retain access explicitly. Owner retry state
+  uses existing REVOKED records, with no schema or persisted result history.
 - User-root Drive provisioning persists the folder ID with a constrained
   `UPDATE`, never `save(entity)`: if concurrent account cleanup removed the
   user, the newly created folder is deleted and the stale entity cannot be

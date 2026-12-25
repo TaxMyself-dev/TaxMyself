@@ -3,7 +3,6 @@ import { DocCreateBuilderService } from '../pages/doc-create/doc-create-builder.
 import { FieldsCreateDocValue } from './enums';
 import { ISRAELI_PHONE_ERROR, ISRAELI_PHONE_PATTERN, isValidIsraeliPhone, israeliPhoneValidator } from './israeli-phone';
 import { SettingsFormBase } from '../pages/settings/settings-form-base';
-import { ClientPanelPage } from '../pages/clients-panel/clients-panel.page';
 
 const GOOD = ['021234567', '031234567', '041234567', '081234567', '091234567', '0501234567', '0521234567',
   '0551234567', '0721234567', '0768053548'];
@@ -50,18 +49,4 @@ describe('Israeli phone validation (all routes)', () => {
     });
   });
 
-  describe('clients-panel create client (accountant)', () => {
-    const validate = (phone: string) => {
-      const page = Object.create(ClientPanelPage.prototype) as any;
-      page.createClientFormData = { email: 'a@b.co', phone };
-      page.createClientErrors = { set: (e: any) => (page.errors = e) };
-      page.validateCreateClientForm();
-      return page.errors?.['phone'] as string | undefined;
-    };
-    it('phone stays required and uses the shared rule/message', () => {
-      expect(validate('')).toBe('פלאפון חובה');
-      for (const p of GOOD) expect(validate(p)).withContext(p).toBeUndefined();
-      for (const p of BAD) expect(validate(p)).withContext(p).toBe(ISRAELI_PHONE_ERROR);
-    });
-  });
 });

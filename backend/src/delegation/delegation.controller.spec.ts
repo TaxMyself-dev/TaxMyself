@@ -81,7 +81,7 @@ describe('DelegationController.revokeDelegation', () => {
   const CLIENT = 'client-firebase-uid';
 
   beforeEach(() => {
-    delegationService = { revokeDelegation: jest.fn().mockResolvedValue(undefined) };
+    delegationService = { revokeDelegation: jest.fn().mockResolvedValue({ id: 42, status: 'REVOKED', driveStatus: 'PENDING', retainedAccess: false, message: 'Drive pending' }) };
     usersService = {
       isAdmin: jest.fn().mockResolvedValue(false),
       isAccountant: jest.fn().mockResolvedValue(false),
@@ -91,7 +91,7 @@ describe('DelegationController.revokeDelegation', () => {
 
   function req(opts: { firebaseId?: string; role?: 'user' | 'agent' }) {
     return {
-      user: opts.firebaseId ? { firebaseId: opts.firebaseId, role: opts.role ?? 'user' } : undefined,
+      user: opts.firebaseId ? { firebaseId: opts.firebaseId, actorFirebaseId: opts.firebaseId, role: opts.role ?? 'user' } : undefined,
     } as any;
   }
 
@@ -102,7 +102,7 @@ describe('DelegationController.revokeDelegation', () => {
 
   it('client revoking their own delegation → ok, delegates to the service', async () => {
     await expect(controller.revokeDelegation(req({ firebaseId: CLIENT }), 42)).resolves.toEqual({
-      message: 'ההרשאה בוטלה בהצלחה',
+      id: 42, status: 'REVOKED', driveStatus: 'PENDING', retainedAccess: false, message: 'Drive pending',
     });
     expect(delegationService.revokeDelegation).toHaveBeenCalledWith(CLIENT, 42);
   });
@@ -116,6 +116,22 @@ describe('DelegationController.revokeDelegation', () => {
 
   it('missing user context → 403', async () => {
     await expect(controller.revokeDelegation(req({}), 42)).rejects.toThrow(ForbiddenException);
+    expect(delegationService.revokeDelegation).not.toHaveBeenCalled();
+  });
+
+  it('requires an authenticated owner for Drive retries and forwards retry-only mode', async () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, controller.retryDriveRevocation)).toContain(FirebaseAuthGuard);
+    await controller.retryDriveRevocation(req({ firebaseId: CLIENT }), 42);
+    expect(delegationService.revokeDelegation).toHaveBeenCalledWith(CLIENT, 42, true);
+    delegationService.revokeDelegation.mockClear();
+    await expect(controller.retryDriveRevocation(req({ firebaseId: CLIENT, role: 'agent' }), 42)).rejects.toThrow(ForbiddenException);
+    expect(delegationService.revokeDelegation).not.toHaveBeenCalled();
+  });
+
+  it('does not let an actor mismatch read or retry another owner’s permission history', async () => {
+    const mismatch: any = { user: { firebaseId: CLIENT, actorFirebaseId: 'other', role: 'user' } };
+    await expect(controller.getMyPermissions(mismatch)).rejects.toThrow(ForbiddenException);
+    await expect(controller.retryDriveRevocation(mismatch, 42)).rejects.toThrow(ForbiddenException);
     expect(delegationService.revokeDelegation).not.toHaveBeenCalled();
   });
 });

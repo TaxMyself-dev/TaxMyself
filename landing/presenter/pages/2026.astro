@@ -1,0 +1,181 @@
+---
+import '../../src/calculators/presentation.css';
+import Insurance from '../../src/calculators/Insurance.astro';
+import Study from '../../src/calculators/Study.astro';
+import Pension from '../../src/calculators/Pension.astro';
+import WebinarPricing from '../../src/calculators/WebinarPricing.astro';
+import ExpenseIntro from '../../src/calculators/ExpenseIntro.astro';
+import ExpenseSolution from '../../src/calculators/ExpenseSolution.astro';
+import ExpenseJourney from '../../src/calculators/ExpenseJourney.astro';
+import Expense from '../../src/calculators/Expense.astro';
+---
+
+<html lang="he" dir="rtl">
+  <head
+    ><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta
+      name="robots"
+      content="noindex"
+    /><title>KeepInTax — סוגרים שנה, מתחילים אחרת</title></head
+  ><body>
+    <header class="top" dir="rtl">
+      <div class="top-actions"><button class="quiet" id="fullscreen">מסך מלא</button></div><span
+        class="top-tag">סוגרים את 2026 · מתחילים אחרת ב־2027</span
+      ><img class="logo" src="/logo.svg" alt="KeepInTax" />
+    </header>
+    <main>
+      <section class="slide hero" data-slide="0" aria-labelledby="webinarTitle">
+        <div class="coverCopy">
+          <p class="eyebrow">וובינר לעצמאים · KeepInTax</p><h1 id="webinarTitle">
+            עבדתם קשה השנה.<br /><span class="highlight">חבל לשלם יותר מס ממה שצריך.</span>
+          </h1><p class="lead">וובינר פרקטי לסגירת 2026 ולדרך מסודרת יותר ב־2027.</p><p
+            class="coverTime"
+            dir="ltr"
+          >
+            27.12.2026 · 20:30 · Google Meet
+          </p>
+        </div>
+      </section>
+      <section class="slide toc" data-slide="1" hidden aria-labelledby="tocTitle">
+        <div><p class="eyebrow">וובינר לעצמאים</p><h2 id="tocTitle">מה נעשה<br /><em>היום?</em></h2></div><nav
+          aria-label="תוכן הוובינר"
+        >
+          <button type="button" data-goto="2"
+            ><b>01</b><span>מה זו הוצאה מוכרת וכמה היא שווה לנו?</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="4"
+            ><b>02</b><span>מחשבון הוצאה מוכרת ומה עלול להתפספס בדרך</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="6"
+            ><b>03</b><span>איך KeepInTax עוזרת למצוא מה חסר? הדגמה</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="7"
+            ><b>04</b><span>התוכניות והמחירים של KeepInTax</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="9"
+            ><b>05</b><span>טיפים לסוף השנה · ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button>
+        </nav>
+      </section>
+      <ExpenseIntro />
+      <Expense presenting />
+      <ExpenseJourney />
+      <ExpenseSolution />
+      <WebinarPricing />
+      <section class="slide hero chapter" data-slide="8" hidden aria-labelledby="offerTitle">
+        <div class="coverCopy">
+          <p class="eyebrow">הטבה ייחודית למשתתפי הוובינר</p>
+          <h2 id="offerTitle">חודש חינם<br /><span class="highlight">ו־<bdi dir="ltr">30%</bdi> הנחה לשנה</span></h2>
+          <p class="coverTime">ל־25 המצטרפים הראשונים עד <bdi dir="ltr">31.12.2026</bdi></p>
+        </div>
+      </section>
+      <section class="slide hero chapter" data-slide="9" hidden aria-labelledby="tipsTitle">
+        <div class="coverCopy">
+          <h2 id="tipsTitle">טיפים <span class="highlight">לסוף השנה</span></h2>
+          <p class="coverTime">ביטוח לאומי · קרן השתלמות · פנסיה</p>
+        </div>
+      </section>
+      <section class="slide ni-intro" data-slide="10" hidden aria-labelledby="niIntroTitle">
+        <h2 id="niIntroTitle">האם אצטרך לשלם ביטוח לאומי, <span class="highlight">ואם כן, כמה?</span></h2>
+        <div class="ni-chart" role="group" aria-label="רווח חודשי ממוצע מהעסק בשנת 2026, ללא משכורת נוספת">
+          <div class="ni-group">
+            <h3>אם לא עונים להגדרה · הכנסה שלא מעבודה</h3>
+            <div class="ni-steps">
+              <figure>
+                <div>
+                  <b dir="ltr">0%</b>
+                  <p>על ההכנסה הזו</p>
+                </div>
+                <figcaption>עד <bdi dir="ltr">₪&nbsp;3,442</bdi><small>רווח חודשי</small></figcaption>
+              </figure>
+              <figure>
+                <div>
+                  <b dir="ltr">12.09%</b>
+                  <p>רק על החלק שמעל <bdi dir="ltr">₪&nbsp;3,442</bdi></p>
+                </div>
+                <figcaption><bdi dir="ltr">₪&nbsp;3,443</bdi> עד <bdi dir="ltr">₪&nbsp;6,884</bdi><small>רווח חודשי</small></figcaption>
+              </figure>
+            </div>
+          </div>
+          <div class="ni-group">
+            <h3>עונים להגדרת עצמאי</h3>
+            <div class="ni-steps">
+              <figure>
+                <div>
+                  <b dir="ltr">7.7%</b>
+                  <p>עד <bdi dir="ltr">₪&nbsp;7,703</bdi> מבסיס החיוב</p>
+                  <b dir="ltr">18%</b>
+                  <p>על היתרה עד לתקרה</p>
+                </div>
+                <figcaption><bdi dir="ltr">₪&nbsp;6,885</bdi> ומעלה<small>רווח חודשי</small></figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="slide ni-intro" data-slide="11" hidden aria-labelledby="niSalaryTitle">
+        <h2 id="niSalaryTitle">מתי משלמים <span class="highlight">18% מהשקל הראשון</span> בעסק?</h2>
+        <p class="lead">כשהשכר כשכירים כבר ניצל את כל המדרגה המופחתת.</p>
+        <div class="ni-example">
+          <div>
+            <span>לדוגמה, שכר שנתי קבוע בתלוש</span>
+            <strong><bdi dir="ltr">₪&nbsp;120,000</bdi></strong>
+            <span>מעל סף המדרגה המופחתת של <bdi dir="ltr">₪&nbsp;92,436</bdi> בשנה</span>
+          </div>
+          <div>
+            <span>על ההכנסה החייבת מהעסק</span>
+            <strong><bdi dir="ltr">18%</bdi></strong>
+            <span>מהשקל הראשון ועד לתקרת החיוב הכוללת</span>
+          </div>
+        </div>
+      </section>
+      <Insurance presenting />
+      <section class="slide ni-intro fund-intro" data-slide="13" hidden aria-labelledby="studyBenefits">
+        <h2 id="studyBenefits">קרן השתלמות · <span class="highlight">שתי הטבות מס ב־2026</span></h2>
+        <div class="ni-example">
+          <div>
+            <span>ניכוי מההכנסה החייבת</span>
+            <strong>עד <bdi dir="ltr">₪&nbsp;13,203</bdi> בשנה</strong>
+            <p>ניתן לנכות עד 4.5% מההכנסה החייבת בעסק, עד לתקרה השנתית.</p>
+          </div>
+          <div>
+            <span>פטור ממס רווחי הון</span>
+            <strong>עד <bdi dir="ltr">₪&nbsp;20,566</bdi> בשנה</strong>
+            <p>הרווחים על הפקדות עד סכום זה פטורים ממס במשיכה כדין, בדרך כלל אחרי 6 שנות ותק.</p>
+          </div>
+        </div>
+        <p class="fund-note">אותה הפקדה יכולה לזכות בשתי ההטבות. אין צורך לחבר את התקרות.</p>
+      </section>
+      <Study presenting />
+      <section class="slide ni-intro fund-intro" data-slide="15" hidden aria-labelledby="pensionBenefits">
+        <h2 id="pensionBenefits">קרן פנסיה · <span class="highlight">שתי הטבות מס ב־2026</span></h2>
+        <div class="ni-example">
+          <div>
+            <span>הפקדה לניכוי · עד 11% מההכנסה</span>
+            <strong>עד <bdi dir="ltr">₪&nbsp;25,608</bdi> בשנה</strong>
+            <p>הסכום המוכר יורד מההכנסה החייבת. החיסכון תלוי בשיעור המס השולי שלכם.</p>
+          </div>
+          <div>
+            <span>הפקדה לזיכוי · עד 5.5% מההכנסה</span>
+            <strong>עד <bdi dir="ltr">₪&nbsp;12,804</bdi> בשנה</strong>
+            <p>הזיכוי הוא 35% מההפקדה המזכה, עד <bdi dir="ltr">₪&nbsp;4,481.40</bdi> ישירות מהמס לתשלום.</p>
+          </div>
+        </div>
+        <p class="fund-note"><strong>סך ההפקדה להטבות מס בזכאות מלאה · 16.5% מההכנסה, עד <bdi dir="ltr">₪&nbsp;38,412</bdi> בשנה</strong></p>
+      </section>
+      <Pension presenting />
+      <section class="slide webinar-thanks" data-slide="17" hidden aria-labelledby="thanksTitle">
+        <h2 id="thanksTitle">תודה רבה<span>!</span></h2>
+        <strong dir="ltr">KeepInTax</strong>
+        <p>ידע <span>·</span> קהילה <span>·</span> טכנולוגיה.</p>
+      </section>
+    </main>
+    <footer class="nav">
+      <span class="nav-label" id="slideLabel">פתיחה</span><nav
+        class="progress"
+        aria-label="מעבר בין חלקי המפגש"
+      >
+      </nav><div class="nav-controls">
+        <button class="outline" id="previous">→ הקודם</button><button class="primary dark" id="next"
+          >הבא ←</button>
+      </div>
+    </footer>
+    <script>
+      import '../../src/calculators/deck.js';
+    </script>
+  </body>
+</html>

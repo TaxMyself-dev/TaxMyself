@@ -24,6 +24,22 @@ only on keepintax-dev. No other cutover statements ran. On the merged tree,
 tests passed. Angular ngc passed with an unrelated NG8113 settings warning.
 No release build, live financial provider test, deployment or push.
 
+## Approved security fixes — 2026-12-25
+
+PUSHED at 52e834f27 after Elazar's explicit main-delivery approval. Fast-forward
+from 7941c3ede preserves the concurrent webinar work. Verified 5461 backend tests,
+31 frontend AOT tests, 17 smoke configuration tests and both production builds;
+74 opt-in/skipped backend tests are not claimed as passed. Main ports 4200/3000
+and API http://localhost:3000/ rechecked. No deployment, live access or schema change.
+[Verification and remaining work](../tasks/active/security-launch-review.md)
+records provider compatibility, S8, historical credentials/shares, signup console
+logging and GitHub-reported dependency alerts requiring triage. Keep the security
+worktree for these open follow-ups. This is a documentation-only delivery follow-up.
+
+## Webinar presenter and calculators - 2026-12-25
+
+PUSHED and CLOSED at 02edee8aa on origin/main and codex/integration. Integrated all 44 commits through 81426f19c with 087f57538. Four public calculators, private 18-slide webinar and return to Admin > Content. Angular production, Nest and Astro builds passed. Chrome Headless passed 9 admin and 22 calculator tests, Jest passed 4 guard tests, calculator and public/private boundary scripts passed. Main defaults 4200/3000 with http://localhost:3000/. No deployment. Keep webinar-dev running for the requested demo. Full task at 02edee8aa:docs/tasks/active/webinar-calculators.md.
+
 ## Webinar onboarding — 2026-12-24
 
 Local integration of 897cd12a with 9abe3d0b and origin/main 15bc6eca.

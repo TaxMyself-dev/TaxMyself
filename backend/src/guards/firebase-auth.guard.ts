@@ -204,7 +204,7 @@ export class FirebaseAuthGuard implements CanActivate {
     request: AuthenticatedRequest,
   ): Promise<admin.auth.DecodedIdToken> {
     try {
-      return await admin.auth().verifyIdToken(token);
+      return await admin.auth().verifyIdToken(token, true);
     } catch (error) {
       this.logSecurityEvent('auth_invalid_firebase_token', request);
       throw new UnauthorizedException('Invalid authorization token');

@@ -1,5 +1,9 @@
 ## Purpose
 
+Administrative demo routes check the real actor identity. Delegation to an admin
+account cannot authorize demo administration; pinned owner-only flows retain their
+additional direct-owner restrictions.
+
 Direct-demo initial seed/testReset also resolves every cache payment identifier to
 the unique owned Source and persists missing sourceRecordId before creating card
 twins. Bank provenance is required for cashflow exclusion; it must not be inferred

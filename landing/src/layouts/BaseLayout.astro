@@ -86,10 +86,10 @@ const faqSchema = {
     <link rel="preload" href="/assets/Simpler-Bold.otf"    as="font" type="font/otf" crossorigin />
 
     <!-- LCP image preload -->
-    <link rel="preload" href="/images/phone-desktop.svg" as="image" />
+    {Astro.url.pathname === '/' && <link rel="preload" href="/images/phone-desktop.svg" as="image" />}
 
     <!-- FAQ structured data -->
-    <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />
+    {Astro.url.pathname === '/' && <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />}
   </head>
   <body>
     <slot />

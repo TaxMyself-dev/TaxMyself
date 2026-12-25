@@ -24,7 +24,13 @@ import { SubscriptionPlan } from '../billing/entities/subscription-plan.entity';
 import { SignupDto } from './dtos/signup.dto';
 import { ISRAELI_ID_ERROR, isValidIsraeliId } from '../shared/israeli-id';
 import { ISRAELI_PHONE_MESSAGE, isValidIsraeliPhone } from '../shared/israeli-phone';
+import { profileInput, signupPersonalInput, signupSpouseInput, signupChildInput, signupBusinessInput } from './user-input';
 
+export interface DriveAccessRevocationResult {
+  folderIds: string[];
+  pendingFolderIds: string[];
+  retainedFolderIds: string[];
+}
 
 @Injectable()
 export class UsersService {
@@ -56,15 +62,15 @@ export class UsersService {
    * client. Used as `additionalShareEmails` when provisioning Drive folders,
    * so each accountant gets the client's folder in their own "Shared with me".
    */
-  async getActiveAccountantEmailsForUser(clientFirebaseId: string): Promise<string[]> {
-    const delegations = await this.delegationRepo.find({
+  async getActiveAccountantEmailsForUser(clientFirebaseId: string, manager?: EntityManager): Promise<string[]> {
+    const delegations = await (manager?.getRepository(Delegation) ?? this.delegationRepo).find({
       where: { userId: clientFirebaseId, status: DelegationStatus.ACTIVE },
       select: ['agentId'],
     });
     if (delegations.length === 0) return [];
     const agentIds = Array.from(new Set(delegations.map(d => d.agentId).filter(Boolean)));
     if (agentIds.length === 0) return [];
-    const accountants = await this.user_repo.find({
+    const accountants = await (manager?.getRepository(User) ?? this.user_repo).find({
       where: agentIds.map(id => ({ firebaseId: id })),
       select: ['email'],
     });
@@ -135,6 +141,9 @@ export class UsersService {
 
   async signup({ personal, spouse, children, business, referralCode }: SignupDto) {
 
+    personal = signupPersonalInput(personal);
+    spouse = signupSpouseInput(spouse);
+
     // -------------------------------------------------------
     // 1️⃣ SAFE NORMALIZATION
     // -------------------------------------------------------
@@ -160,14 +169,14 @@ export class UsersService {
 
     // children may be undefined
     const newChildren = Array.isArray(children?.childrenArray)
-      ? children.childrenArray
+      ? children.childrenArray.map(signupChildInput)
       : [];
 
     // businesses may be undefined
     const newBusinesses: Partial<Business>[] = Array.isArray(
       business?.businessArray,
     )
-      ? business.businessArray
+      ? business.businessArray.map(signupBusinessInput)
       : [];
 
     // Reject a businessType/proprietor that doesn't match the registration kind.
@@ -437,6 +446,7 @@ export class UsersService {
 
 
   async updateUser(userId: string, updateUserDto: UpdateUserDto): Promise<User> {
+    updateUserDto = profileInput(updateUserDto);
     if ((updateUserDto.id !== undefined && !isValidIsraeliId(updateUserDto.id)) ||
         (updateUserDto.spouseId != null && updateUserDto.spouseId !== '' && !isValidIsraeliId(updateUserDto.spouseId))) {
       throw new BadRequestException(ISRAELI_ID_ERROR);
@@ -600,7 +610,7 @@ export class UsersService {
     let uid: string;
     try {
       if (token != null && token != '') {
-        const firebaseUserData = await this.firebaseAuth.verifyIdToken(token);
+        const firebaseUserData = await this.firebaseAuth.verifyIdToken(token, true);
         uid = firebaseUserData.uid;
         if (uid != null && uid != '') {
           return uid
@@ -712,7 +722,14 @@ export class UsersService {
       // snapshot. A user removed by cleanup must never create new folders.
       const current = await userRepo.findOne({ where: { index: user.index, firebaseId: user.firebaseId } });
       if (!current) return;
-      await this.provisionDriveStructureUnlocked(current, additionalShareEmails, userRepo, businessRepo);
+      // A caller may have collected these addresses before an owner revoked access.
+      // Revalidate under the same cross-instance lock used by revocation.
+      const activeEmails = additionalShareEmails.length
+        ? new Set((await this.getActiveAccountantEmailsForUser(user.firebaseId, runner.manager))
+          .map(email => email.trim().toLowerCase()))
+        : new Set<string>();
+      const currentShares = additionalShareEmails.filter(email => activeEmails.has(email.trim().toLowerCase()));
+      await this.provisionDriveStructureUnlocked(current, currentShares, userRepo, businessRepo);
       user.driveFolderId = current.driveFolderId;
     });
   }
@@ -1029,19 +1046,21 @@ export class UsersService {
    * us from yanking an accountant who still has a live delegation to *another*
    * user that happens to share the same folder.
    */
-  private async allowedEmailsForFolder(folderId: string): Promise<Set<string>> {
+  private async allowedEmailsForFolder(folderId: string, manager?: EntityManager): Promise<Set<string>> {
+    const users = manager?.getRepository(User) ?? this.user_repo;
+    const businesses = manager?.getRepository(Business) ?? this.business_repo;
     const ownerFids = new Set<string>();
-    const usersWithRoot = await this.user_repo.find({ where: { driveFolderId: folderId }, select: ['firebaseId'] });
+    const usersWithRoot = await users.find({ where: { driveFolderId: folderId }, select: ['firebaseId'] });
     usersWithRoot.forEach(u => u.firebaseId && ownerFids.add(u.firebaseId));
-    const bizWithFolder = await this.business_repo.find({ where: { driveFolderId: folderId }, select: ['firebaseId'] });
+    const bizWithFolder = await businesses.find({ where: { driveFolderId: folderId }, select: ['firebaseId'] });
     bizWithFolder.forEach(b => b.firebaseId && ownerFids.add(b.firebaseId));
 
     const allowed = new Set<string>();
     for (const fid of ownerFids) {
-      const owner = await this.user_repo.findOne({ where: { firebaseId: fid }, select: ['email'] });
-      if (owner?.email) allowed.add(owner.email.toLowerCase());
-      const accEmails = await this.getActiveAccountantEmailsForUser(fid);
-      accEmails.forEach(e => allowed.add(e.toLowerCase()));
+      const owner = await users.findOne({ where: { firebaseId: fid }, select: ['email'] });
+      if (owner?.email) allowed.add(owner.email.trim().toLowerCase());
+      const accEmails = await this.getActiveAccountantEmailsForUser(fid, manager);
+      accEmails.forEach(e => allowed.add(e.trim().toLowerCase()));
     }
     return allowed;
   }
@@ -1053,37 +1072,63 @@ export class UsersService {
    * Collision-safe — skips any folder where the accountant is STILL entitled
    * (e.g. they hold a live delegation to another user sharing that folder).
    * Must be called AFTER the Delegation row has been removed/deactivated so
-   * allowedEmailsForFolder reflects the post-removal state. Best-effort:
-   * per-folder failures are logged, never thrown.
+   * allowedEmailsForFolder reflects the post-removal state. Per-folder failures
+   * are explicitly returned; the caller must persist and surface pending work.
+   * An optional manager is supplied only while holding the same user's Drive lock.
    */
-  async revokeAccountantDriveAccess(clientFirebaseId: string, accountantEmail: string): Promise<void> {
+  async revokeAccountantDriveAccess(
+    clientFirebaseId: string,
+    accountantEmail: string,
+    knownFolderIds: string[] = [],
+    manager?: EntityManager,
+  ): Promise<DriveAccessRevocationResult> {
+    return this.processAccountantDriveAccess(clientFirebaseId, accountantEmail, knownFolderIds, manager, true);
+  }
+
+  /** Fresh read only: never modifies Google permissions on a settings GET. */
+  async inspectAccountantDriveAccess(
+    clientFirebaseId: string, accountantEmail: string, manager?: EntityManager,
+  ): Promise<DriveAccessRevocationResult> {
+    return this.processAccountantDriveAccess(clientFirebaseId, accountantEmail, [], manager, false);
+  }
+
+  private async processAccountantDriveAccess(
+    clientFirebaseId: string, accountantEmail: string, knownFolderIds: string[],
+    manager: EntityManager | undefined, remove: boolean,
+  ): Promise<DriveAccessRevocationResult> {
+    if (!manager) {
+      return withDriveProvisioningLock(this.dataSource, clientFirebaseId, runner =>
+        this.processAccountantDriveAccess(clientFirebaseId, accountantEmail, knownFolderIds, runner.manager, remove));
+    }
     const email = accountantEmail.trim().toLowerCase();
-    if (!email) return;
-
-    const client = await this.user_repo.findOne({ where: { firebaseId: clientFirebaseId }, select: ['driveFolderId'] });
-    const businesses = await this.business_repo.find({ where: { firebaseId: clientFirebaseId }, select: ['driveFolderId'] });
-
-    const folderIds = new Set<string>();
-    if (client?.driveFolderId) folderIds.add(client.driveFolderId);
-    businesses.forEach(b => b.driveFolderId && folderIds.add(b.driveFolderId));
-
+    const client = await manager.getRepository(User).findOne({ where: { firebaseId: clientFirebaseId }, select: ['driveFolderId'] });
+    const businesses = await manager.getRepository(Business).find({ where: { firebaseId: clientFirebaseId }, select: ['driveFolderId'] });
+    const folderIds = [...new Set([
+      ...knownFolderIds, client?.driveFolderId, ...businesses.map(b => b.driveFolderId),
+    ].filter((id): id is string => !!id))];
+    const result: DriveAccessRevocationResult = { folderIds, pendingFolderIds: [], retainedFolderIds: [] };
     for (const folderId of folderIds) {
       try {
-        const allowed = await this.allowedEmailsForFolder(folderId);
+        if (!email) throw new Error('Recipient address is unavailable');
+        const allowed = await this.allowedEmailsForFolder(folderId, manager);
         if (allowed.has(email)) {
-          this.logger.log(
-            `[Drive] keeping ${accountantEmail} on folder ${folderId} — still entitled via another active delegation/owner`,
-          );
+          result.retainedFolderIds.push(folderId);
           continue;
         }
-        const removed = await this.googleDriveService.revokeFolderAccess(folderId, accountantEmail);
-        if (removed) {
-          this.logger.log(`[Drive] revoked ${accountantEmail} from folder ${folderId} (delegation ended)`);
+        if (remove) {
+          await this.googleDriveService.revokeFolderAccess(folderId, email);
+        } else {
+          const permissions = await this.googleDriveService.listFolderPermissions(folderId);
+          if (permissions.some(p => p.emailAddress.trim().toLowerCase() === email)) {
+            result.pendingFolderIds.push(folderId);
+          }
         }
-      } catch (err: any) {
-        this.logger.warn(`[Drive] revoke ${accountantEmail} from ${folderId} failed: ${err?.message ?? err}`);
+      } catch {
+        result.pendingFolderIds.push(folderId);
+        this.logger.warn('[Drive] access revocation remains pending; retry required');
       }
     }
+    return result;
   }
 
   /**

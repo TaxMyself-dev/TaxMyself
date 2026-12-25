@@ -1,0 +1,129 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Navbar from '../../components/Navbar.astro';
+import { catalog } from '../../calculators/catalog';
+---
+
+<BaseLayout
+  title="מחשבונים לעצמאים 2026 | KeepInTax"
+  description="מחשבוני הוצאה מוכרת, ביטוח לאומי, קרן השתלמות ופנסיה לעצמאים."
+>
+  <Navbar />
+  <main>
+    <div class="container">
+      <header>
+        <span>שנת המס 2026</span>
+        <h1>מחשבונים לעצמאים</h1>
+        <p>בחרו מחשבון, הזינו את הנתונים שלכם וראו איך התוצאה משתנה.</p>
+      </header>
+      <nav aria-label="מחשבונים">
+        {
+          catalog.map(({ slug, name, description, icon }) => (
+            <a href={'/calculators/' + slug + '/'}>
+              <b aria-hidden="true">{icon}</b>
+              <>
+                <h2>{name}</h2>
+                <p>{description}</p>
+              </>
+              <strong>למחשבון ←</strong>
+            </a>
+          ))
+        }
+      </nav>
+      <small>התוצאות הן אומדן בלבד ואינן תחליף לייעוץ אישי.</small>
+    </div>
+  </main>
+</BaseLayout>
+<style>
+  main {
+    background: linear-gradient(#111733 0 350px, #f4f8f6 350px);
+    min-height: calc(100vh - 72px);
+    padding: clamp(36px, 5vw, 68px) 0;
+  }
+  .container {
+    max-width: 1060px;
+  }
+  header p {
+    color: #e5ecfa;
+  }
+  header {
+    color: white;
+    margin-bottom: 36px;
+  }
+  span {
+    color: #73e7c5;
+    font-weight: bold;
+  }
+  h1 {
+    font-size: clamp(38px, 6vw, 72px);
+    line-height: 1.1;
+    margin: 10px 0;
+    color: white;
+  }
+  p {
+    font-size: 19px;
+    line-height: 1.4;
+    margin: 0;
+  }
+  nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  nav a {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    padding: 28px;
+    background: white;
+    border-radius: 24px;
+    box-shadow: 0 6px 24px #1117330d;
+    color: #111733;
+    text-decoration: none;
+    transition: transform 0.18s;
+  }
+  nav a:hover,
+  nav a:focus-visible {
+    transform: translateY(-3px);
+    outline: 3px solid #73e7c5;
+    text-decoration: none;
+  }
+  b {
+    border-radius: 15px;
+    background: #73e7c5;
+    width: 46px;
+    height: 46px;
+    display: grid;
+    place-items: center;
+    font-size: 26px;
+  }
+  a:nth-child(3n + 1) b {
+    background: #e7ff68;
+  }
+  h2 {
+    font-size: 29px;
+    margin: 14px 0 6px;
+  }
+  nav p {
+    color: #485165;
+    margin-bottom: 18px;
+  }
+  strong {
+    margin-top: auto;
+    color: #14544d;
+    font-size: 18px;
+  }
+  small {
+    display: block;
+    margin-top: 24px;
+    font-size: 16px;
+  }
+  @media (max-width: 680px) {
+    nav {
+      grid-template-columns: 1fr;
+    }
+    nav a {
+      padding: 22px;
+    }
+  }
+</style>

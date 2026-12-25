@@ -567,7 +567,7 @@ export class TransactionsController {
     @Req() request: AuthenticatedRequest,
     @Param('firebaseId') targetFirebaseId: string,
   ): Promise<{ status: 'cleared' }> {
-    const adminId = request.user?.firebaseId;
+    const adminId = request.user?.actorFirebaseId ?? request.user?.firebaseId;
     const isAdmin = await this.usersService.isAdmin(adminId);
     if (!isAdmin) {
       throw new ForbiddenException('Admin access required');

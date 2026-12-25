@@ -95,6 +95,15 @@ describe('FirebaseAuthGuard', () => {
     expect(request.user.actorFirebaseId).toBe(AGENT);
     expect(request.user.role).toBe('user');
     expect(delegationRepo.findOne).not.toHaveBeenCalled();
+    expect(admin.auth().verifyIdToken).toHaveBeenCalledWith('fake-token', true);
+  });
+
+  it('rejects a revoked or disabled session before performing delegation lookups', async () => {
+    (admin.auth().verifyIdToken as jest.Mock).mockRejectedValue(new Error('auth/user-disabled'));
+    const { context } = makeContext('GET');
+    await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 401 });
+    expect(delegationRepo.findOne).not.toHaveBeenCalled();
+    expect(userRepo.findOne).not.toHaveBeenCalled();
   });
 
   it('rejects a valid first-factor-only token when MFA enforcement is enabled', async () => {
@@ -223,6 +232,25 @@ describe('FirebaseAuthGuard', () => {
   // DelegationScope's doc comment. Applied per-route via
   // @RequiredDelegationScope, which overrides the generic per-verb default.
   describe('EXPENSES_APPROVE scope', () => {
+    it('restores owner approval only after the last active accountant is revoked, while keeping revoked rows', async () => {
+      const grants = [
+        { userId: AGENT, agentId: 'first-accountant', status: DelegationStatus.REVOKED },
+        { userId: AGENT, agentId: 'second-accountant', status: DelegationStatus.ACTIVE },
+      ];
+      delegationRepo.find.mockImplementation(async ({ where }: any) =>
+        grants.filter(row => Object.entries(where).every(([key, value]) => (row as any)[key] === value)));
+      userRepo.findOne.mockImplementation(async ({ where }: any) => ({
+        firebaseId: where.firebaseId,
+        role: where.firebaseId.endsWith('accountant') ? [UserRole.ACCOUNTANT] : [UserRole.REGULAR],
+      }));
+      await expect(guard.canActivate(makeContext('PATCH', false, DelegationScope.EXPENSES_APPROVE).context))
+        .rejects.toThrow(ForbiddenException);
+      grants[1].status = DelegationStatus.REVOKED;
+      await expect(guard.canActivate(makeContext('PATCH', false, DelegationScope.EXPENSES_APPROVE).context))
+        .resolves.toBe(true);
+      expect(delegationRepo.find).toHaveBeenCalledWith({ where: { userId: AGENT, status: DelegationStatus.ACTIVE } });
+    });
+
     it('blocks a represented client self-request from an approval endpoint', async () => {
       delegationRepo.find.mockResolvedValue([
         { userId: AGENT, agentId: 'accountant-uid', status: DelegationStatus.ACTIVE },

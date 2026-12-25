@@ -14,6 +14,7 @@ import { FeezbackService } from '../feezback/feezback.service';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { User } from './user.entity';
 import { SignupDto } from './dtos/signup.dto';
+import { SignupAuthGuard, SignupRequest } from './signup-auth.guard';
 import { usesSyntheticOpenBanking } from '../demo-data/profiles';
 
 @Controller('auth')
@@ -30,9 +31,17 @@ export class UsersController {
 
 
     @Post('/signup')
-    async createUser(@Body() dto: SignupDto) {
-        await this.userService.signup(dto);
-        return dto; //TODO: Elazar - check if it's necessary to return the body
+    @UseGuards(SignupAuthGuard)
+    async createUser(@Req() request: SignupRequest, @Body() dto: SignupDto) {
+        const { uid, email } = request.signupIdentity;
+        if (await this.userService.findByFirebaseId(uid)) {
+            throw new HttpException('המשתמש כבר רשום במערכת', HttpStatus.CONFLICT);
+        }
+        await this.userService.signup({
+            ...dto,
+            personal: { ...dto.personal, firebaseId: uid, email },
+        });
+        return { success: true };
     }
 
 
@@ -117,7 +126,7 @@ export class UsersController {
     @Get('all-users')
     @UseGuards(FirebaseAuthGuard)
     async getAllUsers(@Req() request: AuthenticatedRequest) {
-      const firebaseId = request.user?.firebaseId;
+      const firebaseId = request.user?.actorFirebaseId ?? request.user?.firebaseId;
       
       // Check if user is admin
       const isAdmin = await this.userService.isAdmin(firebaseId);
@@ -128,9 +137,8 @@ export class UsersController {
       return this.userService.getAllUsers();
     }
 
-    // TODO: remove before production — manual trigger for Drive folder
-    // provisioning on existing users. Unauthenticated so it's curl/REST-Client
-    // friendly during development. Provisions user root + folders for each of
+    // Administrator-only manual trigger for Drive folder provisioning.
+    // Provisions user root + folders for each of
     // the user's businesses (full structure), idempotent for already-existing
     // folders, and recovers from manually-deleted ones.
     @Post('dev/drive/create-folder/:userId')
@@ -170,11 +178,11 @@ export class UsersController {
      * created before the 2026-06-08 refactor), the service-layer logic
      * creates the sub-folders and persists their ids.
      *
-     * Idempotent. Intended to be called once after deploy. Unauthenticated
-     * for curl convenience during dev — keep this gated behind something
-     * stricter before exposing publicly.
+     * Idempotent and administrator-only. This route must never be callable
+     * anonymously or merely through a delegation to an administrator's account.
      */
     @Post('dev/drive/backfill-inbox-folders')
+    @UseGuards(FirebaseAuthGuard, AdminGuard)
     async devBackfillInboxFolders() {
         const users = await this.userRepo.find();
         const out = {
@@ -215,7 +223,7 @@ export class UsersController {
         @Req() request: AuthenticatedRequest,
         @Query('apply') apply?: string,
     ) {
-        const isAdmin = await this.userService.isAdmin(request.user?.firebaseId);
+        const isAdmin = await this.userService.isAdmin(request.user?.actorFirebaseId ?? request.user?.firebaseId);
         if (!isAdmin) {
             throw new HttpException('Admin access required', HttpStatus.FORBIDDEN);
         }

@@ -3,6 +3,7 @@ import { ProfileImageController } from '../identity-images/profile-image.control
 import { forwardRef, Module, MiddlewareConsumer } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { UsersController } from './users.controller';
+import { WebinarController } from './webinar.controller';
 import { UsersService } from './users.service';
 import { AuthService } from './auth.service';
 import { User } from './user.entity';
@@ -11,6 +12,7 @@ import { SharedModule } from 'src/shared/shared.module';
 import { Delegation } from 'src/delegation/delegation.entity';
 import { Business } from 'src/business/business.entity';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
+import { SignupAuthGuard } from './signup-auth.guard';
 import { AdminGuard } from '../guards/admin.guard';
 import { FeezbackModule } from '../feezback/feezback.module';
 import { SettingDocuments } from 'src/documents/settingDocuments.entity';
@@ -26,11 +28,12 @@ import { BillingModule } from '../billing/billing.module';
     GoogleDriveModule,
     forwardRef(() => BillingModule),
   ],
-  controllers: [UsersController, ProfileImageController],
+  controllers: [UsersController, ProfileImageController, WebinarController],
   providers: [
     UsersService,
     AuthService,
     FirebaseAuthGuard,
+    SignupAuthGuard,
     AdminGuard,
   ],
   exports: [UsersService, FirebaseAuthGuard, AdminGuard],

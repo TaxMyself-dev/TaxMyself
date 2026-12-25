@@ -1,5 +1,8 @@
 ## Purpose
 
+Administrative cache clearing authorizes the real actor, not the effective
+client identity selected through delegation or administrator view-as.
+
 Review routing uses nullable `reviewDisposition` (`deferred`/`annual`) and
 `reviewDispositionDocumentId` on slim, independent of recognition. Automatic
 classification upserts never overwrite them; explicit manual/rule classification
