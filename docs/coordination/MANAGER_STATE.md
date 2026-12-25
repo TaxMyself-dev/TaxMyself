@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Onboarding classification card — 2026-12-25
+
+Local fast-forward from 62eb95fc4 to 8a6045c05. The four passing Angular render executions recorded in docs/tasks/active/classification-card.md cover the identical frontend tree. Verified local frontend 4200, backend 3000 and API http://localhost:3000/. No push or deployment.
+
 ## Onboarding classification feed — 2026-12-25
 
 Local integration only. Applied e7cbcb4c5 as 3925a0189 on c8f947d79 without importing unrelated origin/main changes. Main defaults confirmed on frontend 4200, backend 3000 and http://localhost:3000/. The focused Angular render command recorded in docs/tasks/active/onboarding-feed.md passed all four executions on 3925a0189 with Node 20.20.2. No release build, push or deployment.
