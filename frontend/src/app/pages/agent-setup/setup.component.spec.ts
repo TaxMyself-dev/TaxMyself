@@ -295,6 +295,12 @@ describe("owner setup state and tenant boundaries", () => {
       info.dispatchEvent(new PointerEvent('pointerenter', {pointerType:'mouse'}));
       expect(info.open).toBeTrue();
       expect(info.textContent).toContain('רשות ניירות ערך');
+      const provider = info.querySelector<HTMLAnchorElement>('a')!;
+      expect(provider.textContent).toBe('Feezback (פיזבק)');
+      expect(provider.href).toBe('https://feezback.com/');
+      expect(provider.target).toBe('_blank');
+      expect(provider.relList.contains('noopener')).toBeTrue();
+      expect(provider.relList.contains('noreferrer')).toBeTrue();
       info.dispatchEvent(new PointerEvent('pointerleave', {pointerType:'mouse'}));
       expect(info.open).toBeFalse();
       info.querySelector('summary')!.click();

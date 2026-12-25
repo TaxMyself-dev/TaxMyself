@@ -365,6 +365,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   line-height: 1.6;
   summary { cursor: pointer; list-style: none; padding-block: 8px; font-weight: 600; }
   section { padding: 16px; background: #edf7f3; border-radius: 12px; }
+  a { color: inherit; text-decoration: underline; text-underline-offset: 0.16em; }
   ol { padding-inline-start: 22px; }
   ul { list-style: none; padding: 0; }
 }
