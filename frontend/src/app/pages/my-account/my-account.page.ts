@@ -1,3 +1,4 @@
+import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
 import { SetupCollectionService } from '../agent-setup/setup-collection.service';
 import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { SubscriptionHistoryNoticeComponent } from '../../components/subscription-history-notice.component';
@@ -1507,6 +1508,8 @@ export class MyAccountPage implements OnInit {
     this.router.navigate(['/book-keeping/archived-documents']);
   }
 
+  private consentOwner?: string;
+
   connectToOpenBanking(): void {
     if (isWebinarOwner(this.userData?.firebaseId)) {
       void this.router.navigateByUrl('/settings?section=banking');
@@ -1514,14 +1517,17 @@ export class MyAccountPage implements OnInit {
     }
     const result = this.accessHandlerService.handleFeatureAccess(AppFeature.OPEN_BANKING_CONNECT);
     if (!result.allowed) return;
+    this.consentOwner = this.authService.getCurrentAuthUser()?.uid;
     this.consentChecked.set(false);
     this.consentDialogVisible.set(true);
   }
 
   confirmConsentAndConnect(): void {
+    const owner = this.consentOwner;
+    if (!this.consentDialogVisible() || !this.consentChecked() || !owner || owner !== this.authService.getCurrentAuthUser()?.uid) return;
     this.consentDialogVisible.set(false);
     if (isWebinarOwner(this.userData?.firebaseId)) void this.router.navigateByUrl('/settings?section=banking');
-    else this.router.navigate(['/billing/open-banking']);
+    else this.router.navigate(['/billing/open-banking'], { info: new BankingConsentNavigation(owner) });
   }
 
   private doConnectToOpenBanking(): void {

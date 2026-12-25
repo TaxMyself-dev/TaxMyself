@@ -1,3 +1,4 @@
+import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
 import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { Component, DestroyRef, ElementRef, HostListener, OnInit, Signal, ViewChild, WritableSignal, computed, inject, signal } from '@angular/core';
@@ -97,13 +98,18 @@ export class TransactionsPage implements OnInit {
       !this.transactionsLoadFailed()
       ? 'אין נתונים כי אין חיבור לבנקאות פתוחה' : 'אויש, לא מצאנו את מה שחיפשת';
   }
+  private consentOwner?: string;
+
   connectToOpenBanking(): void {
     if (this.isDelegatedClientView() || !this.accessHandler.handleFeatureAccess(AppFeature.OPEN_BANKING_CONNECT).allowed) return;
+    this.consentOwner = this.authService.getCurrentAuthUser()?.uid;
     this.consentChecked.set(false); this.consentDialogVisible.set(true);
   }
   confirmConsentAndConnect(): void {
-    if (!this.consentChecked() || this.isDelegatedClientView() || !this.accessHandler.handleFeatureAccess(AppFeature.OPEN_BANKING_CONNECT).allowed) return;
-    this.consentDialogVisible.set(false); void this.router.navigate(['/billing/open-banking']);
+    const owner = this.consentOwner;
+    if (!this.consentDialogVisible() || !this.consentChecked() || !owner || owner !== this.authService.getCurrentAuthUser()?.uid) return;
+    if (this.isDelegatedClientView() || !this.accessHandler.handleFeatureAccess(AppFeature.OPEN_BANKING_CONNECT).allowed) return;
+    this.consentDialogVisible.set(false); void this.router.navigate(['/billing/open-banking'], { info: new BankingConsentNavigation(owner) });
   }
 
   @ViewChild('filterPanelRef') filterPanelRef!: ElementRef;

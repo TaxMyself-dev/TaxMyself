@@ -86,3 +86,5 @@ attempt IDs against current server state before continuing. An owner change
 or a reset invalidates delayed responses. Confirmed mail waits behind bank
 collection. The progress bar labels imported rows separately from classified
 expenses. Ordinary owner collection and provider polling remain independent.
+
+After explicit checkbox confirmation, setup passes current-owner banking acceptance through transient Router info alongside the existing onboarding attempt. Billing requests no duplicate terms confirmation for that navigation.

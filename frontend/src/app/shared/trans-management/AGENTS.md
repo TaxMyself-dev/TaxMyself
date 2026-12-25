@@ -1,6 +1,6 @@
 ## Purpose
 
-The banking notice links תנאי השימוש to /assets/legal/open-banking-terms-v1.html in a separate tab without accepting consent. The existing enrollment route remains mandatory. Elazar approved the revised publication wording; backend activation requires the separately approved/applied acceptance SQL described in docs/features/open-banking-terms.md.
+The banking notice links תנאי השימוש to /assets/legal/open-banking-terms-v1.html in a separate tab without accepting consent. The existing enrollment route receives explicit current-owner acceptance through transient Router info. Elazar approved the revised publication wording; backend activation requires the separately approved/applied acceptance SQL described in docs/features/open-banking-terms.md.
 Admin-panel tab with operational tooling for Feezback open-banking consent/diagnostics and a dev-only sync-scenario simulator.
 
 ## Key entities/files
