@@ -226,3 +226,29 @@ only so far; no tests or compilation have been run for it.
   no application module was changed and no error-suppression schema was added.
 - The template-only correction does not change backend or release-script inputs.
   Preserve the recorded 5461-test/Nest success; only frontend release stages remain.
+
+## Final local verification — ready for main delivery
+
+- Source candidate: d1c2e6fee on main 7941c3ede. All required local gates passed
+  across matching component records: backend Full VerifyOnly stage (5461 tests,
+  483 suites, 74 skipped; Nest production build), frontend AOT pass (31 tests),
+  and Frontend VerifyOnly (Angular production build and 17 smoke configuration
+  tests, all passed, exit 0). The frontend production build took 79795 ms.
+- Backend tree remains b9521fa8fe765ff189560ca649d7a0f401e2e1af, identical to its
+  successful official run on 40a08a715. Release scripts and root inputs were not
+  changed. No successful backend checks were repeated after the template-only fix.
+- Evidence: production-release-20261225-040329-079-2184.log (backend stages),
+  frontend/.test-tmp/integration-security-verification.log (AOT), and
+  production-release-20261225-043724-781-27712.log (frontend + smoke configuration).
+  Temporary logs/build artifacts remain ignored and are not committed.
+- Remaining build warnings concern existing bundle/style warning budgets,
+  CommonJS dependencies and an unused InboundEmailComponent import. No warning
+  thresholds or dependency versions were changed to obtain a passing build.
+- Final remote refresh confirms origin/main and origin/codex/integration at
+  7941c3ede. Main and the central integration checkout are clean. Final safe port
+  reports again confirm frontend 4200, backend 3000 and API http://localhost:3000/.
+- This is local source-delivery verification. Docker/cloud/live readiness and
+  actual provider compatibility were not exercised. S8, historical credentials,
+  the signup console log, privacy/legal/supplier follow-ups remain open as stated.
+- Elazar explicitly authorized normal main integration/push after these checks;
+  no additional deployment or live-system permission is implied.
