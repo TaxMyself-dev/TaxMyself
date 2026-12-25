@@ -1,5 +1,5 @@
 # Webinar and calculator hub
-- Status: APPROVED
+- Status: WORKER_COMPLETE
 - Task manager and worker: Codex, local isolated implementation
 - Branch: codex/webinar-calculators
 - Worktree: .test-tmp/webinar-dev
@@ -15,7 +15,9 @@ After changing presenter or shared calculator sources, run npm run build:webinar
 
 The development backend built with the packaged deck identical to the source asset. An anonymous GET of /admin/webinars/2026 returned HTTP 401. The layout fixture now checks the same-tab link separately from the existing guide button.
 
-Authenticated local follow-up: the original blob iframe remained blank in the in-app browser. Rendering the same fixed, server-supplied HTML via sandboxed srcdoc passed two launches from the admin content card, all 18 slides, full-screen enter/exit, previous/next, and all four live input changes. Back returns to the default clients tab, so stop sharing before leaving the deck. No production testing.
+Authenticated local follow-up: the original blob iframe remained blank in the in-app browser. Rendering the same fixed, server-supplied HTML via sandboxed srcdoc passed two launches from the admin content card, all 18 slides, full-screen enter/exit, previous/next, and all four live input changes. Browser Back from the webinar now selects Content before rendering. Verified with authenticated local Angular dev build and browser Back. Added a focused panel spec, not run separately. No production testing.
+
+Elazar authorized main integration and push after this fix. Include the entire task branch from the recorded base through the final Back fix, including 372aa679c, eab8eda82 and e1721f2b9. The primary manager must reconcile with current origin/main before delivery.
 
 ## Earlier iterations (superseded)
 Check Astro build, annual boundary examples, shared imports and interactive routes locally.

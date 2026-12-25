@@ -1,7 +1,14 @@
 import { FormBuilder } from '@angular/forms';
 import { AdminPanelPage } from './admin-panel.page';
 describe('AdminPanelPage',()=>{
-  const page=()=>new AdminPanelPage(new FormBuilder(),{} as any,{} as any,{} as any);
+  const page=(navigation: unknown = null)=>new AdminPanelPage(new FormBuilder(),{} as any,
+    {getCurrentNavigation: () => navigation} as any,{} as any);
+  it('returns from the webinar directly to content on browser Back',()=>{
+    const previousNavigation = {finalUrl: '/admin-panel/webinar/2026'};
+    expect(page({trigger:'popstate', previousNavigation}).selectedTab).toBe('content');
+    expect(page({trigger:'imperative', previousNavigation}).selectedTab).toBe('clients-dashboard');
+    expect(page().selectedTab).toBe('clients-dashboard');
+  });
   it('retains administrative tools',()=>{
     const component=page();
     expect(component.tabs.map(tab=>tab.value)).toContain('catalog-management');
