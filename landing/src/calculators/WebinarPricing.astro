@@ -1,8 +1,8 @@
 ---
 const plans = [
-  { name: 'Start', price: 70 },
-  { name: 'Smart', price: 113 },
-  { name: 'Pro', price: 170 },
+  { name: 'Start', price: 69, webinarPrice: 49 },
+  { name: 'Smart', price: 109, webinarPrice: 79 },
+  { name: 'Pro', price: 169, webinarPrice: 119 },
 ];
 const discount = 30;
 ---
@@ -80,17 +80,17 @@ const discount = 30;
 <section class="slide hero webinar-offer" data-slide="16" hidden aria-labelledby="offerTitle">
   <div>
     <p class="eyebrow">הטבה ייחודית למשתתפי הוובינר</p>
-    <h2 id="offerTitle">חודש חינם <span class="highlight">ו־<bdi dir="ltr">{discount}%</bdi> הנחה לשנה</span></h2>
+    <h2 id="offerTitle">חודש חינם <span class="highlight">וכ־<bdi dir="ltr">{discount}%</bdi> הנחה לשנה</span></h2>
     <div class="offer-grid">
-      {plans.map(({ name, price }) => (
+      {plans.map(({ name, price, webinarPrice }) => (
         <div class="offer-plan">
           <h3 dir="ltr">KeepInTax <strong>{name}</strong></h3>
           <del dir="ltr" aria-label={`מחיר רגיל ${price} שקלים`}>₪ {price}</del>
-          <strong class="deal" dir="ltr">₪ {Math.round(price * (100 - discount) / 100)}</strong>
+          <strong class="deal" dir="ltr">₪ {webinarPrice}</strong>
         </div>
       ))}
     </div>
-    <p class="offer-note">מחיר חודשי לפני מע״מ · המחירים מעוגלים לשקל הקרוב</p>
+    <p class="offer-note">המחירים לחודש, לפני מע״מ</p>
     <p class="deadline">ל־25 המצטרפים הראשונים עד <bdi dir="ltr">31.12.2026</bdi></p>
   </div>
 </section>
