@@ -128,6 +128,11 @@ const appRoutes: Routes = [
     loadChildren: () => import('./pages/flow-report/flow-report.module').then(m => m.FlowReportPageModule)
   },
   {
+    path: 'admin-panel/webinar/2026',
+    loadComponent: () => import('./pages/admin-panel/webinar.page').then(m => m.WebinarPage),
+    canActivate: [AuthGuard, AdminRouteGuard],
+  },
+  {
     path: 'admin-panel',
     loadComponent: () => import('./pages/admin-panel/admin-panel.page').then(m => m.AdminPanelPage),
     canActivate: [AuthGuard, AdminRouteGuard],
