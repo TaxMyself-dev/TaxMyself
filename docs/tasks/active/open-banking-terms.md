@@ -1,7 +1,7 @@
 # Open banking terms and versioned acceptance
 
-- Status: `WORKER_COMPLETE` — wording approved, focused tests and package builds passed;
-  local commit prepared for integration review. Database activation remains separately gated.
+- Status: `VERIFIED` on codex/integration; ready for main delivery.
+  Wording approved; database activation remains separately gated.
 - Task manager / worker: security review chat, single agent.
 - Worktree: `.test-tmp/open-banking-terms`
 - Branch: `codex/open-banking-terms`
@@ -95,6 +95,37 @@ production/customer data, credentials, environment-file inspection or live provi
    published document/version immutably; future text changes require a new version.
 4. Normal main integration/push, if authorized and gates pass, is not production deployment.
 
-No main integration, push, deployment or database operation has occurred in this task.
-During final review main had unrelated uncommitted demo-data changes; those were
-left untouched and no integration was attempted.
+At worker completion main had unrelated uncommitted demo-data changes; those were
+left untouched. Elazar subsequently requested checking and completing main delivery.
+
+## Main delivery — 25 December 2026
+
+- Main is now clean at 3cd5330a2; origin/main was refreshed at fb4081c65.
+  The intervening commits b9c4bf9cc and 3cd5330a2 update demo names; their code and
+  29-test record were reviewed and preserved. No provider/schema impact from them.
+- The clean manager tree .test-tmp/clean-hosted-checkout was fast-forwarded to
+  main; worker commit be879ab1f was applied without conflicts as 8b5de224f.
+- Safe main configuration reports confirm effective frontend 4200, backend 3000,
+  API http://localhost:3000/, no ignored worktree override and no process PORT
+  override. The backend existing --print-config command was used under Elazar's
+  prior limited-port-inspection approval, without starting a server or displaying
+  any other environment values. The first frontend assertion expected an explicit
+  serve port; inspection confirmed no override and the installed dev-server schema
+  default 4200, so the effective-port assertion passed. No configuration changed.
+- Frontend tree 42bf209fc3b3891644da0f0aca3e3086d74811d0 is identical between the
+  reviewed worker and integration commit. Reuse its 35 passing AOT tests and
+  successful production build; no repeat or unrelated frontend suite is needed.
+- Backend service/controller risk tier: combined focused pass covers the five
+  consent-related specs plus the three demo fixture/reset/admin consumers changed
+  on main. Nest build follows because the integrated backend source differs from
+  the previously built worker tree. No repository-wide release verification is
+  claimed or needed merely to deliver this feature to Git.
+- Combined Jest run completed with diagnostics: 79 tests in 8 suites passed,
+  exit 0, 358.535 seconds. No database/provider connections were used.
+- Integrated Nest production build passed, exit 0. Reused matching frontend
+  verification as recorded above. Final documentation review and git diff check
+  passed; no broad suite or successful build was repeated for documentation edits.
+- Added Hebrew docs/features/open-banking-terms-activation.md: exact narrow SQL,
+  structure/permission checks, rolled-back synthetic probe, release ordering,
+  old-client handling and rollback retention. Instructions only; no SQL execution.
+- No production/DB access, deployment, credentials exposure or application boot.

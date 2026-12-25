@@ -1,5 +1,20 @@
 # Primary manager state
 
+## Open banking terms — 2026-12-25
+
+VERIFIED for main delivery. Elazar approved the revised full terms, local-only
+schema preparation, and subsequent main integration/push. Clean main 3cd5330a2
+preserves the two demo-name commits; worker be879ab1f integrated as 8b5de224f.
+79 focused combined backend tests and Nest build passed. Frontend tree matches
+the tested worker exactly: reuse 35 AOT tests and its successful production build.
+Main effective ports 4200/3000 and API http://localhost:3000/ checked without
+server boot or exposing environment values. No DB access, SQL execution or deploy.
+The additive acceptance table MUST be separately installed/verified before the
+backend is deployed; absent/failed persistence blocks new bank links with 503.
+[Task and evidence](../tasks/active/open-banking-terms.md) and
+[Hebrew activation instructions](../features/open-banking-terms-activation.md).
+This is focused source-delivery verification, not full release/cloud/live proof.
+
 ## Approved security fixes — 2026-12-25
 
 PUSHED at 52e834f27 after Elazar's explicit main-delivery approval. Fast-forward

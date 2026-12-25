@@ -41,6 +41,9 @@ approve the specific target, apply the narrow additive file and verify exact
 columns/index/permissions. IF NOT EXISTS does not repair a mismatched old table.
 Deploying the backend first will deliberately block new banking links.
 No connection/disconnection/history backfill is performed.
+The Hebrew [activation runbook](open-banking-terms-activation.md) explains the
+operator sequence, exact schema check, rolled-back synthetic write probe and
+compatible client/server rollout. It is instructions only, not authorization.
 
 Document versions are immutable after publication. Future text changes need a
 new asset and version in both frontend and backend; preserve older published
