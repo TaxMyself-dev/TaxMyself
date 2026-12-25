@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Activity banners — 2026-12-25
+
+Local main includes f307d27c. Both viewports passed 55/55 and Angular compilation passed. Main ports 4200/3000 verified. No push. [Verification](../tasks/active/activity-banners.md).
+
 ## Expense activity and sync classification — 2026-12-25
 
 Local merge 6adac6c3 integrates da1a6ecc with d5c8d7b5. The two new
