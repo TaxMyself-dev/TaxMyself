@@ -1,11 +1,10 @@
 const root = document.querySelector('.pricing-slide');
 // Webinar preview only. Representation is billed separately.
 const plans = ['Start', 'Smart', 'Pro'];
-const subs = [39, 79, 109];
 const line = (n) => '₪ ' + n;
 const articles = Array.from(root.querySelectorAll('article'));
 articles.forEach((a, k) => {
-  const sub = subs[k];
+  const sub = Number(a.dataset.price);
   const block = a.querySelector('.prices');
   const rows = root.querySelector('table').rows;
   a.querySelector('.limits').innerHTML = [1, 2, 3]

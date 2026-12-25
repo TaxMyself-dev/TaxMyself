@@ -2,6 +2,7 @@ import { INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request = require('supertest');
 import { FeezbackController } from '../feezback.controller';
+import { OpenBankingTermsService } from '../open-banking-terms.service';
 import { FeezbackService } from '../feezback.service';
 import { FeezbackWebhookRouterService } from '../router/feezback-webhook-router.service';
 import { FeezbackUserActivityInterceptor } from '../core/feezback-user-activity.interceptor';
@@ -31,6 +32,7 @@ describe('Feezback authenticated HTTP ingress (mocked downstream)', () => {
     const module = await Test.createTestingModule({
       controllers: [FeezbackController, FeezbackWebhookController],
       providers: [
+        { provide: OpenBankingTermsService, useValue: {} },
         { provide: FeezbackService, useValue: {} },
         { provide: UsersService, useValue: {} },
         { provide: UserSyncStateService, useValue: {} },

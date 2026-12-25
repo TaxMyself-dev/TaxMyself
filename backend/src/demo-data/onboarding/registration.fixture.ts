@@ -42,7 +42,7 @@ export function onboardingRegistration(
   const licensed = key === 'licensed';
   return {
     id: `onboarding-${key}`,
-    label: licensed ? 'אונבורדינג · תמר · אדריכלית (עוסק מורשה)' : 'אונבורדינג · עמית · עורך וידאו (עוסק פטור)',
+    label: licensed ? 'תמר כהן' : 'עמית ברמן',
     description:
       licensed ? 'משרד שכור בחלק מהשבוע ועבודה מהבית · חשבון עסקי וחשבון מעורב'
         : 'עריכה מהבית ועבודה כשכיר בחצי משרה · חשבון מעורב אחד',
@@ -54,7 +54,7 @@ export function onboardingRegistration(
     hasOpenBanking: false,
     user: {
       fName: WEBINAR_NAMES[key],
-      lName: 'הדגמה',
+      lName: licensed ? 'כהן' : 'ברמן',
       id: identity.id,
       phone: licensed ? '0500000042' : '0500000041',
       gender: licensed ? Gender.FEMALE : Gender.MALE,

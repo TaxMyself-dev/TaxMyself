@@ -1,4 +1,5 @@
 import { BANK_HISTORY } from '../trial-history.service';
+import { OpenBankingTermsService } from './open-banking-terms.service';
 import { FeezbackCacheCleanupService } from './feezback-cache-cleanup.service';
 import { FeezbackDisconnectionService } from './feezback-disconnection.service';
 import { forwardRef, Module } from '@nestjs/common';
@@ -44,6 +45,7 @@ import { FeezbackLifecycleSubscriber } from './lifecycle/feezback-lifecycle.subs
   ],
   controllers: [FeezbackController, FeezbackLifecycleController],
   providers: [
+    OpenBankingTermsService,
     { provide: BANK_HISTORY, useExisting: FeezbackService },
     FeezbackLifecycleService,
     FeezbackLifecycleSubscriber,

@@ -15,19 +15,44 @@ import Expense from '../../src/calculators/Expense.astro';
     ><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta
       name="robots"
       content="noindex"
-    /><title>KeepInTax — סוגרים שנה, מתחילים אחרת</title></head
+    /><title>KeepInTax — העולם מתקדם. אל תישארו מאחור.</title></head
   ><body>
-    <header class="top" dir="rtl">
+    <header class="top webinar-header" dir="rtl">
       <div class="top-actions"><button class="quiet" id="fullscreen">מסך מלא</button></div><span
-        class="top-tag">סוגרים את 2026 · מתחילים אחרת ב־2027</span
+        class="top-tag">העולם מתקדם. אל תישארו מאחור.</span
       ><img class="logo" src="/logo.svg" alt="KeepInTax" />
     </header>
+    <style>
+      header.webinar-header {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+      }
+      .webinar-header .logo { justify-self: end; }
+      .webinar-header .top-tag {
+        display: block;
+        color: #e3ff47;
+        font-size: clamp(17px, 1.5vw, 23px);
+        font-weight: 700;
+        text-align: center;
+        text-wrap: balance;
+      }
+      @media (max-width: 720px) {
+        header.webinar-header {
+          grid-template-columns: 1fr auto;
+          height: auto;
+          padding-block: 10px;
+          gap: 8px;
+        }
+        .webinar-header .top-tag { grid-area: 2 / 1 / 3 / -1; }
+        .webinar-header .logo { width: min(40vw, 155px); }
+      }
+    </style>
     <main>
       <section class="slide hero" data-slide="0" aria-labelledby="webinarTitle">
         <div class="coverCopy">
           <p class="eyebrow">וובינר לעצמאים · KeepInTax</p><h1 id="webinarTitle">
             עבדתם קשה השנה.<br /><span class="highlight">חבל לשלם יותר מס ממה שצריך.</span>
-          </h1><p class="lead">וובינר פרקטי לסגירת 2026 ולדרך מסודרת יותר ב־2027.</p><p
+          </h1><p class="lead">סגירת 2026 ויציאה לדרך חדשה.</p><p
             class="coverTime"
             dir="ltr"
           >
@@ -40,36 +65,24 @@ import Expense from '../../src/calculators/Expense.astro';
           aria-label="תוכן הוובינר"
         >
           <button type="button" data-goto="2"
-            ><b>01</b><span>מה זו הוצאה מוכרת וכמה היא שווה לנו?</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="4"
-            ><b>02</b><span>מחשבון הוצאה מוכרת ומה עלול להתפספס בדרך</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="6"
-            ><b>03</b><span>איך KeepInTax עוזרת למצוא מה חסר? הדגמה</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="7"
-            ><b>04</b><span>התוכניות והמחירים של KeepInTax</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="9"
-            ><b>05</b><span>טיפים לסוף השנה · ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button>
+            ><b>01</b><span>טיפים לסוף השנה · ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="10"
+            ><b>02</b><span>מה זו הוצאה מוכרת וכמה היא שווה לנו?</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="13"
+            ><b>03</b><span>איך נדע שלא פספסנו אף הוצאה?</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="14"
+            ><b>04</b><span>איך זה עובד ב־KeepInTax? הדגמה</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="15"
+            ><b>05</b><span>התוכניות, המחירים וההטבה למשתתפי הוובינר</span><i aria-hidden="true">←</i></button>
         </nav>
       </section>
-      <ExpenseIntro />
-      <Expense presenting />
-      <ExpenseJourney />
-      <ExpenseSolution />
-      <WebinarPricing />
-      <section class="slide hero chapter" data-slide="8" hidden aria-labelledby="offerTitle">
-        <div class="coverCopy">
-          <p class="eyebrow">הטבה ייחודית למשתתפי הוובינר</p>
-          <h2 id="offerTitle">חודש חינם<br /><span class="highlight">ו־<bdi dir="ltr">30%</bdi> הנחה לשנה</span></h2>
-          <p class="coverTime">ל־25 המצטרפים הראשונים עד <bdi dir="ltr">31.12.2026</bdi></p>
-        </div>
-      </section>
-      <section class="slide hero chapter" data-slide="9" hidden aria-labelledby="tipsTitle">
+      <section class="slide hero chapter" data-slide="2" hidden aria-labelledby="tipsTitle">
         <div class="coverCopy">
           <h2 id="tipsTitle">טיפים <span class="highlight">לסוף השנה</span></h2>
-          <p class="coverTime">ביטוח לאומי · קרן השתלמות · פנסיה</p>
+          <p class="coverTime">ביטוח לאומי · קרן השתלמות · פנסיה · הוצאה מוכרת</p>
         </div>
       </section>
-      <section class="slide ni-intro" data-slide="10" hidden aria-labelledby="niIntroTitle">
+      <section class="slide ni-intro" data-slide="3" hidden aria-labelledby="niIntroTitle">
         <h2 id="niIntroTitle">האם אצטרך לשלם ביטוח לאומי, <span class="highlight">ואם כן, כמה?</span></h2>
         <div class="ni-chart" role="group" aria-label="רווח חודשי ממוצע מהעסק בשנת 2026, ללא משכורת נוספת">
           <div class="ni-group">
@@ -107,7 +120,7 @@ import Expense from '../../src/calculators/Expense.astro';
           </div>
         </div>
       </section>
-      <section class="slide ni-intro" data-slide="11" hidden aria-labelledby="niSalaryTitle">
+      <section class="slide ni-intro" data-slide="4" hidden aria-labelledby="niSalaryTitle">
         <h2 id="niSalaryTitle">מתי משלמים <span class="highlight">18% מהשקל הראשון</span> בעסק?</h2>
         <p class="lead">כשהשכר כשכירים כבר ניצל את כל המדרגה המופחתת.</p>
         <div class="ni-example">
@@ -124,7 +137,7 @@ import Expense from '../../src/calculators/Expense.astro';
         </div>
       </section>
       <Insurance presenting />
-      <section class="slide ni-intro fund-intro" data-slide="13" hidden aria-labelledby="studyBenefits">
+      <section class="slide ni-intro fund-intro" data-slide="6" hidden aria-labelledby="studyBenefits">
         <h2 id="studyBenefits">קרן השתלמות · <span class="highlight">שתי הטבות מס ב־2026</span></h2>
         <div class="ni-example">
           <div>
@@ -141,7 +154,7 @@ import Expense from '../../src/calculators/Expense.astro';
         <p class="fund-note">אותה הפקדה יכולה לזכות בשתי ההטבות. אין צורך לחבר את התקרות.</p>
       </section>
       <Study presenting />
-      <section class="slide ni-intro fund-intro" data-slide="15" hidden aria-labelledby="pensionBenefits">
+      <section class="slide ni-intro fund-intro" data-slide="8" hidden aria-labelledby="pensionBenefits">
         <h2 id="pensionBenefits">קרן פנסיה · <span class="highlight">שתי הטבות מס ב־2026</span></h2>
         <div class="ni-example">
           <div>
@@ -158,6 +171,11 @@ import Expense from '../../src/calculators/Expense.astro';
         <p class="fund-note"><strong>סך ההפקדה להטבות מס בזכאות מלאה · 16.5% מההכנסה, עד <bdi dir="ltr">₪&nbsp;38,412</bdi> בשנה</strong></p>
       </section>
       <Pension presenting />
+      <ExpenseIntro />
+      <Expense presenting />
+      <ExpenseJourney />
+      <ExpenseSolution />
+      <WebinarPricing />
       <section class="slide webinar-thanks" data-slide="17" hidden aria-labelledby="thanksTitle">
         <h2 id="thanksTitle">תודה רבה<span>!</span></h2>
         <strong dir="ltr">KeepInTax</strong>

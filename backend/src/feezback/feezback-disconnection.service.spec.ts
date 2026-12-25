@@ -397,7 +397,7 @@ describe('Feezback disconnect actor authorization', () => {
   beforeEach(() => {
     users = { isAdmin: jest.fn().mockResolvedValue(false) };
     disconnect = { targets: jest.fn().mockResolvedValue({ consents: [] }), storedTargets: jest.fn().mockResolvedValue({ consents: [] }), disconnect: jest.fn().mockResolvedValue({ status: 'success' }) };
-    controller = new FeezbackController({} as any, users, {} as any, {} as any, undefined, disconnect);
+    controller = new FeezbackController({} as any, users, {} as any, {} as any, undefined, disconnect, {} as any);
   });
   it('allows owner even without subscription metadata and uses Firebase guard only', async () => {
     await controller.disconnect({ user: { firebaseId: 'owner', actorFirebaseId: 'owner' } } as any, { scope: 'all' });

@@ -5,6 +5,10 @@ import { A11yModule } from '@angular/cdk/a11y';
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { OPEN_BANKING_TERMS_VERSION, OpenBankingTermsAcceptance } from 'src/app/services/open-banking-terms';
+import { CheckboxModule } from 'primeng/checkbox';
+import { ButtonComponent } from 'src/app/components/button/button.component';
+import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ChangePaymentMethodDialogComponent } from 'src/app/components/change-payment-method-dialog/change-payment-method-dialog.component';
@@ -17,7 +21,7 @@ import { OpenBankingEnrollmentOptions, OpenBankingEnrollmentService } from 'src/
 
 @Component({
   standalone: true,
-  imports: [ScreenLoaderComponent, A11yModule, CommonModule, FormsModule, RouterLink, ChangePaymentMethodDialogComponent, PlanCardComponent],
+  imports: [ScreenLoaderComponent, A11yModule, CommonModule, FormsModule, CheckboxModule, ButtonComponent, RouterLink, ChangePaymentMethodDialogComponent, PlanCardComponent],
   templateUrl: './open-banking.page.html',
   styleUrls: ['./open-banking.page.scss'],
 })
@@ -36,6 +40,11 @@ export class OpenBankingPage implements OnInit {
   readonly cardDialog = signal(false);
   readonly identityDialog = signal(false);
   readonly spouseConnection = signal(false);
+  readonly offerSpouse = signal(false);
+  readonly termsChecked = signal(false);
+  readonly buttonColor = ButtonColor;
+  readonly buttonSize = ButtonSize;
+  private consentOwnerId: string | null = null;
   selectedPlanId: number | null = null;
   cancelPlanId: number | null = null;
   private continueAfterCard = false;
@@ -165,34 +174,53 @@ export class OpenBankingPage implements OnInit {
     await this.continue();
   }
   private async connect() {
+    const ownerId = this.auth?.getCurrentAuthUser()?.uid;
+    this.identityDialog.set(false);
+    this.termsChecked.set(false);
+    this.consentOwnerId = null;
+    if (!ownerId) { this.showFailure('connection-options'); return; }
     let options: { offerSpouse: boolean };
     try { options = await firstValueFrom(this.feezback.connectionOptions()); }
     catch (error) { this.showFailure('connection-options', error); throw error; }
-    if (options.offerSpouse) {
-      this.spouseConnection.set(false);
-      this.identityDialog.set(true);
-      return;
+    if (this.auth?.getCurrentAuthUser()?.uid !== ownerId) {
+      this.showFailure('connection-options'); return;
     }
-    await this.redirectToFeezback(false);
+    this.consentOwnerId = ownerId;
+    this.offerSpouse.set(options.offerSpouse);
+    this.spouseConnection.set(false);
+    // Every entry (including direct navigation and hosted-card return) must
+    // receive an explicit choice here before a provider link is requested.
+    this.identityDialog.set(true);
   }
   async confirmIdentity() {
-    if (this.busy() || !this.identityDialog()) return;
+    if (this.busy() || !this.identityDialog() || !this.termsChecked()) return;
+    if (!this.consentOwnerId || this.auth?.getCurrentAuthUser()?.uid !== this.consentOwnerId) {
+      this.termsChecked.set(false); this.consentOwnerId = null;
+      this.showFailure('consent-link'); return;
+    }
     this.busy.set(true); this.error.set('');
-    try { await this.redirectToFeezback(this.spouseConnection()); this.identityDialog.set(false); }
+    try { await this.redirectToFeezback(this.offerSpouse() && this.spouseConnection()); this.identityDialog.set(false); }
     catch (error) { if (!this.error()) this.showFailure('consent-link', error); }
     finally { this.busy.set(false); }
   }
   async cancelConnection() {
     if (this.busy()) return;
     this.identityDialog.set(false);
+    this.termsChecked.set(false);
+    this.consentOwnerId = null;
     await this.navigation.returnToOrigin();
   }
   private async redirectToFeezback(spouse: boolean) {
     try {
+      if (!this.termsChecked() || !this.consentOwnerId ||
+          this.auth?.getCurrentAuthUser()?.uid !== this.consentOwnerId) throw new Error('Terms confirmation required');
       const attempt = this.setupAttempt;
-      const response = await firstValueFrom(attempt
-        ? this.feezback.createConsentLink(spouse, attempt)
-        : this.feezback.createConsentLink(spouse));
+      const acceptance: OpenBankingTermsAcceptance = { accepted: true, version: OPEN_BANKING_TERMS_VERSION };
+      const response = await firstValueFrom(this.feezback.createConsentLink(spouse, attempt, acceptance));
+      if (this.auth?.getCurrentAuthUser()?.uid !== this.consentOwnerId) {
+        this.termsChecked.set(false); this.consentOwnerId = null;
+        throw new Error('Connection owner changed');
+      }
       const link = response?.link || response?.url || response;
       if (typeof link !== 'string' || !link.startsWith('https://')) throw new Error('Invalid consent URL');
       window.location.replace(link);

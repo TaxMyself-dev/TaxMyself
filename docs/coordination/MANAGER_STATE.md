@@ -24,6 +24,33 @@ only on keepintax-dev. No other cutover statements ran. On the merged tree,
 tests passed. Angular ngc passed with an unrelated NG8113 settings warning.
 No release build, live financial provider test, deployment or push.
 
+## Webinar year-end tips and offer - 2026-12-25
+
+PUSHED and CLOSED at f2582269f on main and codex/integration. Six commits through 1ff1fd3aa on 722cf7e85. Focused presentation verification on the isolated integration tree (identical application files). Landing npm run build:webinar, npm run build, node tests/webinar-boundary.mjs and node tests/calculators.mjs all exited 0. Checked 18 private slides, contents and demo placement, public separation, slogan, list prices 69/109/169 and offers 49/79/119. Worker checked four screen widths. No Angular, Nest logic, billing or schema changes in this delivery. Main defaults 4200/3000. Git only, no deployment. Preserve webinar-dev. Full record at f2582269f:docs/tasks/active/webinar-tip-order.md.
+
+## Open banking terms — 2026-12-25
+
+Follow-up: Elazar explicitly approved keepintax-dev installation only and minimal
+critical verification. The table was created and checked; the actual service
+persisted one synthetic approval, an independent connection verified its fields
+and UTC time, and the owned test row was removed with absence verified. No customer
+data/provider calls or production access. Production installation remains gated.
+See the task's development activation record; no application code changed.
+
+PUSHED at d51247e66 on main and codex/integration, verified on remote and local
+tracking refs. Elazar approved the revised full terms, local-only
+schema preparation, and subsequent main integration/push. Clean main 3cd5330a2
+preserves the two demo-name commits; worker be879ab1f integrated as 8b5de224f.
+79 focused combined backend tests and Nest build passed. Frontend tree matches
+the tested worker exactly: reuse 35 AOT tests and its successful production build.
+Main effective ports 4200/3000 and API http://localhost:3000/ checked without
+server boot or exposing environment values. No DB access, SQL execution or deploy.
+The additive acceptance table MUST be separately installed/verified before the
+backend is deployed; absent/failed persistence blocks new bank links with 503.
+[Task and evidence](../tasks/active/open-banking-terms.md) and
+[Hebrew activation instructions](../features/open-banking-terms-activation.md).
+This is focused source-delivery verification, not full release/cloud/live proof.
+
 ## Approved security fixes — 2026-12-25
 
 PUSHED at 52e834f27 after Elazar's explicit main-delivery approval. Fast-forward

@@ -125,6 +125,11 @@ Assistant QA cache consistency: the dedicated seed must project its final slim c
 
 ## Tamar and Amit webinar accounts
 
+Admin profile labels and registered user names are `תמר כהן` (licensed) and
+`עמית ברמן` (exempt), without onboarding or business-type text in the labels.
+Reset reapplies both first and last names; existing stored users are not renamed
+by listing the profiles or deploying the code.
+
 Use Demo Data's existing create, enter and reset actions. There is no additional
 webinar environment switch. Only matching configured and connected databases
 `keepintax-dev` and `keepintax-prod` support onboarding. The existing
