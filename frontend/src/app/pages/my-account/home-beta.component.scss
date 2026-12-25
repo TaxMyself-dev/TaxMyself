@@ -40,7 +40,14 @@ p {
 .metrics {
   font-size: 18px;
   gap: 8px 18px;
-  .done { color: #166753; padding-inline-end: 14px; border-inline-end: 1px solid #c8d9d5; }
+  .done {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: #166753;
+    padding-inline-end: 14px;
+    border-inline-end: 1px solid #c8d9d5;
+  }
 }
 .metrics small {
   margin-inline-start: auto;

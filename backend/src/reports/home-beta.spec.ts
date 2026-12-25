@@ -339,6 +339,35 @@ describe('home beta', () => {
     expect(rows.map(r => r.classification.vatPercent)).toEqual([66.67, 66.67, 25]);
     expect(rows[0].classification.taxPercent).toBe(0);
   });
+  it('reruns intake matching for the authenticated dashboard owner across periods and businesses', async () => {
+    const scope = jest.fn().mockResolvedValue({ uid: 'demo', banking: true, expenses: true });
+    const matchPendingDocuments = jest.fn().mockResolvedValue(2);
+    const self = { scope, matching: { matchPendingDocuments } } as any;
+    const ownRequest = { user: { ...req.user, actorFirebaseId: 'demo' } };
+
+    await expect(HomeBetaController.prototype.rematch.call(self, ownRequest, 'a')).resolves.toEqual({ paired: 2 });
+    expect(scope).toHaveBeenCalledWith(ownRequest, 'a');
+    expect(matchPendingDocuments).toHaveBeenCalledWith('demo');
+  });
+
+  it('blocks matching through delegated or impersonated access and without both modules', async () => {
+    const scope = jest.fn().mockResolvedValue({ uid: 'demo', banking: true, expenses: false });
+    const matchPendingDocuments = jest.fn();
+    const self = { scope, matching: { matchPendingDocuments } } as any;
+    const ownRequest = { user: { ...req.user, actorFirebaseId: 'demo' } };
+
+    for (const request of [
+      { ...ownRequest, isDelegatedAccess: true },
+      { ...ownRequest, isAdminImpersonation: true },
+      { user: { ...ownRequest.user, actorFirebaseId: 'different-owner' } },
+    ]) {
+      await expect(HomeBetaController.prototype.rematch.call(self, request, 'a')).rejects.toMatchObject({ status: 403 });
+    }
+    expect(scope).not.toHaveBeenCalled();
+    await expect(HomeBetaController.prototype.rematch.call(self, ownRequest, 'a')).rejects.toMatchObject({ status: 403 });
+    expect(matchPendingDocuments).not.toHaveBeenCalled();
+  });
+
   it('scopes matching to the displayed unresolved documents and payments', async () => {
     const matchDocumentsForBusiness = jest.fn();
     const self: any = {

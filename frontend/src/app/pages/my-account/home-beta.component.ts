@@ -466,7 +466,12 @@ export class HomeBetaComponent {
     }))
   );
   private reads = new Subject<boolean>();
-  private writes = new Subject<{ path: string; body: object; done: () => void }>();
+  private writes = new Subject<{
+    path: string;
+    body: object;
+    done: (response: { paired: number }) => void;
+    failureMessage?: string;
+  }>();
   private downloads = new Subject<void>();
   private context = '';
   private params() {
@@ -502,19 +507,19 @@ export class HomeBetaComponent {
           const context = this.context;
           this.busy.set(true);
           this.error.set('');
-          return this.http.post(this.base + job.path, job.body).pipe(
-            switchMap(() => {
+          return this.http.post<{ paired: number }>(this.base + job.path, job.body).pipe(
+            switchMap((response) => {
               if (context === this.context) {
-                job.done();
+                job.done(response);
                 this.reload();
               }
               return EMPTY;
             }),
             catchError((e) => {
-              if (context === this.context) this.error.set(e.status === 409
+              if (context === this.context) this.error.set(job.failureMessage ?? (e.status === 409
                 ? 'הנתונים השתנו. יש לסגור את החלון ולפתוח את התנועה מחדש.'
                 : e.status === 423 ? 'התנועה שייכת לתקופת דיווח נעולה.' :
-                  'הפעולה לא הושלמה. יש לבדוק את פרטי התנועה והמסמך ולנסות שוב.');
+                  'הפעולה לא הושלמה. יש לבדוק את פרטי התנועה והמסמך ולנסות שוב.'));
               if (context === this.context && e.status === 409) this.reads.next(true);
               return EMPTY;
             }),
@@ -598,6 +603,23 @@ export class HomeBetaComponent {
         (!this.loading() || (settled && this.data()))) {
       this.reads.next(true);
     }
+  }
+
+  rematch() {
+    const overview = this.data();
+    const business = this.business()?.businessNumber;
+    if (!this.canConnect() || !this.canReadOverview() || !overview?.banking || !overview.expenses ||
+        !business || this.busy() || this.loading()) return;
+
+    this.message.set('');
+    this.writes.next({
+      path: 'rematch',
+      body: { business },
+      done: ({ paired }) => this.message.set(paired === 0
+        ? 'לא נמצאו התאמות חדשות.'
+        : paired === 1 ? 'נמצאה התאמה חדשה אחת.' : 'נמצאו ' + paired + ' התאמות חדשות.'),
+      failureMessage: 'בדיקת ההתאמות לא הושלמה. אפשר לנסות שוב.',
+    });
   }
 
   reload() {
