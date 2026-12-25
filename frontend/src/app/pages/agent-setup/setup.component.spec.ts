@@ -292,7 +292,23 @@ describe("owner setup state and tenant boundaries", () => {
       const notice = bankStep.querySelector(".bank-reassurance")!;
       expect(notice.textContent).toContain("חיבור מאובטח לצפייה בלבד · ללא מסירת סיסמה · ניתן לביטול בכל עת");
       const info = bankStep.querySelector<HTMLDetailsElement>('.bank-info')!;
-      info.dispatchEvent(new PointerEvent('pointerenter', {pointerType:'mouse'}));
+      const previousStyle = document.body.style.cssText;
+      document.body.style.setProperty('display', 'block', 'important');
+      try {
+        const card = bankStep.querySelector<HTMLElement>('.bank-connection')!;
+        const before = card.getBoundingClientRect();
+        info.dispatchEvent(new PointerEvent('pointerenter', {pointerType:'mouse'}));
+        const panel = info.querySelector('section')!;
+        const rect = panel.getBoundingClientRect();
+        expect(before.width).toBeGreaterThan(0);
+        expect(card.getBoundingClientRect().top).toBe(before.top);
+        expect(rect.left).toBeGreaterThanOrEqual(0);
+        expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+        expect(rect.top).toBeCloseTo(info.getBoundingClientRect().bottom, 0);
+        expect(panel.contains(document.elementFromPoint(rect.right - 35, before.top + 16))).toBeTrue();
+      } finally {
+        document.body.style.cssText = previousStyle;
+      }
       expect(info.open).toBeTrue();
       expect(info.textContent).toContain('רשות ניירות ערך');
       const provider = info.querySelector<HTMLAnchorElement>('a')!;
@@ -305,6 +321,8 @@ describe("owner setup state and tenant boundaries", () => {
       expect(info.open).toBeFalse();
       info.querySelector('summary')!.click();
       expect(info.open).toBeTrue();
+      provider.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+      expect(info.open).toBeFalse();
       expect(fixture.nativeElement.querySelector("#setup-activity")).toBeNull();
       expect(consent).not.toHaveBeenCalled();
     });

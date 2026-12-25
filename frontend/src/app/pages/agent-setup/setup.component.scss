@@ -359,12 +359,25 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .bank-invitation { text-wrap: balance; }
 .bank-reassurance { margin-block: 16px; line-height: 1.6; text-wrap: pretty; }
 .bank-info {
+  position: relative;
   width: fit-content;
-  max-width: 60ch;
   margin-block-end: 12px;
   line-height: 1.6;
   summary { cursor: pointer; list-style: none; padding-block: 8px; font-weight: 600; }
-  section { padding: 16px; background: #edf7f3; border-radius: 12px; }
+  section {
+    position: absolute;
+    inset: 100% 0 auto auto;
+    z-index: 2;
+    box-sizing: border-box;
+    width: min(60ch, 100vw - 48px);
+    max-height: 50dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 16px;
+    background: #edf7f3;
+    border-radius: 12px;
+    box-shadow: 0 6px 24px #153f4526;
+  }
   a { color: inherit; text-decoration: underline; text-underline-offset: 0.16em; }
   ol { padding-inline-start: 22px; }
   ul { list-style: none; padding: 0; }
