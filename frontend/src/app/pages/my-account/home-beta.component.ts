@@ -1,4 +1,6 @@
 import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
+import { AutomationActivityService } from '../../services/automation-activity.service';
+import { WorkActivityComponent } from '../../components/work-activity/work-activity.component';
 import { ContinuationComponent } from './continuation.component';
 import { CommonModule } from '@angular/common';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
@@ -153,7 +155,7 @@ export function filterPayments(rows: Payment[], filter: Filter) {
 @Component({
   selector: 'app-home-beta',
   standalone: true,
-  imports: [ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
+  imports: [WorkActivityComponent, ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
   styleUrls: ['./home-beta.component.scss'],
 })
@@ -165,6 +167,18 @@ export class HomeBetaComponent {
   private readonly route = inject(ActivatedRoute);
   private agent = inject(MyAgentService);
   private readonly collection = inject(SetupCollectionService);
+  readonly activity = inject(AutomationActivityService);
+  readonly questionsPanel = viewChild(ContinuationComponent);
+  readonly activityNotice = computed(() => {
+    if (this.webinar() || this.agent.setupOwnerContext() !== this.owner()) return null;
+    const business = this.business()?.businessNumber;
+    if (!business) return null;
+    const { events, questions } = this.activity.current();
+    if (![...events, ...questions].some(e => e.business === business)) return null;
+    const mail = this.data()?.expenses && this.mailImportStatus();
+    return this.activity.notice(business, mail?.busy ? this.activity.mail() || mail.message : '');
+  });
+  private readonly requestedQuestions = toSignal(this.route.queryParamMap.pipe(map(p => p.get('activityQuestions'))));
   private base = environment.apiUrl + 'home-beta/';
   readonly connect = output<void>();
   readonly upload = output<{ businessNumber: string; businessName?: string }>();
@@ -183,7 +197,7 @@ export class HomeBetaComponent {
   readonly selected = signal('');
   readonly business = computed(
     () => this.businesses().find((b) => b.businessNumber ===
-      (this.selected() || this.onboardingBusiness())) || this.businesses()[0]
+      (this.selected() || this.requestedQuestions() || this.onboardingBusiness())) || this.businesses()[0]
   );
   readonly periods = Array.from({ length: 12 }, (_, i) => periodFor(new Date(), -i));
   readonly period = signal(this.periods[0]);
@@ -635,6 +649,26 @@ export class HomeBetaComponent {
         }
         this.reload();
       });
+    });
+    effect(() => {
+      const panel = this.questionsPanel();
+      const requested = this.requestedQuestions();
+      if (requested && panel && panel.business() === requested && panel.status()?.count && !panel.busy()) {
+        untracked(() => {
+          void this.router.navigate([], {relativeTo:this.route, queryParams:{activityQuestions:null}, queryParamsHandling:'merge', replaceUrl:true});
+          this.selected.set(requested);
+          void panel.open();
+        });
+      }
+    });
+    let previousResult = '';
+    effect(() => {
+      const key = this.activity.current().events.filter(e => e.business === this.business()?.businessNumber &&
+        e.state === 'done').map(e => e.id).join(',');
+      if (key && key !== previousResult && this.data() && !this.busy() && !this.loading()) {
+        previousResult = key;
+        untracked(() => this.reads.next(true));
+      }
     });
     let wasActive = false;
     effect((onCleanup) => {

@@ -139,7 +139,7 @@ export async function readItems(
     (c.businessNumber=i.business_number AND c.amount<0 AND c.confirmed=0 AND c.isLocked=0
      AND COALESCE(c.category,'')='' AND t.id IS NULL AND b.businessNumber=i.business_number
      AND b.usageType IN ('business','home','mixed') AND ${ACTIVE_SETUP_SOURCE_SQL}
-     ${classificationDateSql(demo)} ${experimentDateSql(owner)}) AS eligible
+     ${demo ? classificationDateSql(demo) : ''} ${experimentDateSql(owner)}) AS eligible
     FROM agent_auto_items i
     LEFT JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id
     LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=i.owner_uid

@@ -1,7 +1,10 @@
+import { beginActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { webinarDecision } from './webinar-decisions';
 import { classificationDateSql, classificationWindow } from './classification-window';
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
+import { transactionImports } from '../feezback/transaction-imports';
+import { Subscription } from 'rxjs';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankDataPending, onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
@@ -9,7 +12,6 @@ import { UserSourceSyncState } from '../transactions/user-source-sync-state.enti
 import { OnboardingRuleClaims, onboardingRuleGroupKey } from './onboarding-recurring';
 import { loadWindowRules, windowRuleKey } from './window-rules';
 import {
-  onboardingIncludes,
   transactionWithinWindow,
   onboardingWindow,
 } from '../shared/onboarding-window';
@@ -159,6 +161,19 @@ export class AutoClassificationService {
     @Inject(forwardRef(() => ClassificationPreviewService))
     private readonly preview?: ClassificationPreviewService,
   ) {}
+  private importSubscription?: Subscription;
+
+  onModuleInit() {
+    this.importSubscription = transactionImports.subscribe(owner => {
+      this.continuationWakeups.add(owner);
+      this.dispatchContinuation();
+    });
+  }
+
+  onModuleDestroy() {
+    this.importSubscription?.unsubscribe();
+  }
+
   private async check(user: AgentHarnessUser) {
     assertSelf(user);
     await this.domain.assertAiAccess(user);
@@ -578,7 +593,7 @@ export class AutoClassificationService {
     void this.tick(owner).catch(() => this.logger.warn('AUTO_CLASSIFICATION_DISPATCH_FAILED'));
   }
 
-  // Polling is the outbox: discovers committed cache/source changes, even after missed hooks/restarts.
+  // Recover committed cache/source changes after missed notifications or restarts.
   // One global MySQL advisory lock bounds model concurrency across all backend instances.
   @Interval(15000)
   async tick(requestedOwner?: string) {
@@ -667,7 +682,7 @@ export class AutoClassificationService {
             for (const entry of approved) {
               if (!entry.value_text || (onboardingBusiness && entry.scope_key !== onboardingBusiness))
                 continue;
-              // Explicit onboarding drains eligible rows in the date window even
+              // Explicit onboarding drains eligible imported rows even
               // after the background admission deadline would have elapsed.
               const deadline = onboardingBusiness ? Infinity : Date.now() + 120_000;
               const options = onboardingBusiness && process.env.DB_DATABASE === 'keepintax-dev'
@@ -830,6 +845,7 @@ export class AutoClassificationService {
     id: number,
     consentVersion: number,
     ruleOnly = false,
+    onSaved?: () => void,
   ): Promise<'model' | 'skip'> {
     if (onboardingDemoKey(owner)) return 'skip';
     const user = autoIdentity(owner);
@@ -1072,6 +1088,7 @@ export class AutoClassificationService {
         false,
         { existingRuleId: rule?.id },
       );
+      onSaved?.();
       classificationTelemetry()?.count('classified');
       classificationTelemetry()?.firstSave();
     } catch (error) {
@@ -1379,6 +1396,29 @@ export class AutoClassificationService {
     options?: { groundedResponse?: boolean; overlapOutcomeChecks?: boolean; groupRunner?: QueryRunner },
     analysis?: DeferredOnboardingAnalysis,
   ) {
+    let completed = 0;
+    let finish: Awaited<ReturnType<typeof beginActivity>> | undefined;
+    try {
+      const result = await this.runApprovedBatch(owner, business, consentVersion, admissionDeadline, options, analysis, {
+        start: async total => {
+          if (!analysis) finish = await beginActivity(this.db, owner, business, 'classify', total);
+        },
+        saved: () => { completed++; },
+      });
+      await finish?.(completed);
+      return result;
+    } catch (error) {
+      await finish?.(completed, true);
+      throw error;
+    }
+  }
+
+  private async runApprovedBatch(
+    owner: string, business: string, consentVersion: number, admissionDeadline: number,
+    options: Parameters<AutoClassificationService['processApprovedBatch']>[4],
+    analysis: DeferredOnboardingAnalysis | undefined,
+    activity: { start(total: number): Promise<void>; saved(): void },
+  ) {
     if (onboardingBankingBlocksClassification(owner)) return;
     const trace = classificationTelemetry();
     const user = autoIdentity(owner);
@@ -1398,7 +1438,7 @@ export class AutoClassificationService {
     if (!experimentClassificationReady(owner, business)) return;
     const demo = await verifiedDemoOwner(this.db, owner, business);
     const window = demo && classificationWindow(demo);
-    const includes = (date: Date | string) => window ? transactionWithinWindow(date, window) : onboardingIncludes(date);
+    const includes = (date: Date | string) => !window || transactionWithinWindow(date, window);
     const excluded = analysis && [...analysis.visited];
     const snapshot = await timed('prepare.snapshot', () => excluded?.length
       ? this.preview.readForAutomation(user, business, excluded)
@@ -1420,7 +1460,7 @@ export class AutoClassificationService {
     const eligible = snapshot.rows
       .filter(
         (r) =>
-          includes(r.date) &&
+          includes(r.date) && experimentIncludes(owner, r.date) &&
           r.amount < 0 &&
           !r.currentCategory &&
           r.accountId &&
@@ -1434,6 +1474,7 @@ export class AutoClassificationService {
       )
       .slice(0, 300);
     if (!eligible.length) return !!analysis && snapshot.rows.length === 300;
+    await activity.start(eligible.length);
     trace?.count('eligible', eligible.length);
     if (trace) {
       trace.stage('worker.eligible', { rows: eligible.length, scanned: snapshot.rows.length });
@@ -1479,9 +1520,9 @@ export class AutoClassificationService {
       if (!demo && !continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
         if (analysis) {
-          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true));
+          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, activity.saved));
         } else {
-          await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true));
+          await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true, activity.saved));
         }
         continue;
       }
@@ -1619,7 +1660,7 @@ export class AutoClassificationService {
             ruleSnapshots.set(transactionId, fingerprint(freshRules));
             return true;
           }
-          const apply = async () => { await this.process(owner, transactionId, consentVersion, true); };
+          const apply = async () => { await this.process(owner, transactionId, consentVersion, true, activity.saved); };
           if (analysis) analysis.writes.push(apply);
           else existingRuleWrites.push(apply);
           return false;
@@ -1917,6 +1958,7 @@ export class AutoClassificationService {
               !shared,
               shared ? { existingRuleId: shared.ruleId } : { oneTime: true },
             );
+            activity.saved();
             if (createRule && shared) shared.ruleId = saved.ruleId;
             trace?.count('classified');
             trace?.firstSave();

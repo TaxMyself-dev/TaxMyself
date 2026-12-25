@@ -2,7 +2,10 @@
 <p role="status">לא ניתן לעדכן כרגע את מצב ההבהרות. ננסה שוב אוטומטית.</p>
 } @if (status(); as s) { @if (s.count || s.batch?.pending || s.active || completed() || s.manualReview?.length ||
 notice() || error()) {
-@if (compact() && s.count && !s.batch?.pending && !s.paused && !s.drafts && !s.manualReview?.length &&
+@if (hasActivityPrompt() && s.count && !s.batch?.pending && !s.paused && !s.drafts && !s.manualReview?.length &&
+    !completed() && !notice() && !error()) {
+  <!-- The expense card already opens this dialog. -->
+} @else if (compact() && s.count && !s.batch?.pending && !s.paused && !s.drafts && !s.manualReview?.length &&
     !completed() && !notice() && !error()) {
   <app-p-button [buttonText]="s.count === 1 ? 'המשך סיווג · שאלה אחת' : 'המשך סיווג · ' + s.count + ' שאלות'"
     [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [isLoading]="busy()" (onButtonClicked)="open()" />

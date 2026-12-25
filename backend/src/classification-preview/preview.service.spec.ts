@@ -1230,7 +1230,21 @@ it('keeps the HTTP preview DEV-only while the internal automation read is owner/
   }
 });
 
-it('constrains automation dates in SQL before the pending-row LIMIT', async () => {
+it('reads all imported dates in normal automation and retains the batch limit', async () => {
+  const saved = { ...process.env };
+  try {
+    process.env.DEV_ONBOARDING_TIMING = 'false';
+    const f = fixture();
+    await f.service.readForAutomation(user, '999410012');
+    const sql = f.db.query.mock.calls.find(c => c[0].includes('FROM full_transactions_cache'))[0];
+    expect(sql).not.toMatch(/c\.transactionDate\s*[<>]/);
+    expect(sql).toContain('LIMIT 300');
+  } finally {
+    process.env = saved;
+  }
+});
+
+it('constrains experiment dates in SQL before the pending-row LIMIT', async () => {
   const saved = { ...process.env };
   Object.assign(process.env, {
     NODE_ENV: 'test',

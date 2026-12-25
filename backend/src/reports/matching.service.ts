@@ -1,3 +1,4 @@
+import { beginActivity } from '../transactions/automation-activity';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, Between, In, IsNull, LessThan, Not } from 'typeorm';
@@ -80,7 +81,23 @@ export class MatchingService {
       order: { date: 'ASC', id: 'ASC' },
     });
 
-    let paired = 0;
+    const totals = new Map<string, number>();
+    for (const doc of documents) totals.set(doc.businessNumber, (totals.get(doc.businessNumber) ?? 0) + 1);
+    const runs = new Map<string, { count: number; finish: Awaited<ReturnType<typeof beginActivity>> }>();
+    for (const [business, total] of totals) {
+      runs.set(business, { count: 0, finish: await beginActivity(this.dataSource, owner, business, 'match', total) });
+    }
+    let failed = true;
+    try {
+      await this.matchActivityGroup(owner, documents, business => runs.get(business).count++);
+      failed = false;
+      return [...runs.values()].reduce((sum, run) => sum + run.count, 0);
+    } finally {
+      for (const run of runs.values()) await run.finish(run.count, failed);
+    }
+  }
+
+  private async matchActivityGroup(owner: string, documents: ExtractedDocument[], onPair: (business: string) => void) {
     const window = DATE_TOLERANCE_DAYS * 86_400_000;
     for (const document of documents) {
       const date = new Date(document.date).getTime();
@@ -116,14 +133,13 @@ export class MatchingService {
         for (const { candidate } of ranked) {
           linked = await this.linkIntakeCandidate(owner, document, candidate);
           if (linked) {
-            paired++;
+            onPair(document.businessNumber);
             break;
           }
         }
         if (linked) break;
       }
     }
-    return paired;
   }
 
   private intakeStrength(document: ExtractedDocument, cached: FullTransactionCache): number {
