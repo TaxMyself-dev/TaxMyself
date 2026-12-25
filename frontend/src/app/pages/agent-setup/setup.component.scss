@@ -202,11 +202,28 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 
 @media (prefers-reduced-motion:no-preference) {
-  .typing-result .classification-merchant strong { animation:write-result 205ms steps(var(--typing-steps,12)) both; }
+  .typing-result .classification-merchant strong { animation:write-result 420ms steps(var(--typing-steps,12)) both; }
 }
 @keyframes write-result { from { clip-path:inset(0 0 0 100%); } to { clip-path:inset(0); } }
 
-.classified-scroll { overflow:auto; max-block-size:156px; }
+.category-icon {
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: middle;
+  margin-inline-end: 5px;
+}
+.classification-group summary .category-icon {
+  box-sizing: content-box;
+  padding: 5px;
+  border-radius: 9px;
+  background: #eaf6f2;
+}
+.classified-scroll .classification-merchant strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .question.invalid, .conditional.invalid {
   border-inline-start: 3px solid #b42318;
   padding-inline-start: 0.75rem;

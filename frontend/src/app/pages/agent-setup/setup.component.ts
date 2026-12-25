@@ -103,6 +103,16 @@ interface SetupClassificationResult {
   category?: string;
   subCategory?: string;
 }
+const feedSize = 5;
+const feedIntervalMs = 1500;
+const categoryIcons = new Map(Object.entries({
+  'דיור והוצאות הבית': 'home', 'אוכל וצריכה שוטפת': 'restaurant',
+  'רכב ותחבורה': 'car', 'קניות': 'bag', 'ילדים ומשפחה': 'people',
+  'בריאות וביטוחים': 'heart', 'פנאי וחופשות': 'airplane', 'עסק': 'briefcase',
+  'בנק, אשראי ותנועות': 'card', 'החזרי מס ודוח שנתי': 'document-text',
+  'רכוש קבוע (פחת)': 'cube', 'חשמל': 'flash', 'מים': 'water', 'חשמל ומים': 'flash',
+  'הוצאות פרטיות': 'person', 'לדוח השנתי בלבד': 'document-text', 'נבדוק בהמשך': 'help-circle',
+}));
 const amountFormatters = new Map<string, Intl.NumberFormat>();
 function formatAmount(amount: number, currency: string) {
   let formatter = amountFormatters.get(currency);
@@ -614,6 +624,12 @@ export class SetupComponent implements OnDestroy {
       .sort((a, b) => (b.activityAt ?? '').localeCompare(a.activityAt ?? '') || b.id - a.id), groups, additionalGroups, count: recognizedRows.length, total: formatTotals(recognizedRows) || formatAmount(0, 'ILS') };
   }
 
+  categoryIcon(category?: string, subCategory?: string) {
+    const name = subCategory === 'חשמל' || subCategory === 'מים' ? subCategory : category;
+    return 'svg/' + (categoryIcons.get(name ?? '') ?? 'pricetag') + '-outline.svg';
+  }
+
+  private snapshotResultIds = new Set<number>();
   private readonly shownResultIds = signal<number[]>([]);
   readonly typingResultId = signal<number | null>(null);
   private resultFeedKey: string | null = null;
@@ -629,30 +645,37 @@ export class SetupComponent implements OnDestroy {
   });
 
   private syncResultFeed(key: string | null, ids: number[], live: boolean) {
-    const playNewRows = live || this.resultFeedLive;
+    const reset = !key || key !== this.resultFeedKey;
+    const play = live || this.resultFeedLive || !!this.nextResultTimer;
+    const current = new Set(ids);
+    // Compare full snapshots so an evicted row cannot re-enter on every poll.
+    const arrivals = ids.filter(id => !this.snapshotResultIds.has(id));
+    this.snapshotResultIds = current;
+    this.resultFeedKey = key;
     this.resultFeedLive = !!key && live;
-    if (key !== this.resultFeedKey || !key || (!playNewRows && !this.nextResultTimer)) {
-      if (key === this.resultFeedKey && key) {
-        const current = new Set(ids);
-        const shown = this.shownResultIds().filter(id => current.has(id));
-        const known = new Set(shown);
-        ids = [...ids.filter(id => !known.has(id)), ...shown];
-      }
+    if (reset || !ids.length) {
       clearTimeout(this.nextResultTimer);
       this.nextResultTimer = undefined;
-      this.resultFeedKey = key;
       this.incomingResultIds = [];
       this.typingResultId.set(null);
-      this.shownResultIds.set(ids);
+      this.shownResultIds.set(key ? ids.slice(0, feedSize) : []);
       return;
     }
-    const current = new Set(ids);
     const shown = this.shownResultIds().filter(id => current.has(id));
-    this.shownResultIds.set(shown);
+    if (!play) {
+      this.shownResultIds.set([...new Set([...arrivals, ...shown, ...ids])].slice(0, feedSize));
+      return;
+    }
     this.incomingResultIds = this.incomingResultIds.filter(id => current.has(id));
-    const scheduled = new Set([...shown, ...this.incomingResultIds]);
-    if (playNewRows) this.incomingResultIds.push(...ids.filter(id => !scheduled.has(id)).reverse());
-    else this.shownResultIds.set([...ids.filter(id => !scheduled.has(id)), ...shown]);
+    // Fill gaps left by removed results without revealing queued arrivals early.
+    const reserved = new Set([...shown, ...this.incomingResultIds, ...arrivals]);
+    if (shown.length < feedSize) {
+      shown.push(...ids.filter(id => !reserved.has(id)).slice(0, feedSize - shown.length));
+    }
+    this.shownResultIds.set(shown);
+    this.incomingResultIds.push(...arrivals.reverse());
+    // On completion, finish with the latest window even after a large batch.
+    if (!live) this.incomingResultIds = this.incomingResultIds.slice(-feedSize);
     if (!this.nextResultTimer && this.incomingResultIds.length) this.revealNextResult();
   }
 
@@ -661,8 +684,8 @@ export class SetupComponent implements OnDestroy {
     const id = this.incomingResultIds.shift();
     this.typingResultId.set(id ?? null);
     if (id === undefined) return;
-    this.shownResultIds.update(shown => [id, ...shown]);
-    this.nextResultTimer = setTimeout(() => this.revealNextResult(), 220);
+    this.shownResultIds.update(shown => [id, ...shown].slice(0, feedSize));
+    this.nextResultTimer = setTimeout(() => this.revealNextResult(), feedIntervalMs);
   }
 
   private chart(categories: ReturnType<SetupComponent['summarize']>['groups']) {
@@ -1226,8 +1249,11 @@ export class SetupComponent implements OnDestroy {
     const resultsVisible = this.step() === 3 && this.visible() && document.visibilityState !== 'hidden';
     if (analysis?.status === 'complete' && resultsVisible && this.renderedAnalysis() !== analysis.runId &&
         host.querySelector('.classification-card')?.getClientRects().length &&
-        (analysis.lastRowId == null || host.querySelector('[data-analysis-label="' + analysis.lastRowId + '"]')?.getClientRects().length) &&
-        this.resultSummary().classified.every(row => !!host.querySelector('[data-analysis-label="' + row.id + '"]')?.getClientRects().length))
+        // The final decision may already have rotated out of the five visible rows.
+        (analysis.lastRowId == null || this.snapshotResultIds.has(analysis.lastRowId)) &&
+        !this.incomingResultIds.length &&
+        this.presentedResults().length === Math.min(feedSize, this.resultSummary().classified.length) &&
+        this.presentedResults().every(row => !!host.querySelector('[data-analysis-label="' + row.id + '"]')?.getClientRects().length))
       this.renderedAnalysis.set(analysis.runId);
     const timing = this.classificationTiming;
     if (!timing || timing.business !== this.state()?.businessNumber ||

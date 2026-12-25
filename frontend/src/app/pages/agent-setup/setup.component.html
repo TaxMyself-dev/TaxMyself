@@ -336,7 +336,7 @@
           @if (summary.classified.length) {
             <h2 class="classified-heading">תנועות שכבר סווגו</h2>
             <div class="result-columns" aria-hidden="true"><span>בית עסק</span><span>סיווג</span><span>סכום</span></div>
-            <div class="classified-scroll" role="region" tabindex="0" aria-label="תנועות שכבר סווגו">
+            <div class="classified-scroll" role="region" aria-label="תנועות שכבר סווגו">
             @for (row of presentedResults(); track row.id) {
               <article class="classification-row" [class.typing-result]="typingResultId() === row.id" [attr.data-saved-expense]="!analysis() && row.recognized && !row.saving ? row.id : null">
                 <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
@@ -350,7 +350,7 @@
             <p>עדיין אין תוצאות סיווג להצגה.</p>
           }
           @if (summary.groups.length || summary.additionalGroups.length) {
-            <details class="classification-details">
+            <details class="classification-details" open>
               <summary><span class="show-details">הצג פירוט לפי קטגוריות</span><span class="hide-details">הסתר פירוט</span></summary>
               @for (business of businessResults(); track business.number) {
               @let chart = business.chart;
@@ -377,7 +377,7 @@
               <ng-template #resultGroup let-group="group" let-category="category" let-showShare="showShare">
                 <details class="classification-group" [class.additional-group]="!category">
                   <summary>
-                    <strong>{{group.name}}</strong>
+                    <strong><img class="category-icon" [src]="categoryIcon(group.name)" alt="" />{{group.name}}</strong>
                     @if (category) {
                       @if (showShare) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
                       <span>{{group.rows.length}} תנועות</span>
@@ -420,7 +420,7 @@
             <small>
               @if (row.transactionDate) {<span>{{row.transactionDate | date:'dd.MM'}}</span>}
               @if (row.paymentSource) {<span>{{row.paymentSource}}</span>}
-              @if (row.subCategory) {<span>{{row.subCategory}}</span>}
+              @if (row.subCategory) {<span><img class="category-icon" [src]="categoryIcon(row.category, row.subCategory)" alt="" />{{row.subCategory}}</span>}
             </small>
           </div>
           <bdi class="classification-amount">{{resultAmount(row)}}</bdi>

@@ -659,9 +659,10 @@ describe("owner setup full page composition", () => {
     expect(modal.querySelector('.classified-scroll')?.textContent).toContain(expense.merchantName);
     const details = modal.querySelector<HTMLDetailsElement>('.classification-details')!;
     const group = details.querySelector<HTMLDetailsElement>('.classification-group')!;
-    expect(details.open).toBeFalse();
+    expect(details.open).toBeTrue();
+    expect(group.querySelector('summary img')?.getAttribute('src')).toBe('svg/briefcase-outline.svg');
     expect(details.querySelector(':scope > summary')?.textContent).toContain('הצג פירוט לפי קטגוריות');
-    details.open = true;
+
     expect(details.querySelector('.category-pie')).not.toBeNull();
     expect(details.querySelector('.category-percentage')?.textContent).toContain('100.0%');
     expect(group.open).toBeFalse();
@@ -776,12 +777,28 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.result-totals')).toBeNull();
     expect(modal.querySelector('app-setup-result-progress')?.textContent).toContain('טוענים את תוצאות הסיווג');
-    component.results.set({...previousResults,pending:0,rows:[...(previousResults.rows ?? []),historic]});
+    const travel = Array.from({length:7}, (_,i) => ({
+      ...historic, id:100+i, merchantName:'קודמת', category:'רכב ותחבורה', subCategory:'דלק',
+    }));
+    const water = {...historic,activityAt:'2026-12-19',category:'דיור והוצאות הבית',subCategory:'מים'};
+    component.results.set({...previousResults,pending:0,rows:[...travel,water]});
     fixture.detectChanges();
     expect(modal.querySelector('.classified-scroll')?.textContent).toContain(historic.merchantName);
     expect(modal.querySelector('.classified-scroll .typing-result')).toBeNull();
+    expect(modal.querySelectorAll('.classified-scroll article').length).toBe(5);
+    expect(modal.querySelector('.classified-scroll img')?.getAttribute('src')).toBe('svg/water-outline.svg');
+    expect(modal.querySelector('.classification-group img[src="svg/car-outline.svg"]')).not.toBeNull();
+    expect(modal.querySelectorAll('.classification-group-rows article').length).toBeGreaterThanOrEqual(8);
+    const breakdown = modal.querySelector<HTMLDetailsElement>('.classification-details')!;
+    breakdown.open = false;
+    component.renderedAnalysis.set(null);
+    component.results.update(result => ({...result,analysis:{runId,status:'complete',saving:false,lastRowId:100}}));
+    fixture.detectChanges();
+    fixture.detectChanges();
+    expect(component.renderedAnalysis()).toBe(runId);
+    expect(breakdown.open).toBeFalse();
     component.classificationRequested.set(true);
-    component.results.update(result => ({...result,pending:2}));
+    component.results.update(result => ({...result,analysis:null,pending:2}));
     fixture.detectChanges();
     const firstArrival = {id:3, merchantName:'ראשונה בסבב החדש', amount:-1, currency:'ILS', activityAt:'2026-12-20T10:00:00Z'};
     const lastArrival = {id:4, merchantName:'אחרונה בסבב החדש', amount:-1, currency:'ILS', activityAt:'2026-12-20T10:01:00Z'};
@@ -789,6 +806,12 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.classified-scroll .typing-result strong')?.textContent).toBe(firstArrival.merchantName);
     expect(modal.querySelector('.classified-scroll')?.textContent).not.toContain(lastArrival.merchantName);
+    component.results.update(result => ({...result}));
+    fixture.detectChanges();
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    fixture.detectChanges();
+    expect(component.typingResultId()).toBe(firstArrival.id);
+    expect(modal.querySelectorAll('.classified-scroll article').length).toBe(5);
     await fixture.whenStable();
     fixture.detectChanges();
     expect(modal.querySelector('.classified-scroll .classification-row strong')?.textContent).toBe(lastArrival.merchantName);
@@ -800,5 +823,5 @@ describe("owner setup full page composition", () => {
     expect(fixture.nativeElement.querySelector('.setup-reminder')).toBeNull();
     expect(component.state()!.missing.length).toBeGreaterThan(0);
     http.verify();
-  });
+  }, 30000);
 });
