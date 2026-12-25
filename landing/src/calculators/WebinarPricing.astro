@@ -1,32 +1,41 @@
+---
+const plans = [
+  { name: 'Start', price: 70 },
+  { name: 'Smart', price: 113 },
+  { name: 'Pro', price: 170 },
+];
+const discount = 30;
+---
 <section class="slide pricing-slide" data-slide="15" hidden aria-labelledby="pricingTitle">
   <div class="wrap">
     <h2 id="pricingTitle">בחרו את התוכנית שמתאימה לכם</h2>
     <section aria-label="תוכניות המנוי">
-      <article class="start">
+      <article class="start" data-price={plans[0].price}>
         <div><h3 dir="ltr"><span>KeepInTax</span> Start</h3></div><div class="prices"></div><dl
           class="limits"
         >
         </dl>
         <ul class="highlights">
-          <li>חשבוניות וקבלות</li><li>מעקב אחר הכנסות והוצאות</li><li>פענוח חשבוניות</li>
+          <li>בנקאות פתוחה לחשבון בנק אחד</li><li>חיבור כרטיס אשראי אחד</li>
+          <li>מעקב אחר הכנסות והוצאות</li><li class="excluded">ללא הפקת חשבוניות וקבלות</li>
         </ul><button>לבחירה ב־Start</button>
       </article>
-      <article class="smart">
+      <article class="smart" data-price={plans[1].price}>
         <div><h3 dir="ltr"><span>KeepInTax</span> Smart</h3><em>מומלץ</em></div><div class="prices"></div><dl
           class="limits"
         >
         </dl>
         <ul class="highlights">
-          <li>חיבור לבנק ולכרטיסי אשראי</li><li>איסוף חשבוניות אוטומטי מהמייל</li><li>
-            התאמת חשבוניות לתנועות בעזרת AI
-          </li>
+          <li>חיבור בנקים וכרטיסי אשראי ללא הגבלה</li><li>הפקת חשבוניות וקבלות</li>
+          <li>איסוף חשבוניות אוטומטי מהמייל</li><li>התאמת חשבוניות לתנועות בעזרת AI</li>
         </ul><button>לבחירה ב־Smart</button>
       </article>
-      <article class="pro">
+      <article class="pro" data-price={plans[2].price}>
         <div><h3 dir="ltr"><span>KeepInTax</span> Pro</h3></div><div class="prices"></div><dl class="limits">
         </dl>
         <ul class="highlights">
-          <li>כל היכולות של Smart</li><li>עד 4 עסקים בחשבון אחד</li><li>מכסות מוגדלות להפקה ולפענוח</li>
+          <li>כל היכולות של Smart</li><li>חיבור בנקים וכרטיסי אשראי ללא הגבלה</li>
+          <li>הפקת חשבוניות וקבלות</li><li>מכסות מוגדלות להפקה ולפענוח</li>
         </ul><button>לבחירה ב־Pro</button>
       </article>
     </section>
@@ -42,11 +51,14 @@
       <table>
         <tr><th>בחבילה</th><th>Start</th><th>Smart</th><th>Pro</th></tr>
         <tr><th>עסקים</th><td>1</td><td>2</td><td>4</td></tr>
-        <tr><th>מסמכים להפקה בחודש</th><td>50</td><td>100</td><td>500</td></tr>
+        <tr><th>מסמכים להפקה בחודש</th><td>—</td><td>100</td><td>500</td></tr>
         <tr><th>חשבוניות לפענוח בחודש</th><td>100</td><td>300</td><td>800</td></tr>
-        <tr><th>הפקת חשבוניות וקבלות וניהול הכנסות והוצאות</th><td>כן</td><td>כן</td><td>כן</td></tr><tr
+        <tr><th>חשבונות בנק בבנקאות פתוחה</th><td>1</td><td>ללא הגבלה</td><td>ללא הגבלה</td></tr>
+        <tr><th>כרטיסי אשראי</th><td>1</td><td>ללא הגבלה</td><td>ללא הגבלה</td></tr>
+        <tr><th>הפקת חשבוניות וקבלות</th><td>לא</td><td>כן</td><td>כן</td></tr>
+        <tr><th>ניהול הכנסות והוצאות</th><td>כן</td><td>כן</td><td>כן</td></tr><tr
           ><th>העלאה ידנית ופענוח חשבוניות</th><td>כן</td><td>כן</td><td>כן</td></tr
-        ><tr><th>חיבור לבנק ולאשראי ואיסוף חשבוניות מהמייל</th><td>—</td><td>כן</td><td>כן</td></tr>
+        ><tr><th>איסוף חשבוניות מהמייל</th><td>—</td><td>כן</td><td>כן</td></tr>
         <tr><th>התאמות אוטומטיות ו־AI</th><td>—</td><td>כן</td><td>כן</td></tr>
         <tr><th>הכנת דוחות מע״מ והגשה עצמאית לעוסק מורשה</th><td>—</td><td>כן</td><td>כן</td></tr
         ><tr><th>מענה מקצועי לשאלות שוטפות</th><td>—</td><td>כן</td><td>כן</td></tr>
@@ -65,10 +77,70 @@
     </dialog>
   </div>
 </section>
+<section class="slide hero webinar-offer" data-slide="16" hidden aria-labelledby="offerTitle">
+  <div>
+    <p class="eyebrow">הטבה ייחודית למשתתפי הוובינר</p>
+    <h2 id="offerTitle">חודש חינם <span class="highlight">ו־<bdi dir="ltr">{discount}%</bdi> הנחה לשנה</span></h2>
+    <div class="offer-grid">
+      {plans.map(({ name, price }) => (
+        <div class="offer-plan">
+          <h3 dir="ltr">KeepInTax <strong>{name}</strong></h3>
+          <del dir="ltr" aria-label={`מחיר רגיל ${price} שקלים`}>₪ {price}</del>
+          <strong class="deal" dir="ltr">₪ {Math.round(price * (100 - discount) / 100)}</strong>
+        </div>
+      ))}
+    </div>
+    <p class="offer-note">מחיר חודשי לפני מע״מ · המחירים מעוגלים לשקל הקרוב</p>
+    <p class="deadline">ל־25 המצטרפים הראשונים עד <bdi dir="ltr">31.12.2026</bdi></p>
+  </div>
+</section>
 <script>
   import './webinar-pricing.js';
 </script>
 <style>
+  .start li.excluded:before { content: '×'; color: #ffb5a9; }
+  .webinar-offer h2 {
+    color: white;
+    font-size: clamp(32px, min(5.2vw, 8vh), 76px);
+    line-height: 1.3;
+    margin: 0;
+  }
+  .webinar-offer .highlight { white-space: nowrap; }
+  .offer-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: min(1020px, 100%);
+    margin: 4vh auto 2vh;
+    gap: 1.5vw;
+  }
+  .offer-plan {
+    display: grid;
+    justify-items: center;
+    align-items: center;
+    background: #203758;
+    border-radius: 22px;
+    padding: 3vh 1vw;
+    gap: 1.6vh;
+    color: white;
+  }
+  .offer-plan:nth-child(2) { background: #e3ff47; color: #101938; }
+  .offer-plan h3 { font-size: clamp(20px, 2vw, 30px); font-weight: 400; color: inherit; }
+  .offer-plan del { position: relative; font-size: clamp(21px, 2.1vw, 32px); text-decoration: none; }
+  .offer-plan del:before, .offer-plan del:after {
+    content: ''; position: absolute; inset: 48% -12% auto; height: 3px;
+    border-radius: 3px; background: #ff897a; transform: rotate(16deg);
+  }
+  .offer-plan del:after { transform: rotate(-16deg); }
+  .offer-plan:nth-child(2) del:before, .offer-plan:nth-child(2) del:after { background: #bd3c32; }
+  .deal { font-size: clamp(40px, min(6vw, 10vh), 88px); line-height: 1; font-weight: 900; }
+  .offer-note { margin: 0; color: #d7dfef; font-size: clamp(15px, 1.35vw, 21px); }
+  .deadline { font-size: clamp(19px, 2vw, 30px); color: #58e3bd; margin: 3vh 0 0; font-weight: 700; }
+  @media (max-width: 650px) {
+    .offer-grid { grid-template-columns: 1fr; gap: 10px; }
+    .offer-plan { grid-template-columns: 1.3fr 1fr 1fr; padding: 15px 6px; gap: 4px; }
+    .offer-plan h3 { font-size: 17px; }
+    .deal { font-size: 30px; }
+  }
   .pricing-slide {
     padding: clamp(12px, 2vh, 28px) 3vw;
     background: #f7f9f8;
