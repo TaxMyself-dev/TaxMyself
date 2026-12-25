@@ -65,7 +65,11 @@ entitlements, referral consent, offline navigation and view-only delegation.
 - `backend/src/billing/AGENTS.md`
 - `backend/src/delegation/AGENTS.md`
 
-## Temporary onboarding rollout — 2026-12-09
+## Owner setup access
+
+The owner-only /agent/setup route uses its own setup context and a billing exemption that preserves pending checkout recovery. See ../../pages/agent-setup/AGENTS.md for the current rollout.
+
+## Previous onboarding rollout — 2026-12-09
 
 Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
 role or registered demo identity. The server reads persisted role/email and uses
@@ -77,3 +81,13 @@ Setup/profile APIs, onboarding chat access and onboarding-only automation handle
 share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
 retain their existing AI policy. No schema or existing automation-state change.
 This supersedes the earlier all-AI-owners onboarding rollout.
+
+After login and MFA checks, the two reserved webinar owners are redirected
+from live banking enrollment and management to their settings demo controls,
+and from the model experiment to setup. This routing grants no backend access.
+
+The admin demo tab starts with empty session storage. Keep the setup
+onboardingAccessGuard on a child route after the parent authentication,
+billing and AI module guards. Angular subscribes to guards on the same
+route concurrently. The demo business list can load after those checks
+when the initial shell request skipped the empty profile.

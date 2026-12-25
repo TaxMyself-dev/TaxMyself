@@ -79,6 +79,8 @@
   .brand small { max-width: 36vw; }
   .steps { gap: 0; }
   .step { flex: 1; flex-direction: column; font-size: 12px; gap: 3px; padding: 4px 0; white-space: normal; text-align: center; }
+  .step.active { flex-grow: 1.32; border-radius: 20px; }
+  .step > span:last-child { max-width: 100%; text-wrap: balance; }
   .welcome-inner { padding: 22px 15px; }
   .spark { width: 42px; height: 42px; font-size: 26px; margin-bottom: 12px; box-shadow: 0 0 0 6px #f7fcd8; }
   .hello, .intro { font-size: 16px; }

@@ -75,6 +75,8 @@ describe("owner setup state and tenant boundaries", () => {
           provide: MyAgentService,
           useValue: {
             context: () => owner(),
+            setupOwnerContext: () => owner(),
+            loadSetupAccess: () => undefined,
             status: async () => ({
               connected: true,
               enabled: false,
@@ -98,6 +100,16 @@ describe("owner setup state and tenant boundaries", () => {
     sessionStorage.removeItem("keepintax.setup.bank-return");
     localStorage.removeItem("keepintax.setup.pending-bank-return:owner");
   });
+  async function flushBankReadiness(status: "ready" | "partial") {
+    fixture.detectChanges();
+    // The initial timer runs outside Angular, so whenStable alone cannot await it.
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    http.expectOne({
+      method: "GET",
+      url: environment.apiUrl + "api/agent-automation/onboarding/bank-readiness",
+    }).flush({ status });
+    fixture.detectChanges();
+  }
   async function load() {
     http.expectOne(base).flush(data());
     await fixture.whenStable();
@@ -105,6 +117,35 @@ describe("owner setup state and tenant boundaries", () => {
     if (component.welcome()) await component.beginSetup();
     fixture.detectChanges();
   }
+  it("opens and saves the introduction for an owner without AI", async () => {
+    await load();
+    fixture.destroy();
+    const agent = TestBed.inject(MyAgentService);
+    spyOn(agent, "context").and.returnValue(null);
+    const status = spyOn(agent, "status").and.rejectWith(new Error("AI required"));
+    fixture = TestBed.createComponent(SetupComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await load();
+
+    expect(component.visible()).toBeTrue();
+    expect(component.step()).toBe(0);
+    expect(status).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain("שמירה ויציאה");
+
+    component.form.controls.activity.setValue("עיצוב");
+    const close = component.close();
+    const profile = http.expectOne(base + "/profile");
+    expect(profile.request.body.answers.activity).toBe("עיצוב");
+    profile.flush(data());
+    await Promise.resolve();
+    await Promise.resolve();
+    const entry = http.expectOne(base + "/entry");
+    expect(entry.request.body).toEqual(jasmine.objectContaining({action:"later", step:0}));
+    entry.flush({setupDeferred:true});
+    await close;
+    expect(component.visible()).toBeFalse();
+  });
   it("renders the mailbox conflict on the email step", async () => {
     await load();
     sessionStorage.setItem("keepintax.setup.return", JSON.stringify({
@@ -245,7 +286,13 @@ describe("owner setup state and tenant boundaries", () => {
       fixture.nativeElement.querySelector(".welcome button").click();
       http.expectOne(base+"/entry").flush({setupDeferred:false});
       await fixture.whenStable(); fixture.detectChanges();
-      expect(fixture.nativeElement.querySelector(".bank-step")).toBeTruthy();
+      const bankStep: HTMLElement = fixture.nativeElement.querySelector(".bank-step");
+      expect(bankStep.querySelector(".bank-invitation")?.textContent).toContain("לייבא תנועות אוטומטית");
+      expect(bankStep.querySelector(".bank-connection")?.textContent).toContain("Feezback");
+      const notice = bankStep.querySelector(".bank-reassurance")!;
+      expect(notice.querySelector("strong")?.textContent).toBe("החיבור לקריאה בלבד");
+      expect(notice.querySelector("p")?.textContent).toBe("לא נבצע פעולות בחשבון.");
+      expect(notice.textContent).toContain("אשרו את החיבור בבנק או בחברת האשראי");
       expect(fixture.nativeElement.querySelector("#setup-activity")).toBeNull();
       expect(consent).not.toHaveBeenCalled();
     });
@@ -567,7 +614,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.state()?.setupDeferred).toBeFalse();
   });
   it("opens payment methods for an existing bank connection and waits for the start button", async () => {
-    const dispatch = spyOn(component, "collectAndClassify").and.resolveTo();
+    const dispatch = spyOn(component, "collectAndClassify").and.resolveTo(true);
     const move = spyOn(component, "move").and.resolveTo();
     http.expectOne(base).flush({
       ...data(), businessUnderstood: true, missing: [], unassigned: [],
@@ -583,8 +630,28 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
     const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
     expect(start.textContent).toContain("התחל סיווג");
+    expect(start.disabled).toBeTrue();
+    const loader = fixture.nativeElement.querySelector('.footer .bank-pull-status') as HTMLElement;
+    expect(loader.textContent).toContain('מושכים את התנועות');
+    expect(fixture.nativeElement.querySelector('.payment-purpose-table')).not.toBeNull();
+    const bodyDisplay = document.body.style.getPropertyValue('display');
+    const bodyDisplayPriority = document.body.style.getPropertyPriority('display');
+    document.body.style.setProperty('display', 'block', 'important');
+    try {
+      const loaderBounds = loader.getBoundingClientRect();
+      const buttonBounds = start.getBoundingClientRect();
+      expect(loaderBounds.width).toBeGreaterThan(0);
+      expect(loaderBounds.left >= buttonBounds.right - 1 || buttonBounds.left >= loaderBounds.right - 1).toBeTrue();
+      expect(loaderBounds.top).toBeLessThan(buttonBounds.bottom);
+      expect(buttonBounds.top).toBeLessThan(loaderBounds.bottom);
+    } finally {
+      document.body.style.setProperty('display', bodyDisplay, bodyDisplayPriority);
+    }
+    await flushBankReadiness("partial");
     expect(start.disabled).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.bank-pull-warning').textContent).toContain('משיכה חלקית');
     start.click();
+    await Promise.resolve();
     expect(dispatch).toHaveBeenCalledOnceWith(true);
     expect(move).toHaveBeenCalledOnceWith(3);
   });
@@ -609,6 +676,8 @@ describe("owner setup state and tenant boundaries", () => {
         http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
         const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
         expect(start.textContent).toContain("התחל סיווג");
+        expect(start.disabled).toBeTrue();
+        await flushBankReadiness("ready");
         expect(start.disabled).toBeFalse();
       }
     });
@@ -714,6 +783,8 @@ describe("owner setup state and tenant boundaries", () => {
         if (step === 3) {
           const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
           expect(start.textContent).toContain("התחל סיווג");
+          expect(start.disabled).toBeTrue();
+          await flushBankReadiness("ready");
           expect(start.disabled).toBeFalse();
           http.expectNone(r => r.url.endsWith("/onboarding/result"));
         }
@@ -745,6 +816,58 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.state()?.businessNumber).toBe("second");
     expect(TestBed.inject(SetupReminderService).owner()).toBeNull();
   });
+  it("offers navigation for unfinished setup even before deferral and clears it on completion", async () => {
+    await load();
+    const reminder = TestBed.inject(SetupReminderService);
+    component.visible.set(false);
+    fixture.detectChanges();
+    expect(reminder.owner()).toBeNull();
+    expect(reminder.unfinishedOwner()).toBe("owner");
+
+    component.state.set({
+      ...data(), businessUnderstood: true, missing: [], unassigned: [], sources: [],
+    });
+    component.status.set({ connected: true, enabled: true, businesses: [] } as any);
+    component.mailStatus.set({ accounts: [{provider: "GOOGLE", connected: true}] } as any);
+    fixture.detectChanges();
+    expect(reminder.unfinishedOwner()).toBeNull();
+  });
+  for (const step of [0, 1, 2, 3]) {
+    it(`returns straight to saved step ${step} from the navigation button`, async () => {
+      const section = step === 0 ? 2 : 0;
+      const saved = {
+        ...data(), businessUnderstood: step !== 0, missing: [], unassigned: [], sources: [],
+        setupDeferred: true, setupResume: { businessNumber: "biz", step, section },
+      };
+      http.expectOne(base).flush(saved);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      if (step === 0) spyOn(TestBed.inject(MyAgentService), "context").and.returnValue(null);
+      expect(TestBed.inject(SetupReminderService).unfinishedOwner()).toBe("owner");
+
+      Object.defineProperty(TestBed.inject(Router), "url", {
+        value: "/agent/setup?from=resume-nav", configurable: true,
+      });
+      const readResults = spyOn(component, "readResults").and.resolveTo();
+      const opening = component.maybeOpen();
+      http.expectOne(base).flush(saved);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const resume = http.expectOne(base + "/entry");
+      expect(resume.request.body).toEqual({ businessNumber: "biz", action: "resume" });
+      resume.flush({ setupDeferred: false });
+      await opening;
+      fixture.detectChanges();
+
+      expect(component.visible()).toBeTrue();
+      expect(component.welcome()).toBeFalse();
+      expect(component.step()).toBe(step);
+      if (step === 0) expect(component.introductionSection()).toBe(section);
+      if (step === 3) expect(readResults).toHaveBeenCalled();
+      else expect(readResults).not.toHaveBeenCalled();
+      expect(consent).not.toHaveBeenCalled();
+      expect(TestBed.inject(SetupReminderService).unfinishedOwner()).toBeNull();
+    });
+  }
   for (const step of [1,2]) {
     it("restores saved step "+step+" when earlier requirements are met", async () => {
       const saved = {...data(),businessUnderstood:true,missing:[],unassigned:[],sources:[],
@@ -770,6 +893,11 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.welcome()).toBeFalse();
       expect(component.step()).toBe(step);
       expect(component.visible()).toBeTrue();
+      if (step === 1) {
+        expect(component.bankPullStatus()).toBe("waiting");
+        await flushBankReadiness("ready");
+        expect(component.bankPullStatus()).toBe("ready");
+      }
     });
   }
   it("opens payment methods for an old browser return marker pointing to results", async () => {
@@ -1298,7 +1426,8 @@ describe("owner setup state and tenant boundaries", () => {
       component.step.set(1);
       component.classificationRequested.set(pending > 0);
       component.results.set({pending:1 - pending, importedOutgoingCount:253, rows:[]});
-      const dispatch = spyOn(component, 'collectAndClassify').and.resolveTo();
+      component['bankReadiness'].set('ready');
+      const dispatch = spyOn(component, 'collectAndClassify').and.resolveTo(true);
       const move = spyOn(component, 'move').and.resolveTo();
       const next = component.next();
       await component.next();
@@ -1322,6 +1451,7 @@ describe("owner setup state and tenant boundaries", () => {
     component.state.set({...data(), businessUnderstood:true, missing:[], unassigned:[]});
     component.status.update(status => ({...status!, enabled:true}));
     component.step.set(1);
+    component['bankReadiness'].set('ready');
     const dispatch = spyOn(component, 'collectAndClassify');
     const next = component.next();
     http.expectOne(r => r.url.endsWith('/onboarding/result')).flush({}, {status:503,statusText:'Unavailable'});
@@ -1593,6 +1723,8 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.step()).toBe(1);
     expect(component.state()!.sources[0].billId).toBe(2);
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
+    expect(component.canEnable()).toBeFalse();
+    await flushBankReadiness("ready");
     expect(component.canEnable()).toBeTrue();
     fixture.destroy();
   });
@@ -1685,12 +1817,13 @@ describe("owner setup state and tenant boundaries", () => {
 
 
   for (const incomplete of [true, false]) {
-    it('dispatches once without waiting for a complete bank pull (incomplete: ' + incomplete + ')', async () => {
+    it('dispatches once after a terminal bank pull (partial: ' + incomplete + ')', async () => {
       await load();
       component.state.set({...data(), businessUnderstood:true, missing:[], unassigned:[]});
       const collection = spyOn((component as any).collection, 'startBankForClassification');
       spyOn(component, 'readResults').and.resolveTo();
       component.step.set(1);
+      component['bankReadiness'].set(incomplete ? 'partial' : 'ready');
       const pending = component.collectAndClassify();
       const duplicate = component.collectAndClassify();
       http.expectOne(environment.apiUrl + 'api/agent-automation/onboarding/authorize').flush({authorized:true});

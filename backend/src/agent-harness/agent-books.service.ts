@@ -1,3 +1,5 @@
+import { onboardingDemoKey } from '../demo-data/onboarding/access';
+import { webinarSummary } from './webinar-summary';
 import { Injectable } from '@nestjs/common';
 import { Business } from 'src/business/business.entity';
 import { BillingService } from 'src/billing/services/billing.service';
@@ -330,6 +332,18 @@ export class AgentBooksService {
       { merchant: string; currency: string; minorUnits: number }
     >();
     const matched: TransactionRow[] = [];
+    const evidence = onboardingDemoKey(owner)
+      ? new Map<number, { personal: boolean; document: boolean }>()
+      : null;
+    const privateLabels = new Set<string>();
+    if (evidence && rows.length) {
+      const catalog = await this.catalogService.getMergedExpenseCatalog(
+        await this.catalogContext.forUser(owner, business.businessNumber),
+      );
+      for (const item of catalog) {
+        if (item.isPrivate) privateLabels.add(JSON.stringify([item.category?.name, item.name]));
+      }
+    }
     const amounts = new Map<TransactionRow, number>();
 
     // The business's account names in the range, for an account filter that
@@ -407,6 +421,10 @@ export class AgentBooksService {
         subCategory: raw.subCategory ?? null,
         state: rowState,
       };
+      evidence?.set(row.id, {
+        personal: !!raw.privateOverride || privateLabels.has(JSON.stringify([row.category, row.subCategory])),
+        document: !!raw.webinarHasDocument,
+      });
       matched.push(row);
       amounts.set(row, signed * ils);
     }
@@ -435,6 +453,7 @@ export class AgentBooksService {
       moneyIn,
       moneyOut,
       byState,
+      ...(evidence && { webinarCashFlow: webinarSummary(matched, evidence) }),
       ...(includeMerchants && {
         unclassifiedMerchants: Array.from(
           unclassified.values(),

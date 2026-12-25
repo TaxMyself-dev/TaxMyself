@@ -1080,3 +1080,24 @@ p.block-title {
 
   app-p-button { margin-right: auto; }
 }
+
+.page-wrapper.mobile-dashboard {
+  box-sizing: border-box;
+  padding: 12px clamp(12px, 4vw, 20px) 30px;
+  row-gap: 8px;
+  > app-subscription-history-notice:empty, > app-trial-history-notice:empty { display: none; }
+  .user-info-block {
+    padding: 0;
+    align-items: center;
+    gap: 4px;
+    &:not(.user-info-block--delegated) {
+      grid-template-areas: "greeting more primary-action" "secondary-actions secondary-actions secondary-actions";
+      grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+  }
+  .avatar-text { overflow-wrap: anywhere; }
+  .my-account-avatar, .last-login, .user-info-buttons:not(.expanded) { display: none; }
+  .more-actions { grid-area: more; }
+  .user-info-buttons.expanded { display: flex; flex-wrap: wrap; }
+  .dashboard-actions { width: auto; margin: 0; }
+}

@@ -1,3 +1,5 @@
+import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
+import { WebinarConnectionsComponent } from '../onboarding-demo-provider/webinar-connections.component';
 import { PaymentIdentityComponent, PaymentListDirective } from '../../shared/payment-identity';
 import { transferFields, transferBankOptions, TransferDetails, trimmedTransferDetails } from '../../shared/transfer-details';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
@@ -41,7 +43,7 @@ export function activePersonalSection(businessTop: number, viewportTop: number, 
 
 @Component({
   selector: 'app-settings-new', standalone: true,
-  imports: [PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, ConversationHistoryComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
+  imports: [WebinarConnectionsComponent, PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, ConversationHistoryComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
   templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss', './business-settings-section.scss'],
 })
 export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, OnDestroy {
@@ -102,6 +104,9 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   get personalLinks(){return PERSONAL_SETTINGS_LINKS.filter(link=>link.key!=='agent' || this.agentAccess.canAccessAi());}
   readonly subscriptionLinks = SUBSCRIPTION_SETTINGS_LINKS;
   readonly subscriptionExpanded = signal(true);
+  webinarOwner() {
+    return isWebinarOwner(this.authService.currentUser()?.uid);
+  }
   readonly connectionsActivated = signal(false);
   readonly bankingActivated = signal(false);
   readonly personalExpanded = signal(true);
@@ -219,11 +224,16 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   }
 
   ngAfterViewInit(): void {
-    this.agentRouteSubscription=this.agentRoute.queryParamMap.subscribe(params=>{if(params.get('section')==='agent')this.goTo('agent',true);});
+    this.agentRouteSubscription = this.agentRoute.queryParamMap.subscribe(params => {
+      const target = params.get('section');
+      if (target === 'agent' || (this.webinarOwner() && (target === 'banking' || target === 'permissions')))
+        this.goTo(target, true);
+    });
     const visit = this.navigationSession.open();
     this.navigationContext = visit.context;
     const returnSection = ({businesses:'businesses', permissions:'permissions', subscription:'subscription', categories:'categories'} as Partial<Record<string, SettingsSection>>)[this.selectedTab];
-    if (this.agentRoute.snapshot.queryParamMap.get('section') !== 'agent') {
+    const section = this.agentRoute.snapshot.queryParamMap.get('section');
+    if (section !== 'agent' && !(this.webinarOwner() && ['banking', 'permissions'].includes(section))) {
       if (returnSection) this.goTo(returnSection, true);
       else if (visit.section !== 'account') this.goTo(visit.section, true);
     }
@@ -248,7 +258,7 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
     if (section === 'categories') this.categoriesActivated.set(true);
     if ((section === 'permissions' || section === 'banking') && !this.connectionsActivated()) {
       this.connectionsActivated.set(true);
-      this.onTabChange('permissions');
+      if (!this.webinarOwner()) this.onTabChange('permissions');
     }
     if (section === 'banking') this.bankingActivated.set(true);
   }

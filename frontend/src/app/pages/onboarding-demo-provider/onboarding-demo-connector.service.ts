@@ -12,3 +12,33 @@ export class OnboardingDemoConnector {
   /** Server policy is authoritative; a demo/admin label is never eligibility. */
   current() { return firstValueFrom(this.http.get(`${environment.apiUrl}demo-data/onboarding/connections`)); }
 }
+
+// Routing hint only. The server verifies identity, role, session and ownership.
+export function isWebinarOwner(uid: string | null | undefined): boolean {
+  return uid === 'onboarding-demo-exempt-v1' || uid === 'onboarding-demo-licensed-v1';
+}
+
+export interface DemoProgress {
+  completed: number;
+  total: number;
+  matched: number;
+  review: number;
+}
+
+export interface DemoAttempt {
+  id: string;
+  authorization: string;
+  origin: 'onboarding' | 'settings';
+  provider: 'bank' | 'gmail' | 'outlook';
+  mailboxKey?: string;
+  selection?: string[];
+  imported: 'not_started' | 'running' | 'failed' | 'empty' | 'completed';
+  progress?: DemoProgress;
+}
+
+export interface DemoConnections {
+  synthetic: true;
+  businessNumber: string;
+  attempts: DemoAttempt[];
+  mailboxes: DemoAttempt[];
+}

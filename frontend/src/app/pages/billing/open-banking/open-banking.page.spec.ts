@@ -33,7 +33,10 @@ describe('OpenBankingPage', () => {
     page = TestBed.runInInjectionContext(() => new OpenBankingPage());
     await page.ngOnInit();
   });
-  for (const eligible of [{ status: 'ACTIVE', complimentary: false }, { status: 'TRIAL', complimentary: true }]) {
+  for (const eligible of [
+    { status: 'TRIAL', skipTrialEnrollment: true, plans: [] },
+    { status: 'TRIAL', skipTrialEnrollment: true, hasSavedCard: true },
+    { status: 'ACTIVE', complimentary: false }, { status: 'TRIAL', complimentary: true }]) {
     it(`automatically connects on init for ${JSON.stringify(eligible)}`, async () => {
       enrollment.options.and.resolveTo({ ...options(), ...eligible });
       const redirect = spyOn<any>(page, 'redirectToFeezback').and.resolveTo();
@@ -43,6 +46,14 @@ describe('OpenBankingPage', () => {
       expect(page.cardDialog()).toBeFalse();
     });
   }
+  it('never starts a connection after trial expiry', async () => {
+    enrollment.options.and.resolveTo({ ...options(), status: 'TRIAL_EXPIRED', skipTrialEnrollment: true });
+    await page.ngOnInit();
+    await page.continue();
+    expect(feezback.connectionOptions).not.toHaveBeenCalled();
+    expect(enrollment.prepare).not.toHaveBeenCalled();
+    expect(page.cardDialog()).toBeFalse();
+  });
   it('preserves the spouse choice during automatic connection', async () => {
     enrollment.options.and.resolveTo({ ...options(), status: 'ACTIVE' });
     feezback.connectionOptions.and.returnValue(of({ offerSpouse: true }));

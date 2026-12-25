@@ -11,7 +11,16 @@ Live progress: poll starts on every popup entry and explicit classification acti
 
 Five additional required questions: paidPremises, businessTravelAbroad, subcontractors, imports and deductedExpenses. Each supports yes/no/other, with required detail for other. Existing workplace and paid premises are independent; do not infer lease costs from office work. Development navigation remains free, but understanding and actual automation require all new answers. Extra answers are server-projected from separately replaceable business facts; no schema columns.
 
-## Temporary onboarding rollout — 2026-12-09
+## Owner setup access
+
+The setup host, direct `/agent/setup` route and Home invitation use the signed-in
+account owner independently of AI entitlement. Owners can read and save the
+introduction and defer/resume. AI-enabled owners, including active trial users,
+continue through the existing banking, classification and mailbox flow. Billing
+checkout recovery takes priority over direct setup navigation. The legacy profile
+editor and AI menu retain their existing frontend rollout behavior.
+
+## Previous onboarding rollout — 2026-12-09
 
 Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
 role or registered demo identity. The server reads persisted role/email and uses
@@ -46,6 +55,15 @@ missed ticks or let a stale async callback refresh metadata after restart. Keep
 independent owner-bound connection notifications, user/business checks and
 saved-only UI results.1s is scheduled cadence, not a network-latency guarantee.
 
+## Persistent navigation entry
+
+The top navigation uses the setup host's unfinished-owner signal independently of
+AI access and the dismissible reminder. `/agent/setup?from=resume-nav` reopens
+an existing saved position directly, including the introduction section, saved
+business and results step when its banking prerequisites are met. Provider
+returns retain their original precedence. Setup stages still require their
+existing entitlements.
+
 ## Home beta entry
 
 The owner route /agent/setup with from=home-beta and a businessNumber requests
@@ -53,3 +71,16 @@ that business through the existing owner-scoped loader and uses the same
 return screen and saved position as the AI invitation. A pending provider return overrides the home invitation.
 This presentation choice grants no access, connection, consent or automation.
 Other entry points retain their existing step selection.
+
+## Webinar collection
+
+For Tamar and Amit the server confirms syntheticConnections. A reserved UID
+alone never authorizes a request. The setup host must not substitute an OAuth
+URL, banking enrollment, live recovery, or an identity lookup if this check
+fails. SetupCollectionService POSTs empty bodies to the verified demo collect
+endpoints. Each response contains persisted progress. A running response
+schedules the next batch after 700 ms. Refresh validates the saved owner and
+attempt IDs against current server state before continuing. An owner change
+or a reset invalidates delayed responses. Confirmed mail waits behind bank
+collection. The progress bar labels imported rows separately from classified
+expenses. Ordinary owner collection and provider polling remain independent.

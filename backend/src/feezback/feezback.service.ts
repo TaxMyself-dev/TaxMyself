@@ -2779,6 +2779,7 @@ export class FeezbackService {
     const coverage = fullSyncCoverage(state);
     if (state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
         !state.fullSkipReason && coverage && coverage.from <= window.from && coverage.to >= window.to &&
+        (!state.lastConsentInitiatedAt || (state.fullStartedAt && state.fullStartedAt >= state.lastConsentInitiatedAt)) &&
         (await this.hasOnboardingSourceCoverage(firebaseId, state.fullRunId))) return;
     return this.onboardingPullWindow.run(window, () => this.triggerFullSync(firebaseId, 'webhook'));
   }

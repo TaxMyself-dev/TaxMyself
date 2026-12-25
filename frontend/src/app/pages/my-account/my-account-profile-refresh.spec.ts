@@ -4,12 +4,11 @@ import { BehaviorSubject, ReplaySubject, Subject } from 'rxjs';
 import { MyAccountPage } from './my-account.page';
 import { ModuleName } from '../../shared/access-control';
 
-describe('new home default', () => {
+describe('home overview permissions', () => {
   function setup(role: string[], isDemo: boolean, aiAccess: boolean, represented = false) {
     const page = Object.create(MyAccountPage.prototype) as MyAccountPage;
     Object.assign(page, {
       userData: { firebaseId: 'owner', role, isDemo },
-      homeOverride: signal(null),
       isDelegatedClientView: () => represented,
       authService: { isViewingAsClient: () => represented, canAdminOperateViewingDemoUser: () => false },
       accessService: { canAccessModule: (module: ModuleName) => module === ModuleName.AI && aiAccess },
@@ -17,23 +16,15 @@ describe('new home default', () => {
     return page;
   }
 
-  it('uses the new home immediately for admins, demo owners, and AI-entitled regular owners', () => {
-    expect(setup(['ADMIN'], false, false).showNewHome()).toBeTrue();
-    expect(setup(['REGULAR'], true, false).showNewHome()).toBeTrue();
-    expect(setup(['REGULAR'], false, true).showNewHome()).toBeTrue();
+  it('allows overview reads for admins, demo owners, and AI-entitled regular owners', () => {
+    expect(setup(['ADMIN'], false, false).canReadHomeOverview()).toBeTrue();
+    expect(setup(['REGULAR'], true, false).canReadHomeOverview()).toBeTrue();
+    expect(setup(['REGULAR'], false, true).canReadHomeOverview()).toBeTrue();
   });
 
-  it('keeps the legacy default for regular owners without AI and represented real clients', () => {
-    expect(setup(['REGULAR'], false, false).showNewHome()).toBeFalse();
-    expect(setup(['REGULAR'], false, true, true).showNewHome()).toBeFalse();
-  });
-
-  it('lets an eligible owner choose the old home for the current page', () => {
-    const page = setup(['REGULAR'], false, true);
-    page.toggleHome();
-    expect(page.showNewHome()).toBeFalse();
-    page.toggleHome();
-    expect(page.showNewHome()).toBeTrue();
+  it('blocks overview reads for regular owners without AI and represented real clients', () => {
+    expect(setup(['REGULAR'], false, false).canReadHomeOverview()).toBeFalse();
+    expect(setup(['REGULAR'], false, true, true).canReadHomeOverview()).toBeFalse();
   });
 });
 
@@ -42,7 +33,7 @@ describe('new home cache check', () => {
     const page = Object.create(MyAccountPage.prototype);
     const result = new Subject<{ syncing: boolean }>();
     Object.assign(page, {
-      directNoticeActive: signal(true), hasOpenBanking: signal(true), showNewHome: signal(true),
+      directNoticeActive: signal(true), hasOpenBanking: signal(true), canReadHomeOverview: signal(true),
       isDelegatedClientView: signal(false), authService: { isViewingAsClient: signal(false) },
       syncStatusService: { syncIfCacheEmpty: jasmine.createSpy().and.returnValue(result) },
       startSyncStatusPolling: jasmine.createSpy(),
@@ -50,8 +41,8 @@ describe('new home cache check', () => {
     return { page, result };
   }
 
-  it('does not check when hidden, disconnected, on the old home, or representing a client', () => {
-    for (const flag of ['directNoticeActive', 'hasOpenBanking', 'showNewHome']) {
+  it('does not check when hidden, disconnected, without overview access, or representing a client', () => {
+    for (const flag of ['directNoticeActive', 'hasOpenBanking', 'canReadHomeOverview']) {
       const { page } = setup();
       page[flag].set(false);
       page.checkNewHomeCache();

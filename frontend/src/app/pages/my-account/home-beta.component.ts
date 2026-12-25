@@ -1,3 +1,4 @@
+import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { ContinuationComponent } from './continuation.component';
 import { CommonModule } from '@angular/common';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
@@ -5,7 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
@@ -41,7 +42,11 @@ export interface Payment {
   currency: string;
   kind: Filter;
   annual: boolean;
-  evidence: 'linked' | 'rejected' | 'missing' | 'unknown';
+  evidence: 'linked' | 'rejected' | 'missing';
+  canAttachDocument?: boolean;
+  readOnlyReason?: 'reported' | 'locked' | 'approved' | null;
+  taxPercent?: number | null;
+  vatPercent?: number | null;
   documentIds?: number[];
   subId?: number;
   documentId: number | null;
@@ -103,6 +108,7 @@ interface Overview {
   missing: number;
   rejected: number;
   classificationOptions?: ClassificationOption[];
+  incomeClassificationOptions?: ClassificationOption[];
   exportCount: number;
   readyCount?: number;
   excludedFiles: number;
@@ -166,7 +172,11 @@ export class HomeBetaComponent {
   readonly refreshKey = input(0);
   readonly owner = input.required<string>();
   readonly bankConnected = input.required<boolean>();
+  readonly canReadOverview = input(true);
   readonly canConnect = input(true);
+  readonly mobile = input(false);
+  readonly searchOpen = signal(false);
+  readonly mobileWarning = output<void>();
   readonly color = ButtonColor;
   readonly size = ButtonSize;
   readonly businesses = this.generic.businesses;
@@ -185,7 +195,7 @@ export class HomeBetaComponent {
     ? [JSON.stringify([this.owner(),this.business().businessNumber])] : []);
 
   canStartSetup(): boolean {
-    return this.canConnect() && this.showInvitation() && this.agent.onboardingContext() === this.owner();
+    return this.canConnect() && this.showInvitation() && this.agent.setupOwnerContext() === this.owner();
   }
 
   startSetup(): void {
@@ -224,8 +234,25 @@ export class HomeBetaComponent {
   ), { initialValue: false });
   private readonly showMailOutcome = computed(() => this.agent.onboardingContext() === this.owner() &&
     (this.onboardingMailArrival() || this.mailJobs().length > 0 || !!this.mailRun()));
+  readonly webinar = computed(() => isWebinarOwner(this.owner()) && this.agent.onboardingContext() === this.owner());
+  readonly demoMail = computed(() => this.webinar() ? this.mailJobs().find(j => !!j.demoAttemptId && j.state === 'running')
+    ?? this.mailJobs().find(j => !!j.demoAttemptId) : undefined);
+  reviewDemoDocuments() {
+    if (this.webinar()) void this.router.navigate(['/settings'], {queryParams:{section:'permissions'}});
+  }
   readonly mailImportStatus = computed(() => {
     if (!this.showMailOutcome() && !this.mailImportActive()) return null;
+    if (this.webinar()) {
+      const job = this.demoMail();
+      if (this.mailJobs().some(j => j.state === 'failed')) return {message:'האיסוף נעצר. אפשר לנסות שוב בהגדרות.', busy:false};
+      if (job?.progress) {
+        const {completed,total,matched,review} = job.progress;
+        return {
+          message: 'נקלטו ' + completed + ' מתוך ' + total + ' מסמכים · ' + matched + ' שויכו · ' + review + ' לבדיקה',
+          busy: this.mailImportActive(),
+        };
+      }
+    }
 
     const jobs = this.mailJobs();
     if (this.mailImportActive() || jobs.some(job =>
@@ -275,7 +302,7 @@ export class HomeBetaComponent {
   ]);
   readonly docLabels: Record<string,string> = { invoice:'חשבונית מס', receipt:'קבלה', tax_invoice_receipt:'חשבונית מס־קבלה',
     invoice_receipt_pair:'קבלה עם חשבונית משויכת' };
-  readonly statusLabels: Record<string,string> = { approved:'אושר', rejected:'נדחה', pending_review:'ממתין לאישור' };
+  readonly statusLabels: Record<string,string> = { approved:'אושר', rejected:'נדחה', pending_review:'ממתין לאישור', attached:'שויך לתנועה' };
   private readonly searchedDocuments = computed(() => {
     const documents = this.data()?.documents ?? [];
     const term = this.documentQuery().trim().toLowerCase().replace(/,/g, '');
@@ -291,7 +318,7 @@ export class HomeBetaComponent {
     (this.documentLink()==='all' || !!d.transactionId===(this.documentLink()==='linked'))));
   readonly statuses = computed(()=>[
     {value:'all',label:'הכול',count:this.searchedDocuments().length},
-    ...[['pending_review','ממתינים לאישור'],['approved','אושרו'],['rejected','נדחו']].map(([value,label])=>({
+    ...[['pending_review','ממתינים לאישור'],['approved','אושרו'],['rejected','נדחו'],['attached','שויכו לתנועה']].map(([value,label])=>({
       value,label,count:this.searchedDocuments().filter(d=>d.status===value).length,
     })),
   ]);
@@ -307,9 +334,12 @@ export class HomeBetaComponent {
   });
   readonly candidates = computed(()=>{
     const row=this.detail();
-    if(!row || row.kind!=='business' || !row.editable || !row.transactionId ||
-       !['missing','linked'].includes(row.evidence))return [];
-    const existing=[...this.attached(),...this.picked()];
+    if(!row || !this.canLinkEvidence(row))return [];
+    const existing = [
+      ...this.attached().filter(d => row.editable && d.status === 'pending_review' &&
+        d.id === row.documentId && !d.pairedId && ['invoice', 'receipt'].includes(d.type)),
+      ...this.picked(),
+    ];
     if(existing.length>=2)return [];
     const canAdd=(doc:Evidence)=>!existing.length || (existing[0].type==='invoice' && doc.type==='receipt') ||
       (existing[0].type==='receipt' && doc.type==='invoice');
@@ -317,9 +347,12 @@ export class HomeBetaComponent {
       this.documentFitsPayment(d, row))
       .sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(row.date))-Math.abs(Date.parse(b.date)-Date.parse(row.date)));
   });
+  canLinkEvidence(row: Payment) {
+    return row.canAttachDocument ?? (!!row.transactionId && row.kind === 'business');
+  }
   possiblePayments(doc: Evidence) {
-    return (this.data()?.rows??[]).filter(r=>r.editable && r.kind==='business' && r.transactionId &&
-      r.evidence==='missing' && this.documentFitsPayment(doc, r));
+    return (this.data()?.rows??[]).filter(r=>this.canLinkEvidence(r) &&
+      (!r.documentId || !r.editable) && this.documentFitsPayment(doc, r));
   }
   private documentFitsPayment(doc: Evidence, row: Payment): boolean {
     if (doc.amount == null || (row.cardFxFee && doc.currency !== 'ILS')) return false;
@@ -369,7 +402,8 @@ export class HomeBetaComponent {
     this.comparing.set(this.candidates()[0]??null);
   }
   hasComplement(doc:Evidence){
-    return !this.attached().length && !this.picked().length && this.candidates().some(other=>
+    const row = this.detail();
+    return !!row?.editable && !row.documentId && !this.picked().length && this.candidates().some(other=>
       (doc.type==='invoice' && other.type==='receipt') || (doc.type==='receipt' && other.type==='invoice'));
   }
   linkDocuments(row:Payment){
@@ -384,11 +418,10 @@ export class HomeBetaComponent {
       expectedCategory:row.category??null,expectedSubCategory:row.subCategory??null,expectedDocument:row.documentId??null},
       done:()=>{this.closeDetail();this.message.set(change.targetBusiness ? 'הסיווג נשמר בעסק שנבחר.' : change.applyToMerchant?'כלל הסיווג נשמר.':'הסיווג נשמר לתנועה הזו בלבד.');}});
   }
-  readonly evidenceLabels = {
-    linked: 'יש מסמך',
-    rejected: 'המסמך נדחה',
-    missing: 'חסר מסמך',
-    unknown: 'טרם שויך',
+  readonly readOnlyLabels = {
+    reported: 'התנועה כבר דווחה',
+    approved: 'התנועה כבר אושרה',
+    locked: 'התנועה נעולה',
   };
   readonly filterLabels: Record<Filter, string> = {
     all: 'הכל',
@@ -417,12 +450,61 @@ export class HomeBetaComponent {
       value, label: this.filterLabels[value], count: filterPayments(this.searched(), value).length,
     }))
   );
+  private filterMenu<T extends string>(
+    options: { value: T; label: string; count?: number }[],
+    selected: string, choose: (value: T) => void
+  ): MenuButtonItem[] {
+    return options.map(({ value, label, count }) => ({
+      type: 'action', label: count == null ? label : label + ' (' + count + ')',
+      icon: value === selected ? 'pi pi-check' : undefined,
+      action: () => choose(value),
+    }));
+  }
+
+  readonly transactionMenu = computed(() => this.filterMenu(this.filters(),
+    this.filter(), value => this.select(value)));
+  readonly transactionLabel = computed(() =>
+    this.filter() === 'all' ? 'כל התנועות' : this.filterLabels[this.filter()]);
+  readonly linkMenu = computed(() => this.filterMenu(this.linkFilters(), this.documentLink(),
+    value => { this.documentLink.set(value); this.docLimit.set(20); }));
+  readonly linkLabel = computed(() => this.linkFilters().find(item => item.value === this.documentLink())?.label);
+  readonly approvalMenu = computed(() => this.filterMenu(this.statuses(), this.documentStatus(),
+    value => { this.documentStatus.set(value); this.docLimit.set(20); }));
+  readonly approvalLabel = computed(() => this.statuses().find(item => item.value === this.documentStatus())?.label);
+
   readonly missingTotal = computed(() => {
     const pending = filterPayments(this.data()?.rows ?? [], 'missing');
     if (!pending.length || pending.some(row => row.ils == null)) return null;
     return pending.reduce((sum, row) => sum + Math.round(Math.abs(row.ils) * 100), 0) / 100;
   });
-  readonly visible = computed(() => filterPayments(this.searched(), this.filter()));
+  private readonly estimatesOnly = signal(false);
+  readonly visible = computed(() => {
+    const rows = filterPayments(this.searched(), this.filter());
+    if (this.mobile() || !this.estimatesOnly()) return rows;
+    const ids = new Set(this.data()?.calculation?.estimateIds);
+    return rows.filter(row => ids.has(row.id));
+  });
+
+  private readonly injector = inject(Injector);
+  private readonly transactionFilters = viewChild<ElementRef<HTMLElement>>('transactionFilters');
+
+  showMissing() {
+    this.tab.set('tx');
+    this.search('');
+    this.select('missing');
+  }
+
+  showEstimated() {
+    this.showMissing();
+    if (!this.mobile()) {
+      this.estimatesOnly.set(true);
+      return;
+    }
+    // Switching from documents creates the filter row on the next render.
+    afterNextRender(() => {
+      this.transactionFilters()?.nativeElement.scrollIntoView({ block: 'start' });
+    }, { injector: this.injector });
+  }
   readonly periodItems: MenuButtonItem[] = this.periods.map((p) => ({
     type: 'action',
     label: p.label,
@@ -447,7 +529,7 @@ export class HomeBetaComponent {
     this.reads
       .pipe(
         switchMap((background) => {
-          if (!this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
+          if (!this.canReadOverview() || !this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
           this.loading.set(true);
           if (!background) this.error.set('');
           const mailRuns = this.mailRunIds().join(',');
@@ -464,6 +546,10 @@ export class HomeBetaComponent {
         takeUntilDestroyed()
       )
       .subscribe((value) => {
+        if (this.mobile() && value.banking && value.syncStatus !== this.data()?.syncStatus &&
+            (value.syncStatus === 'failed' || value.syncStatus === 'partial_success')) {
+          this.mobileWarning.emit();
+        }
         this.data.set(value);
       });
     this.writes
@@ -525,7 +611,7 @@ export class HomeBetaComponent {
       .subscribe();
     effect(() => {
       const business = this.business()?.businessNumber;
-      const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected()]);
+      const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected(), this.canReadOverview()]);
       this.refreshKey();
       this.mailRunIds();
       untracked(() => {
@@ -543,6 +629,7 @@ export class HomeBetaComponent {
           this.documentStatus.set('all');
           this.closeDocumentPreview();
           this.message.set('');
+          this.searchOpen.set(false);
           this.query.set('');
           this.select('all');
         }
@@ -573,6 +660,13 @@ export class HomeBetaComponent {
   reload() {
     this.reads.next(false);
   }
+  toggleSearch() {
+    if (this.searchOpen()) {
+      if (this.tab() === 'docs') this.searchDocuments('');
+      else this.search('');
+    }
+    this.searchOpen.update(open => !open);
+  }
   search(value: string) {
     this.query.set(value);
     this.limit.set(20);
@@ -582,6 +676,7 @@ export class HomeBetaComponent {
     this.docLimit.set(20);
   }
   select(f: Filter) {
+    this.estimatesOnly.set(false);
     this.filter.set(f);
     this.limit.set(20);
   }

@@ -417,3 +417,93 @@ article i + h2 {
     padding: 12px;
   }
 }
+
+.payment-readonly {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: .75rem;
+  margin-block: 1rem;
+
+  label { display: grid; gap: .25rem; min-width: 0; }
+  app-input-text { min-width: 0; }
+  app-input-text ::ng-deep input { width: 100%; min-width: 0; }
+}
+
+.home-actions { display: contents; }
+
+.mobile-home {
+  gap: 12px;
+  .tools {
+    justify-content: space-between;
+    min-width: 0;
+    > strong { overflow-wrap: anywhere; }
+    app-menu-button { min-width: 0; max-width: 100%; }
+    ::ng-deep :is(.menu-button__trigger, app-p-button, p-button, button.auto) { min-width: 0; max-width: 100%; }
+    ::ng-deep button.auto { font-size: 14px; padding-inline: 10px; min-height: 40px; }
+    ::ng-deep .p-button-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    app-home-calculation { grid-row: 1; }
+    .blue {
+      padding: 0 2px 6px;
+      border-radius: 0;
+      background: transparent;
+      border-bottom: 1px solid #dde7e4;
+      gap: 4px;
+      .gross { border: none; padding: 0; font-size: 16px; }
+      .missing-line { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+      .missing-line ::ng-deep button { color: #166753; }
+    }
+  }
+  .home-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    &:not(:has(app-p-button, section, p, p-dialog)) { display: none; }
+    .mobile-export { margin-inline-start: auto; }
+    ::ng-deep .p-button.auto { padding-inline: 10px; font-size: 14px; min-height: 40px; }
+  }
+  .list-tabs {
+    padding: 0;
+    gap: 4px;
+    ::ng-deep .segmented-control { gap: 8px; }
+    ::ng-deep .segmented-option {
+      font-size: 16px;
+      padding: 8px 4px;
+      background: transparent;
+      color: #536483;
+      border: 0;
+      border-bottom: 3px solid transparent;
+      border-radius: 0;
+      min-height: 44px;
+      &--selected { font-weight: 700; border-color: #49b996; color: #1a2551; }
+    }
+  }
+  .filters {
+    scroll-margin-block-start: 8rem;
+    justify-content: flex-start;
+    margin: 0;
+    font-size: 14px;
+    color: #536483;
+  }
+  .payment:not(.document) {
+
+    position: relative;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 10px 0;
+    margin: -12px 0 0;
+    font-size: 16px;
+    small { font-size: 14px; }
+    > bdi:nth-child(2) { grid-area: 1 / 2; max-width: 42cqi; }
+    // Retain the accessible details button as the row's touch target.
+    > app-p-button:last-child {
+      position: absolute;
+      inset: 0;
+      ::ng-deep button { width: 100%; height: 100%; position: absolute; inset: 0; opacity: 0; }
+    }
+    &:focus-within { outline: 2px solid #166753; }
+  }
+}

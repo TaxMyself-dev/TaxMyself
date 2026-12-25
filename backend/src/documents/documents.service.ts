@@ -3424,7 +3424,7 @@ export class DocumentsService {
     if(purpose!=='FORM_FILL'&&mimeType==='application/pdf'&&this.protectedPdf&&(await this.protectedPdf.inspection.inspect(bytes)).kind==='password_required'){
       const locked=await this.protectedPdf.storeLocked({firebaseId:owner,businessNumber,filename:safeName,content:bytes,source:DocumentImportSource.MANUAL_UPLOAD});
       const parents=await this.googleDriveService.getFolderParents(locked.driveFileId);
-      const job=await store.enqueue({owner,business:businessNumber,actor,purpose,source:DocumentImportSource.MANUAL_UPLOAD,hash,filename:safeName,mimeType,size:bytes.length,policy:'manual-extraction-v1',context:{...context,protectedOriginal:true},contextKey:context.transactionId?String(context.transactionId):'',fileId:locked.driveFileId,folderId:parents[0]},profile);
+      const job=await store.enqueue({owner,business:businessNumber,actor,purpose,source:DocumentImportSource.MANUAL_UPLOAD,hash,filename:safeName,mimeType,size:bytes.length,policy:'manual-extraction-v1',context:{...context,protectedOriginal:true},contextKey:context.transactionId?(context.homeEvidenceOnly ? 'home:' : '')+String(context.transactionId):'',fileId:locked.driveFileId,folderId:parents[0]},profile);
       return this.analysisReceipt(await store.markPassword(job));
     }
     // Reuse only retained owned content; never resurrect a Gmail negative tombstone.
@@ -3436,7 +3436,7 @@ export class DocumentsService {
       if(deleted.length)await this.restoreDeletedDocumentRows(deleted);
     }
     const folder=reusable?existing.driveFolderId:purpose==='FORM_FILL'?await this.googleDriveService.ensureAnalysisTemporary(business.driveFolderId):await this.googleDriveService.ensureIntakeStaging(business.driveFolderId);
-    let job=await store.enqueue({owner,business:businessNumber,actor,purpose,source:DocumentImportSource.MANUAL_UPLOAD,hash,filename:safeName,mimeType,size:bytes.length,policy:'manual-extraction-v1',context:{...context,temporaryUpload:purpose==='FORM_FILL'&&!reusable},contextKey:context.transactionId?String(context.transactionId):purpose==='FORM_FILL'?String(Math.floor(Date.now()/(24*3600000))):'',expiresAt:purpose==='FORM_FILL'?new Date(Date.now()+24*3600000):undefined,fileId:reusable?existing.driveFileId:undefined,folderId:reusable?folder:undefined},profile);
+    let job=await store.enqueue({owner,business:businessNumber,actor,purpose,source:DocumentImportSource.MANUAL_UPLOAD,hash,filename:safeName,mimeType,size:bytes.length,policy:'manual-extraction-v1',context:{...context,temporaryUpload:purpose==='FORM_FILL'&&!reusable},contextKey:context.transactionId?(context.homeEvidenceOnly ? 'home:' : '')+String(context.transactionId):purpose==='FORM_FILL'?String(Math.floor(Date.now()/(24*3600000))):'',expiresAt:purpose==='FORM_FILL'?new Date(Date.now()+24*3600000):undefined,fileId:reusable?existing.driveFileId:undefined,folderId:reusable?folder:undefined},profile);
     if(job.state==='BLOCKED'&&job.error_code==='UPLOAD_NOT_FOUND_REUPLOAD_REQUIRED')job=await store.retryMissingUpload(job);
     if(job.state==='COMPLETED'&&purpose==='TRANSACTION_LINK'&&reusable)job=await store.resumeCompletedLink(job);
     if(job.state==='UPLOADING'){
@@ -3550,7 +3550,7 @@ export class DocumentsService {
     const claim=await this.extractedDocRepo.findOneBy({id:job.claim_id,userId:user.index,businessNumber:job.business});
     if(job.purpose==='TRANSACTION_LINK'){
       if(claim.status===ExtractedDocStatus.NO_INVOICE_FOUND)return {ok:false,code:'NO_ACCOUNTING_DOCUMENT',documentId:claim.id};
-      try{await this.queuedMatching.linkQueuedDocToTx(job.owner,user.index,job.business,claim.id,Number(context.transactionId));}
+      try{await this.queuedMatching.linkQueuedDocToTx(job.owner,user.index,job.business,claim.id,Number(context.transactionId),context.homeEvidenceOnly === true);}
       catch{throw new AnalysisInputError('TRANSACTION_LINK_TARGET_CHANGED');}
     } else {
       await this.tryMatchReadyDocuments(job.owner, job.business, job.drive_file_id);
@@ -4428,9 +4428,9 @@ export class DocumentsService {
     return { ok: true, documentId, documentKind };
   }
   /** Interactive transaction uploads return a durable job; linking happens after extraction. */
-  async uploadAndOcrDoc(firebaseId:string,businessNumber:string,fileBuffer:Buffer,originalName:string,mimeType:string,transactionId?:number,actor=firebaseId):Promise<AnalysisReceipt>{
+  async uploadAndOcrDoc(firebaseId:string,businessNumber:string,fileBuffer:Buffer,originalName:string,mimeType:string,transactionId?:number,actor=firebaseId,homeEvidenceOnly=false):Promise<AnalysisReceipt>{
     if(!Number.isSafeInteger(transactionId)||transactionId<1)throw new BadRequestException('Transaction is required');
-    return this.queueBufferAnalysis(firebaseId,businessNumber,fileBuffer,originalName,mimeType,'TRANSACTION_LINK',{transactionId},actor);
+    return this.queueBufferAnalysis(firebaseId,businessNumber,fileBuffer,originalName,mimeType,'TRANSACTION_LINK',homeEvidenceOnly ? {transactionId,homeEvidenceOnly} : {transactionId},actor);
   }
   /** Upload acknowledgment is separate from completed document analysis. */
   async uploadFilesToInbox(firebaseId:string,businessNumber:string,files:{buffer:Buffer;originalname:string;mimetype:string}[],actor=firebaseId):Promise<any[]>{

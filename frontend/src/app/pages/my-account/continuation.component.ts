@@ -60,6 +60,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   readonly owner = input.required<string>();
   readonly business = input.required<string>();
   readonly name = input<string>();
+  readonly compact = input(false);
   readonly color = ButtonColor;
   readonly size = ButtonSize;
   readonly voice = new AgentVoice();
@@ -73,6 +74,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   readonly busy = signal(false);
   readonly saving = signal(false);
   readonly visible = signal(false);
+  readonly expanded = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
   readonly disconnected = signal(false);
@@ -125,6 +127,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
       this.status.set(next);
       this.disconnected.set(false);
       if (details) {
+        this.expanded.set(false);
         this.items = next.items || [];
         this.index = Math.max(
           0,
@@ -245,6 +248,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
     if (skip) this.inputText('');
     this.confirmSkip = false;
     const old = this.current;
+    this.expanded.set(false);
     this.index = Math.max(0, Math.min(this.items.length, this.index + step));
     this.voice.error.set(null);
     if (old) this.dirty.add(old);

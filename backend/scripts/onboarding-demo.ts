@@ -152,17 +152,6 @@ async function smoke(
   for (const entry of entries) {
     const req = request(entry.uid),
       businessNumber = ONBOARDING_IDENTITIES[entry.key].id;
-    const environmentBefore = process.env.ONBOARDING_DEMO_ENABLED;
-    let deniedOutside = false;
-    process.env.ONBOARDING_DEMO_ENABLED = 'false';
-    try {
-      await connections.list(req);
-    } catch {
-      deniedOutside = true;
-    } finally {
-      process.env.ONBOARDING_DEMO_ENABLED = environmentBefore;
-    }
-    assert(deniedOutside, 'Disabled simulation allowed');
     let ordinaryDenied = false;
     try {
       await connections.list(request('ordinary-nonfixture-user'));
@@ -204,8 +193,8 @@ async function smoke(
     );
     const sources =
       entry.key === 'exempt'
-        ? ['99410001', '9411']
-        : ['99420001', '9421', '99420002', '9422', '9423'];
+        ? ['99410001', '9412']
+        : ['99420001', '9421', '99420002', '9423'];
     const pending = await connections.start(req, {
       provider: 'bank',
       origin: 'onboarding',
@@ -256,8 +245,6 @@ async function smoke(
       mailboxKey: 'primary',
     });
     await mail.collect(req, duringPending.id, {
-      from: '2026-11-01',
-      to: '2026-11-30',
       outcome: 'running',
     });
     assert(
@@ -289,6 +276,11 @@ async function smoke(
       outcome: 'success',
       selection: sources.slice(1),
     });
+    for(const id of [pending.id, additional.id]){
+      for(let page=0;page<16;page++){
+        if((await connections.collectBank(req,id)).imported==='completed')break;
+      }
+    }
     for (const provider of ['gmail', 'outlook'] as const) {
       const started = await connections.start(req, {
         provider,
@@ -300,26 +292,12 @@ async function smoke(
         outcome: 'success',
         mailboxKey: 'primary',
       });
-      await mail.collect(req, started.id, {
-        from: '2026-11-01',
-        to: '2026-11-30',
-        outcome: 'running',
-      });
-      await mail.collect(req, started.id, {
-        from: '2026-11-01',
-        to: '2026-11-30',
-        outcome: 'failed',
-      });
-      await mail.collect(req, started.id, {
-        from: '2026-11-01',
-        to: '2026-11-30',
-        outcome: 'completed',
-      });
-      await mail.collect(req, started.id, {
-        from: '2026-11-01',
-        to: '2026-11-30',
-        outcome: 'completed',
-      });
+      await mail.collect(req, started.id, {outcome:'running'});
+      await mail.collect(req, started.id, {outcome:'failed'});
+      for(let page=0;page<16;page++){
+        if((await mail.collect(req,started.id,{})).imported==='completed')break;
+      }
+      await mail.collect(req,started.id,{});
       const extra = await connections.start(req, {
         provider,
         origin: 'settings',
@@ -330,16 +308,9 @@ async function smoke(
         outcome: 'success',
         mailboxKey: 'additional',
       });
-      await mail.collect(req, extra.id, {
-        from: '2026-10-01',
-        to: '2026-10-31',
-        outcome: 'completed',
-      });
-      await mail.collect(req, extra.id, {
-        from: '2026-11-01',
-        to: '2026-11-30',
-        outcome: 'completed',
-      });
+      for(let page=0;page<16;page++){
+        if((await mail.collect(req,extra.id,{})).imported==='completed')break;
+      }
     }
     const after = await counts(entry);
     assert(
@@ -348,8 +319,8 @@ async function smoke(
     );
     assert(
       after.sources === sources.length &&
-        after.transactions === (entry.key === 'exempt' ? 8 : 12) &&
-        after.documents === (entry.key === 'exempt' ? 3 : 6) &&
+        after.transactions === (entry.key === 'exempt' ? 126 : 183) &&
+        after.documents === (entry.key === 'exempt' ? 36 : 51) &&
         !after.bills,
       'Post-import counts mismatch',
     );

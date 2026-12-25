@@ -218,8 +218,11 @@ KT-051/052, and must never use best-effort audit writes. No schema or enum chang
 Existing users without these commands are not retroactively opted in.
 
 Saving a card reuses CreateTokenOnly/J2 and never activates/charges a trial.
-Consent-link creation requires approved terms and a valid saved owner card for
-trials. Paid OPEN_BANKING and complimentary owners retain their existing flow.
+During an unexpired standard trial, canSkipTrialEnrollment allows an owner to
+connect without choosing a plan or saving a card. The server reports this as
+skipTrialEnrollment and rechecks eligibility under lock before consent.
+Return false from that method to restore the card and approval prerequisite.
+Connections alone create no agreement. Existing approvals remain effective. Paid OPEN_BANKING and complimentary owners retain their existing flow.
 READY remains TRIAL with nextBillingDate=trialEnd. At the boundary the daily
 renewal runner, manual renewal or lifecycle read promotes READY once; the first
 period uses its frozen approved price and the existing canonical token renewal

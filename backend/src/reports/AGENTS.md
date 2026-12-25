@@ -91,8 +91,10 @@ keeps its original open lower bound. Evidence upload reuses review linking.
 The home projection is independent of approval and reports. calculateHome
 groups business payments by parent and subcategory. It uses posted expense snapshots and document evidence, including standalone
 documents. Pending invoices contribute VAT, receipts contribute income-tax
-recognition, and combined or paired documents contribute both once. Bank-only
-and rejected items contribute neither. Missing FX and incomplete links stay
+recognition, and combined or paired documents contribute both once. The yellow card adds a separate projection for missing business payments
+using the period VAT rate and effective recognition percentages. Pending manual
+or automatic match candidates reserve each possible payment. Only estimateIds
+contribute to the completion filter. Rejected items, missing FX and incomplete links stay
 unpriced. Exempt profiles get income tax recognition only. Aggregates sum rounded lines.
 
 POST home-beta/classification-rule verifies business scope, eligibility and the
@@ -114,6 +116,12 @@ The archive includes eligible pending and approved invoices, deduplicated by
 Drive file, plus an XLSX summary. Shared originals with ineligible sibling rows
 are withheld. Dashboard ZIP downloads exclude documentless payments and do not track delivery.
 Both eligible files of a reciprocal invoice/receipt pair may be downloaded.
+The dashboard document column shows the primary reciprocal link and supporting
+documents linked with status ATTACHED. Supporting documents may be added to a
+closed payment or alongside a primary document, without replacing that evidence
+or entering expense review. The ordinary report-review upload retains its
+stricter eligibility. Automatic matching and classification still require an
+editable row.
 POST home-beta/link locks owned evidence and payment records, keeping the receipt
 as the primary. POST home-beta/classify validates the pending row, catalog and
 business, and applies one-time or merchant/bill classification and item rates
@@ -124,5 +132,7 @@ only these four additive tables with --apply and checks column names with --chec
 
 
 ### Home beta classification
+
+Open income editing uses the target business income catalog and saves one payment. Income selection is validated by category type at save time.
 
 The home editor distinguishes source business from targetBusiness. Validate both via scope before reading the target catalog or writing. An explicit linked payment moves the pending document and reciprocal partner together, including the imported file ledger and Drive parents. A shared multi-document file, duplicate import, unexpected parent, frozen expense or incomplete pair must not partially cross businesses. HomeFileMove is per-request and restores attempted Drive moves on a failed save. Historical transfers only include open rows without a document, retaining one-time decisions. No change to report approval permissions.

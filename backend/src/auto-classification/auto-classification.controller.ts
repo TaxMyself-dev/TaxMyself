@@ -80,6 +80,12 @@ export class AutoClassificationController {
     return result;
   }
   @UseGuards(OnboardingAiGuard)
+  @Get('onboarding/bank-readiness')
+  onboardingBankReadiness(@Req() r: AuthenticatedRequest) {
+    return this.service.onboardingBankReadiness(identity(r));
+  }
+
+  @UseGuards(OnboardingAiGuard)
   @Post('onboarding/start') startOnboarding(
     @Req() r: AuthenticatedRequest,
     @Body() body: { businessNumber: string; classificationRunId?: string },

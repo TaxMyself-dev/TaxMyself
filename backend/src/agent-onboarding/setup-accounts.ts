@@ -1,3 +1,4 @@
+import { onboardingDemoKey } from '../demo-data/onboarding/access';
 import { ConflictException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { BusinessProprietorRole } from '../enum';
@@ -11,15 +12,16 @@ type Registration = {
 type Purpose = Exclude<Bill['usageType'], 'unknown'>;
 
 // Only persisted purposes identify setup accounts. Never infer a purpose from a name.
-export function accountPlan(directory: Registration[], bills: Bill[], firstName?: string) {
+export function accountPlan(directory: Registration[], bills: Bill[], firstName?: string, owner?: string) {
+  const demo = onboardingDemoKey(owner);
   const primary = directory.find(b => b.proprietorRole === BusinessProprietorRole.PRIMARY) ?? directory[0];
   const targets: { usageType: Purpose; businessNumber: string; name: string }[] = [];
   for (const { businessNumber, businessName } of directory) {
     const name = businessName?.trim() || businessNumber;
-    targets.push({ usageType: 'business', businessNumber, name });
+    if (demo !== 'exempt') targets.push({ usageType: 'business', businessNumber, name });
     targets.push({ usageType: 'mixed', businessNumber, name: 'חשבון מעורב ' + name });
   }
-  targets.push({ usageType: 'home', businessNumber: primary.businessNumber,
+  if (!demo) targets.push({ usageType: 'home', businessNumber: primary.businessNumber,
     name: firstName?.trim() ? 'הבית של ' + firstName.trim() : 'הבית שלי' });
 
   const owned = new Set(directory.map(b => b.businessNumber));
@@ -46,7 +48,7 @@ export function accountPlan(directory: Registration[], bills: Bill[], firstName?
 export async function prepareAccounts(manager: EntityManager, owner: string, directory: Registration[], firstName?: string) {
   const repo = manager.getRepository(Bill);
   const bills = await repo.find({ where: { userId: owner }, order: { id: 'ASC' } });
-  for (const target of accountPlan(directory, bills, firstName)) {
+  for (const target of accountPlan(directory, bills, firstName, owner)) {
     const { usageType, businessNumber, billName, existing, duplicates } = target;
     if (!existing) {
       await repo.save(repo.create({ userId: owner, usageType, businessNumber, billName }));

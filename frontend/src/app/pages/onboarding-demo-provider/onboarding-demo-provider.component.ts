@@ -280,37 +280,19 @@ interface DemoBankSource {
           }
         </footer>
       </section>
-      @if (state.origin !== 'onboarding' && state.authorization === 'verified') {
-        <section dir="rtl" aria-label="איסוף מסמכים לתרגול">
-          <ng-container *ngTemplateOutlet="mailCollection" />
-        </section>
-      }
     } @else {
     <section dir="rtl" aria-labelledby="demo-provider-title">
-      <h2 id="demo-provider-title">ספק סינתטי — הדמיה ב־DEV בלבד</h2>
+      <h2 id="demo-provider-title">חיבור הדגמה</h2>
       <p>אין כאן גישה לבנק, לכרטיס אשראי או למייל אמיתי. אימות וייבוא מוצגים כמצבים נפרדים.</p>
       <p role="alert" *ngIf="error">{{ error }}</p>
       <p aria-live="polite" *ngIf="state">אימות: {{state.authorization}} · זמינות: {{state.availability}} · איסוף: {{state.imported}}</p>
-      <div *ngIf="state?.origin !== 'onboarding' && state?.provider !== 'bank' && state?.authorization === 'verified'">
-        <ng-container *ngTemplateOutlet="mailCollection" />
-      </div>
       <div class="actions">
         <app-p-button buttonText="בדוק מצב מהשרת" [disabled]="busy" (onButtonClicked)="refresh()" />
         <app-p-button buttonText="חזור למסך שממנו יצאתי" [disabled]="busy || !state" (onButtonClicked)="returnToHost()" />
       </div>
     </section>
     }
-    <ng-template #mailCollection>
-        <p>החיבור לבדו אינו אוסף מסמכים. בחרו טווח והתחילו איסוף במפורש.</p>
-        <app-input-text labelText="מתאריך (YYYY-MM-DD)" [value]="from" (onInputText)="from=$event" />
-        <app-input-text labelText="עד תאריך (YYYY-MM-DD)" [value]="to" (onInputText)="to=$event" />
-        <div class="actions">
-          <app-p-button buttonText="התחל איסוף ממתין" [disabled]="busy" (onButtonClicked)="collect('running')" />
-          <app-p-button buttonText="השלם איסוף / נסה שוב" [disabled]="busy" (onButtonClicked)="collect('completed')" />
-          <app-p-button buttonText="הדגם תוצאה ריקה" [disabled]="busy" (onButtonClicked)="collect('empty')" />
-          <app-p-button buttonText="הדגם תקלה באיסוף" [disabled]="busy" (onButtonClicked)="collect('failed')" />
-        </div>
-    </ng-template>`,
+`,
   styleUrls: ['./onboarding-webinar-flow.scss', './onboarding-mail-demo.scss'],
   styles: [`section{max-width:52rem;margin:1.5rem auto;padding:1.5rem;border:1px solid #ddd;border-radius:1rem}.actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-block:1rem}`],
 })
@@ -334,7 +316,7 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
   bankDuration = 'שנה';
   providerSelection: string[] = [];
 
-  from = '2026-11-01'; to = '2026-11-30'; busy = false; error = ''; private revision=0;
+  busy = false; error = ''; private revision=0;
   constructor(private readonly http: HttpClient) {}
   ngOnChanges() { clearTimeout(this.bankTimer);this.revision++;this.busy=false;this.state=null;this.choices={};this.selection=[];this.mailboxKey='';this.mailStep='handoff';this.bankStep='intro';this.bankSourceMenu=false;this.bankDemoIdValid=false;this.bankConsent=false;this.providerSelection=[]; if(this.attemptId) void this.refresh(); }
   ngOnDestroy(): void {
@@ -347,6 +329,7 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
     await this.run(async()=>Promise.all([
       firstValueFrom(this.http.get(this.path())),firstValueFrom(this.http.get(this.path('/choices'))),
     ]),([state,choices])=>{this.state=state;this.choices=choices;if(state.authorization!=='started'||this.bankStep==='intro')this.selection=[...(state.selection||[])];if(!this.isMailProvider||state.authorization!=='started'||this.mailStep==='handoff')this.mailboxKey=state.mailboxKey||'';
+      if (this.isMailProvider && state.authorization === 'verified') this.mailStep = 'success';
       if (state.provider === 'bank' && state.authorization === 'started' && this.bankStep === 'intro') {
         this.showBankTransition('intro', 'sources');
       }
@@ -457,12 +440,11 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
 
   async outcome(outcome:string) { await this.run(async()=>firstValueFrom(this.http.post(this.path('/outcome'),{outcome,selection:this.selection,mailboxKey:this.mailboxKey}))); }
   async complete(importFailure:boolean) { await this.run(async()=>firstValueFrom(this.http.post(this.path('/complete-verification'),{importFailure}))); }
-  async collect(outcome:string) { await this.run(async()=>firstValueFrom(this.http.post(`${this.apiRoot.replace(/\/$/,'')}/demo-data/onboarding/mailboxes/${encodeURIComponent(this.attemptId)}/collect`,{from:this.from,to:this.to,outcome}))); }
   returnToHost() { if(['onboarding-connections','settings-connections'].includes(this.state?.returnTarget))this.returned.emit(this.state.returnTarget); }
   private async run(work:()=>Promise<any>, apply:(value:any)=>void=value=>{this.state=value;}) {
     if(this.busy)return;const revision=this.revision;this.busy=true;this.error='';
     try{const value=await work();if(revision===this.revision)apply(value);}
-    catch{if(revision===this.revision){this.state=null;this.choices={};this.error='לא ניתן להשלים את פעולת ההדמיה. יש לבדוק כניסה, בעלות וסביבת DEV.';}}
+    catch{if(revision===this.revision){this.state=null;this.choices={};this.error='לא ניתן להשלים את פעולת ההדמיה. יש לבדוק את מצב החיבור או להיכנס מחדש דרך פאנל הניהול.';}}
     finally{if(revision===this.revision)this.busy=false;}
   }
 }

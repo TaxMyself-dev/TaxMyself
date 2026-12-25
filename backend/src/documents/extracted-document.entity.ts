@@ -17,6 +17,8 @@ export enum ExtractedDocStatus {
   PENDING_REVIEW = 'pending_review',
   /** User confirmed the row → became an Expense; file already in processed/. */
   APPROVED = 'approved',
+  /** Supporting evidence linked to a payment without entering expense approval. */
+  ATTACHED = 'attached',
   /** User reviewed, doesn't want to claim now but it's a real doc — keep
    *  for future reference / audit. File stays in processed/. */
   ARCHIVED = 'archived',

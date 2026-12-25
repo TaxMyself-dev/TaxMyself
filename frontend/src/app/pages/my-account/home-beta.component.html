@@ -1,4 +1,4 @@
-<section dir="rtl" [attr.aria-label]="showInvitation() ? 'היכרות עם ניהול הוצאות' : 'סיכום התקופה'">
+<section dir="rtl" [class.mobile-home]="mobile() && data()?.banking && !showInvitation()" [attr.aria-label]="showInvitation() ? 'היכרות עם ניהול הוצאות' : 'סיכום התקופה'">
   @if (showInvitation()) {
     <div class="invitation" role="region" aria-labelledby="expense-intro">
       <div class="pitch">
@@ -37,6 +37,11 @@
         }
       </div>
     </div>
+  } @else if (business() && !canReadOverview()) {
+    <div class="tools">
+      <p>סיכום התקופה אינו זמין בהרשאות הנוכחיות.</p>
+      <ng-content />
+    </div>
   } @else {
   <div class="tools">
     @if (business(); as b) {
@@ -45,7 +50,7 @@
       } @else { <strong>{{b.businessName}}</strong> }
       <span class="spacer"></span>
       <app-menu-button [buttonText]="period().label" [items]="periodItems" [buttonSize]="size.AUTO" icon="pi pi-calendar" ariaLabel="בחירת תקופה" [disabled]="busy()" />
-      @if (data()?.mode!=='represented' && data()?.exportCount) {
+      @if ((!mobile() || !data()?.banking) && data()?.mode!=='represented' && data()?.exportCount) {
         <b class="linked">{{data()?.readyCount ?? data()?.exportCount}} מסמכים מוכנים להעברה</b>
         <app-p-button buttonText="הורדת ZIP לרואה החשבון" icon="pi pi-download" [buttonColor]="color.WHITE_BORDER_LIGHT"
           [buttonSize]="size.AUTO" [disabled]="loading() || busy()" (onButtonClicked)="download()" />
@@ -61,54 +66,89 @@
       <p role="status">מחוץ ל־ZIP נשארו {{d.excludedFiles}} קבצים שמכילים גם מסמכים אחרים. יש לבדוק אותם בנפרד לפני המסירה.</p>
     }
     @if (d.banking) {
-      <div class="metrics">
-        <b class="done"><i class="pi pi-sparkles" aria-hidden="true"></i> מה עשינו עבורך</b>
-        <span>משכנו <b>{{d.rows.length}}</b> תנועות</span>
-        <span>זיהינו <b>{{d.businessCount}}</b> הוצאות עסקיות</span>
-        @if (d.expenses) { <span>קלטנו <b>{{d.documents.length}}</b> מסמכים</span> }
-        @if (d.lastSync && d.syncStatus==='success') { <small>סנכרון אחרון {{d.lastSync | date:'dd.MM HH:mm'}}</small> }
-      </div>
-      @if (d.syncStatus==='failed'||d.syncStatus==='partial_success') { <p role="status">הסנכרון לא הושלם. ייתכן שחלק מהתנועות חסרות.</p> }
+      @if (!mobile()) {
+        <div class="metrics">
+          <b class="done"><i class="pi pi-sparkles" aria-hidden="true"></i> מה עשינו עבורך</b>
+          <span>משכנו <b>{{d.rows.length}}</b> תנועות</span>
+          <span>זיהינו <b>{{d.businessCount}}</b> הוצאות עסקיות</span>
+          @if (d.expenses) { <span>קלטנו <b>{{d.documents.length}}</b> מסמכים</span> }
+          @if (d.lastSync && d.syncStatus==='success') { <small>סנכרון אחרון {{d.lastSync | date:'dd.MM HH:mm'}}</small> }
+        </div>
+        @if (d.syncStatus==='failed'||d.syncStatus==='partial_success') { <p role="status">הסנכרון לא הושלם. ייתכן שחלק מהתנועות חסרות.</p> }
+      }
       <div class="hero" [class.single]="!d.calculation" [class.exempt]="d.calculation?.showVat === false">
         <article class="blue">
-          <h2>הוצאות העסק</h2>
-          <i class="pi pi-receipt" aria-hidden="true"></i>
-          @if (d.expenses && d.businessCount) {
-            <div><strong>{{d.linked}} מתוך {{d.businessCount}}</strong> הוצאות עם מסמך תואם</div>
-            <div class="progress" aria-hidden="true">
-              <span [style.width.%]="100*d.linked/d.businessCount"></span>
-              <span [style.width.%]="100*(d.rejected || 0)/d.businessCount"></span>
-              <span [style.width.%]="100*d.missing/d.businessCount"></span>
+          @if (mobile()) {
+            <div class="gross"><b>הוצאות העסק</b>
+              @if (d.total !== null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
+              @else { <small>חסר שער המרה</small> }
             </div>
-            <div class="legend">
-              <span>{{d.linked}} עם מסמך</span><span [hidden]="!d.rejected">{{d.rejected}} נדחו</span><span>{{d.missing}} חסר מסמך</span>
-              @if (d.businessCount-d.linked-(d.rejected || 0)-d.missing; as rest) { <span>{{rest}} לבדיקה</span> }
+            @if (d.expenses && d.missing) {
+              <div class="missing-line">
+                <span>{{d.missing === 1 ? 'הוצאה אחת ללא מסמך' : d.missing + ' הוצאות ללא מסמך'}}</span>
+                <app-p-button buttonText="להשלמה" icon="pi pi-arrow-left" variant="text" [buttonSize]="size.AUTO"
+                  (onButtonClicked)="showMissing()" />
+              </div>
+            }
+            @if (d.rejected) { <small>{{d.rejected}} נדחו</small> }
+            @if (d.expenses && d.businessCount - d.linked - (d.rejected || 0) - d.missing; as rest) {
+              <small>{{rest}} לבדיקה</small>
+            }
+          } @else {
+            <h2>הוצאות העסק</h2>
+            <i class="pi pi-receipt" aria-hidden="true"></i>
+            @if (d.expenses && d.businessCount) {
+              <div><strong>{{d.linked}} מתוך {{d.businessCount}}</strong> הוצאות עם מסמך תואם</div>
+              <div class="progress" aria-hidden="true">
+                <span [style.width.%]="100*d.linked/d.businessCount"></span>
+                <span [style.width.%]="100*(d.rejected || 0)/d.businessCount"></span>
+                <span [style.width.%]="100*d.missing/d.businessCount"></span>
+              </div>
+              <div class="legend">
+                <span>{{d.linked}} עם מסמך</span><span [hidden]="!d.rejected">{{d.rejected}} נדחו</span><span>{{d.missing}} חסר מסמך</span>
+                @if (d.businessCount-d.linked-(d.rejected || 0)-d.missing; as rest) { <span>{{rest}} לבדיקה</span> }
+              </div>
+            } @else { <p>{{d.businessCount ? 'הצגת המסמכים אינה זמינה במינוי הנוכחי' : 'עדיין לא זוהו הוצאות עסקיות בתקופה הזו'}}</p> }
+            <div class="gross"><span>סך ההוצאות העסקיות</span>
+              @if (d.total!==null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
+              @else { <small>חסר שער המרה</small> }
             </div>
-          } @else { <p>{{d.businessCount ? 'הצגת המסמכים אינה זמינה במינוי הנוכחי' : 'עדיין לא זוהו הוצאות עסקיות בתקופה הזו'}}</p> }
-          <div class="gross"><span>סך ההוצאות העסקיות</span>
-            @if (d.total!==null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
-            @else { <small>חסר שער המרה</small> }
-          </div>
+          }
           @if (d.expenses && mailImportStatus(); as status) {
             <div class="mail-import">
               <div class="mail-import-status" role="status">
                 @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }
                 {{status.message}}
               </div>
+              @if (webinar()) {
+                @if (demoMail()?.progress; as progress) {
+                  @if (progress.total > 0 && status.busy) {
+                    <progress aria-label="קליטת מסמכים" [max]="progress.total" [value]="progress.completed"></progress>
+                  }
+                }
+                <app-p-button buttonText="לבדיקת המסמכים וההתאמות" [buttonSize]="size.AUTO" [buttonColor]="color.WHITE_BORDER"
+                  (onButtonClicked)="reviewDemoDocuments()" />
+              }
             </div>
           }
         </article>
         @if(d.calculation; as calc) {
-          <app-home-calculation [calculation]="calc" [rows]="d.rows" [gross]="d.total"
+          <app-home-calculation [class.mobile-card]="mobile()" [calculation]="calc" (showEstimated)="showEstimated()" [rows]="d.rows" [gross]="d.total"
             [subtitle]="(business().businessName || business().businessNumber) + ' · ' + period().label"
             [busy]="busy() || loading()" [error]="error()" (saveRule)="saveRule($event)" (editPayment)="openPayment($event)" />
         }
       </div>
-      @for (scope of continuationScope(); track scope) {
-        <app-continuation [owner]="owner()" [business]="business().businessNumber" [name]="business().businessName" />
-      }
+      <div class="home-actions">
+        @for (scope of continuationScope(); track scope) {
+          <app-continuation [owner]="owner()" [business]="business().businessNumber" [name]="business().businessName" [compact]="mobile()" />
+        }
+        @if (mobile() && d.mode !== 'represented' && d.exportCount) {
+          <app-p-button class="mobile-export" buttonText="לרו״ח" title="הורדת ZIP לרואה החשבון" icon="pi pi-download"
+            [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [disabled]="loading() || busy()" (onButtonClicked)="download()" />
+        }
+      </div>
       @if(d.expenses) {
-        @if(d.missing){
+        @if(!mobile() && d.missing){
           <div class="notice completion">
             <div><b>{{d.missing===1 ? 'חסר מסמך לתשלום עסקי אחד' : 'חסר מסמך ל־'+d.missing+' תשלומים עסקיים'}}
                 @if(missingTotal();as amount){ בסך <bdi>{{amount | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
@@ -116,37 +156,59 @@
               <small>{{d.mode==='represented' ? 'תשלומים אלה לא יעברו לבדיקת רואה החשבון.' : 'תשלומים אלה לא ייכללו בקובץ לרואה החשבון.'}} אפשר לשייך מסמך קיים או להעלות חדש.</small>
             </div>
             <app-p-button buttonText="להשלמת המסמכים" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK"
-              (onButtonClicked)="tab.set('tx');search('');select('missing')" />
+              (onButtonClicked)="showMissing()" />
           </div>
         }
         <div class="notice list-tabs">
           <app-segmented-control [options]="tabs()" [allowEmpty]="false" ariaLabel="תנועות ומסמכים"
             [ngModel]="tab()" (valueChange)="tab.set($event)" />
-          <app-p-button buttonText="העלאת מסמך" icon="pi pi-upload" variant="text" [buttonSize]="size.AUTO"
-            (onButtonClicked)="upload.emit({businessNumber:business().businessNumber,businessName:business().businessName})" />
+          @if (mobile()) {
+            <app-p-button [buttonText]="searchOpen() ? 'סגירת חיפוש' : 'חיפוש'" [iconOnly]="true"
+              [icon]="searchOpen() ? 'pi pi-times' : 'pi pi-search'" variant="text" [buttonSize]="size.ICON"
+              (onButtonClicked)="toggleSearch()" />
+          } @else {
+            <app-p-button buttonText="העלאת מסמך" icon="pi pi-upload" variant="text" [buttonSize]="size.AUTO"
+              (onButtonClicked)="upload.emit({businessNumber:business().businessNumber,businessName:business().businessName})" />
+          }
         </div>
       }
       @if(tab()==='tx' || !d.expenses){
-      <div class="filters">
-        <app-segmented-control [options]="filters()" [compact]="true" [allowEmpty]="false"
-          ariaLabel="סינון תנועות" [ngModel]="filter()" (valueChange)="select($event)" />
+      <div #transactionFilters class="filters">
+        @if (mobile()) {
+          <span>סינון תנועות</span>
+          <app-menu-button ariaLabel="סינון תנועות" [buttonText]="transactionLabel()" [items]="transactionMenu()"
+            [buttonSize]="size.AUTO" icon="pi pi-chevron-down" />
+        } @else {
+          <app-segmented-control [options]="filters()" [compact]="true" [allowEmpty]="false"
+            ariaLabel="סינון תנועות" [ngModel]="filter()" (valueChange)="select($event)" />
+        }
 
       </div>
-      <div class="transaction-search">
-        <app-input-text customStyle="rounded-border" ariaLabel="חיפוש בתנועות" placeholder="חיפוש לפי שם, חשבון, סיווג, תאריך או סכום"
-          [value]="query()" (onInputText)="search($event)" />
-        @if (query()) {
-          <app-p-button buttonText="ניקוי חיפוש" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="search('')" />
-        }
-      </div>
+      @if (!mobile() || !d.expenses || searchOpen() || query()) {
+        <div class="transaction-search">
+          <app-input-text customStyle="rounded-border" ariaLabel="חיפוש בתנועות" placeholder="חיפוש לפי שם, חשבון, סיווג, תאריך או סכום"
+            [value]="query()" (onInputText)="search($event)" />
+          @if (query()) {
+            <app-p-button buttonText="ניקוי חיפוש" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="search('')" />
+          }
+        </div>
+      }
       <div class="payment-head" aria-hidden="true"><span>פרטי התנועה</span><span>סיווג</span><span>מסמך</span><span>סכום</span></div>
       @for (row of visible().slice(0,limit());track row.id) {
         <div class="payment" (click)="openPayment(row)">
-          <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
-          <span>{{row.subCategory || row.category || (row.annual ? 'דוח שנתי' : 'טרם סווגה')}}</span>
-          <span [class.missing]="row.evidence==='missing'" [class.linked]="row.evidence==='linked'">
-            {{row.kind==='business' && d.expenses ? evidenceLabels[row.evidence] : row.kind==='income' ? 'הכנסה' : '—'}}
-          </span>
+          @if (mobile()) {
+            <div>
+              <b>{{row.name}}</b>
+              <small>{{row.date | date:'dd.MM'}} · @if (d.expenses && row.kind === 'business' && row.evidence === 'missing') {ללא מסמך} @else { {{row.subCategory || row.category || (row.annual ? 'דוח שנתי' : row.kind === 'income' ? 'הכנסה' : 'טרם סווגה')}} }</small>
+            </div>
+          } @else {
+            <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
+            <span>{{row.subCategory || row.category || (row.annual ? 'דוח שנתי' : 'טרם סווגה')}}</span>
+            @let hasDocument = !!(row.documentIds?.length || row.documentId);
+            <span [class.missing]="d.expenses && !hasDocument" [class.linked]="d.expenses && hasDocument">
+              {{d.expenses ? (hasDocument ? 'יש מסמך' : 'חסר מסמך') : '—'}}
+            </span>
+          }
           <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" />
           <app-p-button [buttonText]="'פרטי התנועה '+row.name" [iconOnly]="true" icon="pi pi-chevron-left" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="openPayment(row)" />
         </div>
@@ -154,30 +216,46 @@
       @if(visible().length>limit()){<app-p-button buttonText="תנועות נוספות" [buttonColor]="color.WHITE_BORDER_LIGHT" (onButtonClicked)="limit.set(limit()+20)" />}
       } @else {
         <div class="filters document-filters">
-          @if(d.mode==='represented'){
-            <app-segmented-control [options]="statuses()" [compact]="true" [allowEmpty]="false"
-              ariaLabel="מצב אישור" [ngModel]="documentStatus()" (valueChange)="documentStatus.set($event);docLimit.set(20)" />
+          @if (mobile()) {
+            <span>סינון מסמכים</span>
+            <app-menu-button ariaLabel="שיוך לתנועה" [buttonText]="linkLabel()" [items]="linkMenu()"
+              [buttonSize]="size.AUTO" icon="pi pi-chevron-down" />
+            @if (d.mode === 'represented') {
+              <app-menu-button ariaLabel="מצב אישור" [buttonText]="approvalLabel()" [items]="approvalMenu()"
+                [buttonSize]="size.AUTO" icon="pi pi-chevron-down" />
+            }
+          } @else {
+            @if(d.mode==='represented'){
+              <app-segmented-control [options]="statuses()" [compact]="true" [allowEmpty]="false"
+                ariaLabel="מצב אישור" [ngModel]="documentStatus()" (valueChange)="documentStatus.set($event);docLimit.set(20)" />
+            }
+            <app-segmented-control [options]="linkFilters()" [compact]="true" [allowEmpty]="false"
+              ariaLabel="שיוך לתנועה" [ngModel]="documentLink()" (valueChange)="documentLink.set($event);docLimit.set(20)" />
           }
-          <app-segmented-control [options]="linkFilters()" [compact]="true" [allowEmpty]="false"
-            ariaLabel="שיוך לתנועה" [ngModel]="documentLink()" (valueChange)="documentLink.set($event);docLimit.set(20)" />
         </div>
-        <div class="transaction-search document-search">
-          <app-input-text customStyle="rounded-border" ariaLabel="חיפוש במסמכים" placeholder="חיפוש לפי שם, סוג, תאריך או סכום"
-            [value]="documentQuery()" (onInputText)="searchDocuments($event)" />
-          @if (documentQuery()) {
-            <app-p-button buttonText="ניקוי חיפוש" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="searchDocuments('')" />
-          }
-        </div>
+        @if (!mobile() || searchOpen() || documentQuery()) {
+          <div class="transaction-search document-search">
+            <app-input-text customStyle="rounded-border" ariaLabel="חיפוש במסמכים" placeholder="חיפוש לפי שם, סוג, תאריך או סכום"
+              [value]="documentQuery()" (onInputText)="searchDocuments($event)" />
+            @if (documentQuery()) {
+              <app-p-button buttonText="ניקוי חיפוש" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="searchDocuments('')" />
+            }
+          </div>
+        }
         @if(d.mode!=='represented'){<p class="linked">אפשר להעביר לרואה החשבון גם מסמכים ללא תנועה.</p>}
         <div class="payment-head" aria-hidden="true"><span>פרטי המסמך</span><span>שיוך לתשלום</span>
           <span>{{d.mode==='represented'?'מצב אישור':'סיווג'}}</span><span>סכום</span></div>
         @for(doc of visibleDocs().slice(0,docLimit());track doc.id){
           <div class="payment" (click)="documentDetail.set(doc)">
-            <div><b>{{doc.name}}</b><small>{{doc.date | date:'dd.MM.yyyy'}} · {{docLabels[doc.type] || 'מסמך'}}</small></div>
-            <span>{{doc.transactionId?'עם תנועה':'ללא תנועה'}}</span>
-            <span [class.linked]="doc.status==='approved'" [class.missing]="doc.status==='rejected'">
-              {{d.mode==='represented' ? statusLabels[doc.status] : doc.subCategory}}
-            </span>
+            @if (mobile()) {
+              <div><b>{{doc.name}}</b><small>{{doc.date | date:'dd.MM'}} · {{d.mode === 'represented' ? statusLabels[doc.status] : (doc.transactionId ? 'עם תנועה' : 'ללא תנועה')}}</small></div>
+            } @else {
+              <div><b>{{doc.name}}</b><small>{{doc.date | date:'dd.MM.yyyy'}} · {{docLabels[doc.type] || 'מסמך'}}</small></div>
+              <span>{{doc.transactionId?'עם תנועה':'ללא תנועה'}}</span>
+              <span [class.linked]="doc.status==='approved'" [class.missing]="doc.status==='rejected'">
+                {{d.mode==='represented' ? statusLabels[doc.status] : doc.subCategory}}
+              </span>
+            }
             <bdi>{{doc.amount | currency:doc.currency}}</bdi>
             <app-p-button [buttonText]="'פרטי המסמך '+doc.name" icon="pi pi-chevron-left" variant="text" [iconOnly]="true"
               [buttonSize]="size.ICON" (onButtonClicked)="documentDetail.set(doc)" />
@@ -257,6 +335,9 @@
           @if(selecting()){
             @for(doc of picked();track doc.id){<p class="linked">נבחרה {{docLabels[doc.type]}} · {{doc.name}}</p>}
             <b>מסמכים בסכום התנועה</b>
+            @if(!candidates().length && !comparing()){
+              <p>אין מסמכים זמינים לשיוך בסכום התנועה.</p>
+            }
             @for(doc of candidates();track doc.id){
               <app-p-button [buttonText]="(docLabels[doc.type] || 'מסמך')+' · '+doc.name+' · '+(doc.date|date:'dd.MM')"
                 [buttonSize]="size.AUTO" [buttonColor]="comparing()?.id===doc.id ? color.BLACK : color.WHITE_BORDER_LIGHT"
@@ -274,17 +355,13 @@
             <app-p-button buttonText="חזרה לתנועה" variant="text" [buttonSize]="size.AUTO"
               (onButtonClicked)="selecting.set(false);picked.set([]);comparing.set(null)" />
           } @else {
-            @if (!privateDraft() && !movingDraft()) {
+            @if (canLinkEvidence(row) && !privateDraft() && !movingDraft()) {
             <div class="evidence-actions">
-              @if(candidates().length){
-                <app-p-button [buttonText]="attached().length?'הוספת מסמך לתנועה':'צפייה במסמכים מתאימים ('+candidates().length+')'"
-                  icon="pi pi-file" [buttonSize]="size.AUTO" variant="text" (onButtonClicked)="startComparison()" />
-              }
-              @if(row.editable && row.evidence==='missing' && row.transactionId){
-                <input #file hidden type="file" accept="application/pdf,image/jpeg,image/png,image/webp" (change)="attach(file,row)">
-                <app-p-button buttonText="צילום או העלאת מסמך" icon="pi pi-upload" variant="text" [isLoading]="busy()"
-                  [buttonSize]="size.AUTO" (onButtonClicked)="file.click()" />
-              }
+              <app-p-button buttonText="שיוך מסמך קיים" icon="pi pi-file" [buttonSize]="size.AUTO"
+                variant="text" (onButtonClicked)="startComparison()" />
+              <input #file hidden type="file" accept="application/pdf,image/jpeg,image/png,image/webp" (change)="attach(file,row)">
+              <app-p-button buttonText="צילום או העלאת מסמך" icon="pi pi-upload" variant="text" [isLoading]="busy()"
+                [buttonSize]="size.AUTO" (onButtonClicked)="file.click()" />
             </div>
             }
           }
@@ -292,11 +369,39 @@
         <div [hidden]="selecting()">
           @if(row.editable && row.billId==null) {
             <app-p-button buttonText="שיוך חשבון" [buttonSize]="size.AUTO" (onButtonClicked)="edit(row)" />
-          } @else if(row.editable && row.amount<0 && data()?.classificationOptions?.length){
+          } @else if(row.editable && (row.kind==='income' ? data()?.incomeClassificationOptions != null : row.amount<0 && data()?.classificationOptions?.length)){
             <app-home-classification [row]="row" [businesses]="businesses()" [source]="business().businessNumber"
-              (moveChange)="movingDraft.set($event)" [options]="data().classificationOptions" [sourceVat]="data().calculation?.showVat"
+              (moveChange)="movingDraft.set($event)"
+              [options]="row.kind==='income' ? data().incomeClassificationOptions : data().classificationOptions"
+              [sourceVat]="data().calculation?.showVat"
               [exception]="exception()" (privateChange)="privateDraft.set($event)" [busy]="busy() || loading()" (save)="saveClassification(row,$event)" (cancel)="closeDetail()" />
-          } @else {<p>{{row.category}} {{row.subCategory}} · לצפייה בלבד</p>}
+          } @else {
+            <p role="status">צפייה בלבד@if(row.readOnlyReason; as reason){ · {{readOnlyLabels[reason]}}}</p>
+            <div class="payment-readonly">
+              <label>סוג התנועה
+                <app-input-text labelText="סוג התנועה" [value]="filterLabels[row.kind]" [disabled]="true" />
+              </label>
+              <label>שיוך לעסק
+                <app-input-text labelText="שיוך לעסק" [value]="business().businessName || '—'" [disabled]="true" />
+              </label>
+              <label>קטגוריה
+                <app-input-text labelText="קטגוריה" [value]="row.category || '—'" [disabled]="true" />
+              </label>
+              <label>תת־קטגוריה
+                <app-input-text labelText="תת־קטגוריה" [value]="row.subCategory || '—'" [disabled]="true" />
+              </label>
+              @if(data()?.calculation?.showVat){
+                <label>מוכר למע״מ
+                  <app-input-text labelText="מוכר למע״מ" [disabled]="true"
+                    [value]="row.vatPercent == null ? '—' : (row.vatPercent | number:'1.0-2')+'%'" />
+                </label>
+              }
+              <label>מוכר למס הכנסה
+                <app-input-text labelText="מוכר למס הכנסה" [disabled]="true"
+                  [value]="row.taxPercent == null ? '—' : (row.taxPercent | number:'1.0-2')+'%'" />
+              </label>
+            </div>
+          }
         </div>
         @if(error()){<p role="alert">{{error()}}</p>}
       </div>

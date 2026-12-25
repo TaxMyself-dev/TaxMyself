@@ -49,6 +49,11 @@ function matchStrength(doc: ExtractedDocument, tx: Omit<TxForMatching, 'slimId' 
     Math.abs(Math.abs(Number(txIls)) - Number(docIls)) <= AMOUNT_TOLERANCE_ILS ? 1 : 0;
 }
 
+export function intakeStrength(document: ExtractedDocument, cached: FullTransactionCache): number {
+  const days = (new Date(document.date).getTime() - new Date(cached.transactionDate).getTime()) / 86_400_000;
+  return Math.abs(Math.round(days)) <= DATE_TOLERANCE_DAYS ? matchStrength(document, cached) : 0;
+}
+
 @Injectable()
 export class MatchingService {
   /**
@@ -122,9 +127,7 @@ export class MatchingService {
   }
 
   private intakeStrength(document: ExtractedDocument, cached: FullTransactionCache): number {
-    return Math.abs(this.daysBetween(new Date(document.date), new Date(cached.transactionDate))) <= DATE_TOLERANCE_DAYS
-      ? matchStrength(document, cached)
-      : 0;
+    return intakeStrength(document, cached);
   }
 
   private async linkIntakeCandidate(owner: string, document: ExtractedDocument, candidate: FullTransactionCache): Promise<boolean> {
@@ -171,16 +174,33 @@ export class MatchingService {
   }
 
   /** Async uploads must recheck both sides inside the write transaction, not before the AI wait. */
-  async linkQueuedDocToTx(owner:string,userIndex:number,business:string,documentId:number,transactionId:number):Promise<void>{
+  async linkQueuedDocToTx(owner:string,userIndex:number,business:string,documentId:number,transactionId:number,homeEvidenceOnly=false):Promise<void>{
     await this.dataSource.transaction(async manager=>{
       const docs=manager.getRepository(ExtractedDocument),slims=manager.getRepository(SlimTransaction);
       const slim=await slims.findOne({where:{id:transactionId,userId:owner,businessNumber:business},lock:{mode:'pessimistic_write'}});
       const doc=await docs.findOne({where:{id:documentId,userId:userIndex,businessNumber:business},lock:{mode:'pessimistic_write'}});
       if(!doc||!slim||doc.deletedAt)throw new Error('Queued link target unavailable');
-      if(slim.isRejected||slim.reviewDisposition||slim.isLocked)throw new Error('Queued link target unavailable');
-      if(doc.matchedTransactionId===transactionId&&slim.matchedDocumentId===documentId)return;
-      if(doc.confirmedExpenseId||slim.confirmed||slim.isRejected||slim.reviewDisposition)throw new Error('Queued link target unavailable');
-      if((doc.matchedTransactionId&&doc.matchedTransactionId!==transactionId)||(slim.matchedDocumentId&&slim.matchedDocumentId!==documentId))throw new Error('Queued link target changed');
+      const closedAnnualEvidence = homeEvidenceOnly && slim.reviewDisposition === 'annual' &&
+        (slim.isLocked || slim.confirmed);
+      if (slim.isRejected || (slim.reviewDisposition && !closedAnnualEvidence) || (!homeEvidenceOnly && slim.isLocked))
+        throw new Error('Queued link target unavailable');
+      if (doc.matchedTransactionId === transactionId &&
+          (slim.matchedDocumentId === documentId || (homeEvidenceOnly && doc.status === ExtractedDocStatus.ATTACHED)))
+        return;
+      if(doc.confirmedExpenseId||(!homeEvidenceOnly&&slim.confirmed))throw new Error('Queued link target unavailable');
+      if (doc.matchedTransactionId && doc.matchedTransactionId !== transactionId)
+        throw new Error('Queued link target changed');
+      if (homeEvidenceOnly && (doc.status !== ExtractedDocStatus.PENDING_REVIEW ||
+          doc.documentKind !== DocumentKind.EXPENSE_INVOICE || doc.pairedWithDocumentId))
+        throw new Error('Queued link document unavailable');
+      if (homeEvidenceOnly && (slim.confirmed || slim.isLocked || slim.matchedDocumentId)) {
+        await docs.update({ id: doc.id }, {
+          status: ExtractedDocStatus.ATTACHED, matchedTransactionId: slim.id, matchStatus: 'manual_link',
+        });
+        return;
+      }
+      if (slim.matchedDocumentId && slim.matchedDocumentId !== documentId)
+        throw new Error('Queued link target changed');
       await docs.update({id:doc.id},{matchedTransactionId:slim.id,matchStatus:'manual_link'});
       await slims.update({id:slim.id},{matchedDocumentId:doc.id});
     });

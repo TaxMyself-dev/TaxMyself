@@ -1,4 +1,5 @@
 import { returnScreens, welcomeBenefits } from './setup-welcome';
+import { ONBOARDING_RESUME_NAV_SOURCE } from '../agent-onboarding/onboarding-navigation';
 import { SetupReminderService } from './setup-reminder.service';
 import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { SetupDocumentChannelsComponent } from "./setup-document-channels.component";
@@ -38,7 +39,7 @@ import {
   Validators,
 } from "@angular/forms";
 import { NavigationEnd, Router } from "@angular/router";
-import { firstValueFrom, Subscription, filter, takeWhile, timeout } from "rxjs";
+import { catchError, exhaustMap, firstValueFrom, Subscription, filter, of, takeWhile, timeout, timer } from "rxjs";
 import { AgentVoice } from "../dev-agent/agent-voice";
 import { SetupCollectionService } from "./setup-collection.service";
 import { DialogModule } from "primeng/dialog";
@@ -55,7 +56,7 @@ import {
 } from "../../components/my-agent/my-agent.service";
 import { StartupService } from "../../services/startup.service";
 import { environment } from "src/environments/environment";
-import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
+import { OnboardingDemoConnector, isWebinarOwner } from "../onboarding-demo-provider/onboarding-demo-connector.service";
 const additionalQuestions = [
   {key:'paidPremises',text:'יש לך משרד, סטודיו, חנות או מקום עסק נוסף שאתה משלם עליו?'},
   {key:'businessTravelAbroad',text:'נסיעות לחו״ל במסגרת העסק?'},
@@ -372,8 +373,10 @@ export class SetupComponent implements OnDestroy {
   private async saveEntry(action: "later" | "resume", owner: string, generation: number) {
     const businessNumber = this.state()?.businessNumber;
     if (!businessNumber || !this.valid(owner, generation)) return;
+    const savedPosition = this.state()?.setupResume;
+    const unavailableStep = !this.hasAiAccess() && !!savedPosition?.step;
     const position = action === "later"
-      ? {businessNumber, step: this.step(), section: this.introductionSection()}
+      ? unavailableStep ? savedPosition : {businessNumber, step: this.step(), section: this.introductionSection()}
       : undefined;
     const result = await firstValueFrom(this.http.post<{setupDeferred:boolean}>(
       this.base + "/entry", {
@@ -389,7 +392,7 @@ export class SetupComponent implements OnDestroy {
     const owner = this.owner, generation = this.generation;
     if (!owner || !this.welcome() || this.busy()) return;
     this.error.set("");
-    if (this.state()?.setupDeferred) {
+    if (this.state()?.setupDeferred && (this.hasAiAccess() || !this.state()?.setupResume?.step)) {
       this.busy.set(true);
       try {
         await this.saveEntry("resume", owner, generation);
@@ -501,7 +504,17 @@ export class SetupComponent implements OnDestroy {
       (this.classificationRequested() && !this.results());
   }
   readonly results = signal<any>(null);
+  readonly demoBank = computed(() => {
+    if (!this.state()?.syntheticConnections) return undefined;
+    const banks = this.collection.jobs().filter(job => job.kind === 'bank');
+    return banks.find(job => job.state === 'running') ?? banks.find(job => job.state === 'failed') ?? banks[0];
+  });
   readonly resultProgress = computed(() => {
+    const bank = this.demoBank();
+    if (bank?.state === 'running' && bank.progress?.total > 0) {
+      const {total, completed} = bank.progress;
+      return {total, completed, percent: Math.floor(1000 * completed / total) / 10};
+    }
     const data = this.results();
     const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
     const received = data?.respondedOutgoingCount;
@@ -709,6 +722,12 @@ export class SetupComponent implements OnDestroy {
     completedLogged?: boolean;
     beforeAck?: { milestone: 'saved_counter_rendered' | 'first_expense_row_rendered'; elapsedMs: number }[];
   };
+  private readonly bankReadiness = signal<"waiting" | "ready" | "partial" | "empty" | "failed">('waiting');
+  readonly needsBankReadiness = computed(() => {
+    const state = this.state();
+    return !!state && !state.syntheticConnections && !state.devExperiment;
+  });
+  readonly bankPullStatus = computed(() => this.bankReadiness());
   readonly processing = signal(false);
   readonly incompleteBankImportFor = signal<string | null>(null);
   private bankCollectionStarted = false;
@@ -858,6 +877,10 @@ export class SetupComponent implements OnDestroy {
 
   }
 
+  hasAiAccess(): boolean {
+    return !!this.owner && this.agent.context() === this.owner;
+  }
+
   async next() {
     if (this.step() === 2) {
       await this.finish();
@@ -868,7 +891,7 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     if (this.step() === 1) {
-      if (this.busy() || !this.canEnable()) return;
+      if (this.busy() || this.processing() || !this.canEnable()) return;
       const state = this.state()!;
       const owner = this.owner, generation = this.generation;
       if (!owner) return;
@@ -888,7 +911,10 @@ export class SetupComponent implements OnDestroy {
         const running = result?.analysis?.status === 'running' || result?.analysis?.saving;
         dispatch = !running && (result?.pending !== 0 || !result?.importedOutgoingCount);
       }
-      if (dispatch) void this.collectAndClassify(true);
+      if (dispatch && this.needsBankReadiness()) {
+        if (!(await this.collectAndClassify(true)) || !this.valid(owner, generation) ||
+            !this.visible() || this.step() !== 1) return;
+      } else if (dispatch) void this.collectAndClassify(true);
       await this.move(3);
       return;
     }
@@ -900,6 +926,10 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     if (!this.canUnderstand()) return;
+    if (!this.hasAiAccess()) {
+      await this.close();
+      return;
+    }
     const owner = this.owner,
       generation = this.generation;
     this.busy.set(true);
@@ -999,7 +1029,7 @@ export class SetupComponent implements OnDestroy {
       )
     );
   }
-  async collectAndClassify(fromClick = false) {
+  async collectAndClassify(fromClick = false): Promise<boolean> {
     const owner = this.owner,
       generation = this.generation,
       s = this.state();
@@ -1010,7 +1040,7 @@ export class SetupComponent implements OnDestroy {
       !this.canEnable() ||
       this.processing()
     )
-      return;
+      return false;
     if (fromClick) {
       const rowsBefore = new Map<string, number>();
       for (const row of this.results()?.rows ?? []) {
@@ -1041,12 +1071,18 @@ export class SetupComponent implements OnDestroy {
       }
       const ordinaryBanking = !s.devExperiment && !s.syntheticConnections;
       await this.authorizeAutomation();
-      if (!this.valid(owner, generation)) return;
+      if (!this.valid(owner, generation)) return false;
       this.classificationRequested.set(true);
       this.startPolling();
       if (!ordinaryBanking && shouldCollect) {
         this.bankCollectionStarted = true;
         await this.collection.startBankForClassification(owner, !!s.syntheticConnections);
+        if (!this.valid(owner, generation)) return false;
+        if (s.syntheticConnections && this.demoBank()?.state !== 'success') {
+          this.bankCollectionStarted = false;
+          this.classificationRequested.set(false);
+          throw Error('DEMO_COLLECTION_FAILED');
+        }
       }
       if (this.valid(owner, generation)) {
         if (ordinaryBanking) {
@@ -1056,7 +1092,7 @@ export class SetupComponent implements OnDestroy {
           }>(
             environment.apiUrl + 'api/agent-automation/onboarding/start',
             { businessNumber: s.businessNumber, ...(timing ? { classificationRunId: timing.id } : {}) }));
-          if (!this.valid(owner, generation)) return;
+          if (!this.valid(owner, generation)) return false;
           if (dispatch.classificationRunId) this.requestedAnalysis.set(dispatch.classificationRunId);
           if (timing && timing === this.classificationTiming && dispatch.classificationRunId === timing.id) {
             timing.dispatched = true;
@@ -1069,7 +1105,11 @@ export class SetupComponent implements OnDestroy {
         } else {
           await this.agent.start();
         }
-        if (this.valid(owner, generation)) await this.readResults();
+        if (this.valid(owner, generation)) {
+          if (ordinaryBanking && fromClick) return true;
+          await this.readResults();
+          return true;
+        }
       }
     } catch {
       if (this.valid(owner, generation)) {
@@ -1077,11 +1117,13 @@ export class SetupComponent implements OnDestroy {
           this.classificationTiming = undefined;
           this.requestedAnalysis.set(null);
         }
+        this.classificationRequested.set(false);
         this.error.set("האיסוף או הפעלת הסיווג לא הושלמו. אפשר לנסות שוב.");
       }
     } finally {
       if (this.valid(owner, generation)) this.processing.set(false);
     }
+    return false;
   }
   async resetDemoClassification() {
     const state = this.state(), owner = this.owner, generation = this.generation;
@@ -1336,10 +1378,12 @@ export class SetupComponent implements OnDestroy {
       })
     );
     effect(() => {
-      const owner = this.agent.context();
-      const eligible = this.state()?.setupDeferred && owner && owner === this.owner &&
-        !this.resolvingEntry() && !this.visible() && (this.state()?.setupResume || this.incomplete());
-      this.reminder.owner.set(eligible ? owner : null);
+      const owner = this.agent.setupOwnerContext();
+      const state = this.state();
+      const unfinished = state && owner && owner === this.owner &&
+        !this.resolvingEntry() && !this.visible() && (state.setupResume || this.incomplete());
+      this.reminder.unfinishedOwner.set(unfinished ? owner : null);
+      this.reminder.owner.set(unfinished && state?.setupDeferred ? owner : null);
     });
     this.reminderPoll = this.zone.runOutsideAngular(() =>
       setInterval(() => {
@@ -1375,6 +1419,7 @@ export class SetupComponent implements OnDestroy {
     this.subscriptions.add(
       setupBankReturnCaptured$.subscribe(flow => {
         if (!this.valid(flow.owner, this.generation)) return;
+        this.bankReadiness.set('waiting');
         this.bankReturn.set(flow);
         this.bankServerReady = false;
         this.checkingBank.set(false);
@@ -1388,6 +1433,25 @@ export class SetupComponent implements OnDestroy {
         }
       })
     );
+    effect(onCleanup => {
+      const owner = this.agent.setupOwnerContext();
+      const active = this.visible() && this.step() === 1 && this.hasAiAccess() &&
+        this.needsBankReadiness() && (!!this.status()?.connected || !!this.bankReturn());
+      if (!owner || owner !== this.owner || !active) return;
+      // A new provider attempt starts a new read even when the owner stays the same.
+      const attempt = this.bankReturn()?.attempt;
+      const generation = this.generation;
+      this.bankReadiness.set('waiting');
+      const poll = this.zone.runOutsideAngular(() => timer(0, 500).pipe(
+        exhaustMap(() => this.http.get<{ status: ReturnType<typeof this.bankPullStatus> }>(
+          environment.apiUrl + 'api/agent-automation/onboarding/bank-readiness',
+        ).pipe(timeout(10000), catchError(() => of({ status: 'waiting' as const })))),
+      ).subscribe(({ status }) => {
+        if (this.valid(owner, generation) && this.visible() && this.step() === 1 &&
+            this.bankReturn()?.attempt === attempt) this.zone.run(() => this.bankReadiness.set(status));
+      }));
+      onCleanup(() => poll.unsubscribe());
+    });
     effect(() => {
       const summary = this.resultSummary();
       const result = this.results();
@@ -1402,7 +1466,7 @@ export class SetupComponent implements OnDestroy {
       untracked(() => this.syncResultFeed(key, ids, live));
     });
     effect(() => {
-      const owner = this.agent.context();
+      const owner = this.agent.setupOwnerContext();
       this.startup.ready();
       if (owner !== this.owner) this.changeOwner(owner);
       if (owner) void this.maybeOpen();
@@ -1478,7 +1542,7 @@ export class SetupComponent implements OnDestroy {
   private valid(owner: string, generation: number) {
     return (
       this.owner === owner &&
-      this.agent.context() === owner &&
+      this.agent.setupOwnerContext() === owner &&
       generation === this.generation
     );
   }
@@ -1491,7 +1555,7 @@ export class SetupComponent implements OnDestroy {
     );
   }
   async maybeOpen() {
-    const owner = this.agent.context();
+    const owner = this.agent.setupOwnerContext();
     if (owner) this.captureReturnFeedback(this.router.url);
     const manual = this.router.url.startsWith("/agent/setup");
     const marker = this.readReturn();
@@ -1521,6 +1585,9 @@ export class SetupComponent implements OnDestroy {
       this.openWhenClear();
     }
     try {
+      const access = this.agent.loadSetupAccess();
+      if (access) await access;
+      if (!this.valid(owner, generation)) return;
       await this.load(marker?.business ?? bankReturn?.business ?? homeBusiness, owner, generation);
       if (!this.valid(owner, generation)) return;
       this.mailBusinessForm.reset();
@@ -1543,20 +1610,23 @@ export class SetupComponent implements OnDestroy {
       if (resume && resume.businessNumber !== this.state()?.businessNumber) {
         if (!await this.load(resume.businessNumber, owner, generation) || !this.valid(owner, generation)) return;
       }
-      const showWelcome = !marker && !currentBankReturn && (!!resume || this.incomplete());
-      if (deferred && !showWelcome) {
+      const navResume = entry?.get("from") === ONBOARDING_RESUME_NAV_SOURCE && !!resume;
+      const showWelcome = !navResume && !marker && !currentBankReturn && (!!resume || this.incomplete());
+      const resumeRequiresAi = !this.hasAiAccess() && !!resume?.step;
+      if (deferred && !showWelcome && !resumeRequiresAi) {
         await this.saveEntry("resume", owner, generation);
         if (!this.valid(owner, generation)) return;
       }
       const resolveStep = () =>
-        currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
+        !this.hasAiAccess() ? 0 : currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? (marker.step === 3 ? 1 : marker.step ?? 1)
           : resume?.step === 0 ? 0
           : this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
-          : resume?.step === 2 && !this.needsSourceAssignment() && this.status()?.connected
-          ? 2
+          : (resume?.step === 2 || (navResume && resume?.step === 3)) &&
+            !this.needsSourceAssignment() && this.status()?.connected
+          ? resume.step
           : 1;
       this.step.set(resolveStep());
       const pending = this.pendingIntroduction();
@@ -1578,7 +1648,7 @@ export class SetupComponent implements OnDestroy {
         if (!this.valid(owner, generation)) return;
       }
       this.welcome.set(showWelcome);
-      if (showWelcome && this.step() === 0) {
+      if (this.step() === 0 && (showWelcome || resume?.step === 0)) {
         const savedSection = resume?.step === 0 ? resume.section : undefined;
         this.introductionSection.set(savedSection ??
           [0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
@@ -1665,20 +1735,26 @@ export class SetupComponent implements OnDestroy {
     // A provider callback uses the original ordering so the just-persisted sources
     // and its connection status are read at the same point in the return flow.
     let state: SetupState;
-    let status: Awaited<ReturnType<MyAgentService['status']>>;
+    let status: Awaited<ReturnType<MyAgentService['status']>> | null;
     let mail: Awaited<ReturnType<SetupComponent["readMail"]>>;
     const requestState = () => firstValueFrom(this.http.get<SetupState>(this.base, {
       params: business ? { businessNumber: business } : {},
     }));
-    const requestMail = (current: SetupState) => this.readMail(!!current.syntheticConnections);
+    const requestStatus = () => this.hasAiAccess() ? this.agent.status() : Promise.resolve(null);
+    const requestMail = (current: SetupState) => {
+      if (isWebinarOwner(owner) && !current.syntheticConnections) throw Error('DEMO_SESSION_UNAVAILABLE');
+      return this.hasAiAccess()
+        ? this.readMail(!!current.syntheticConnections)
+        : Promise.resolve({ demo: null, mail: null });
+    };
     if (revealBankSources) {
       // Use the live status after the source read for this callback.
       state = await requestState();
       if (!this.valid(owner, generation)) return false;
-      [status, mail] = await Promise.all([this.agent.status(), requestMail(state)]);
+      [status, mail] = await Promise.all([requestStatus(), requestMail(state)]);
     } else {
       const setup = requestState();
-      [state, status, mail] = await Promise.all([setup, this.agent.status(), setup.then(requestMail)]);
+      [state, status, mail] = await Promise.all([setup, requestStatus(), setup.then(requestMail)]);
     }
     if (!this.valid(owner, generation)) return false;
     if (serial !== this.readSerial || (revealBankSources &&
@@ -1693,7 +1769,7 @@ export class SetupComponent implements OnDestroy {
       }));
       state = { ...state, sources, unassigned: sources.filter(row=>row.active && row.billId == null).map(row=>row.id) };
     }
-    this.status.set(preserveSources ? { ...status, connected: banking.connected } : status);
+    this.status.set(preserveSources && status ? { ...status, connected: banking.connected } : status);
     this.mailStatus.set(mail.mail);
     if (this.dirty || connectionsOnly) {
       // Keep unsaved answers while accepting server-owned connection metadata.
@@ -1802,6 +1878,9 @@ export class SetupComponent implements OnDestroy {
     });
   }
   incomplete() {
+    if (!this.hasAiAccess()) {
+      return !this.state()?.businessUnderstood || !!this.state()?.missing.length || !!this.pendingIntroduction();
+    }
     return (
       !!this.pendingIntroduction() ||
       this.state()?.businessUnderstood === false ||
@@ -1814,6 +1893,8 @@ export class SetupComponent implements OnDestroy {
     );
   }
   canEnable() {
+    if (this.needsBankReadiness() && this.step() === 1 &&
+        this.bankPullStatus() !== 'ready' && this.bankPullStatus() !== 'partial') return false;
     if (this.state()?.accountsNeedSetup || this.bankWaiting() || this.pendingIntroduction() || this.choosingSourceBusiness() !== null || this.savingSourcePurpose().size) return false;
     return (
       this.state()?.businessUnderstood !== false &&
@@ -2132,7 +2213,7 @@ export class SetupComponent implements OnDestroy {
   openClassificationPreview() {
     const state = this.state();
     if (
-      !(state?.classificationPreviewEnabled || state?.syntheticConnections) ||
+      isWebinarOwner(this.owner) || !(state?.classificationPreviewEnabled || state?.syntheticConnections) ||
       this.busy() ||
       this.voice.active
     )
@@ -2348,6 +2429,7 @@ export class SetupComponent implements OnDestroy {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
       const synthetic = this.state()?.syntheticConnections;
+      if (isWebinarOwner(owner) && !synthetic) throw Error('DEMO_SESSION_UNAVAILABLE');
       const attempt = synthetic ? undefined : crypto.randomUUID();
       if (attempt) {
         clearSetupBankReturn(owner);
@@ -2363,6 +2445,8 @@ export class SetupComponent implements OnDestroy {
           this.state()!.businessNumber
         );
         if (!this.valid(owner, generation)) return;
+        this.bankCollectionStarted = false;
+        this.classificationRequested.set(false);
         this.visible.set(false);
         await this.router.navigateByUrl(
           "/agent/demo-connection/" + encodeURIComponent(attempt.id)
@@ -2435,6 +2519,7 @@ export class SetupComponent implements OnDestroy {
         );
         return;
       }
+      if (isWebinarOwner(owner)) throw Error('DEMO_SESSION_UNAVAILABLE');
       const result = await firstValueFrom(
         provider === "GOOGLE"
           ? this.integrations.getGoogleConnectUrl(undefined, business)
@@ -2565,6 +2650,7 @@ export class SetupComponent implements OnDestroy {
 
   private startPolling() {
     this.stopPolling();
+    if (!this.hasAiAccess()) return;
     this.startBankWatch();
     let reading = false;
     const pollGeneration = this.pollGeneration;
@@ -2606,6 +2692,7 @@ export class SetupComponent implements OnDestroy {
     this.clearUnderstanding();
     this.voice.cancel();
     this.reminder.owner.set(null);
+    this.reminder.unfinishedOwner.set(null);
     if (this.reminderPoll) clearInterval(this.reminderPoll);
     ++this.generation;
     this.stopPolling();

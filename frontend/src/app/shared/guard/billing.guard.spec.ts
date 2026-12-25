@@ -69,6 +69,12 @@ describe('BillingGuard professional-access override', () => {
     expect(router.serializeUrl(result as UrlTree)).toBe('/my-account');
   });
 
+  it('allows an expired owner to open setup and gives pending checkout priority', async () => {
+    expect(await activate('/agent/setup?from=home-beta')).toBeTrue();
+    billingState.billingState.and.returnValue({ pendingCheckout: { status: 'PENDING', flow: 'PLANS' } });
+    expect(router.serializeUrl(await activate('/agent/setup') as UrlTree)).toBe('/billing/payment-status');
+  });
+
   it('preserves access for an accountant using an active delegation', async () => {
     billingState.hasBillingOverride.and.returnValue(true);
     expect(await activate('/book-keeping/expenses')).toBeTrue();

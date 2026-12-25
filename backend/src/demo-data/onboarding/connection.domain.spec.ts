@@ -11,11 +11,10 @@ import { syntheticReceiptPdf } from './receipt-pdf';
 import { waitingOnboardingFixture } from './registration.fixture';
 
 const environment = {
-  enabled: 'true',
   database: 'keepintax-dev',
   actualDatabase: 'keepintax-dev',
 };
-const actor = { uid: 'exact-manifest-uid', actorUid: 'exact-manifest-uid' };
+const actor = { uid: 'onboarding-demo-exempt-v1', actorUid: 'onboarding-demo-exempt-v1' };
 const persisted = {
   uid: actor.uid,
   email: ONBOARDING_IDENTITIES.exempt.email,
@@ -24,7 +23,7 @@ const persisted = {
   key: 'exempt',
 };
 describe('synthetic connection policy', () => {
-  it('accepts only explicit DEV owner fixture identity', () =>
+  it('accepts an exact DEV owner fixture identity', () =>
     expect(() =>
       assertDemoIdentity(environment, actor, persisted),
     ).not.toThrow());
@@ -46,13 +45,11 @@ describe('synthetic connection policy', () => {
       ),
     ).toThrow();
   });
-  it.each(['false', '', undefined])(
-    'requires explicit DEV enablement %s',
-    (enabled) =>
-      expect(() =>
-        assertDemoIdentity({ ...environment, enabled }, actor, persisted),
-      ).toThrow(),
-  );
+  it('accepts production only with a matching database and profile UID', () => {
+    const prod = { database: 'keepintax-prod', actualDatabase: 'keepintax-prod' };
+    expect(() => assertDemoIdentity(prod, actor, persisted)).not.toThrow();
+    expect(() => assertDemoIdentity(prod, { uid: 'other', actorUid: 'other' }, { ...persisted, uid: 'other' })).toThrow();
+  });
   it.each([
     { email: 'ordinary-demo@example.invalid' },
     { role: ['ADMIN'] },

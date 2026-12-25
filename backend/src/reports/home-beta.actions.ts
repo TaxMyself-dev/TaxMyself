@@ -7,7 +7,7 @@ import {
   ExtractedDocStatus as Status,
   ExtractedDocumentType as Type,
 } from '../documents/extracted-document.entity';
-import { DocumentKind, ExpenseApprovalStatus, ExpenseReportScope } from '../enum';
+import { CategoryType, DocumentKind, ExpenseApprovalStatus, ExpenseReportScope } from '../enum';
 import { Expense } from '../expenses/expenses.entity';
 import { Bill } from '../transactions/bill.entity';
 import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity';
@@ -16,7 +16,7 @@ import { HomeFileMove } from './home-beta.move';
 import { HomeHistory, TransactionProcessingService } from '../transactions/transaction-processing.service';
 import { ClassificationType } from '../transactions/enums/classification-type.enum';
 import { usableSub, validRuleRate } from './home-beta.calculation';
-import { summarizeHome } from './home-beta.model';
+import { documentMatchesPayment, summarizeHome } from './home-beta.model';
 import { loadItemOverrides } from './home-beta.overrides';
 
 type Row = ReturnType<typeof summarizeHome>['rows'][number];
@@ -42,34 +42,36 @@ function stale(): never {
   throw new ConflictException('התנועה או המסמך השתנו. יש לרענן את הנתונים ולנסות שוב.');
 }
 
-async function focus(manager: EntityManager, uid: string, bn: string, row: Row) {
+async function focus(manager: EntityManager, uid: string, bn: string, row: Row, evidenceOnly = false) {
   const where = { userId: uid, externalTransactionId: row.id };
   const c = await manager.findOne(Cache, { where, lock });
   const s = await manager.findOne(Slim, { where, lock });
+  const scope = s?.reportScope ?? c?.reportScope;
+  const allowAnnualEvidence = evidenceOnly && (s?.confirmed || s?.isLocked) &&
+    (scope === ExpenseReportScope.ANNUAL || s?.reviewDisposition === 'annual');
   if (
     !c ||
     !c.billId ||
     c.billId !== row.billId ||
     c.merchantName !== row.name ||
-    !(Number(c.amount) < 0) ||
+    !(row.kind === 'income' && !evidenceOnly ? Number(c.amount) > 0 : Number(c.amount) < 0) ||
     Number(c.amount) !== row.amount ||
-    c.confirmed ||
-    c.isLocked ||
+    (!evidenceOnly && (c.confirmed || c.isLocked)) ||
     (s?.id ?? null) !== row.transactionId ||
-    s?.confirmed ||
-    s?.isLocked ||
+    (!evidenceOnly && (s?.confirmed || s?.isLocked)) ||
     s?.isRejected ||
-    s?.reviewDisposition ||
-    (s?.matchedDocumentId ?? null) !== row.documentId ||
+    (s?.reviewDisposition && !allowAnnualEvidence) ||
+    (!evidenceOnly && (s?.matchedDocumentId ?? null) !== row.documentId) ||
     (s?.category ?? c.category) !== row.category ||
     (s?.subCategory ?? c.subCategory) !== row.subCategory ||
-    [ExpenseReportScope.ANNUAL, ExpenseReportScope.TECHNICAL].includes(s?.reportScope ?? c.reportScope)
+    (scope === ExpenseReportScope.ANNUAL && !allowAnnualEvidence) ||
+    scope === ExpenseReportScope.TECHNICAL
   )
     stale();
   const bill = await manager.findOne(Bill, { where: { userId: uid, id: c.billId }, lock });
   if (!bill || (s?.businessNumber ?? c.businessNumber ?? bill.businessNumber) !== bn) stale();
   if (
-    await manager.findOne(Expense, {
+    !evidenceOnly && await manager.findOne(Expense, {
       where: [
         { ...where, approvalStatus: ExpenseApprovalStatus.APPROVED },
         { ...where, isReported: true },
@@ -124,20 +126,40 @@ export async function linkHomeDocuments(
   row: Row,
   ids: number[],
 ) {
-  const { s } = await focus(manager, uid, bn, row);
-  if (!s || !s.isRecognized || s.privateOverride || !ids.length) stale();
-  const selected = row.documentId ? [row.documentId, ...ids] : ids;
+  const { c, s } = await focus(manager, uid, bn, row, true);
+  if (!s || s.privateOverride || !ids.length) stale();
+  const where = { userId: uid, externalTransactionId: row.id };
+  const closed = c.confirmed || c.isLocked || s.confirmed || s.isLocked ||
+    !!await manager.findOne(Expense, {
+      where: [
+        { ...where, approvalStatus: ExpenseApprovalStatus.APPROVED },
+        { ...where, isReported: true },
+      ],
+      lock,
+    });
+  const currentPrimary = s.matchedDocumentId && await manager.findOne(Doc, {
+    where: { id: s.matchedDocumentId, userId: owner, businessNumber: bn,
+      matchedTransactionId: s.id, deletedAt: IsNull() },
+    lock,
+  });
+  const canPair = !closed && currentPrimary && row.documentId === currentPrimary.id &&
+    currentPrimary.status === Status.PENDING_REVIEW && !currentPrimary.confirmedExpenseId &&
+    !currentPrimary.pairedWithDocumentId && [Type.INVOICE, Type.RECEIPT].includes(currentPrimary.documentType);
+  if (closed || (currentPrimary && !canPair)) {
+    for (const id of [...ids].sort((a, b) => a - b)) {
+      const doc = await pendingDocument(manager, uid, owner, bn, id, null);
+      if (doc.pairedWithDocumentId || !documentMatchesPayment(doc, row)) stale();
+      await manager.update(Doc, { id, userId: owner, businessNumber: bn },
+        { status: Status.ATTACHED, matchedTransactionId: s.id, matchStatus: 'manual_link' });
+    }
+    return { ok: true };
+  }
+  const selected = canPair ? [currentPrimary.id, ...ids] : ids;
   if (new Set(selected).size !== selected.length || selected.length > 2) stale();
   const docs: Doc[] = [];
   for (const id of [...selected].sort((a, b) => a - b)) {
     const d = await pendingDocument(manager, uid, owner, bn, id, id === row.documentId ? s.id : null);
-    if (
-      !d.driveFileId ||
-      d.currency !== row.currency ||
-      Number(d.amount) <= 0 ||
-      Math.round(Number(d.amount) * 100) !== Math.round(Math.abs(row.amount) * 100)
-    )
-      stale();
+    if (!documentMatchesPayment(d, row)) stale();
     docs.push(d);
   }
   let primary = docs[0];
@@ -149,6 +171,7 @@ export async function linkHomeDocuments(
       !receipt ||
       invoice.pairedWithDocumentId ||
       receipt.pairedWithDocumentId ||
+      invoice.currency !== receipt.currency || Number(invoice.amount) !== Number(receipt.amount) ||
       (invoice.supplierId && receipt.supplierId && invoice.supplierId !== receipt.supplierId)
     )
       throw new BadRequestException('ניתן לשייך יחד חשבונית וקבלה מאותו ספק בלבד.');
@@ -285,6 +308,9 @@ export async function classifyHome(
   )
     stale();
   const { s, bill } = await focus(manager, uid, source, row);
+  const income = row.kind === 'income';
+  if (income && (body.applyToMerchant || body.privateOverride || body.tax != null || body.vat != null))
+    throw new BadRequestException();
   if (body.applyToMerchant && (!row.name?.trim() || !bill.businessNumber))
     throw new BadRequestException();
   const d = row.documentId ? await pendingDocument(manager, uid, owner, source, row.documentId, s.id) : null;
@@ -295,13 +321,25 @@ export async function classifyHome(
         partner.documentType !== Type.INVOICE) stale();
     docs.push(partner);
   }
-  if (moving && d && (!transfer || (d.documentType === Type.INVOICE_RECEIPT_PAIR && docs.length !== 2))) stale();
-  const sub = (await catalog.getMergedExpenseCatalog(context)).find((x) => x.id === body.subId);
-  if (!sub || sub.systemKey || (!sub.isPrivate && !usableSub(sub))) throw new BadRequestException();
+  if (moving && d?.documentType === Type.INVOICE_RECEIPT_PAIR && docs.length !== 2) stale();
+  if (moving && s) {
+    const where = { userId: owner, businessNumber: source, matchedTransactionId: s.id,
+      status: Status.ATTACHED, deletedAt: IsNull() };
+    const linked = await manager.find(Doc, { where, select: { id: true }, order: { id: 'ASC' } });
+    for (const { id } of linked) {
+      const doc = await manager.findOne(Doc, { where: { ...where, id }, lock });
+      if (!doc) stale();
+      docs.push(doc);
+    }
+  }
+  if (moving && docs.length && !transfer) stale();
+  const options = income ? await catalog.getMergedIncomeCatalog(context) : await catalog.getMergedExpenseCatalog(context);
+  const sub = options.find((x) => x.id === body.subId);
+  if (!sub || sub.systemKey || (!income && !sub.isPrivate && !usableSub(sub))) throw new BadRequestException();
   if (body.privateOverride !== undefined && typeof body.privateOverride !== 'boolean')
     throw new BadRequestException();
   const privateOverride = body.privateOverride === true && !sub.isPrivate;
-  if (moving && (privateOverride || sub.isPrivate)) throw new BadRequestException();
+  if (!income && moving && (privateOverride || sub.isPrivate)) throw new BadRequestException();
   const custom = body.tax != null || body.vat != null;
   if (
     custom &&
@@ -312,7 +350,8 @@ export async function classifyHome(
   await processing.classifyForHome(
     manager,
     uid,
-    { ...fields, privateOverride, businessNumber: bn, externalTransactionId: row.id },
+    { ...fields, privateOverride, businessNumber: bn, externalTransactionId: row.id,
+      ...(income ? { selectionType: CategoryType.INCOME, confirmOverride: true } : {}) },
     body.applyToMerchant ? protectHistory(manager, uid, owner, source, row, moving) : undefined,
     source,
   );

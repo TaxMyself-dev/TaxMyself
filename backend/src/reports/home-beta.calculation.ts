@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { ApprovalStatus, DocumentKind, ExpenseApprovalStatus, RecognitionType } from '../enum';
 import { ItemOverride, matchingItem } from './home-beta.overrides';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
-import { ExpenseReportScope } from '../enum';
+import { ExpenseReportScope, VAT_RATES } from '../enum';
+import { intakeStrength } from './matching.service';
 import { Expense } from '../expenses/expenses.entity';
 import { roundMoney, validateVatBreakdown } from '../expenses/vat-breakdown';
 import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from '../documents/extracted-document.entity';
-import type { HomePayment, summarizeHome } from './home-beta.model';
+import { documentMatchesPayment, type HomePayment, type summarizeHome } from './home-beta.model';
 
 type Document = ExtractedDocument & { expense?: Expense };
 type Row = ReturnType<typeof summarizeHome>['rows'][number];
@@ -38,7 +39,7 @@ const percent = (n: unknown) => valid(n) && Number(n) >= 0 && Number(n) <= 100;
 export const validRuleRate = (n: unknown) =>
   typeof n === 'number' && percent(n) && roundMoney(n) === n;
 
-function totals(lines: Line[]): Amounts {
+function totals(lines: Pick<Line, 'amounts'>[]): Amounts {
   function sum(field: keyof Amounts) {
     const known = lines.filter(l => l.amounts[field] != null);
     return known.length ? known.reduce((n, l) => n + Math.round(l.amounts[field] * 100), 0) / 100 : null;
@@ -166,10 +167,41 @@ export function calculateHome(
     };
   });
   const all = categories.flatMap(c => c.lines);
-  const estimated = all.filter(l => l.source === 'estimate');
+  // Keep the rule editor document-based. A possible link reserves every
+  // competing payment until the owner resolves the ambiguity.
+  const candidates = docs.filter(d => !d.matchedTransactionId &&
+    d.documentKind === DocumentKind.EXPENSE_INVOICE &&
+    (d.status === ExtractedDocStatus.PENDING_REVIEW || d.status === ExtractedDocStatus.APPROVED));
+  const linked = new Set(docs.map(d => d.matchedTransactionId).filter(Boolean));
+  const estimated: { id: string; amounts: Amounts }[] = [];
+  const seen = new Set<string>();
+  const rate = VAT_RATES[Number(period.slice(0, 4))];
+  for (const row of rows) {
+    if (row.kind !== 'business' || row.evidence !== 'missing' || !valid(row.ils) ||
+        row.ils >= 0 || seen.has(row.id) || (row.transactionId && linked.has(row.transactionId))) continue;
+    const payment = paymentById.get(row.id);
+    if (!payment || payment.slim?.matchedDocumentId) continue;
+    const possibleMatch = candidates.some(d =>
+      intakeStrength(d, payment) || (d.status === ExtractedDocStatus.PENDING_REVIEW &&
+        !d.confirmedExpenseId && documentMatchesPayment(d, row)));
+    if (possibleMatch) continue;
+    const sub = byName.get(pair(row.category, row.subCategory)) ?? (!catalog.length ? payment.sub : undefined);
+    if (!usableSub(sub)) continue;
+    const rule = matchingItem(items, 'transaction', row.transactionId, row.category, row.subCategory);
+    const vat = showVat ? rule?.vat ?? row.vatPercent ?? sub.account.vatPercent : 0;
+    const tax = rule?.tax ?? row.taxPercent ?? sub.account.taxPercent;
+    if (!percent(vat) || !percent(tax) || (Number(vat) && rate == null)) continue;
+    const gross = Math.abs(row.ils);
+    const deductible = Number(vat) ? roundMoney(gross / (1 + rate) * rate * Number(vat) / 100) : 0;
+    estimated.push({ id: row.id, amounts: {
+      vat: showVat ? deductible : null,
+      tax: roundMoney((gross - deductible) * Number(tax) / 100),
+    } });
+    seen.add(row.id);
+  }
   return {
-    showVat, categories, choices, standalone, documentOnly: true, gross: all.every(l => l.gross != null) ? roundMoney(all.reduce((v,l)=>v+l.gross,0)) : null, amounts: totals(all), documented: totals(all.filter(l => l.source === 'document')),
-    estimated: totals(estimated), estimateCount: estimated.length,
+    showVat, categories, choices, standalone, documentOnly: true, gross: all.every(l => l.gross != null) ? roundMoney(all.reduce((v,l)=>v+l.gross,0)) : null, amounts: totals([...all, ...estimated]), documented: totals(all.filter(l => l.source === 'document')),
+    estimateIds: estimated.map(e => e.id), estimated: totals(estimated), estimateCount: estimated.length,
     excluded: all.filter(l => l.amounts.tax == null || (showVat && l.amounts.vat == null)).length,
   };
 }

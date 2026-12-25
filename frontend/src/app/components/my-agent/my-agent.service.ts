@@ -5,6 +5,7 @@ import { ClientPanelService } from '../../services/clients-panel.service';
 import { firstValueFrom, of } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { AuthService } from '../../services/auth.service';
+import { BillingStateService } from '../../services/billing-state.service';
 import { AccessService } from '../../services/access.service';
 import { ModuleName } from '../../shared/access-control';
 export interface AgentStatus {
@@ -23,6 +24,7 @@ export interface AgentNotice {
 export class MyAgentService {
  private readonly http=inject(HttpClient);private readonly auth=inject(AuthService);
  private readonly access=inject(AccessService);
+ private readonly billing=inject(BillingStateService);
  private readonly profileUpdates=toSignal(this.auth.ownerProfileUpdates$ ?? of(null),{initialValue:null});
  private readonly base=environment.apiUrl.replace(/\/?$/,'/')+'api/agent-automation';
  readonly unread=signal(0);
@@ -30,7 +32,13 @@ export class MyAgentService {
  private readonly client=signal<string|null>(null);
  constructor(){inject(ClientPanelService).selectedClientId$.pipe(takeUntilDestroyed()).subscribe(id=>this.client.set(id));effect(()=>{const owner=this.context();if(owner!==this.identity){this.identity=owner;this.unread.set(0);}});}
  canAccessAi(){this.profileUpdates();return !!this.auth.currentUser()?.uid && this.access.canAccessModule(ModuleName.AI);}
- context() { return this.canAccessAi() && !this.client() && !this.auth.isViewingAsClient() ? this.auth.currentUser()?.uid ?? null : null; }
+ loadSetupAccess(): Promise<void> | undefined {
+  return this.billing.billingState() ? undefined : this.billing.loadBillingState();
+ }
+ setupOwnerContext(): string | null {
+  return !this.client() && !this.auth.isViewingAsClient() ? this.auth.currentUser()?.uid ?? null : null;
+ }
+ context() { return this.canAccessAi() ? this.setupOwnerContext() : null; }
  /** Onboarding rollout only; ordinary AI access remains independent. */
  onboardingContext(): string | null {
   const owner=this.context();

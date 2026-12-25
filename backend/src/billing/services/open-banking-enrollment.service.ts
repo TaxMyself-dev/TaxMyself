@@ -46,6 +46,12 @@ export class OpenBankingEnrollmentService {
     return sub;
   }
 
+  // Temporarily allow trial connections without pre-enrollment. Return false to restore the card flow.
+  private canSkipTrialEnrollment(sub: Subscription): boolean {
+    return sub.billingAccessMode === BillingAccessMode.STANDARD && !sub.canceledAt && !sub.endedAt &&
+      sub.status === SubscriptionStatus.TRIAL && !!sub.trialEnd && sub.trialEnd > new Date();
+  }
+
   async options(firebaseId: string) {
     const sub = await this.db.manager.findOne(Subscription, { where: { firebaseId } });
     if (!sub) throw new InternalServerErrorException('לא נמצא מנוי.');
@@ -61,7 +67,7 @@ export class OpenBankingEnrollmentService {
     const command = await this.latest(sub.id);
     const status = sub.status === SubscriptionStatus.TRIAL && sub.trialEnd && sub.trialEnd <= new Date()
       ? SubscriptionStatus.TRIAL_EXPIRED : sub.status;
-    return { plans: priced, nonBankingPlans, trialEnd: sub.trialEnd, status, hasSavedCard: !!sub.paymentMethodId,
+    return { skipTrialEnrollment: this.canSkipTrialEnrollment(sub), plans: priced, nonBankingPlans, trialEnd: sub.trialEnd, status, hasSavedCard: !!sub.paymentMethodId,
       complimentary: sub.billingAccessMode === BillingAccessMode.COMPLIMENTARY_FULL,
       enrollment: (command?.metadata?.command === 'READY' ||
         (command?.metadata?.command === 'PREPARE' && !!sub.paymentMethodId)) ? {
@@ -134,6 +140,7 @@ export class OpenBankingEnrollmentService {
       if (exempt?.status === SubscriptionStatus.ACTIVE && (!exempt.canceledAt || exempt.canceledAt > new Date()) &&
         plan?.modules?.includes(ModuleName.OPEN_BANKING)) return;
       const sub = await this.lock(manager, actor.subjectFirebaseId);
+      if (this.canSkipTrialEnrollment(sub)) return;
       const request = await this.latest(sub.id, manager);
       if (sub.status !== SubscriptionStatus.TRIAL || !sub.trialEnd || sub.trialEnd <= new Date() ||
         !['PREPARE', 'READY'].includes(request?.metadata?.command) ||

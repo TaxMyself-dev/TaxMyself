@@ -6,13 +6,13 @@ import { MyAgentService } from '../../components/my-agent/my-agent.service';
 @Component({
   standalone: true,
   imports: [OnboardingDemoProviderComponent],
-  template: `@if (agent.context(); as owner) {<app-onboarding-demo-provider [attemptId]="attempt" [ownerUid]="owner" (returned)="returned($event)" />}`,
+  template: `@if (agent.context(); as owner) {<app-onboarding-demo-provider #provider [attemptId]="attempt" [ownerUid]="owner" (returned)="returned($event, provider.state?.provider)" />}`,
 })
 export class OnboardingDemoPageComponent {
   readonly agent = inject(MyAgentService);
   readonly attempt = inject(ActivatedRoute).snapshot.paramMap.get('id') || '';
   private router = inject(Router);
-  returned(target: 'onboarding-connections' | 'settings-connections') {
-    return this.router.navigateByUrl(target === 'onboarding-connections' ? '/agent/setup' : '/settings');
+  returned(target: 'onboarding-connections' | 'settings-connections', provider: string) {
+    return this.router.navigateByUrl(target === 'onboarding-connections' ? '/agent/setup' : '/settings?section=' + (provider === 'bank' ? 'banking' : 'permissions'));
   }
 }

@@ -1,7 +1,9 @@
 ## Purpose
 Local `npm run start:billing` serves port 4200 and the development API targets backend port 3000. CardCom local returns use 4200. Backend uses start:watch with PORT=3000; set it explicitly in the terminal if an inherited PORT would override the local env. Point ngrok at 3000.
 
-Open-banking trial enrollment presents concise card/charge/cancellation terms and the shared pricing card with a VAT-inclusive quote. Each eligible plan's CTA selects that plan and approves its displayed terms, then opens existing token-only card collection before Feezback. There is no checkbox. Server verification and the original trial-end billing boundary remain authoritative.
+When the server returns TRIAL with skipTrialEnrollment=true, both onboarding and ordinary connections proceed directly to identity selection or Feezback. No plan, card or PREPARE is requested. Standard expiry still leads to plan selection and payment.
+
+The retained enrollment flow presents concise card/charge/cancellation terms and the shared pricing card with a VAT-inclusive quote. Each eligible plan's CTA selects that plan and approves its displayed terms, then opens existing token-only card collection before Feezback. There is no checkbox. Server verification and the original trial-end billing boundary remain authoritative.
 The enrollment host owns vertical scrolling inside the app's overflow-hidden flex shell; its main content must not shrink, so the plan CTA and cancellation terms remain reachable on short screens.
 Standalone pricing/plans page where a user views available subscription plans and starts checkout for one.
 The plans page presents its header, plan grid and VAT note inside one centered,
@@ -20,10 +22,10 @@ collapses to one centered column without changing checkout behavior.
   stage guidance (enrollment details, preparation, identity options, or consent
   link) and an allowlisted HTTP status only. Provider bodies, URLs and tokens
   are never rendered. Initial-detail retry resumes automatic connection for
-  ACTIVE/complimentary owners; identity-link errors keep the spouse choice open
+  ACTIVE/complimentary owners and eligible trials; identity-link errors keep the spouse choice open
   for retry. Explicit cancellation retains return-to-origin behavior. Billing
   terms, card confirmation and server eligibility remain unchanged.
-- KT-053: /billing/open-banking is an authenticated enrollment page displaying
+- KT-053: /billing/open-banking when enrollment is required displays
   only server-eligible OPEN_BANKING plans, original trial end and the quoted
   first monthly price including VAT. Shared PlanCardComponent renders the same
   features, badge and styling as the pricing page. Its visible CTA accepts the

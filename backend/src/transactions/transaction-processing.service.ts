@@ -1,3 +1,4 @@
+import { onboardingDemoKey } from '../demo-data/onboarding/access';
 import { hasDebitCardEvidence, MONTHLY_CARD_CHARGE } from './card-charge';
 import { MatchingService } from '../reports/matching.service';
 import { cashflowExcludedSql } from './cashflow-exclusion';
@@ -706,7 +707,8 @@ export class TransactionProcessingService {
 
   // Home owns the transaction and the document/exception checks. Keep legacy
   // rule dates and approval paths unchanged for all other callers.
-  async classifyForHome(manager: EntityManager, userId: string, dto: ClassifyManuallyDto,
+  async classifyForHome(manager: EntityManager, userId: string,
+    dto: ClassifyManuallyDto & { selectionType?: CategoryType; confirmOverride?: boolean },
     history?: HomeHistory, sourceBusiness = dto.businessNumber) {
     const scoped = this.withManager(manager);
     if (!history) return scoped.classifyManually(userId, dto, true);
@@ -2068,6 +2070,7 @@ export class TransactionProcessingService {
     return {
       id: row.id,
       slimTransactionId: decision?.id ?? null,
+      ...(onboardingDemoKey(row.userId) && { webinarHasDocument: !!(decision?.matchedDocumentId || decision?.hasPhysicalDocument) }),
       isRejected: decision?.isRejected === true,
       externalTransactionId: row.externalTransactionId,
       classificationSource: row.classificationSource ?? null,
