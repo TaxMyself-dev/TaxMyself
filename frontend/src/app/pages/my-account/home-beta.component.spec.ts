@@ -126,7 +126,8 @@ describe('Home beta', () => {
     const metrics = root.querySelector<HTMLElement>('.metrics')!;
     expect(button.getAttribute('aria-label')).toBe('בדיקה חוזרת של התאמות');
     const time = root.querySelector<HTMLTimeElement>('.last-sync time')!;
-    expect(button.querySelector('.pi-sync')).not.toBeNull();
+    const icon = button.querySelector<HTMLElement>('.pi-sync')!;
+    expect(getComputedStyle(icon).fontSize).toBe('13px');
     expect(time.dateTime).toBe(lastSync);
     expect(time.textContent).toMatch(/25\.12\.2026 \d{2}:\d{2}/);
     expect(root.textContent).toContain('הסנכרון לא הושלם');
