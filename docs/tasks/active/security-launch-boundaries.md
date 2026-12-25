@@ -1,9 +1,9 @@
 # Security launch boundaries
 
-- Status: `WORKER_COMPLETE` (local changes only)
+- Status: `PUSHED` — source delivered; no production deployment.
 - Task manager / worker: security review chat (single worker)
 - Worktree: `C:/Users/harel/.codex/worktrees/security-launch-boundaries/taxmyself-dev`
-- Branch: `codex/security-launch-boundaries`
+- Branch: `codex/security-launch-integration` (original implementation branch retained).
 - Base commit: `3afdfc723ced8a4928bb72bdc2b62415ea740a85`
 
 ## Business outcome
@@ -101,3 +101,15 @@ release suite or application boot; test coverage is not a production attestation
   stale-response fencing, referral links and the affected ID/phone fixtures.
 - The official full release gate remains pending. No integration, push or
   deployment occurred. The interrupted release attempt is not success evidence.
+
+## Source delivery — 2026-12-25
+
+- PUSHED: source and verification record delivered at
+  52e834f277ee2b39d24c069ea23e730865dae49e. Local main, origin/main,
+  codex/integration and origin/codex/integration match after the atomic push.
+- Main was fast-forwarded from 7941c3ede with all webinar changes preserved.
+  Elazar explicitly authorized this chat to integrate/push after passing checks.
+- Production was not accessed or deployed. Provider setup, historical sharing /
+  credentials and the open privacy/security follow-ups are not declared resolved.
+- This task remains available for its follow-ups; the isolated security worktree
+  and original branch are retained. No unrelated worktree or files were removed.

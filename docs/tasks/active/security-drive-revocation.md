@@ -1,9 +1,9 @@
 # Security: truthful accountant revocation including Drive
 
-- Status: `IN_PROGRESS` — focused backend/frontend verification passed; release checks pending.
+- Status: `PUSHED` — source delivered; no production deployment.
 - Task manager / worker: security review chat (single worker)
 - Worktree: `C:/Users/harel/.codex/worktrees/security-launch-boundaries/taxmyself-dev`
-- Branch: `codex/security-launch-boundaries`
+- Branch: `codex/security-launch-integration` (original implementation branch retained).
 - Base commit: `cd1bd04c2`
 
 ## Approved behavior
@@ -115,3 +115,15 @@ email/folder snapshots or background retry history are supplied by this version.
 - Release builds remain pending. Earlier deferred-check statements above describe
   the original implementation handoff, not this pass. No backend source changed
   after the successful 126-test pass.
+
+## Source delivery — 2026-12-25
+
+- PUSHED: source and verification record delivered at
+  52e834f277ee2b39d24c069ea23e730865dae49e. Local main, origin/main,
+  codex/integration and origin/codex/integration match after the atomic push.
+- Main was fast-forwarded from 7941c3ede with all webinar changes preserved.
+  Elazar explicitly authorized this chat to integrate/push after passing checks.
+- Production was not accessed or deployed. Provider setup, historical sharing /
+  credentials and the open privacy/security follow-ups are not declared resolved.
+- This task remains available for its follow-ups; the isolated security worktree
+  and original branch are retained. No unrelated worktree or files were removed.

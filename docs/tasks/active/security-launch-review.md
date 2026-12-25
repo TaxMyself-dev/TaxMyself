@@ -1,6 +1,7 @@
 # Initial marketing security review — 2026-12-24
 
-- Status: `IN_PROGRESS`
+- Status: `IN_PROGRESS` — broader review and follow-ups remain open.
+- Approved critical-fix source delivery: `PUSHED`.
 - Reviewer: security review chat
 - Reviewed base: `3afdfc723ced8a4928bb72bdc2b62415ea740a85`
 - Local fix branch: `codex/security-launch-boundaries`
@@ -252,3 +253,25 @@ only so far; no tests or compilation have been run for it.
   the signup console log, privacy/legal/supplier follow-ups remain open as stated.
 - Elazar explicitly authorized normal main integration/push after these checks;
   no additional deployment or live-system permission is implied.
+
+## Source delivery — 2026-12-25
+
+- PUSHED: source and verification record delivered at
+  52e834f277ee2b39d24c069ea23e730865dae49e. Local main, origin/main,
+  codex/integration and origin/codex/integration match after the atomic push.
+- Main was fast-forwarded from 7941c3ede with all webinar changes preserved.
+  Elazar explicitly authorized this chat to integrate/push after passing checks.
+- Production was not accessed or deployed. Provider setup, historical sharing /
+  credentials and the open privacy/security follow-ups are not declared resolved.
+- This task remains available for its follow-ups; the isolated security worktree
+  and original branch are retained. No unrelated worktree or files were removed.
+### Urgent dependency-alert triage remains open
+
+The GitHub push response reported 698 dependency security alerts: 23 critical,
+347 high, 259 moderate and 69 low. These are GitHub's reported counts, not an
+independent finding of exploitable application vulnerabilities. Advisory IDs,
+installed/transitive versions, development versus production use, reachable code
+and applicable fixes have not been assessed in this frozen delivery scope.
+Prioritize a separate triage before claiming overall launch security readiness;
+do not equate passing tests with absence of dependency vulnerabilities.
+Source: https://github.com/TaxMyself-dev/TaxMyself/security/dependabot

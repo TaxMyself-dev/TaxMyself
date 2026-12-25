@@ -1,9 +1,9 @@
 # Feezback webhook authentication
 
-- Status: `IN_PROGRESS` (focused backend verification passed; release checks pending)
+- Status: `PUSHED` — source delivered; no production deployment.
 - Task manager: security review chat
 - Worktree: `C:/Users/harel/.codex/worktrees/security-launch-boundaries/taxmyself-dev`
-- Branch: `codex/security-launch-boundaries`
+- Branch: `codex/security-launch-integration` (original implementation branch retained).
 - Base commit: `3e9e5732b`
 - Authorization: Elazar approved local blocking and safe error recording;
   email/WhatsApp alerts are a separate follow-up. No live changes authorized.
@@ -68,3 +68,15 @@ probe. Compilation remains to be verified in the deferred pass.
   HTTP denial/acceptance and safe failure logging used mocked providers only.
 - Release build and actual provider/router compatibility remain unverified;
   no claim of release readiness.
+
+## Source delivery — 2026-12-25
+
+- PUSHED: source and verification record delivered at
+  52e834f277ee2b39d24c069ea23e730865dae49e. Local main, origin/main,
+  codex/integration and origin/codex/integration match after the atomic push.
+- Main was fast-forwarded from 7941c3ede with all webinar changes preserved.
+  Elazar explicitly authorized this chat to integrate/push after passing checks.
+- Production was not accessed or deployed. Provider setup, historical sharing /
+  credentials and the open privacy/security follow-ups are not declared resolved.
+- This task remains available for its follow-ups; the isolated security worktree
+  and original branch are retained. No unrelated worktree or files were removed.

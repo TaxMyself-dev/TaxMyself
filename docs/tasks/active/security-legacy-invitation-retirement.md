@@ -1,9 +1,9 @@
 # Security: retire legacy invitation approval
 
-- Status: `IN_PROGRESS` (implementation saved; combined verification deferred)
+- Status: `PUSHED` — source delivered; no production deployment.
 - Task manager / worker: security review chat (single worker)
 - Worktree: `C:/Users/harel/.codex/worktrees/security-launch-boundaries/taxmyself-dev`
-- Branch: `codex/security-launch-boundaries`
+- Branch: `codex/security-launch-integration` (original implementation branch retained).
 - Base commit: `1679233b6f1756b3758981527e8014a7836d7e6d`
 
 ## Business outcome
@@ -66,3 +66,15 @@ legacy-retirement, owner-grant, controller and service suites passed within the
 and changed ID/phone fixtures also passed within the focused 21-case ChromeHeadless
 run, exit 0. Release builds remain pending; these results supersede the original
 deferred test status above. No live invitation or provider call occurred.
+
+## Source delivery — 2026-12-25
+
+- PUSHED: source and verification record delivered at
+  52e834f277ee2b39d24c069ea23e730865dae49e. Local main, origin/main,
+  codex/integration and origin/codex/integration match after the atomic push.
+- Main was fast-forwarded from 7941c3ede with all webinar changes preserved.
+  Elazar explicitly authorized this chat to integrate/push after passing checks.
+- Production was not accessed or deployed. Provider setup, historical sharing /
+  credentials and the open privacy/security follow-ups are not declared resolved.
+- This task remains available for its follow-ups; the isolated security worktree
+  and original branch are retained. No unrelated worktree or files were removed.
