@@ -173,8 +173,8 @@ export class HomeBetaComponent {
     if (this.webinar() || this.agent.setupOwnerContext() !== this.owner()) return null;
     const business = this.business()?.businessNumber;
     if (!business) return null;
-    const { events, questions } = this.activity.current();
-    if (![...events, ...questions].some(e => e.business === business)) return null;
+    const { events } = this.activity.current();
+    if (!events.some(e => e.business === business)) return null;
     const mail = this.data()?.expenses && this.mailImportStatus();
     return this.activity.notice(business, mail?.busy ? this.activity.mail() || mail.message : '');
   });

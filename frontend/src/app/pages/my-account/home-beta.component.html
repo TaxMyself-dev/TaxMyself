@@ -115,7 +115,7 @@
             </div>
           }
           @if (activityNotice(); as update) {
-            <app-work-activity [notice]="update" (answer)="questionsPanel()?.open()" />
+            <app-work-activity [notice]="update" />
           }
           @if (!activityNotice() && d.expenses && mailImportStatus(); as status) {
             <div class="mail-import">
@@ -143,7 +143,7 @@
       </div>
       <div class="home-actions">
         @for (scope of continuationScope(); track scope) {
-          <app-continuation [hasActivityPrompt]="!!activityNotice()?.questions" [owner]="owner()" [business]="business().businessNumber" [name]="business().businessName" [compact]="mobile()" />
+          <app-continuation [owner]="owner()" [business]="business().businessNumber" [name]="business().businessName" [compact]="mobile()" />
         }
         @if (mobile() && d.mode !== 'represented' && d.exportCount) {
           <app-p-button class="mobile-export" buttonText="לרו״ח" title="הורדת ZIP לרואה החשבון" icon="pi pi-download"

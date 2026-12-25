@@ -29,7 +29,8 @@ describe('Home beta', () => {
     http.expectOne(r=>r.url.endsWith('/sync-status')).flush({fullSync:{processStatus:'completed',rowsWritten:2}});
     http.expectOne(r=>r.url.endsWith('/automation-activity')).flush({events:[],questions:[{business:'123',count:2}]});
     f.detectChanges();
-    expect(f.nativeElement.querySelector('.blue aside').textContent).toContain('2 שאלות');
+    expect(service.current().questions.length).toBe(1);
+    expect(f.nativeElement.querySelector('.blue aside')).toBeNull();
     stop();
     f.detectChanges();
     expect(f.nativeElement.querySelector('.blue aside')).toBeNull();
@@ -57,8 +58,7 @@ describe('Home beta', () => {
     expect(card.textContent).toContain('8 תנועות חדשות');
     expect(card.textContent).not.toContain('99');
     expect(card.querySelector('.pi-spin')).toBeTruthy();
-    card.querySelector('button').click();
-    f.detectChanges();
+    expect(card.querySelector('button')).toBeNull();
     expect(card.textContent).toContain('מסמכים שהמתינו');
     for (const width of [288, 360, 780, 1200]) {
       f.nativeElement.style.width = width+'px';
@@ -76,30 +76,37 @@ describe('Home beta', () => {
     tick(3000);
     read().flush({events:events.map(e=>({...e,state:'done',completed:e.kind==='match'?3:e.kind==='classify'?6:0})),questions:[]});
     const result=service.notice('123');
-    expect(result.lines.join(' ')).toContain('סווגו 6 הוצאות');
-    expect(result.lines.join(' ')).toContain('3 מסמכים הותאמו');
+    expect(result.lines.join(' ')).toContain('סיווגנו עבורך 6 הוצאות');
+    expect(result.lines.join(' ')).toContain('3 מסמכים לתנועות');
     expect(result.busy).toBeFalse();
+    bubble.componentRef.setInput('floating', false);
+    bubble.componentRef.setInput('notice', result);
+    bubble.detectChanges();
+    expect(bubble.nativeElement.querySelectorAll('button').length).toBe(1);
+    bubble.nativeElement.querySelector('button').click();
+    bubble.detectChanges();
+    expect(bubble.nativeElement.querySelector('aside')).toBeNull();
     tick(6000);
     expect(service.notice('123')).toBeNull();
     stop();
     bubble.destroy();
     http.verify();
   }));
-  it('keeps questions actionable and never spins for unmatched documents', fakeAsync(() => {
+  it('omits unmatched documents, failures and open questions from activity', fakeAsync(() => {
     const {f,http,overview,view} = setup();
     overview.flush(view);
     const service = TestBed.inject(AutomationActivityService);
     const stop=service.connect('demo');
     http.expectOne(r=>r.url.endsWith('/automation-activity')).flush({
-      events:[{id:7,business:'123',kind:'match',state:'done',total:2,completed:0}],
+      events:[{id:7,business:'123',kind:'match',state:'done',total:2,completed:0},
+        {id:8,business:'123',kind:'classify',state:'failed',total:9,completed:0}],
       questions:[{business:'123',count:1}]
     });
-    expect(service.notice('123').busy).toBeFalse();
-    expect(service.notice('123').lines.join(' ')).toContain('נבדוק שוב');
+    expect(service.notice('123')).toBeNull();
     tick(3000);
     http.expectOne(r=>r.url.endsWith('/automation-activity')).flush({events:[],questions:[{business:'123',count:1}]});
     tick(6000);
-    expect(service.notice('123').questions).toBe(1);
+    expect(service.notice('123')).toBeNull();
     stop();
     expect(service.notice('123')).toBeNull();
     f.destroy();

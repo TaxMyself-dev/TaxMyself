@@ -23,9 +23,7 @@ export interface Notice {
   title: string;
   lines: string[];
   busy: boolean;
-  attention: boolean;
   business: string;
-  questions: number;
 }
 const waitingMail = 'ממתינים להמשך קליטת המסמכים מהמייל';
 const empty = (): Snapshot => ({ events: [], questions: [] });
@@ -33,7 +31,6 @@ const empty = (): Snapshot => ({ events: [], questions: [] });
 export function summarizeActivity(
   events: Run[],
   business: string,
-  questions: number,
   mail: string
 ): Notice | null {
   const current = events.filter((e) => e.business === business);
@@ -42,10 +39,7 @@ export function summarizeActivity(
   const incoming = done.filter((e) => e.kind === 'import').reduce((n, e) => n + e.total, 0);
   const classified = done.filter((e) => e.kind !== 'match').reduce((n, e) => n + e.completed, 0);
   const matched = done.filter((e) => e.kind === 'match').reduce((n, e) => n + e.completed, 0);
-  const lastMatch = done.find((e) => e.kind === 'match');
-  const waiting = !!lastMatch && lastMatch.total > lastMatch.completed;
   const busy = !!pending.length || (!!mail && mail !== waitingMail);
-  const failed = current.some((e) => e.state === 'failed');
   const lines: string[] = [];
   if (incoming) lines.push(incoming === 1 ? 'הגיעה תנועה חדשה' : 'הגיעו ' + incoming + ' תנועות חדשות');
   const work = pending.filter((e) => e.kind === 'classify').reduce((n, e) => n + e.total, 0);
@@ -53,24 +47,16 @@ export function summarizeActivity(
     lines.push(work === 1 ? 'מסווגים הוצאה אחת באופן אוטומטי' : 'מסווגים ' + work + ' הוצאות באופן אוטומטי');
   if (pending.some((e) => e.kind === 'match'))
     lines.push(incoming ? 'בודקים גם מסמכים שהמתינו להתאמה' : 'מחפשים תנועות מתאימות למסמכים');
-  if (mail) lines.push(mail);
-  if (classified) lines.push(classified === 1 ? 'סווגה הוצאה אחת' : 'סווגו ' + classified + ' הוצאות');
-  if (matched) lines.push(matched === 1 ? 'מסמך אחד הותאם לתנועה' : matched + ' מסמכים הותאמו לתנועות');
-  if (waiting && !busy) lines.push('נבדוק שוב מסמכים ללא התאמה כשיגיעו תנועות נוספות');
-  if (failed) lines.push('חלק מהבדיקות לא הושלמו');
-  if (questions)
-    lines.unshift(
-      questions === 1 ? 'נשארה שאלה אחת לסיום הסיווג' : 'נשארו ' + questions + ' שאלות לסיום הסיווג'
-    );
+  if (mail && mail !== waitingMail) lines.push(mail);
+  if (classified) lines.push(classified === 1 ? 'סיווגנו עבורך הוצאה אחת' : 'סיווגנו עבורך ' + classified + ' הוצאות');
+  if (matched) lines.push(matched === 1 ? 'התאמנו עבורך מסמך אחד לתנועה' : 'התאמנו עבורך ' + matched + ' מסמכים לתנועות');
   if (!lines.length) return null;
   return {
     business,
     title: lines[0],
     lines: lines.slice(1),
     busy,
-    questions,
-    attention: failed || waiting || mail === waitingMail,
-    key: JSON.stringify([business, current.map((r) => [r.id, r.state]), questions, mail]),
+    key: JSON.stringify([business, current.map((r) => [r.id, r.state]), mail]),
   };
 }
 
@@ -82,9 +68,8 @@ export class AutomationActivityService {
   private readonly collection = inject(SetupCollectionService);
   private readonly bound = signal('');
   private readonly snapshot = signal<Snapshot>(empty());
-  private readonly expired = signal<string[]>([]);
+  private readonly expired = signal<number[]>([]);
   readonly dismissed = signal('');
-  readonly expanded = signal(false);
   readonly current = computed(() =>
     this.bound() && this.bound() === this.agent.setupOwnerContext() ? this.snapshot() : empty()
   );
@@ -97,25 +82,20 @@ export class AutomationActivityService {
     return 'מחפשים מסמכים במייל';
   });
   readonly latest = computed(() => {
-    const { events, questions } = this.current();
-    const visible = events.filter((e) => !this.expired().includes(e.id + ':' + e.state));
+    const { events } = this.current();
+    const visible = events.filter((e) => !this.expired().includes(e.id));
     return (
       visible.find((e) => e.state === 'running')?.business ||
       visible[0]?.business ||
-      questions[0]?.business ||
       ''
     );
   });
 
   notice(business: string, mail = this.mail()) {
-    const { events, questions } = this.current();
-    const count = this.agent.onboardingContext()
-      ? questions.find((q) => q.business === business)?.count || 0
-      : 0;
+    const { events } = this.current();
     return summarizeActivity(
-      events.filter((e) => !this.expired().includes(e.id + ':' + e.state)),
+      events.filter((e) => !this.expired().includes(e.id)),
       business,
-      count,
       mail
     );
   }
@@ -126,9 +106,8 @@ export class AutomationActivityService {
     this.snapshot.set(empty());
     this.expired.set([]);
     this.dismissed.set('');
-    this.expanded.set(false);
     let timer: ReturnType<typeof setTimeout>;
-    let expire: ReturnType<typeof setTimeout>;
+    const timers = new Map<number, ReturnType<typeof setTimeout>>();
     let sub: Subscription;
     let first = true;
     const poll = () => {
@@ -140,12 +119,19 @@ export class AutomationActivityService {
           next: (data) => {
             if (owner !== this.agent.setupOwnerContext()) return;
             const running = data.events.some((e) => e.state === 'running');
-            const changed = JSON.stringify(data.events) !== JSON.stringify(this.snapshot().events);
-            if (changed || first) {
-              clearTimeout(expire);
-              const keys = data.events.map((e) => e.id + ':' + e.state);
-              this.expired.update((old) => old.filter((k) => keys.includes(k)));
-              if (!running && keys.length) expire = setTimeout(() => this.expired.set(keys), 6000);
+            // A different business may still be running when this result expires.
+            const finished = new Set(data.events.filter(e => e.state === 'done').map(e => e.id));
+            for (const [id, timerId] of timers) {
+              if (!finished.has(id)) {
+                clearTimeout(timerId);
+                timers.delete(id);
+              }
+            }
+            this.expired.update(keys => keys.filter(id => finished.has(id)));
+            for (const id of finished) {
+              if (!timers.has(id)) {
+                timers.set(id, setTimeout(() => this.expired.update(keys => [...keys, id]), 6000));
+              }
             }
             this.snapshot.set(data);
             timer = setTimeout(poll, running || first || this.mail() ? 3000 : 15000);
@@ -169,7 +155,7 @@ export class AutomationActivityService {
     poll();
     return () => {
       clearTimeout(timer);
-      clearTimeout(expire);
+      timers.forEach(timerId => clearTimeout(timerId));
       sub?.unsubscribe();
       updates.unsubscribe();
       document.removeEventListener('visibilitychange', resume);

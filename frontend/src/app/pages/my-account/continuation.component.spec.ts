@@ -75,26 +75,19 @@ describe('home clarification dialog', () => {
     http.verify();
   }));
 
-  it('opens manual review with the saved notice and offers no retry for it', fakeAsync(() => {
-    const { f, http } = setup({
-      count: 0, batch: null,
-      manualReview: [{ id: 'manual-1', merchant: 'פיזבק טכנולו-י', date: '2026-11-30' }],
+  it('shows only the clarification prompt for mixed results and hides manual-only results', fakeAsync(() => {
+    const { f, c, http } = setup({
+      count: 9, drafts: 2, batch: null,
+      manualReview: [{ id: 'manual-1', merchant: 'ספק לדוגמה', date: '2026-11-30' }],
     });
     const root: HTMLElement = f.nativeElement;
-    const link = root.querySelector('a')!;
-    expect(link.getAttribute('href')).toBe('/agent/chat?classificationNotice=manual-1');
-    root.style.display = 'block';
-    for (const width of [320, 1024]) {
-      root.style.width = width + 'px';
-      const banner = root.querySelector('.card')!.getBoundingClientRect();
-      const linkBounds = link.getBoundingClientRect();
-      expect(linkBounds.height).toBeGreaterThan(0);
-      expect(linkBounds.left).toBeGreaterThanOrEqual(banner.left);
-      expect(linkBounds.right).toBeLessThanOrEqual(banner.right);
-    }
-    expect(root.textContent).toContain('פיזבק טכנולו-י');
-    expect(root.textContent).not.toContain('בדיקה חוזרת');
-    expect(root.textContent).not.toContain('המשך סיווג');
+    expect(root.querySelector('.card strong')?.textContent).toBe('נשארו 9 שאלות להבהרה');
+    expect(root.querySelector('.card span')?.textContent).toContain('כמה תשובות קצרות');
+    expect(root.querySelector('.card a')).toBeNull();
+    expect(root.querySelector('.card button')?.textContent).toContain('המשך סיווג');
+    c.status.set({...c.status()!, count: 0});
+    f.detectChanges();
+    expect(root.querySelector('.card')).toBeNull();
     http.verify();
     f.destroy();
   }));
@@ -266,10 +259,9 @@ describe('home clarification dialog', () => {
       batch: { run: 'r', pending: 0, total: 2, business: 1, private: 0, waiting: 0 } });
     flushMicrotasks();
     expect(changed).toHaveBeenCalledOnceWith('owner');
-    expect(c.completed()?.business).toBe(1);
     f.detectChanges();
     expect(f.nativeElement.querySelector('.checking')).toBeNull();
-    expect(f.nativeElement.querySelector('.card').textContent).toContain('עסקיות 1');
+    expect(f.nativeElement.querySelector('.card').textContent).not.toContain('עסקיות 1');
     expect(f.nativeElement.querySelector('.card').textContent).not.toContain('תנועות השתנו או לא סווגו');
     f.destroy();
     http.verify();

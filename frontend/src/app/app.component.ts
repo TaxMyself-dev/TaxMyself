@@ -64,10 +64,6 @@ export class AppComponent implements OnInit {
     const notice = this.activity.notice(business);
     return notice ? { notice, name: list.length > 1 ? name || business : '' } : null;
   });
-  protected showQuestions(business: string) {
-    void this.router.navigate(['/my-account'], {queryParams:{activityQuestions:business}});
-  }
-
   // Show the blocking billing dialog when the backend reports a blocking status,
   // but never on auth or billing routes (avoids dialog-loop when navigating to /billing/plans).
   protected readonly showBillingDialog = computed(() => {

@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, inject, input } from '@angular/core';
 import { ButtonComponent } from '../button/button.component';
 import { ButtonColor, ButtonSize } from '../button/button.enum';
 import { AutomationActivityService, Notice } from '../../services/automation-activity.service';
@@ -8,7 +8,7 @@ import { AutomationActivityService, Notice } from '../../services/automation-act
   standalone: true,
   imports: [ButtonComponent],
   template: `
-    @if (notice(); as n) { @if (!floating() || activity.dismissed() !== n.key) {
+    @if (notice(); as n) { @if (activity.dismissed() !== n.key) {
     <aside dir="rtl" [class.bubble]="floating()" aria-label="עדכון פעילות">
       <div class="summary" role="status" aria-live="polite">
         <span class="mark" aria-hidden="true">
@@ -16,17 +16,15 @@ import { AutomationActivityService, Notice } from '../../services/automation-act
             class="pi"
             [class.pi-spin]="n.busy"
             [class.pi-sync]="n.busy"
-            [class.pi-question-circle]="!n.busy && !!n.questions"
-            [class.pi-info-circle]="!n.busy && !n.questions && n.attention"
-            [class.pi-check]="!n.busy && !n.questions && !n.attention"
+            [class.pi-check]="!n.busy"
           ></i>
         </span>
         <div class="copy">
           @if (floating() && name()) { <small>{{ name() }}</small> }
           <strong>{{ n.title }}</strong>
-          @for (line of visibleLines(); track line) { <span>{{ line }}</span> }
+          @for (line of n.lines; track line) { <span>{{ line }}</span> }
         </div>
-        @if (floating()) {
+        @if (floating() || !n.busy) {
         <app-p-button
           title="סגירת העדכון"
           [iconOnly]="true"
@@ -38,25 +36,6 @@ import { AutomationActivityService, Notice } from '../../services/automation-act
         />
         }
       </div>
-      @if (n.questions || n.lines.length > 1) {
-      <div class="actions">
-        @if (n.questions) {
-        <app-p-button
-          buttonText="לשאלות הסיווג"
-          [buttonColor]="colors.YELLOW"
-          [buttonSize]="sizes.AUTO"
-          (onButtonClicked)="answer.emit(n.business)"
-        />
-        } @if (n.lines.length > 1) {
-        <app-p-button
-          [buttonText]="activity.expanded() ? 'פחות פרטים' : 'עוד פרטים'"
-          [buttonColor]="colors.WHITE_BORDER"
-          [buttonSize]="sizes.AUTO"
-          (onButtonClicked)="toggle()"
-        />
-        }
-      </div>
-      }
     </aside>
     } }
   `,
@@ -74,8 +53,7 @@ import { AutomationActivityService, Notice } from '../../services/automation-act
         font: 15px/1.35 Simpler, Arial, sans-serif;
         text-align: right;
       }
-      .summary,
-      .actions {
+      .summary {
         display: flex;
         align-items: center;
         gap: 10px;
@@ -103,10 +81,6 @@ import { AutomationActivityService, Notice } from '../../services/automation-act
         background: #dff5ea;
         color: #166753;
         flex: none;
-      }
-      .actions {
-        margin-top: 10px;
-        flex-wrap: wrap;
       }
       .bubble {
         position: fixed;
@@ -153,15 +127,7 @@ export class WorkActivityComponent {
   readonly notice = input<Notice | null>(null);
   readonly floating = input(false);
   readonly name = input('');
-  readonly answer = output<string>();
   readonly activity = inject(AutomationActivityService);
   readonly colors = ButtonColor;
   readonly sizes = ButtonSize;
-  readonly visibleLines = computed(() => {
-    const lines = this.notice()?.lines || [];
-    return this.activity.expanded() ? lines : lines.slice(0, 1);
-  });
-  toggle() {
-    this.activity.expanded.update((value) => !value);
-  }
 }
