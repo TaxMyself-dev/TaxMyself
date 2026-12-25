@@ -3587,3 +3587,22 @@ SET @original_amount_sql = IF(
 PREPARE original_amount_statement FROM @original_amount_sql;
 EXECUTE original_amount_statement;
 DEALLOCATE PREPARE original_amount_statement;
+
+-- Owner-scoped activity. No amounts, banking identifiers or document contents.
+CREATE TABLE IF NOT EXISTS automation_seen (
+  fingerprint BINARY(32) PRIMARY KEY,
+  first_seen DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS automation_activity (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  owner_uid VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+  business_number VARCHAR(32) NOT NULL,
+  kind ENUM('import','classify','match') NOT NULL,
+  total INT UNSIGNED NOT NULL,
+  completed INT UNSIGNED NOT NULL DEFAULT 0,
+  state ENUM('running','done','failed') NOT NULL,
+  changed DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  KEY owner_recent (owner_uid, changed),
+  KEY expiry (changed)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

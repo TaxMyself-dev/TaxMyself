@@ -1,3 +1,4 @@
+import { beginActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { webinarDecision } from './webinar-decisions';
 import { classificationDateSql, classificationWindow } from './classification-window';
@@ -844,6 +845,7 @@ export class AutoClassificationService {
     id: number,
     consentVersion: number,
     ruleOnly = false,
+    onSaved?: () => void,
   ): Promise<'model' | 'skip'> {
     if (onboardingDemoKey(owner)) return 'skip';
     const user = autoIdentity(owner);
@@ -1086,6 +1088,7 @@ export class AutoClassificationService {
         false,
         { existingRuleId: rule?.id },
       );
+      onSaved?.();
       classificationTelemetry()?.count('classified');
       classificationTelemetry()?.firstSave();
     } catch (error) {
@@ -1393,6 +1396,29 @@ export class AutoClassificationService {
     options?: { groundedResponse?: boolean; overlapOutcomeChecks?: boolean; groupRunner?: QueryRunner },
     analysis?: DeferredOnboardingAnalysis,
   ) {
+    let completed = 0;
+    let finish: Awaited<ReturnType<typeof beginActivity>> | undefined;
+    try {
+      const result = await this.runApprovedBatch(owner, business, consentVersion, admissionDeadline, options, analysis, {
+        start: async total => {
+          if (!analysis) finish = await beginActivity(this.db, owner, business, 'classify', total);
+        },
+        saved: () => { completed++; },
+      });
+      await finish?.(completed);
+      return result;
+    } catch (error) {
+      await finish?.(completed, true);
+      throw error;
+    }
+  }
+
+  private async runApprovedBatch(
+    owner: string, business: string, consentVersion: number, admissionDeadline: number,
+    options: Parameters<AutoClassificationService['processApprovedBatch']>[4],
+    analysis: DeferredOnboardingAnalysis | undefined,
+    activity: { start(total: number): Promise<void>; saved(): void },
+  ) {
     if (onboardingBankingBlocksClassification(owner)) return;
     const trace = classificationTelemetry();
     const user = autoIdentity(owner);
@@ -1448,6 +1474,7 @@ export class AutoClassificationService {
       )
       .slice(0, 300);
     if (!eligible.length) return !!analysis && snapshot.rows.length === 300;
+    await activity.start(eligible.length);
     trace?.count('eligible', eligible.length);
     if (trace) {
       trace.stage('worker.eligible', { rows: eligible.length, scanned: snapshot.rows.length });
@@ -1493,9 +1520,9 @@ export class AutoClassificationService {
       if (!demo && !continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
         if (analysis) {
-          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true));
+          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, activity.saved));
         } else {
-          await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true));
+          await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true, activity.saved));
         }
         continue;
       }
@@ -1633,7 +1660,7 @@ export class AutoClassificationService {
             ruleSnapshots.set(transactionId, fingerprint(freshRules));
             return true;
           }
-          const apply = async () => { await this.process(owner, transactionId, consentVersion, true); };
+          const apply = async () => { await this.process(owner, transactionId, consentVersion, true, activity.saved); };
           if (analysis) analysis.writes.push(apply);
           else existingRuleWrites.push(apply);
           return false;
@@ -1931,6 +1958,7 @@ export class AutoClassificationService {
               !shared,
               shared ? { existingRuleId: shared.ruleId } : { oneTime: true },
             );
+            activity.saved();
             if (createRule && shared) shared.ruleId = saved.ruleId;
             trace?.count('classified');
             trace?.firstSave();

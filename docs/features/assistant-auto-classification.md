@@ -208,3 +208,43 @@ recurring-group expansion, validation, and write results. The file may contain
 financial data, onboarding evidence and full model output. Keep it private and
 remove the two settings and local trace files when the investigation is done.
 The existing routine logs stay separate.
+
+## Activity on the expense card and across routes
+
+The owner shell observes GET /transactions/automation-activity with a private,
+uncached, read-only request. It also listens for sync status and single-source
+retry responses. A running task is checked every three seconds and idle tabs
+every fifteen seconds. A hidden tab suspends requests. Changing owner or
+entering a delegated context tears down the subscription. No poll starts a
+bank pull, model call, or matching run.
+
+The current business has one expandable notice inside the home expense card.
+The same service supplies a dismissible floating notice on other workspace
+routes, outside the flex layout. Setup, billing, and open chat suppress the
+bubble. Existing mail-only and webinar home states remain available.
+Questions open the existing continuation dialog for the selected business.
+Results expire after six seconds in the UI. Open questions remain actionable.
+A document without a matching payment is waiting, with no active spinner.
+The next transaction import retries the existing pending-document matcher.
+The matching activity covers all intake channels that reach that matcher.
+It reports saved pairs, without inferring the channel or expense approval.
+
+### Storage and rollout
+
+Apply only the two new CREATE TABLE statements for automation_seen and
+automation_activity in docs/redesign/cutover.sql through the normal reviewed
+schema process before enabling this backend. Neither table is created on
+startup. Missing activity storage emits a rate-limited warning and omits
+updates without blocking transaction or document writes.
+
+The first imported batch per owner/business seeds a baseline. Later imports
+deduplicate a SHA-256 fingerprint of the owner, business and stable external
+transaction identifier, including across nightly cache removal. Existing
+slim decisions are excluded. The baseline and fingerprints survive cleanup.
+A changed provider identifier without an existing slim link can appear new.
+Activity records contain counts and scope only. The API reads up to 200 recent
+rows, hides unfinished work after five minutes and completed work after 90
+seconds. Daily cleanup removes activity records older than a day. Business
+ownership, banking permission and module entitlements are checked server-side.
+No new financial, tax, document matching or confirmation decisions are made
+by this display path.

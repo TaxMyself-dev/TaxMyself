@@ -1462,7 +1462,7 @@ describe('standing-consent classifier', () => {
     }
     expect(bulk).toHaveBeenCalledTimes(1);
     expect(f.savedRules()).toHaveLength(1);
-    expect(applyExisting).toHaveBeenCalledWith('owner', 2, 1, true);
+    expect(applyExisting).toHaveBeenCalledWith('owner', 2, 1, true, expect.any(Function));
   });
 
   it('leaves matched followers pending when saving the leader fails', async () => {

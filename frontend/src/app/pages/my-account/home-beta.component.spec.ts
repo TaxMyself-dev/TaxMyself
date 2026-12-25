@@ -1,3 +1,6 @@
+import { SyncStatusService } from '../../services/sync-status.service';
+import { WorkActivityComponent } from '../../components/work-activity/work-activity.component';
+import { AutomationActivityService, Run } from '../../services/automation-activity.service';
 import { HomeClassificationComponent } from './home-classification.component';
 import { By } from '@angular/platform-browser';
 import { HomeCalculationComponent } from './home-calculation.component';
@@ -16,6 +19,91 @@ import { HomeBetaComponent, periodFor } from './home-beta.component';
 import { MyAccountPage } from './my-account.page';
 
 describe('Home beta', () => {
+  it('checks activity on sync and drops old owner state even before the next response', fakeAsync(() => {
+    const { f,http,overview,view }=setup();
+    overview.flush(view);
+    const service=TestBed.inject(AutomationActivityService);
+    const stop=service.connect('demo');
+    http.expectOne(r=>r.url.endsWith('/automation-activity')).flush({events:[],questions:[]});
+    TestBed.inject(SyncStatusService).getSyncResponse().subscribe();
+    http.expectOne(r=>r.url.endsWith('/sync-status')).flush({fullSync:{processStatus:'completed',rowsWritten:2}});
+    http.expectOne(r=>r.url.endsWith('/automation-activity')).flush({events:[],questions:[{business:'123',count:2}]});
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.blue aside').textContent).toContain('2 שאלות');
+    stop();
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.blue aside')).toBeNull();
+    f.destroy();
+    http.verify();
+  }));
+
+  it('shares one status across the expense card and bubble, separates businesses and expires success', fakeAsync(() => {
+    const {f,http,overview,view} = setup(true);
+    overview.flush(view);
+    f.detectChanges();
+    const service = TestBed.inject(AutomationActivityService);
+    const stop = service.connect('demo');
+    const events: Run[] = [
+      {id:3,business:'123',kind:'classify',state:'running',total:6,completed:0},
+      {id:2,business:'123',kind:'match',state:'running',total:3,completed:0},
+      {id:1,business:'123',kind:'import',state:'done',total:8,completed:0},
+      {id:4,business:'456',kind:'import',state:'done',total:99,completed:0}
+    ];
+    const read = () => http.expectOne(r=>r.url.endsWith('/automation-activity'));
+    read().flush({events,questions:[]});
+    f.detectChanges();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    const card = f.nativeElement.querySelector('.blue app-work-activity aside') as HTMLElement;
+    expect(card.textContent).toContain('8 תנועות חדשות');
+    expect(card.textContent).not.toContain('99');
+    expect(card.querySelector('.pi-spin')).toBeTruthy();
+    card.querySelector('button').click();
+    f.detectChanges();
+    expect(card.textContent).toContain('מסמכים שהמתינו');
+    for (const width of [288, 360, 780, 1200]) {
+      f.nativeElement.style.width = width+'px';
+      expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth+1);
+    }
+    f.destroy();
+    const bubble = TestBed.createComponent(WorkActivityComponent);
+    bubble.componentRef.setInput('floating',true);
+    bubble.componentRef.setInput('notice',service.notice('123'));
+    bubble.detectChanges();
+    expect(bubble.nativeElement.querySelector('.bubble').textContent).toContain('מסמכים שהמתינו');
+    bubble.nativeElement.querySelector('button').click();
+    bubble.detectChanges();
+    expect(bubble.nativeElement.querySelector('.bubble')).toBeNull();
+    tick(3000);
+    read().flush({events:events.map(e=>({...e,state:'done',completed:e.kind==='match'?3:e.kind==='classify'?6:0})),questions:[]});
+    const result=service.notice('123');
+    expect(result.lines.join(' ')).toContain('סווגו 6 הוצאות');
+    expect(result.lines.join(' ')).toContain('3 מסמכים הותאמו');
+    expect(result.busy).toBeFalse();
+    tick(6000);
+    expect(service.notice('123')).toBeNull();
+    stop();
+    bubble.destroy();
+    http.verify();
+  }));
+  it('keeps questions actionable and never spins for unmatched documents', fakeAsync(() => {
+    const {f,http,overview,view} = setup();
+    overview.flush(view);
+    const service = TestBed.inject(AutomationActivityService);
+    const stop=service.connect('demo');
+    http.expectOne(r=>r.url.endsWith('/automation-activity')).flush({
+      events:[{id:7,business:'123',kind:'match',state:'done',total:2,completed:0}],
+      questions:[{business:'123',count:1}]
+    });
+    expect(service.notice('123').busy).toBeFalse();
+    expect(service.notice('123').lines.join(' ')).toContain('נבדוק שוב');
+    tick(3000);
+    http.expectOne(r=>r.url.endsWith('/automation-activity')).flush({events:[],questions:[{business:'123',count:1}]});
+    tick(6000);
+    expect(service.notice('123').questions).toBe(1);
+    stop();
+    expect(service.notice('123')).toBeNull();
+    f.destroy();
+  }));
   it('shows the complete estimate first on phones and keeps filters and search separate from tabs', () => {
     const {f, overview, view, http} = setup(true);
     f.componentRef.setInput('mobile', true);
