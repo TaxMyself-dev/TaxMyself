@@ -1,6 +1,6 @@
 # Feezback webhook authentication
 
-- Status: `IN_PROGRESS` (local implementation; combined verification deferred)
+- Status: `IN_PROGRESS` (focused backend verification passed; release checks pending)
 - Task manager: security review chat
 - Worktree: `C:/Users/harel/.codex/worktrees/security-launch-boundaries/taxmyself-dev`
 - Branch: `codex/security-launch-boundaries`
@@ -63,5 +63,8 @@ probe. Compilation remains to be verified in the deferred pass.
   forwarding controller, two focused test suites, nearest Feezback AGENTS.md,
   this task and the security launch review.
 - Source/diff review completed; whitespace check passed before local commit.
-- Tests/build: not executed for this change, per user instruction.
-- No known test results yet; no claim of release readiness.
+- Combined verification, authorized subsequently on 2026-12-25: both webhook
+  suites passed within 13 backend suites / 126 tests, exit 0 (611.112 seconds).
+  HTTP denial/acceptance and safe failure logging used mocked providers only.
+- Release build and actual provider/router compatibility remain unverified;
+  no claim of release readiness.

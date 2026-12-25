@@ -38,6 +38,9 @@ Shared account/settings logic and domain components used by the canonical screen
   Failed list loads are errors, never an apparently empty permission list.
   Revocation refreshes owner profile capabilities; older list responses cannot
   overwrite its result. No durable Drive-result history or schema change.
+  Settings explicitly requests revoked permission history; ordinary permission
+  consumers still receive active grants only, so retained retry rows do not make
+  an unrepresented owner appear to have an accountant.
 
 - The Direct-card cashflow setting appears only when cashflow-preferences returns
   hasDirectCard=true from an owned CREDIT_CARD source with isDirect=true. Hiding

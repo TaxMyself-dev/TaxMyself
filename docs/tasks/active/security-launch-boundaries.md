@@ -76,3 +76,26 @@ release suite or application boot; test coverage is not a production attestation
 - No release verification, integration, push or production deployment completed.
   Restore available memory, rerun the interrupted checks, then complete the
   official local release gate before declaring the candidate locally verified.
+
+### Resumed after Elazar freed resources
+
+- The 13 focused backend suites completed successfully: 126 tests, exit 0,
+  611.112 seconds. Backend source is unchanged after this pass.
+- Frontend npm ci completed successfully (1492 packages). The first focused
+  compilation used a scratch config missing the application's existing library
+  declaration policy. It stopped on AI SDK declarations, before tests ran.
+  The scratch config now inherits tsconfig.app.json; application diagnostics and
+  strict template checking remain enabled. No dependency upgrade was performed.
+- The official VerifyOnly entrypoint first stopped because Get-FileHash was
+  unavailable in its Windows PowerShell runtime. The same deploy.ps1 -VerifyOnly
+  script was then invoked through the available PowerShell runtime and reached
+  backend dependency installation. That unfinished attempt was stopped to avoid
+  competing with frontend compilation; it is not a passing release result.
+- Further checks run sequentially with one Angular build worker. Only this
+  task's known process trees were stopped. No other applications were closed.
+- The frontend permission-list compatibility correction is tracked in
+  security-drive-revocation.md. All 21 focused frontend tests subsequently passed
+  in ChromeHeadless 158, exit 0. They include that correction, permission retry,
+  stale-response fencing, referral links and the affected ID/phone fixtures.
+- The official full release gate remains pending. No integration, push or
+  deployment occurred. The interrupted release attempt is not success evidence.

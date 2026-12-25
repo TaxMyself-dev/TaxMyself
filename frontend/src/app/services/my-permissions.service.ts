@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { map, Observable } from 'rxjs';
 import { environment } from 'src/environments/environment';
 
 export type DriveRevocationStatus = 'NOT_CHECKED' | 'PENDING' | 'COMPLETE' | 'RETAINED';
@@ -29,10 +29,13 @@ export interface OwnerPermission {
 export class MyPermissionsService {
   constructor(private http: HttpClient) {}
 
-  /** רשימת המשתמשים שיש להם הרשאה על הנתונים שלי (ההרשאות שלי) */
-  getMyPermissions(): Observable<OwnerPermission[]> {
+  /** Active grants by default; only permission management requests revoked history. */
+  getMyPermissions(includeRevoked = false): Observable<OwnerPermission[]> {
     const url = `${environment.apiUrl}delegations/my-permissions`;
-    return this.http.get<OwnerPermission[]>(url);
+    return this.http.get<OwnerPermission[]>(url).pipe(
+      map(permissions => (permissions ?? []).filter(permission =>
+        includeRevoked || permission.status === 'ACTIVE' || permission.status == null)),
+    );
   }
 
   /** מתן הרשאה לצפייה בלבד למשתמש לפי אימייל. שולח מייל למשתמש. */

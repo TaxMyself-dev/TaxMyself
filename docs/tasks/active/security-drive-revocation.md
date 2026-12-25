@@ -1,6 +1,6 @@
 # Security: truthful accountant revocation including Drive
 
-- Status: `IN_PROGRESS` — local implementation complete; combined verification deferred by user.
+- Status: `IN_PROGRESS` — focused backend/frontend verification passed; release checks pending.
 - Task manager / worker: security review chat (single worker)
 - Worktree: `C:/Users/harel/.codex/worktrees/security-launch-boundaries/taxmyself-dev`
 - Branch: `codex/security-launch-boundaries`
@@ -12,8 +12,8 @@ Owner revocation blocks new delegated application requests first, removes manage
 Drive shares, preserves independent valid entitlements, and visibly retains
 incomplete work for retry. No document deletion or banking disconnection.
 Last-accountant revocation restores the existing unrepresented-owner behavior.
-Further critical fixes require separate approval. Tests/builds remain deferred
-until the user-requested combined pass.
+Further critical fixes require separate approval. Elazar subsequently authorized
+the combined verification pass for the existing fixes.
 
 ## Approved schema-free implementation
 
@@ -93,3 +93,24 @@ authorized review. This task has not inspected live permissions.
 Fresh read-only checks add provider calls and may delay loading revoked entries;
 if unavailable, the UI reports uncertainty. No persisted attempt timestamps,
 email/folder snapshots or background retry history are supplied by this version.
+
+## Combined verification — 2026-12-25
+
+- The selected 13 backend suites passed: 126 tests, exit 0, 611.112 seconds.
+  They cover Drive removal/verification/provisioning, delegation lifecycle,
+  owner boundaries, last-accountant capabilities and the related Feezback fix.
+  No live database, provider or application bootstrap was used.
+- Direct consumer review found that AddCategoryComponent determines accountant
+  presence from the permission-list length. Revoked retry rows must not count.
+  MyPermissionsService now returns active grants by default; settings explicitly
+  requests revoked history. Legacy active-only responses remain supported.
+  Four service regression cases and the settings history-request assertion were
+  added to the focused frontend pass. No category/accounting logic was changed.
+- Frontend: all 21 cases across the five selected specs passed in ChromeHeadless
+  158, exit 0, including the four service cases and settings history assertion.
+  The focused config inherits the application's declaration policy; application
+  type and template diagnostics remained enabled. One build worker and disabled
+  test source maps reduced local resource contention. No live providers were used.
+- Release builds remain pending. Earlier deferred-check statements above describe
+  the original implementation handoff, not this pass. No backend source changed
+  after the successful 126-test pass.

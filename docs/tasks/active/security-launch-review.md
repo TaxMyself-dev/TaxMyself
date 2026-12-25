@@ -8,6 +8,10 @@
 - This is source review and mocked local verification, not penetration testing,
   a production inspection, or a guarantee of absence of vulnerabilities.
 - No live data/providers, backups, credentials or environment files were accessed.
+- Latest local verification is recorded at the end of this document; it
+  supersedes the deferred-test notes from the implementation-stage findings.
+  Elazar later allowed only the official release script to hash local environment
+  configuration without displaying/copying it; no manual environment-file read.
 
 ## Release-blocking findings and disposition
 
@@ -118,3 +122,27 @@ only so far; no tests or compilation have been run for it.
   performed. New signup token propagation and retired-route UX need isolated
   browser checks before release. These local results do not establish that the
   deployed service is repaired or that the remaining blockers are resolved.
+
+## Combined critical-fix verification — 2026-12-25
+
+- Scope is frozen to the approved fixes. S8, supplier/retention/legal follow-ups,
+  expanded consent wording and the limited-accountant-service separation remain
+  separate work; the earlier work-order dates are not authorization to add them.
+- Backend: 13 focused suites / 126 tests passed, exit 0, 611.112 seconds. This
+  validates the latest Drive lifecycle, legacy retirement, owner boundaries,
+  authentication and Feezback ingress changes with mocked dependencies.
+- Frontend: 21 tests across permission revocation, permission-service lists,
+  referral links and affected ID/phone fixtures passed in ChromeHeadless 158,
+  exit 0. Application type/template checking stayed enabled. The scratch test
+  config now inherits the application's existing library declaration policy.
+- Consumer review found that retained REVOKED rows could incorrectly count as
+  an accountant in an existing permission-list consumer. The frontend service
+  now preserves active-only default results; settings explicitly requests history.
+  Four focused service cases and the settings caller assertion cover this fix.
+  No accounting rules, schema, backend code or external API contract changed.
+- Resource/runner interruptions and the initial missing Get-FileHash failure are
+  recorded in security-launch-boundaries.md. They are not passed release checks.
+- Full official local release verification and production builds remain pending.
+  No merge, push, deployment, Docker build, live signup/Drive or Feezback provider
+  verification has occurred. Feezback configuration compatibility must be checked
+  by an authorized operator before deploying the new fail-closed behavior.

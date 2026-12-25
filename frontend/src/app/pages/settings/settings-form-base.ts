@@ -745,7 +745,7 @@ export class SettingsFormBase implements OnInit {
     const ownerId = this.authService.getCurrentAuthUser()?.uid;
     this.permissionsLoading.set(true);
     this.permissionsError.set('');
-    this.myPermissionsService.getMyPermissions().subscribe({
+    this.myPermissionsService.getMyPermissions(true).subscribe({
       next: (list) => {
         if (requestId !== this.permissionsRequestId || this.authService.getCurrentAuthUser()?.uid !== ownerId) return;
         this.myPermissions.set(list ?? []);

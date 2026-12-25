@@ -57,3 +57,12 @@ in the existing security task. Further critical fixes require separate approval.
 - Remaining rollout: old email links cease working after deployment. Existing
   clients must receive the existing accountant referral link through normal use.
   No messages were sent by this task.
+
+## Combined verification — 2026-12-25
+
+Elazar subsequently authorized the combined pass for the existing fixes. The
+legacy-retirement, owner-grant, controller and service suites passed within the
+13 selected backend suites: 126 tests, exit 0, 611.112 seconds. Frontend referral
+and changed ID/phone fixtures also passed within the focused 21-case ChromeHeadless
+run, exit 0. Release builds remain pending; these results supersede the original
+deferred test status above. No live invitation or provider call occurred.

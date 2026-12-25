@@ -44,6 +44,7 @@ describe('owner permission revocation presentation', () => {
   it('reads persisted revoked rows again on page reload without automatically removing Drive shares', () => {
     const { page } = subject();
     page.fetchMyPermissions();
+    expect(page.myPermissionsService.getMyPermissions).toHaveBeenCalledOnceWith(true);
     expect(page.myPermissions()[0]).toEqual(jasmine.objectContaining({ status: 'REVOKED', driveStatus: 'PENDING' }));
     expect(page.myPermissionsService.retryDriveRevocation).not.toHaveBeenCalled();
     expect(page.myPermissionsService.revokePermission).not.toHaveBeenCalled();
