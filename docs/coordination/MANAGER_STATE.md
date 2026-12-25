@@ -2,7 +2,8 @@
 
 ## Open banking terms — 2026-12-25
 
-VERIFIED for main delivery. Elazar approved the revised full terms, local-only
+PUSHED at d51247e66 on main and codex/integration, verified on remote and local
+tracking refs. Elazar approved the revised full terms, local-only
 schema preparation, and subsequent main integration/push. Clean main 3cd5330a2
 preserves the two demo-name commits; worker be879ab1f integrated as 8b5de224f.
 79 focused combined backend tests and Nest build passed. Frontend tree matches

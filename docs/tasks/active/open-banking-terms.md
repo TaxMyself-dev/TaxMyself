@@ -1,6 +1,7 @@
 # Open banking terms and versioned acceptance
 
-- Status: `VERIFIED` on codex/integration; ready for main delivery.
+- Status: `PUSHED` — source and activation instructions delivered on main at d51247e66.
+  SQL activation and production deployment remain unperformed and separately gated.
   Wording approved; database activation remains separately gated.
 - Task manager / worker: security review chat, single agent.
 - Worktree: `.test-tmp/open-banking-terms`
@@ -129,3 +130,11 @@ left untouched. Elazar subsequently requested checking and completing main deliv
   structure/permission checks, rolled-back synthetic probe, release ordering,
   old-client handling and rollback retention. Instructions only; no SQL execution.
 - No production/DB access, deployment, credentials exposure or application boot.
+- Main was fast-forwarded from 3cd5330a2 to d51247e66 after a final clean-tree and
+  4200/3000 port check. Atomic push of main and codex/integration succeeded;
+  both remote branches and local tracking refs were verified at d51247e66.
+- GitHub repeated its existing 698 dependency alerts, including 23 critical;
+  no new vulnerability triage/fix is claimed by this terms-delivery task.
+- Retain this active record/worktree for the separately authorized schema
+  activation follow-up. The documentation-only delivery record does not change
+  verified application inputs or require repeated tests/builds.
