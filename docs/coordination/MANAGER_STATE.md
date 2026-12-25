@@ -1,5 +1,16 @@
 # Primary manager state
 
+## AI assistant owner access — 2026-12-25
+
+Applied b47a620a as 989095c0 on local 66ff28d0 without importing unrelated remote history. Desktop and mobile chat and warmup require an AI-entitled TRIAL or ACTIVE owner. Setup rollout, server authorization, billing, schema, accounting and external contracts are unchanged. Local integration only.
+
+The initial 40/41 run exposed a missing AutomationActivityService test provider on local main. Updated the menu fixture and reran all 41 successfully with Angular template compilation. Service and direct consumers only. No production build, release, push or deployment.
+
+From frontend with Node 20.20.2:
+```sh
+NG_BUILD_MAX_WORKERS=1 NODE_OPTIONS=--max-old-space-size=4096 CHROME_BIN=/usr/bin/google-chrome ./node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.ai-owner-access.spec.json $(node -p "require('./tsconfig.ai-owner-access.spec.json').include.map(s=>'--include='+s).join(' ')")
+```
+
 ## Activity banners — 2026-12-25
 
 Local main includes f307d27c. Both viewports passed 55/55 and Angular compilation passed. Main ports 4200/3000 verified. No push. [Verification](../tasks/active/activity-banners.md).

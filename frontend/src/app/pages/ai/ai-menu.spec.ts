@@ -1,3 +1,4 @@
+import { AutomationActivityService } from '../../services/automation-activity.service';
 import { AiChatWarmupService } from '../../components/ai-chat/ai-chat-warmup.service';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -25,11 +26,12 @@ describe('main AI menu',()=>{
     const rolloutOwner=signal<string|null>(null);
     TestBed.configureTestingModule({providers:[
       {provide:AiChatWarmupService,useValue:{prepare:()=>{}}},
+      {provide:AutomationActivityService,useValue:{latest:signal(null),connect:()=>()=>{}}},
       {provide:DocumentRetryMonitor,useValue:{}},
       {provide:MyAgentService,useValue:{context:owner,chatContext:owner,onboardingContext:rolloutOwner}},
       {provide:GenericService,useValue:{businesses:signal([])}},
       {provide:BillingStateService,useValue:{billingState:signal(null),isLoading:signal(false),error:signal(null)}},
-      {provide:AccessService,useValue:{getFeatureState:()=>({visible:true})}},
+      {provide:AccessService,useValue:{canAccessModule:()=>false,getFeatureState:()=>({visible:true})}},
       {provide:NetworkStatusService,useValue:{reconnectedAt:signal(0)}},
       {provide:AppRefreshService,useValue:{refreshSharedState:async()=>{}}},
       {provide:StartupService,useValue:{whenReady:async()=>{},releaseStartupLoader:()=>{}}},
