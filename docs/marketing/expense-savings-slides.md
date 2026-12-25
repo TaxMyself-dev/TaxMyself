@@ -61,12 +61,16 @@ explicitly excluded from the calculator. Company taxation is outside its scope.
   Otherwise recoverable VAT = 0. Checkbox assumes valid invoice, full input VAT
   eligibility and taxable business use. It does not validate invoices.
 - Deductible expense = gross expense minus recoverable VAT (never count twice).
-- Reduction = deductible expense. Explicit assumption: sufficient taxable profit
+- Reduction = deductible expense / (1 + 0.52 × national insurance rate).
+  The NI component excludes health. The 2026 combined presets 7.7%, 12.09%,
+  12.17% and 18% use 4.47%, 6.92%, 7% and 12.83% respectively. Other rates
+  interpolate the NI component between zero and the self-employed presets.
+  Assume same-year payment adjustment, sufficient taxable profit
   and the selected marginal rates apply to the entire recognized expense.
 - Tax saving = reduction * manually selected marginal rate / 100 (0–50).
 - NI/health saving = reduction * manually selected combined rate / 100 (0–18).
 - Total = tax saving + NI/health saving + VAT credit; net cost = gross - total.
-- No progressive brackets, personal credits, NI minimum/cap, 52% NI adjustment,
+- No progressive brackets, personal credits, NI minimum/cap,
   salary interactions, pension or loss carry-forward. The tool does not promise
   immediate cash refunds and no longer checks turnover or profit limits.
 - Additional-expense button adds 1,180 gross (bounded to 100,000) and reports the
@@ -74,8 +78,8 @@ explicitly excluded from the calculator. Company taxation is outside its scope.
   Changing parameters clears that stale delta.
 
 Example: authorized, eligible gross expense 1,180, positive profit at least 1,000,
-20% tax and 18% NI/health => 180 VAT, 200 tax, 180 NI/health; estimated 560 benefit,
-620 net cost. These are deliberately simplified teaching numbers, not a tax quote.
+20% tax and 18% NI/health => 180 VAT, 187.49 tax, 168.74 NI/health; estimated 536.23 benefit,
+643.77 net cost. These are deliberately simplified teaching numbers, not a tax quote.
 
 ## Official evidence checked 2026-09-25
 

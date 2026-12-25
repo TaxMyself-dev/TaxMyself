@@ -10,6 +10,16 @@
     </header>
 
     <div class="guide-list">
+      <!-- Firebase sessions are tab-scoped. Keep the protected deck in this tab. -->
+      <a class="guide-card webinar-card" routerLink="/admin-panel/webinar/2026">
+        <span class="guide-card__visual" aria-hidden="true">26</span>
+        <span class="guide-card__copy">
+          <span class="guide-card__meta">18 שקופיות · 4 מחשבונים אינטראקטיביים</span>
+          <strong>וובינר סוף שנת 2026</strong>
+          <small>סוגרים את 2026, מתחילים אחרת ב־2027</small>
+        </span>
+        <span class="guide-card__action">פתיחת המצגת ←</span>
+      </a>
       <button class="guide-card" type="button" (click)="openGuide()">
         <span class="guide-card__visual" aria-hidden="true">
           <ion-icon name="school-outline"></ion-icon>

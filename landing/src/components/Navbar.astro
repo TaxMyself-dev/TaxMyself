@@ -8,9 +8,10 @@ const loginUrl = 'https://app.keepintax.co.il/login';
       <img src="/logo.svg" alt="KeepInTax" width="136" height="26" />
     </a>
     <nav class="navbar__links" aria-label="ניווט ראשי">
-      <a href="#how-it-works">איך זה עובד?</a>
-      <a href="#pricing">כמה זה עולה?</a>
-      <a href="#faq">שאלות נפוצות</a>
+      <a href="/#how-it-works">איך זה עובד?</a>
+      <a href="/#pricing">כמה זה עולה?</a>
+      <a href="/#faq">שאלות נפוצות</a>
+      <a class="calc-link" href="/calculators/">מחשבונים</a>
     </nav>
     <a href={loginUrl} class="btn btn-primary navbar__cta">כניסה</a>
   </div>
@@ -76,13 +77,17 @@ const loginUrl = 'https://app.keepintax.co.il/login';
     color: var(--color-primary);
   }
 
-  @media (max-width: 768px) {
-    .navbar__links {
+  @media (max-width: 880px) {
+    .navbar__links a:not(.calc-link) {
       display: none;
     }
 
     .navbar__inner {
       height: 64px;
+      padding-inline: 12px;
+    }
+    .navbar__logo img { width: min(32vw,136px); height:auto; }
+    .navbar__cta { padding-inline: 12px;
     }
   }
 </style>

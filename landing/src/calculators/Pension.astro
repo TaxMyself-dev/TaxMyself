@@ -1,0 +1,61 @@
+---
+const { presenting = false } = Astro.props;
+---
+
+<section
+  class="slide tips pensionTip fund"
+  data-slide={presenting ? '16' : undefined}
+  hidden={presenting}
+  aria-labelledby="pensionHeading"
+>
+  {!presenting && <p class="eyebrow">קרן פנסיה לעצמאים · 2026</p>}
+  <h2 id="pensionHeading">כמה אני חייב להפריש לפנסיה כעצמאי?</h2>
+  <div class="fundInputs">
+    <label
+      >הכנסה שנתית מהעסק אחרי הוצאות (₪)<input
+        type="text"
+        data-money
+        id="pensionIncome"
+        min="0"
+        step="0.01"
+        required
+        value="100000"
+        inputmode="decimal"
+      /></label>
+  </div>
+  <p hidden class="fundError" role="alert" id="pensionError">
+    הזינו הכנסה של אפס ומעלה, עם עד שתי ספרות אחרי הנקודה.
+  </p>
+  <div class="tipPair" aria-live="polite">
+    <article>
+      <h3>כמה אני חייב להפקיד בשנה?</h3><strong id="mandatoryValue"></strong><p>
+        4.45% על <bdi dir="ltr">₪&nbsp;82,614</bdi> הראשונים ו־12.55% על החלק שמעליהם עד <bdi dir="ltr"
+          >₪&nbsp;165,228</bdi
+        >.
+      </p>
+    </article><article>
+      <h3>כמה כדאי לי לשקול להפקיד בשנה?</h3><strong id="pensionTarget"></strong><p>
+        עד 16.5% מההכנסה להטבות מס, כולל הפקדת החובה. התקרה השנתית היא <bdi dir="ltr">₪&nbsp;38,412</bdi>.
+      </p>
+    </article>
+  </div>
+  <div class="taxSplit" aria-live="polite">
+    <div>
+      <h3>עד 11% לניכוי · <bdi id="pensionDeduct"></bdi></h3><p>
+        הסכום הזה יורד מההכנסה שעליה מחשבים מס. החיסכון תלוי בשיעור המס השולי שלכם.
+      </p>
+    </div>
+    <div>
+      <h3>עד 5.5% לזיכוי · <bdi id="pensionCreditBase"></bdi></h3><p>
+        35% מחלק זה של ההפקדה יורדים ישירות מהמס לתשלום. בדוגמה הזו הזיכוי הוא עד <bdi id="pensionCredit"
+        ></bdi>.
+      </p>
+    </div>
+  </div>
+  <small
+    >הדוגמה מניחה שנת פעילות מלאה כעצמאי בלבד וזכאות מלאה להטבות. הזיכוי מוגבל למס לתשלום. תוספת ה־0.5% מותנית
+    בכך שלא נדרש ניכוי על ביטוח אובדן כושר עבודה.</small>
+</section>
+<script>
+  import './funds.js';
+</script>

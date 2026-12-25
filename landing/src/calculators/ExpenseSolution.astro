@@ -1,0 +1,36 @@
+---
+import ExpenseJourney from './ExpenseJourney.astro';
+
+const demoUrl = 'https://app.keepintax.co.il/login';
+const demoLabel = 'בואו נראה איך זה עובד';
+---
+
+<ExpenseJourney solution>
+  <Fragment slot="heading">עם <bdi>KeepInTax</bdi> רואים מה יש,<br /><em>ומה עוד חסר.</em></Fragment>
+  <Fragment slot="charges"
+    ><h3>החיובים מול העיניים</h3><p>מחברים את הבנק וכרטיסי האשראי ורואים את החיובים במקום אחד.</p></Fragment
+  >
+  <Fragment slot="invoices"
+    ><h3>החשבוניות נאספות בשבילכם</h3><p>
+      המערכת אוספת חשבוניות אוטומטית מהמייל ומהוואטסאפ ומתאימה אותן לתנועות הבנק והאשראי.
+    </p></Fragment
+  >
+  <Fragment slot="review"
+    ><h3>יותר שקיפות, פחות הפתעות</h3><p>
+      יודעים בדיוק מה נאסף ונשלח.<br />
+      במסך ״דוחות״ רואים איך ייראה הדוח עוד לפני ההגשה.
+    </p></Fragment
+  >
+  <Fragment slot="closing">מה חסר, מה נקלט וכמה נשלם? <em>הכול מול העיניים.</em></Fragment>
+  <a slot="action" class="primary dark demo-link" href={demoUrl} target="_blank" rel="noopener noreferrer">
+    {demoLabel}
+  </a>
+</ExpenseJourney>
+
+<style>
+  .demo-link {
+    align-self: center;
+    text-decoration: none;
+    font-size: clamp(18px, 1.5vw, 24px);
+  }
+</style>
