@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Onboarding classification feed — 2026-12-25
+
+Local integration only. Applied e7cbcb4c5 as 3925a0189 on c8f947d79 without importing unrelated origin/main changes. Main defaults confirmed on frontend 4200, backend 3000 and http://localhost:3000/. The focused Angular render command recorded in docs/tasks/active/onboarding-feed.md passed all four executions on 3925a0189 with Node 20.20.2. No release build, push or deployment.
+
 ## AI assistant owner access — 2026-12-25
 
 Applied b47a620a as 989095c0 on local 66ff28d0 without importing unrelated remote history. Desktop and mobile chat and warmup require an AI-entitled TRIAL or ACTIVE owner. Setup rollout, server authorization, billing, schema, accounting and external contracts are unchanged. Local integration only.
