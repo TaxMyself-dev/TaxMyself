@@ -11,9 +11,11 @@ Astro landing, pure TypeScript estimates and compatibility exports, no database,
 ## Current handoff
 The admin content card opens /admin-panel/webinar/2026 in the authenticated tab because Firebase sessions are tab-scoped. Browser Back returns to the panel. The protected admin/webinars/2026 endpoint supplies the bundled presenter. The public site serves /calculators/ and four calculators.
 
-After changing presenter or shared calculator sources, run npm run build:webinar from landing and include backend/src/assets/webinars/2026.html with the backend build. Run npm run build from landing for the public site. Run node tests/calculators.mjs and node tests/webinar-boundary.mjs from landing. Both passed locally, as did Angular template compilation. Preview uses a standalone copy of the admin content section. Authenticated end-to-end testing is pending before release.
+After changing presenter or shared calculator sources, run npm run build:webinar from landing and include backend/src/assets/webinars/2026.html with the backend build. Run npm run build from landing for the public site. Run node tests/calculators.mjs and node tests/webinar-boundary.mjs from landing. Both passed locally, as did Angular template compilation.
 
 The development backend built with the packaged deck identical to the source asset. An anonymous GET of /admin/webinars/2026 returned HTTP 401. The layout fixture now checks the same-tab link separately from the existing guide button.
+
+Authenticated local follow-up: the original blob iframe remained blank in the in-app browser. Rendering the same fixed, server-supplied HTML via sandboxed srcdoc passed two launches from the admin content card, all 18 slides, full-screen enter/exit, previous/next, and all four live input changes. Back returns to the default clients tab, so stop sharing before leaving the deck. No production testing.
 
 ## Earlier iterations (superseded)
 Check Astro build, annual boundary examples, shared imports and interactive routes locally.
