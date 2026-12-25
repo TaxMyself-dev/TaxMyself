@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Webinar year-end tips and offer - 2026-12-25
+
+PUSHED and CLOSED at f2582269f on main and codex/integration. Six commits through 1ff1fd3aa on 722cf7e85. Focused presentation verification on the isolated integration tree (identical application files). Landing npm run build:webinar, npm run build, node tests/webinar-boundary.mjs and node tests/calculators.mjs all exited 0. Checked 18 private slides, contents and demo placement, public separation, slogan, list prices 69/109/169 and offers 49/79/119. Worker checked four screen widths. No Angular, Nest logic, billing or schema changes in this delivery. Main defaults 4200/3000. Git only, no deployment. Preserve webinar-dev. Full record at f2582269f:docs/tasks/active/webinar-tip-order.md.
+
 ## Open banking terms — 2026-12-25
 
 PUSHED at d51247e66 on main and codex/integration, verified on remote and local
