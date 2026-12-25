@@ -127,8 +127,7 @@
       />
     </div>
     @if (voice.error()) { <span role="alert">{{ voice.error() }}</span> } @if (q.draft.length>1500) {
-    <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> } @if (q.rounds>=2) {
-    <a routerLink="/agent/chat" [queryParams]="{ classificationNotice: q.id }">לבדיקה ולסיווג ידני בצ׳אט</a> }
+    <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> }
     @if (confirmSkip) { <span role="alert">דילוג ימחק את התשובה לשאלה הזו. ללחוץ שוב כדי לדלג.</span> } }
     @else {
     <h3>הגעת לסוף הסבב</h3>

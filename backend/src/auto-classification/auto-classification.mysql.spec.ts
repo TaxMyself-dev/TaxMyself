@@ -533,11 +533,6 @@ suite('automatic classifier on disposable real MySQL', () => {
       items:[items[0],{...items[1],version:'0'.repeat(64)}],
     })).rejects.toMatchObject({status:409});
     expect((await service.continuation(user,business,false)).drafts).toBe(2);
-    const outcomes = await Promise.allSettled([1,2].map(() =>
-      service.changeContinuation(user,business,'submit',{items})));
-    expect(outcomes.filter(r=>r.status==='fulfilled')).toHaveLength(1);
-    expect((await service.continuation(user,business,false)).batch.pending).toBe(3);
-    expect(model.decide).not.toHaveBeenCalled();
     const cache = await db.getRepository(FullTransactionCache).findBy({userId:owner});
     const rows = cache.map(c=>({id:c.id,externalId:c.externalTransactionId,merchant:c.merchantName,
       date:c.transactionDate,amount:Number(c.amount),accountId:billId,accountPurpose:'business',snapshotId:'test'}));
@@ -552,16 +547,38 @@ suite('automatic classifier on disposable real MySQL', () => {
     const oldBilling = worker.billing, oldPreview = worker.preview;
     worker.billing = {...oldBilling,hasModulesAccess:async()=>true};
     worker.preview = {readForAutomation:jest.fn().mockResolvedValueOnce({rows}).mockResolvedValue({rows:[]}),bulkForAutomation:bulk};
+    // Submission wakes the worker immediately. Hold it until we verify the committed queue.
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const tick = service.tick.bind(service);
+    const wake = jest.spyOn(service, 'tick').mockImplementation(async uid => {
+      await gate;
+      await tick(uid);
+    });
     try {
-      await service.tick(owner);
+      const outcomes = await Promise.allSettled([1,2].map(() =>
+        service.changeContinuation(user,business,'submit',{items})));
+      expect(outcomes.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+      expect((await service.continuation(user,business,false)).batch.pending).toBe(3);
+      expect(model.decide).not.toHaveBeenCalled();
+      expect(wake).toHaveBeenCalledTimes(1);
+      expect(wake).toHaveBeenCalledWith(owner);
+      release();
+      await wake.mock.results[0].value;
       expect(bulk).toHaveBeenCalledTimes(1);
       expect(bulk.mock.calls[0][1].requests.map(q=>q.answer)).toEqual(
         rows.map(row=>expect.stringContaining('תשובה '+row.merchant)));
       const finished=await service.continuation(user,business,true);
-      expect(finished.batch).toMatchObject({pending:0,waiting:1,business:2});
-      expect(finished.items).toMatchObject([{question:'איזה ציוד?',draft:'',rounds:1}]);
+      expect(finished.batch).toMatchObject({pending:0,waiting:0,business:2});
+      expect(finished.items).toEqual([]);
+      expect(await db.query("SELECT state,question,answer FROM agent_auto_items WHERE owner_uid=? AND id='c'", [owner]))
+        .toEqual([{state:'resolved', question:null, answer:'תשובה ספק אחר'}]);
+      expect((await service.inbox(user)).items.some(item => item.id === 'c')).toBe(false);
       expect(await db.getRepository(SlimTransaction).count()).toBe(2);
     } finally {
+      release();
+      await wake.mock.results[0]?.value;
+      wake.mockRestore();
       worker.billing=oldBilling;
       worker.preview=oldPreview;
     }
@@ -672,9 +689,11 @@ suite('automatic classifier on disposable real MySQL', () => {
       (await db.getRepository(FullTransactionCache).findOneBy({ id: row.id }))
         .category,
     ).toBeNull();
-    expect(
-      (await db.query('SELECT state FROM agent_auto_items'))[0].state,
-    ).toBe('retry');
+    // The worker reports the failed write as a technical question outside the rolled-back transaction.
+    expect(await db.query('SELECT state,reason,question,retry_at FROM agent_auto_items')).toEqual([{
+      state: 'waiting', reason: 'הסיווג לא הושלם בגלל תקלה טכנית. לא נבחר סיווג חלופי.',
+      question: 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?', retry_at: null,
+    }]);
     expect(await db.query('SELECT id FROM agent_auto_audit_events')).toEqual([]);
   });
   it('revocation during real model work prevents a write', async () => {
@@ -703,6 +722,20 @@ suite('automatic classifier on disposable real MySQL', () => {
       ).classificationType,
     ).toBe('ONE_TIME');
     expect(await db.getRepository(ClassifiedTransactions).count()).toBe(0);
+  });
+  it('keeps old review records out of the inbox, direct links and continuation without losing answers', async () => {
+    const user = autoIdentity(owner);
+    await transaction('legacy');
+    await db.query(
+      `INSERT INTO agent_auto_items(id,owner_uid,external_id,business_number,state,question,answer,display_json)
+       VALUES ('old',?,'legacy',?,'waiting','old notice','saved',JSON_OBJECT('onboardingModelLabel','clarification','clarificationKind','manual'))`,
+      [owner, business],
+    );
+    expect(await service.inbox(user)).toMatchObject({ unread: 0, items: [] });
+    expect(await service.continuation(user, business, true)).toMatchObject({ count: 0, items: [] });
+    await expect(service.notice(user, 'old')).rejects.toMatchObject({ status: 404 });
+    await expect(service.reply(user, 'old', 'replace')).rejects.toMatchObject({ status: 409 });
+    expect(await db.query("SELECT answer FROM agent_auto_items WHERE id='old'")).toEqual([{ answer: 'saved' }]);
   });
   it('preserves a question as read but unresolved and isolates inbox owners', async () => {
     const row = await transaction('question');

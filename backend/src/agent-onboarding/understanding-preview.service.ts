@@ -444,7 +444,9 @@ export class UnderstandingPreviewService {
   private async requeue(owner: string, business: string, operation: string) {
     if (!this.db) return;
     await this.db.query(
-      "UPDATE agent_auto_items i JOIN agent_onboarding_profiles p ON p.owner_uid=i.owner_uid AND p.scope_key=i.business_number JOIN agent_onboarding_facts f ON f.profile_id=p.id AND f.status='active' JOIN agent_onboarding_changes ch ON ch.id=f.change_id AND ch.proposal_id=? SET i.state='pending',i.retry_at=NULL,i.question=NULL,i.read_at=NULL,i.updated_at=NOW(3) WHERE i.owner_uid=? AND i.business_number=? AND i.state IN ('waiting','failed') AND i.updated_at<f.recorded_at AND NOT EXISTS(SELECT 1 FROM slim_transactions s WHERE s.userId=i.owner_uid AND s.externalTransactionId=i.external_id AND s.classificationType IS NOT NULL)",
+      "UPDATE agent_auto_items i JOIN agent_onboarding_profiles p ON p.owner_uid=i.owner_uid AND p.scope_key=i.business_number JOIN agent_onboarding_facts f ON f.profile_id=p.id AND f.status='active' JOIN agent_onboarding_changes ch ON ch.id=f.change_id AND ch.proposal_id=? SET i.state='pending',i.retry_at=NULL,i.question=NULL,i.read_at=NULL,i.updated_at=NOW(3) WHERE i.owner_uid=? AND i.business_number=? AND i.state IN ('waiting','failed') " +
+        "AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.clarificationKind')),'') <> 'manual' " +
+        "AND i.updated_at<f.recorded_at AND NOT EXISTS(SELECT 1 FROM slim_transactions s WHERE s.userId=i.owner_uid AND s.externalTransactionId=i.external_id AND s.classificationType IS NOT NULL)",
       [operation, owner, business],
     );
   }

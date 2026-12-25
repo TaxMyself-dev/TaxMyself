@@ -41,7 +41,6 @@ interface Batch {
 interface Status {
   count: number;
   drafts: number;
-  manualReview?: { id: string; merchant: string; date: string }[];
   active: boolean;
   paused: boolean;
   batch: Batch | null;

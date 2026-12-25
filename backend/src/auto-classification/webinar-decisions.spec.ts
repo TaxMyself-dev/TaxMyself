@@ -34,15 +34,15 @@ describe('webinar synthetic decisions', () => {
       const item = cache(row);
       const result = webinarDecision(key, item, catalog);
       if (row.classification === 'ידני') {
-        expect(result.manualEvidenceReview).toBe(true);
+        expect(result.needsClarification).toBe(true);
         counts.manual++;
         continue;
       }
       if (row.answer) {
         counts.question++;
         expect(result.result?.decision.purpose).toBe('clarify');
-        expect(webinarDecision(key, item, catalog, 'אולי לבית וגם לעסק').manualEvidenceReview).toBe(true);
-        expect(webinarDecision(key, item, catalog, 'לא יודע').manualEvidenceReview).toBe(true);
+        expect(webinarDecision(key, item, catalog, 'אולי לבית וגם לעסק').needsClarification).toBe(true);
+        expect(webinarDecision(key, item, catalog, 'לא יודע').needsClarification).toBe(true);
         expect(webinarDecision(key, item, catalog, 'פרטי').result?.decision.purpose).toBe('private');
         expect(webinarDecision(key, item, catalog, 'לעסק').result?.decision.purpose).toBe('business');
       } else counts.automatic++;
@@ -53,13 +53,13 @@ describe('webinar synthetic decisions', () => {
     expect(counts).toEqual({ manual: 1, question: 2, automatic: key === 'exempt' ? 111 : 165 });
   });
 
-  it('routes missing catalog, other owner, unknown row or changed purchase to manual review', () => {
+  it('routes missing catalog, other owner, unknown row or changed purchase to clarification', () => {
     const row = cache(scenarios[0].transactions[0]);
-    expect(webinarDecision('exempt', row, []).manualEvidenceReview).toBe(true);
-    expect(webinarDecision('licensed', row, catalog).manualEvidenceReview).toBe(true);
+    expect(webinarDecision('exempt', row, []).needsClarification).toBe(true);
+    expect(webinarDecision('licensed', row, catalog).needsClarification).toBe(true);
     for (const patch of [{ amount: -10 }, { merchantName: 'changed' }, { externalTransactionId: 'unknown' },
       { paymentIdentifier: 'other' }, { currency: 'USD' }])
-      expect(webinarDecision('exempt', { ...row, ...patch }, catalog).manualEvidenceReview).toBe(true);
+      expect(webinarDecision('exempt', { ...row, ...patch }, catalog).needsClarification).toBe(true);
   });
 
   it('covers the three complete months pinned at reset, including year and leap boundaries', () => {

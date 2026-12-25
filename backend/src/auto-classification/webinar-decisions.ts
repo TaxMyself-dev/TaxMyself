@@ -36,7 +36,7 @@ export function webinarDecision(
   answer?: string,
 ): {
   transactionId: number;
-  manualEvidenceReview?: boolean;
+  needsClarification?: boolean;
   status?: number;
   result?: { decision: {
     purpose: string;
@@ -47,11 +47,11 @@ export function webinarDecision(
 } {
   const row = byId.get(cache.externalTransactionId);
   const transactionId = cache.id;
-  const manual = { transactionId, manualEvidenceReview: true };
+  const unresolved = { transactionId, needsClarification: true };
   if (!row || !row.id.startsWith(key === 'exempt' ? 'AV' : 'TA') ||
       row.amount >= 0 || Number(cache.amount) !== row.amount || row.merchant !== cache.merchantName ||
       row.source !== cache.paymentIdentifier || cache.currency !== 'ILS' || row.classification === 'ידני')
-    return manual;
+    return unresolved;
   let purpose = row.kind === 'פרטי' ? 'private' : 'business';
   let name = subCategory(row);
   if (row.classification === 'שאלת הבהרה') {
@@ -63,7 +63,7 @@ export function webinarDecision(
     }
     const home = /פרטי|לבית|משפח|אישי|לילד/.test(answer);
     const work = /עסק|למשרד|לעבודה|עריכה|אדריכלות|שרטוט|תוכניות|תכניות|סטודיו|לקוח|תחנת עגינה/.test(answer);
-    if (home === work || /(^|\s)(לא|אולי|ספק|איני|גם|מעורב|חלק|אין)(\s|$)/.test(answer)) return manual;
+    if (home === work || /(^|\s)(לא|אולי|ספק|איני|גם|מעורב|חלק|אין)(\s|$)/.test(answer)) return unresolved;
     purpose = home ? 'private' : 'business';
     if (home && row.kind !== 'פרטי') name = 'כללי';
     if (work && row.kind === 'פרטי') name = 'הוצאות משרד';
@@ -72,7 +72,7 @@ export function webinarDecision(
     c.isPrivate ? purpose === 'private' :
       c.approvalStatus === ApprovalStatus.APPROVED && c.account?.isActive && c.account.reportScope === ExpenseReportScope.PNL
   ));
-  if (matches.length !== 1) return manual;
+  if (matches.length !== 1) return unresolved;
   return { transactionId, status: 200, result: { decision: {
     purpose, reason: answer ? 'לפי תשובת המשתמש' : 'לפי נתוני ההדגמה של הרכישה',
     classification: { status: 'selected', subCategoryId: matches[0].id },

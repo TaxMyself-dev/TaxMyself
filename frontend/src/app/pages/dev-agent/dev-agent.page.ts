@@ -227,7 +227,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
     if(id && uuidPattern.test(id) && owner) {
       try {
         const notice=await this.automation.notice(id);
-        if(this.automation.context() === owner && this.chat())this.draft=`בדוק מחדש את התנועה של ${notice.display.merchant} מתאריך ${notice.display.date} בסך ${notice.display.amount} ${notice.display.currency}, בעסק ${notice.business_number}. מזהה ההתראה: ${notice.id}. הערת הסוכן: ${notice.question || notice.reason}.${notice.answer ? ` התשובה שכבר שמרתי: ${notice.answer}.` : ''} הצג כרטיס אישור עדכני לפני סיווג; אל תבצע שינוי בלי אישור בכרטיס.`;
+        if(this.automation.context() === owner && this.chat())this.draft=`בדוק מחדש את התנועה של ${notice.display.merchant} מתאריך ${notice.display.date} בסך ${notice.display.amount} ${notice.display.currency}, בעסק ${notice.business_number}. מזהה ההתראה: ${notice.id}. הערת הסוכן: ${notice.question || notice.reason}. הצג כרטיס אישור עדכני לפני סיווג; אל תבצע שינוי בלי אישור בכרטיס.`;
       } catch {this.setupError.set('לא ניתן לפתוח את הודעת הסוכן. אפשר לחזור להגדרות ולנסות שוב.');}
     }
   }

@@ -37,7 +37,8 @@ function fixture(costs?: any) {
     prepareChanges: jest.fn(),
   };
   const domain: any = { assertAiAccess: jest.fn(async () => {}) };
-  const service = new UnderstandingPreviewService(profiles, domain, costs);
+  const db = { query: jest.fn() };
+  const service = new UnderstandingPreviewService(profiles, domain, costs, db as any);
   const analyze = jest.fn(async (input, _binding, current) => {
     await current();
     const more = input.clarificationBudgetRemaining > 0;
@@ -80,7 +81,7 @@ function fixture(costs?: any) {
     };
   });
   jest.spyOn(service as any, 'analyzer').mockReturnValue({ analyze });
-  return { service, profiles, domain, analyze, snapshot };
+  return { service, profiles, domain, analyze, snapshot, db };
 }
 describe('owner-bound understanding preview', () => {
   it('uses only the submitted form for webinar understanding and rejects a reset continuation', async () => {
@@ -359,6 +360,10 @@ describe('owner-bound understanding preview', () => {
       expect.anything(),
     );
     expect(f.profiles.commit).toHaveBeenCalledTimes(1);
+    expect(f.db.query).toHaveBeenCalledWith(
+      expect.stringContaining("COALESCE(JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.clarificationKind')),'') <> 'manual'"),
+      [expect.anything(), 'owner', 'biz'],
+    );
   });
   it('does not accept an unresolved, foreign, stale or forged understanding', async () => {
     const f = fixture();

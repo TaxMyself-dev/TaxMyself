@@ -1039,6 +1039,32 @@ describe('provider bulk preview', () => {
     ))).toBe(true);
     expect(result.results.map(row => row.status)).toEqual(Array(20).fill(200));
   });
+  it('retries only invalid unanswered rows once and keeps the other decisions', async () => {
+    const f = setup(4);
+    const payload: any = body(await f.service.readForAutomation(user, '999410012'));
+    payload.requests[2].answer = 'תשובה';
+    const original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementationOnce(async (...args) =>
+      (await original(...args)).map((row, index) => index === 1 ? row :
+        { id: row.id, error: 'UNGROUNDED_PREVIEW_EVIDENCE' }));
+    f.model.decideMany.mockImplementationOnce(async (...args) =>
+      (await original(...args)).map((row, index) => index === 0 ? row :
+        { id: row.id, error: 'INVALID_CATEGORY_PROPOSAL' }));
+    const result = await f.service.bulkForAutomation(user, payload);
+    expect(f.model.decideMany.mock.calls.map(([rows]) => rows.map(r => r.id)))
+      .toEqual([[7, 8, 9, 10], [7, 10]]);
+    expect(result.results.map(r => r.status)).toEqual([200, 200, 503, 503]);
+  });
+  it('retries a malformed envelope once without resending answered rows', async () => {
+    const f = setup(2);
+    const payload: any = body(await f.service.readForAutomation(user, '999410012'));
+    payload.requests[0].answer = 'תשובה';
+    f.model.decideMany.mockRejectedValue(new SyntaxError('invalid JSON'));
+    const result = await f.service.bulkForAutomation(user, payload);
+    expect(f.model.decideMany.mock.calls.map(([rows]) => rows.map(r => r.id)))
+      .toEqual([[7, 8], [8]]);
+    expect(result.results.every(r => r.invalidModelOutput)).toBe(true);
+  });
   it('does not undo saved groups after a later provider failure or turn invalid rows into saved classifications', async () => {
     const f = setup(54),
       snapshot = await f.service.readForAutomation(user, '999410012');
@@ -1069,7 +1095,7 @@ describe('provider bulk preview', () => {
     const result = await pending;
     expect(saved).toHaveLength(17);
     expect(result.results.filter((r) => r.status === 503)).toHaveLength(37);
-    expect(result.results.filter(r => r.manualEvidenceReview).map(r => r.transactionId))
+    expect(result.results.filter(r => r.invalidModelOutput).map(r => r.transactionId))
       .toEqual([snapshot.rows[0].id]);
   });
   it('drains failing persistence before unlocking and rejects externally changed remaining inputs', async () => {

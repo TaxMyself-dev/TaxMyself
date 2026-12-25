@@ -91,6 +91,23 @@ describe('home clarification dialog', () => {
     http.verify();
     f.destroy();
   }));
+  for (const count of [0, 9]) {
+    it('ignores legacy review links while keeping ' + count + ' real questions', fakeAsync(() => {
+      const { f, http } = setup({
+        count, batch: null,
+        manualReview: [{ id: 'old', merchant: 'legacy', date: '2026-11-30' }],
+      });
+      const root: HTMLElement = f.nativeElement;
+      expect(root.querySelector('a')).toBeNull();
+      expect(root.textContent).not.toContain('legacy');
+      if (count) {
+        expect(root.textContent).toContain('נשארו 9 שאלות להבהרה');
+        expect(root.textContent).toContain('המשך סיווג');
+      } else expect(root.querySelector('.card')).toBeNull();
+      http.verify();
+      f.destroy();
+    }));
+  }
   for (const count of [0, 11]) {
     it(`hides unresolved outcomes while retaining ${count} unanswered questions`, fakeAsync(() => {
       const batch = { run: 'r', pending: 23, total: 23, business: 0, private: 0, waiting: 0 };
