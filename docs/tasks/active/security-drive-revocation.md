@@ -109,7 +109,8 @@ email/folder snapshots or background retry history are supplied by this version.
 - Frontend: all 21 cases across the five selected specs passed in ChromeHeadless
   158, exit 0, including the four service cases and settings history assertion.
   The focused config inherits the application's declaration policy; application
-  type and template diagnostics remained enabled. One build worker and disabled
+  TypeScript diagnostics remained enabled. These behavior specs did not AOT-check
+  the settings template; the later production build exposed an enum binding error. One build worker and disabled
   test source maps reduced local resource contention. No live providers were used.
 - Release builds remain pending. Earlier deferred-check statements above describe
   the original implementation handoff, not this pass. No backend source changed

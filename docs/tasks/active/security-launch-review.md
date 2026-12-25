@@ -133,7 +133,8 @@ only so far; no tests or compilation have been run for it.
   authentication and Feezback ingress changes with mocked dependencies.
 - Frontend: 21 tests across permission revocation, permission-service lists,
   referral links and affected ID/phone fixtures passed in ChromeHeadless 158,
-  exit 0. Application type/template checking stayed enabled. The scratch test
+  exit 0. TypeScript diagnostics stayed enabled; these behavior tests did not
+  AOT-check the settings template (see the release-build correction below). The scratch test
   config now inherits the application's existing library declaration policy.
 - Consumer review found that retained REVOKED rows could incorrectly count as
   an accountant in an existing permission-list consumer. The frontend service
@@ -197,3 +198,31 @@ only so far; no tests or compilation have been run for it.
   All existing main changes are preserved; no production or schema operation.
 - Combined verification must apply to this new candidate. The standing approval
   to push is conditional on passing checks and a final clean, current-main check.
+
+### Combined release results and template correction
+
+- Candidate 40a08a715 on main 7941c3ede: official backend gate passed 483 suites /
+  5461 tests (7 suites / 74 tests skipped), exit 0, 754.431 seconds in Jest.
+  Nest production build passed. The Full VerifyOnly run then failed its Angular
+  production build on eight TS2551 diagnostics in four new permission buttons.
+- Cause: the new template used ButtonColor/ButtonSize, whereas SettingsFormBase
+  exposes buttonColor/buttonSize. Corrected the template bindings to the existing
+  inherited fields. No behavior, provider contract, schema or backend change.
+- The earlier frontend behavior specs ran in JIT mode and did not validate these
+  template bindings; their prior template-coverage wording is corrected above.
+  The six-spec integration frontend run now explicitly enables AOT diagnostics.
+- Reuse the successful unchanged backend gate. Run official Frontend VerifyOnly
+  for the corrected frontend production build and local smoke configuration tests,
+  plus the selected AOT frontend behavior specs. No repeated full backend suite.
+- Frontend npm ci completed (1492 packages) with existing deprecation/engine warnings
+  and an EPERM cleanup warning under node_modules; no dependency upgrade was made.
+- No integration into main or push yet; delivery remains conditional on all gates.
+
+- Corrected frontend verification passed: 31 tests across the six selected specs,
+  ChromeHeadless 158, exit 0, with explicit --aot=true and TypeScript diagnostics.
+  The scratch config includes ClientPanelPageModule so its non-standalone page
+  has the same declaration/import scope as production. The first AOT attempt
+  stopped before tests because that module was absent from the isolated config;
+  no application module was changed and no error-suppression schema was added.
+- The template-only correction does not change backend or release-script inputs.
+  Preserve the recorded 5461-test/Nest success; only frontend release stages remain.

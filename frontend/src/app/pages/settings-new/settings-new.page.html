@@ -291,7 +291,7 @@
           @if (permissionsLoading()) { <p role="status" class="empty-state">טוען הרשאות...</p> }
           @else if (permissionsError()) {
             <p class="permission-error" role="alert">{{ permissionsError() }}</p>
-            <app-p-button [buttonText]="'נסה שוב'" [buttonColor]="ButtonColor.WHITE_BORDER" [buttonSize]="ButtonSize.SMALL" (onButtonClicked)="fetchMyPermissions()" />
+            <app-p-button [buttonText]="'נסה שוב'" [buttonColor]="buttonColor.WHITE_BORDER" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="fetchMyPermissions()" />
           }
           @else {
             <ul class="permissions-list">
@@ -305,17 +305,17 @@
                   </div>
                   @if (permission.status === 'REVOKED') {
                     @if (permission.driveStatus === 'PENDING') {
-                      <app-p-button [buttonText]="'נסה שוב לבטל גישה ל־Drive'" [buttonColor]="ButtonColor.WHITE_BORDER" [buttonSize]="ButtonSize.SMALL"
+                      <app-p-button [buttonText]="'נסה שוב לבטל גישה ל־Drive'" [buttonColor]="buttonColor.WHITE_BORDER" [buttonSize]="buttonSize.SMALL"
                         [disabled]="revokingPermissionId() !== null" [isLoading]="revokingPermissionId() === permission.id" (onButtonClicked)="retryDriveRevocation(permission)" />
                     }
                   } @else {
-                    <app-p-button [buttonText]="'בטל הרשאה'" [buttonColor]="ButtonColor.WHITE_BORDER" [buttonSize]="ButtonSize.SMALL"
+                    <app-p-button [buttonText]="'בטל הרשאה'" [buttonColor]="buttonColor.WHITE_BORDER" [buttonSize]="buttonSize.SMALL"
                       [disabled]="revokingPermissionId() !== null" [isLoading]="revokingPermissionId() === permission.id" (onButtonClicked)="confirmRevokePermission(permission)" />
                   }
                 </li>
               } @empty { <li class="empty-state">אין הרשאות להצגה.</li> }
             </ul>
-            <app-p-button [buttonText]="'רענן מצב הרשאות ו־Drive'" [buttonColor]="ButtonColor.WHITE_BORDER" [buttonSize]="ButtonSize.SMALL"
+            <app-p-button [buttonText]="'רענן מצב הרשאות ו־Drive'" [buttonColor]="buttonColor.WHITE_BORDER" [buttonSize]="buttonSize.SMALL"
               [disabled]="revokingPermissionId() !== null" (onButtonClicked)="fetchMyPermissions()" />
           }
           <div class="actions"><button type="button" class="primary" (click)="openAddPermissionDialog()">הוסף הרשאה</button></div>

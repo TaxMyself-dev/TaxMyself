@@ -85,7 +85,9 @@ release suite or application boot; test coverage is not a production attestation
   compilation used a scratch config missing the application's existing library
   declaration policy. It stopped on AI SDK declarations, before tests ran.
   The scratch config now inherits tsconfig.app.json; application diagnostics and
-  strict template checking remain enabled. No dependency upgrade was performed.
+  TypeScript diagnostics remained enabled. These behavior tests did not AOT-check
+  templates; the later release-build correction and 31-test AOT pass are recorded
+  in security-launch-review.md. No dependency upgrade was performed.
 - The official VerifyOnly entrypoint first stopped because Get-FileHash was
   unavailable in its Windows PowerShell runtime. The same deploy.ps1 -VerifyOnly
   script was then invoked through the available PowerShell runtime and reached
