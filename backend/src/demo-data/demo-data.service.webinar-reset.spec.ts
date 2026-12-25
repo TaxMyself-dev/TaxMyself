@@ -43,7 +43,7 @@ describe('webinar reset inside the existing owner transaction', () => {
     expect(m.update).toHaveBeenCalledWith(Business, { firebaseId: uid, businessNumber },
       { businessName: onboardingRegistration(key, 'not-a-login-credential').businesses[0].businessName });
     expect(m.update).toHaveBeenCalledWith(User, { firebaseId: uid }, expect.objectContaining({
-      fName: key === 'licensed' ? 'תמר' : 'אמית',
+      fName: key === 'licensed' ? 'תמר' : 'עמית',
       lName: key === 'licensed' ? 'כהן' : 'ברמן',
       hasOpenBanking: false,
     }));

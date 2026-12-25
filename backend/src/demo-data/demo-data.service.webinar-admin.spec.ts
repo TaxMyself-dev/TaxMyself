@@ -72,7 +72,7 @@ describe('admin webinar provisioning with simulated Firebase and database', () =
   it('uses the existing Firebase login contract only for verified owners', async () => {
     const { service, auth } = context([account]);
     jest.spyOn(OnboardingDemoConnections.prototype, 'withOwner').mockImplementation(
-      async (_r, work) => work(null, null, { email, fName: 'אמית' } as any));
+      async (_r, work) => work(null, null, { email, fName: 'עמית' } as any));
     await expect(service.createOnboardingOwnerLogin('onboarding-exempt')).resolves.toEqual({ token: 'demo' });
     expect(auth.createCustomToken).toHaveBeenCalledWith(uid);
     auth.getUser.mockResolvedValue({ ...account, customClaims: { elevated: true } });

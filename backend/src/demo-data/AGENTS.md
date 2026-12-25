@@ -126,7 +126,7 @@ Assistant QA cache consistency: the dedicated seed must project its final slim c
 ## Tamar and Amit webinar accounts
 
 Admin profile labels and registered user names are `תמר כהן` (licensed) and
-`אמית ברמן` (exempt), without onboarding or business-type text in the labels.
+`עמית ברמן` (exempt), without onboarding or business-type text in the labels.
 Reset reapplies both first and last names; existing stored users are not renamed
 by listing the profiles or deploying the code.
 

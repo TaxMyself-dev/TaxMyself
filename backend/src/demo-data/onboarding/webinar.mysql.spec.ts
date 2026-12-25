@@ -248,7 +248,7 @@ suite('webinar on isolated, socket-only MySQL', () => {
         await bank.completeVerification(req, b.id);
         expect(await count()).toBe(0);
         const user = await db.getRepository(User).findOneByOrFail({ firebaseId: uid });
-        expect(user).toMatchObject({ fName: a ? 'תמר' : 'אמית', lName: a ? 'כהן' : 'ברמן', spouseId: null,
+        expect(user).toMatchObject({ fName: a ? 'תמר' : 'עמית', lName: a ? 'כהן' : 'ברמן', spouseId: null,
           employmentStatus: a ? EmploymentType.SELF_EMPLOYED : EmploymentType.BOTH });
         const business = await db.getRepository(Business).findOneByOrFail({ firebaseId: uid });
         expect(business.businessName).toContain(a ? 'אדריכלות' : 'עריכת וידאו');

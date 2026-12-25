@@ -27,7 +27,7 @@ export function canRestartOnboardingDemo(user: { firebaseId?: string; email?: st
     );
 }
 
-export const WEBINAR_NAMES = { licensed: 'תמר', exempt: 'אמית' } as const;
+export const WEBINAR_NAMES = { licensed: 'תמר', exempt: 'עמית' } as const;
 
 /** Registration only. Never pass the waiting fixture to the generic seeder. */
 export function onboardingRegistration(
@@ -42,7 +42,7 @@ export function onboardingRegistration(
   const licensed = key === 'licensed';
   return {
     id: `onboarding-${key}`,
-    label: licensed ? 'תמר כהן' : 'אמית ברמן',
+    label: licensed ? 'תמר כהן' : 'עמית ברמן',
     description:
       licensed ? 'משרד שכור בחלק מהשבוע ועבודה מהבית · חשבון עסקי וחשבון מעורב'
         : 'עריכה מהבית ועבודה כשכיר בחצי משרה · חשבון מעורב אחד',
@@ -67,7 +67,7 @@ export function onboardingRegistration(
       {
         businessName: licensed
           ? 'תמר — אדריכלות (הדגמה)'
-          : 'אמית — עריכת וידאו (הדגמה)',
+          : 'עמית — עריכת וידאו (הדגמה)',
         businessNumber: identity.id,
         businessType: licensed ? BusinessType.LICENSED : BusinessType.EXEMPT,
         proprietorRole: BusinessProprietorRole.PRIMARY,

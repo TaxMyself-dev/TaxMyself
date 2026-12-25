@@ -42,9 +42,9 @@ describe('isolated onboarding waiting fixtures', () => {
     expect(a.user.id).not.toBe(b.user.id);
     expect(a.spouse).toBeUndefined();
     expect(b.spouse).toBeUndefined();
-    expect(a.label).toBe('אמית ברמן');
+    expect(a.label).toBe('עמית ברמן');
     expect(b.label).toBe('תמר כהן');
-    expect(a.user).toMatchObject({ fName: 'אמית', lName: 'ברמן', employmentStatus: EmploymentType.BOTH });
+    expect(a.user).toMatchObject({ fName: 'עמית', lName: 'ברמן', employmentStatus: EmploymentType.BOTH });
     expect(b.user).toMatchObject({ fName: 'תמר', lName: 'כהן', employmentStatus: EmploymentType.SELF_EMPLOYED, familyStatus: FamilyStatus.SINGLE });
   });
   it.each(['exempt', 'licensed'] as const)(

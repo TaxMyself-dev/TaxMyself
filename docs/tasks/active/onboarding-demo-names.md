@@ -7,7 +7,7 @@
 
 ## Acceptance and scope
 
-- Display the exempt profile as `אמית ברמן` and the licensed profile as `תמר כהן`.
+- Display the exempt profile as `עמית ברמן` and the licensed profile as `תמר כהן`.
 - Remove onboarding, occupation and business-type suffixes from profile labels.
 - Use the same first/last names on registration and reset.
 - No live database changes, schema, accounting, authorization or external-contract changes.
