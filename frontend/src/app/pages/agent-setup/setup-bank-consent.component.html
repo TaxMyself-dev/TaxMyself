@@ -34,7 +34,7 @@
     </ul>
     <label class="bank-consent-choice">
       <input type="checkbox" id="setup-bank-consent" [checked]="checked()" [disabled]="loading()" (change)="checkedChange.emit(consentCheckbox.checked)" #consentCheckbox />
-      <span>הבנתי ואני מאשר/ת את החיבור לבנקאות הפתוחה ואת הסיווג האוטומטי</span>
+      <span>הבנתי ואני מאשר/ת את החיבור לבנקאות הפתוחה ואת הסיווג האוטומטי, ומסכים/ה ל<a href="/assets/legal/open-banking-terms-v1.html" target="_blank" rel="noopener" style="text-decoration: underline">תנאי השימוש</a></span>
     </label>
     @if (error()) { <p role="alert">{{ error() }}</p> }
     <div class="bank-consent-actions" [attr.aria-busy]="loading()">

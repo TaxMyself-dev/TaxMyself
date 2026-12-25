@@ -26,6 +26,17 @@ describe("SetupBankConsentComponent", () => {
       consent.querySelectorAll<HTMLButtonElement>(".bank-consent-actions button"),
     );
     expect(checkbox.checked).toBeFalse();
+    const terms = consent.querySelector<HTMLAnchorElement>('a')!;
+    expect(terms.textContent).toBe('תנאי השימוש');
+    expect(terms.getAttribute('href')).toBe('/assets/legal/open-banking-terms-v1.html');
+    expect(terms.target).toBe('_blank');
+    expect(terms.rel).toContain('noopener');
+    // Prevent browser navigation in this isolated test; link activation must
+    // neither select the surrounding label's checkbox nor accept the dialog.
+    terms.addEventListener('click', event => event.preventDefault());
+    terms.click();
+    expect(checkbox.checked).toBeFalse();
+    expect(accepted).not.toHaveBeenCalled();
     expect(continueButton.disabled).toBeTrue();
     continueButton.click();
     expect(accepted).not.toHaveBeenCalled();

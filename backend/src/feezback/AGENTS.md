@@ -1,5 +1,7 @@
 ## Purpose
 
+POST consent-link now requires explicit current-version termsAcceptance from the real owner. OpenBankingTermsService records it in the dedicated additive open_banking_terms_acceptance table using UTC server time before sync stamping or provider-link creation. Invalid/missing version returns 400; unavailable persistence returns 503 without starting the connection. Required constructor dependency is registered in FeezbackModule; direct constructor and HTTP fixtures supply it. No entity/runtime DDL is added. The SQL in docs/features/open-banking-terms.sql was PREPARED ONLY and must be separately approved/applied/verified before backend deployment. See docs/features/open-banking-terms.md for the immutable document/version contract, no-history-backfill behavior and limits.
+
 Both POST webhook ingress routes (`/feezback/webhook` and `/feezback/webhook-router`)
 must call the shared `assertFeezbackWebhookAuthentication` before ACK, forwarding,
 payload logging or processing. Missing/blank `FEEZBACK_WEBHOOK_SECRET` fails closed

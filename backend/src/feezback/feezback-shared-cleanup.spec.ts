@@ -162,7 +162,7 @@ describe('Verified shared permission cleanup and current-run summaries',()=>{
   it('returns the original support error when cancellation pointer persistence fails',async()=>{
     const issue={code:'OB-02',errorId:'12345678-1234-1234-1234-123456789012',message:'save failed',partial:false};
     const service={disconnect:jest.fn().mockRejectedValue(new BankingBatchError([issue]))};
-    const controller=new FeezbackController({} as any,{} as any,{} as any,{} as any,undefined,service as any);
+    const controller=new FeezbackController({} as any,{} as any,{} as any,{} as any,undefined,service as any,{} as any);
     await expect(controller.disconnect({user:{firebaseId:'owner'}} as any,{scope:'all'})).rejects.toMatchObject({response:{supportError:{code:'OB-02',errorId:issue.errorId}}});
   });
   it('reuses the owned full-run identity for a retry batch instead of trying to acquire its own lock again',async()=>{

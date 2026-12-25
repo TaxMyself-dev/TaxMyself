@@ -1,4 +1,6 @@
 ## Purpose
+
+The banking notice links תנאי השימוש to /assets/legal/open-banking-terms-v1.html in a separate tab. Confirmation still routes through billing enrollment, whose final dialog independently requires explicit terms acceptance. Elazar approved the revised publication wording; backend activation requires the separately approved/applied acceptance SQL described in docs/features/open-banking-terms.md.
 Main integration keeps server verification authoritative: returning from Feezback does not optimistically set hasOpenBanking in UI or local storage.
 The dashboard subscribes to validated owner-profile cache updates so cancellation
 updates `hasOpenBanking` and the existing yellow disconnected banner without a

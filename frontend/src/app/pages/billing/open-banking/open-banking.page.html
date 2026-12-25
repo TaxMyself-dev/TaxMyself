@@ -43,14 +43,23 @@
     <div class="identity-backdrop">
       <section class="identity-dialog" cdkTrapFocus [cdkTrapFocusAutoCapture]="true" (keydown.escape)="!busy() && cancelConnection()" role="dialog" aria-modal="true" aria-labelledby="identity-title">
         @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
-        <h2 id="identity-title" tabindex="-1" cdkFocusInitial>מחברים חשבון נוסף?</h2>
+        <h2 id="identity-title" tabindex="-1" cdkFocusInitial>חיבור לבנקאות פתוחה</h2>
+        <p>החיבור באמצעות Feezback מאפשר קבלת מידע מהחשבונות שתבחרו לצורך השירות. הוא אינו מאפשר ביצוע תשלומים מחשבונכם.</p>
+        <p>המידע ישמש ב־KeepInTax להצגה, להתאמה ולסיווג, לרבות באמצעות ספקי בינה מלאכותית. הוא עשוי לכלול גם תנועות פרטיות, ולהיות נגיש לרואה החשבון בהתאם להרשאות שנתתם לכל עסקי המשתמש.</p>
+        <p>השירות המקצועי של רואה החשבון המפורט בתנאים מחויב בנפרד ואינו כולל בדיקה אנושית של כל תנועה. אפשר לבטל את החיבור דרך ניהול ההרשאות או לפנות לתמיכה.</p>
+        @if (offerSpouse()) {
         <p>אם החיבור הוא עבור בן/בת הזוג, ויש לכם חשבונות נפרדים באותו בנק, סמנו את התיבה כדי לשמור על ההרשאה הקיימת.</p>
         <label><input type="checkbox" [checked]="spouseConnection()" (change)="spouseConnection.set($any($event.target).checked)" [disabled]="busy()" />
           החיבור הוא עבור בן/בת הזוג בחשבון נפרד באותו בנק
         </label>
+        }
+        <div class="identity-terms">
+          <p-checkbox inputId="banking-terms" [binary]="true" [ngModel]="termsChecked()" (ngModelChange)="termsChecked.set($event)" [disabled]="busy()" />
+          <label for="banking-terms">אני מאשר/ת את החיבור לבנקאות הפתוחה ומסכים/ה ל<a href="/assets/legal/open-banking-terms-v1.html" target="_blank" rel="noopener" style="text-decoration: underline">תנאי השימוש</a></label>
+        </div>
         <div class="identity-actions">
-          <button class="primary" [disabled]="busy()" (click)="confirmIdentity()">המשך לפיזבק</button>
-          <button class="secondary" [disabled]="busy()" (click)="cancelConnection()">ביטול</button>
+          <app-p-button buttonText="המשך לפיזבק" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.SMALL" [disabled]="busy() || !termsChecked()" [isLoading]="busy()" (onButtonClicked)="confirmIdentity()" />
+          <app-p-button buttonText="ביטול" [buttonColor]="buttonColor.WHITE" [buttonSize]="buttonSize.SMALL" [disabled]="busy()" (onButtonClicked)="cancelConnection()" />
         </div>
       </section>
     </div>
