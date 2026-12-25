@@ -445,9 +445,9 @@
   }
   </div>
   @if (!welcome() && state()) {
-    <div class="footer" dir="rtl">
+    <div class="footer" [class.bank-actions]="step() === 1" dir="rtl">
       @if (step() || understandingDialog()) {
-        <app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [iconOnly]="true" variant="text" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" [disabled]="busy() || understandingBusy()" (onButtonClicked)="backFromSetup()" />
+        <app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [iconOnly]="true" [variant]="step() === 1 ? 'outlined' : 'text'" [buttonColor]="step() === 1 ? C.WHITE_BORDER : C.TRANSPARET" [buttonSize]="S.ICON" [disabled]="busy() || understandingBusy()" (onButtonClicked)="backFromSetup()" />
       }
       @if (!understandingDialog()) {
         @if (step() !== 2) {

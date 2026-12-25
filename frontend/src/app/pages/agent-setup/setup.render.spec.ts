@@ -35,7 +35,7 @@ describe("owner setup full page composition", () => {
       document.body.style.setProperty("display", bodyDisplay, bodyPriority);
     else document.body.style.removeProperty("display");
   });
-  it("renders five questions, read-only registration and four top steps within the viewport", async () => {
+  async function openSetup() {
     sessionStorage.removeItem("keepintax.setup.return");
     TestBed.overrideProvider(SetupConnectionUpdates, {useValue:{watch:()=>noConnectionUpdates}});
     TestBed.configureTestingModule({
@@ -120,6 +120,37 @@ describe("owner setup full page composition", () => {
     originalParent.appendChild(fixture.nativeElement);
     expect(getComputedStyle(workspace).display).not.toBe("none");
     root.remove();
+    return {fixture, http, modal};
+  }
+
+  it("keeps bank actions above the bottom edge with an outlined back arrow and no divider", async () => {
+    const {fixture, modal} = await openSetup();
+    const component = fixture.componentInstance;
+    component.welcome.set(false);
+    component.step.set(1);
+    fixture.detectChanges();
+    const bounds = modal.getBoundingClientRect();
+    const footerButtons = Array.from(modal.querySelectorAll<HTMLButtonElement>('.footer button'));
+    expect(footerButtons.length).toBe(2);
+    expect(footerButtons[0].getAttribute('aria-label')).toBe('חזרה');
+    expect(footerButtons[1].textContent).toContain('התחל סיווג');
+    const actions = modal.querySelector<HTMLElement>('.footer.bank-actions')!;
+    expect(getComputedStyle(actions).borderTopWidth).toBe('0px');
+    const backStyle = getComputedStyle(footerButtons[0]);
+    expect(parseFloat(backStyle.borderTopWidth)).toBeGreaterThanOrEqual(1);
+    expect(backStyle.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(footerButtons[0].getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+    for (const button of footerButtons) {
+      const rect = button.getBoundingClientRect();
+      expect(bounds.bottom - rect.bottom).toBeGreaterThanOrEqual(window.innerWidth <= 620 ? 18 : 24);
+    }
+    footerButtons[0].click();
+    await fixture.whenStable();
+    expect(component.step()).toBe(0);
+  });
+
+  it("renders five questions, read-only registration and four top steps within the viewport", async () => {
+    const {fixture, http, modal} = await openSetup();
     const welcome = modal.querySelector<HTMLElement>(".welcome")!;
     expect(welcome.querySelector("#welcome-title")?.textContent).toContain("איזה כיף שהצטרפת");
     expect(welcome.clientWidth).toBeGreaterThan(300);

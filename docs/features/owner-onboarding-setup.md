@@ -439,7 +439,10 @@ No schema change or change to classification rules.
 The data-ready webhook starts the existing onboarding prefetch after verifying
 the linked sources. The payment methods step reads persisted readiness every
 500 ms with one request in flight. Account purpose selection stays available
-while the footer shows progress. Start classification is enabled after a
+while the bottom action row shows progress. On this step the row has no
+divider, and Back uses an outlined arrow aligned with Start classification.
+Bottom spacing is 24px on desktop and 18px on mobile, plus the safe area.
+Start classification is enabled after a
 terminal successful or partial pull with outgoing bank transactions in the
 classification window. A terminal partial pull shows a muted warning. An empty
 or failed pull keeps classification disabled. The start endpoint applies the
