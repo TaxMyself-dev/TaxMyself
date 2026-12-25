@@ -42,7 +42,11 @@ describe('webinar reset inside the existing owner transaction', () => {
       [JSON.stringify({ syntheticOpenBanking: true, fixtureVersion: 1 }), root.id, uid]);
     expect(m.update).toHaveBeenCalledWith(Business, { firebaseId: uid, businessNumber },
       { businessName: onboardingRegistration(key, 'not-a-login-credential').businesses[0].businessName });
-    expect(m.update).toHaveBeenCalledWith(User, { firebaseId: uid }, expect.objectContaining({ hasOpenBanking: false }));
+    expect(m.update).toHaveBeenCalledWith(User, { firebaseId: uid }, expect.objectContaining({
+      fName: key === 'licensed' ? 'תמר' : 'אמית',
+      lName: key === 'licensed' ? 'כהן' : 'ברמן',
+      hasOpenBanking: false,
+    }));
     for (const entity of [User, Business, UserModuleSubscription])
       expect(m.delete).not.toHaveBeenCalledWith(entity, expect.anything());
   });

@@ -27,7 +27,7 @@ export function canRestartOnboardingDemo(user: { firebaseId?: string; email?: st
     );
 }
 
-export const WEBINAR_NAMES = { licensed: 'תמר', exempt: 'עמית' } as const;
+export const WEBINAR_NAMES = { licensed: 'תמר', exempt: 'אמית' } as const;
 
 /** Registration only. Never pass the waiting fixture to the generic seeder. */
 export function onboardingRegistration(
@@ -42,7 +42,7 @@ export function onboardingRegistration(
   const licensed = key === 'licensed';
   return {
     id: `onboarding-${key}`,
-    label: licensed ? 'אונבורדינג · תמר · אדריכלית (עוסק מורשה)' : 'אונבורדינג · עמית · עורך וידאו (עוסק פטור)',
+    label: licensed ? 'תמר כהן' : 'אמית ברמן',
     description:
       licensed ? 'משרד שכור בחלק מהשבוע ועבודה מהבית · חשבון עסקי וחשבון מעורב'
         : 'עריכה מהבית ועבודה כשכיר בחצי משרה · חשבון מעורב אחד',
@@ -54,7 +54,7 @@ export function onboardingRegistration(
     hasOpenBanking: false,
     user: {
       fName: WEBINAR_NAMES[key],
-      lName: 'הדגמה',
+      lName: licensed ? 'כהן' : 'ברמן',
       id: identity.id,
       phone: licensed ? '0500000042' : '0500000041',
       gender: licensed ? Gender.FEMALE : Gender.MALE,
@@ -67,7 +67,7 @@ export function onboardingRegistration(
       {
         businessName: licensed
           ? 'תמר — אדריכלות (הדגמה)'
-          : 'עמית — עריכת וידאו (הדגמה)',
+          : 'אמית — עריכת וידאו (הדגמה)',
         businessNumber: identity.id,
         businessType: licensed ? BusinessType.LICENSED : BusinessType.EXEMPT,
         proprietorRole: BusinessProprietorRole.PRIMARY,
