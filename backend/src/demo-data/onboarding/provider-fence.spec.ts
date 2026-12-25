@@ -18,6 +18,13 @@ describe('onboarding synthetic provider egress fence', () => {
         '/feezback/connection-options',
         '/feezback/consent-link',
         '/feezback/pull-source',
+        '/transactions/post-consent-sync',
+        '/documents/me/ocr-file',
+        '/documents/me/process-inbox',
+        '/users/me/drive-folder',
+        '/shaam/invoices/allocation',
+        '/billing/open-banking/enrollment',
+        '/inbound-email/me/addresses/:businessNumber',
         '/integrations/google/123/import',
       ]) {
         const next = { handle: jest.fn(() => of(true)) };

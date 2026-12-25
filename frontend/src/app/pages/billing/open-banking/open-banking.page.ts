@@ -42,13 +42,19 @@ export class OpenBankingPage implements OnInit {
   private cardSaveHandled = false;
 
 
+  connectsDirectly(options = this.options()): boolean {
+    return !!options && (options.complimentary || options.status === 'ACTIVE' ||
+      (options.status === 'TRIAL' && options.skipTrialEnrollment === true));
+  }
+
   async ngOnInit() {
     const resumingCard = this.route?.snapshot.queryParamMap.get('resumeCard') === '1';
     this.setupAttempt = this.route?.snapshot.queryParamMap.get('onboardingAttempt') ??
       (resumingCard ? pendingSetupBankAttempt(this.auth?.getCurrentAuthUser()?.uid) : undefined);
     this.navigation.begin(resumingCard);
     await this.load();
-    if (this.options()?.complimentary || this.options()?.status === 'ACTIVE') {
+    if (this.connectsDirectly()) {
+      if (resumingCard) sessionStorage.removeItem('tm.openBankingHostedQuote');
       await this.continue();
       return;
     }
@@ -81,7 +87,7 @@ export class OpenBankingPage implements OnInit {
   async retryLoad() {
     if (this.busy()) return;
     await this.load();
-    if (this.options()?.complimentary || this.options()?.status === 'ACTIVE') await this.continue();
+    if (this.connectsDirectly()) await this.continue();
   }
   private showFailure(step: 'options' | 'prepare' | 'connection-options' | 'consent-link', error?: unknown) {
     const messages = {
@@ -111,7 +117,7 @@ export class OpenBankingPage implements OnInit {
     if (!options || this.busy()) return;
     if (this.billing.hasBillingOverride()) { await this.navigation.returnToOrigin(); return; }
     const plan = options.plans.find(p => p.id === this.selectedPlanId);
-    if (!options.complimentary && options.status !== 'ACTIVE') {
+    if (!this.connectsDirectly(options)) {
       if (!plan || options.status !== 'TRIAL') return;
       if (!options.hasSavedCard) {
         this.error.set('');
@@ -122,7 +128,7 @@ export class OpenBankingPage implements OnInit {
     }
     this.busy.set(true); this.error.set('');
     try {
-      if (!options.complimentary && options.status !== 'ACTIVE' && plan) {
+      if (!this.connectsDirectly(options) && plan) {
         await this.enrollment.prepare(plan.id, plan.quote);
       }
       await this.connect();

@@ -1,5 +1,35 @@
 # Primary manager state
 
+## Expense activity and sync classification — 2026-12-25
+
+Local merge 6adac6c3 integrates da1a6ecc with d5c8d7b5. The two new
+automation_seen and automation_activity tables were created and verified
+only on keepintax-dev. No other cutover statements ran. On the merged tree,
+207 tests across nine Jest suites (including disposable MySQL) and 66 Chrome
+tests passed. Angular ngc passed with an unrelated NG8113 settings warning.
+No release build, live financial provider test, deployment or push.
+
+## Webinar onboarding — 2026-12-24
+
+Local integration of 897cd12a with 9abe3d0b and origin/main 15bc6eca.
+Keep overview permission checks and skip live cache recovery for webinar owners.
+127 Chrome tests, 357 Jest cases across focused runs and four isolated MySQL
+cases passed. Both package builds passed. No push, deployment or live account reset.
+
+## Trial open banking — 2026-12-24
+
+Local fast-forward from 61192556 to 4dffdfd1. Eligible trial owners can connect
+without card enrollment. Existing approvals and standard expiry remain effective.
+Reused matching checks across focused runs (27 Jest, 27 banking and 6 shell
+Angular tests) and both production builds. Verified local ports 4200/3000
+and API http://localhost:3000/. No schema changes, live provider test or push.
+
+## Default home — 2026-12-24
+
+Local integration of 1d300aea on b85a9569. The existing /my-account route now
+shows only the new home, with overview permissions preserved. Reused 45 passing
+Angular tests on identical frontend code. No schema changes, deployment or push.
+
 ## Shared home accounts — 2026-12-23
 
 Local integration of 2bd463f4 on 3afdfc72. Reused passing focused checks on unchanged code

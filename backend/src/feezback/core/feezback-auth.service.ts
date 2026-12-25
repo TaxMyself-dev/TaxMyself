@@ -1,7 +1,8 @@
+import { onboardingDemoKey } from '../../demo-data/onboarding/access';
 import { isPublicKeyLookupFailure, PUBLIC_KEY_LOOKUP_RETRY_DELAY_MS } from './feezback-key-lookup-retry';
 import { sleep } from './feezback-retry.utils';
 import { HttpService } from '@nestjs/axios';
-import { Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { firstValueFrom } from 'rxjs';
 import { AxiosResponse } from 'axios';
 import { FeezbackJwtService } from '../feezback-jwt.service';
@@ -55,6 +56,9 @@ export class FeezbackAuthService {
   }
 
   async getAccessToken(sub: string): Promise<string> {
+    // Also fence server-side retries and scheduled requests before cache lookup.
+    if (onboardingDemoKey(sub?.replace(/_sub(?:_spouse)?$/, '')))
+      throw new ForbiddenException('SYNTHETIC_OPEN_BANKING');
     const cached = this.tokenCache.get(sub);
     const now = Date.now();
 

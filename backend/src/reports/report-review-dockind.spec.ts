@@ -60,6 +60,7 @@ describe('ReportReviewService — D8 approve guards', () => {
     const docUpdates: any[] = [];
     const manager = {
       getRepository: jest.fn().mockImplementation((entity: any) => ({
+        findOne: jest.fn().mockResolvedValue(doc),
         update: jest.fn().mockImplementation(async (where: any, patch: any) => {
           if (entity === ExtractedDocument) docUpdates.push({ where, patch });
         }),

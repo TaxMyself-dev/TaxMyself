@@ -1,3 +1,4 @@
+import { transactionImports } from './transaction-imports';
 import { FeezbackService } from './feezback.service';
 import { UserSyncStateService } from '../transactions/user-sync-state.service';
 import { FeezbackDisconnectionService } from './feezback-disconnection.service';
@@ -146,18 +147,51 @@ describe('Open banking reliability regression', () => {
     };
     const owner = 'prefetch-range-test';
     const expected = onboardingWindow();
+    const paid = { from: '2020-01-01', to: expected.to };
+    service.billingService = { importWindow: async () => paid };
     service.triggerFullSync = jest.fn(async () => {
       await Promise.resolve();
       expect(service.getSyncWindow(owner)).toEqual(expected);
+      expect(await service.ownerHistoryWindow(owner)).toEqual(expected);
     });
     await service.prefetchOnboardingTransactions(owner);
     expect(service.triggerFullSync).toHaveBeenCalledWith(owner, 'webhook');
+    expect(await service.ownerHistoryWindow(owner)).toEqual(paid);
     service.userSyncStateService.getSyncState.mockResolvedValue({
       fullRunId: 'recent', fullProcessStatus: 'completed', fullResultStatus: 'success',
       fullCoverageRunId: 'recent', fullCoverageFrom: expected.from, fullCoverageTo: expected.to,
     });
     await service.prefetchOnboardingTransactions(owner);
     expect(service.triggerFullSync).toHaveBeenCalledTimes(1);
+  });
+
+  it('signals only after the import commits, skipping restored rows and failed commits', async () => {
+    const service = Object.create(FeezbackService.prototype) as any;
+    service.logger = { log: jest.fn(), error: jest.fn() };
+    service.sourceRepository = { find: async () => [source(1)] };
+    service.userSyncStateService = { getSourceResults: async () => [{sourceRecordId: 1, consentId: 'active'}] };
+    const events: string[] = [];
+    const subscription = transactionImports.subscribe(owner => events.push(owner));
+    let fail = false, unresolved = 1;
+    service.processEligibleTransactions = async () => ({ newlySavedToCache: 1, savedToCacheOnly: unresolved });
+    service.withConnectedUserLock = async (_, save) => {
+      const result = await save();
+      if (fail) throw new Error('rollback');
+      events.push('commit');
+      return result;
+    };
+    const pull = () => service.persistNormalizedTransactions('owner', [{sourceRecordId: 1, amount: -12}]);
+    try {
+      await pull();
+      unresolved = 0;
+      await pull();
+      unresolved = 1;
+      fail = true;
+      await expect(pull()).rejects.toBeInstanceOf(BankingBatchError);
+      expect(events).toEqual(['commit', 'owner', 'commit']);
+    } finally {
+      subscription.unsubscribe();
+    }
   });
 
   it('reports all 37 transactions with missing local links and still processes the eligible source', async () => {

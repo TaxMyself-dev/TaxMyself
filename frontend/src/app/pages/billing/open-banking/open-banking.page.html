@@ -1,5 +1,5 @@
 <main class="enrollment" dir="rtl">
-  @if (!error() && (!options() || options()?.complimentary || options()?.status === 'ACTIVE')) {
+  @if (!error() && (!options() || connectsDirectly())) {
     @if (!identityDialog()) {
       <div class="connection-loading">
         <app-screen-loader label="טוען את החיבור לבנקאות פתוחה" />
@@ -10,7 +10,7 @@
   <h1>חיבור לבנקאות פתוחה</h1>
   @if (error()) { <p role="alert" class="error">{{ error() }}</p> }
   @if (options(); as data) {
-    @if (data.complimentary || data.status === 'ACTIVE') {
+    @if (connectsDirectly(data)) {
       @if (error()) {
         <button class="primary" [disabled]="busy()" (click)="continue()">נסה שוב</button>
       }

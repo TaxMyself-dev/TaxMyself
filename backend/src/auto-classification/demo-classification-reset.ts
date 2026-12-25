@@ -1,8 +1,8 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/registration.fixture';
+import { ONBOARDING_IDENTITIES, verifiedDemoOwner } from '../demo-data/onboarding/access';
 export function demoResetIdentity(owner: string, business: string) {
-  if (process.env.DB_DATABASE !== 'keepintax-dev' || process.env.ONBOARDING_DEMO_ENABLED !== 'true') return null;
+  if (process.env.DB_DATABASE !== 'keepintax-dev') return null;
   return Object.entries(ONBOARDING_IDENTITIES).find(([key, value]) => owner === `onboarding-demo-${key}-v1` && business === value.id)?.[1] || null;
 }
 /** Explicit caller consent, exact synthetic owner/business only; serialize with the worker. */
@@ -15,6 +15,7 @@ export async function resetDemoClassifications(db: DataSource, owner: string, bu
     locked = Number((await runner.query('SELECT GET_LOCK(?,0) acquired', ['keepintax:auto-classification:v1']))[0]?.acquired) === 1;
     if (!locked) throw new ConflictException('הסיווג עדיין מתבצע. אפשר לאפס לאחר סיומו.');
     await runner.startTransaction();
+    await verifiedDemoOwner(runner, owner, business);
     const users = await runner.query('SELECT email,role FROM user WHERE firebaseId=? FOR UPDATE', [owner]);
     if (users.length !== 1 || users[0].email !== identity.email || users[0].role !== 'REGULAR') throw new ForbiddenException('DEMO_RESET_ONLY');
     const businesses = await runner.query('SELECT businessNumber FROM business WHERE firebaseId=? FOR UPDATE', [owner]);

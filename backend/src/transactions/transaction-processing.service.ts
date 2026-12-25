@@ -1,3 +1,6 @@
+import { overview as questionOverview, readItems } from '../auto-classification/continuation';
+import { recordImport, clearOldActivity, recentActivity } from '../transactions/automation-activity';
+import { onboardingDemoKey } from '../demo-data/onboarding/access';
 import { hasDebitCardEvidence, MONTHLY_CARD_CHARGE } from './card-charge';
 import { MatchingService } from '../reports/matching.service';
 import { cashflowExcludedSql } from './cashflow-exclusion';
@@ -633,6 +636,7 @@ export class TransactionProcessingService {
 
     await this.updateCacheState(userId);
 
+    if (cacheUpserts.length) await recordImport(this.dataSource, userId, cacheUpserts, slimMap);
     if (cacheUpserts.length && this.documentMatching) {
       try {
         await this.documentMatching.matchPendingDocuments(userId);
@@ -706,7 +710,8 @@ export class TransactionProcessingService {
 
   // Home owns the transaction and the document/exception checks. Keep legacy
   // rule dates and approval paths unchanged for all other callers.
-  async classifyForHome(manager: EntityManager, userId: string, dto: ClassifyManuallyDto,
+  async classifyForHome(manager: EntityManager, userId: string,
+    dto: ClassifyManuallyDto & { selectionType?: CategoryType; confirmOverride?: boolean },
     history?: HomeHistory, sourceBusiness = dto.businessNumber) {
     const scoped = this.withManager(manager);
     if (!history) return scoped.classifyManually(userId, dto, true);
@@ -2068,6 +2073,7 @@ export class TransactionProcessingService {
     return {
       id: row.id,
       slimTransactionId: decision?.id ?? null,
+      ...(onboardingDemoKey(row.userId) && { webinarHasDocument: !!(decision?.matchedDocumentId || decision?.hasPhysicalDocument) }),
       isRejected: decision?.isRejected === true,
       externalTransactionId: row.externalTransactionId,
       classificationSource: row.classificationSource ?? null,
@@ -2216,7 +2222,26 @@ export class TransactionProcessingService {
     return { totalExpenses, totalIncomes, monthlyFlow, expensesByCategory };
   }
 
+  async automationActivity(owner: string, ai: boolean, expenses: boolean) {
+    const businesses = await this.businessRepo.find({ where: { firebaseId: owner }, select: ['businessNumber'] });
+    const allowed = new Set(businesses.map(b => b.businessNumber).filter(Boolean));
+    const events = (await recentActivity(this.dataSource, owner)).filter(row =>
+      allowed.has(row.business) && (row.kind === 'import' || (row.kind === 'match' ? expenses : ai)));
+    const questions: { business: string; count: number }[] = [];
+    if (ai) {
+      const scopes = await this.dataSource.query(
+        "SELECT DISTINCT business_number AS business FROM agent_auto_items WHERE owner_uid=? AND state='waiting'", [owner]);
+      for (const { business } of scopes) {
+        if (!allowed.has(business)) continue;
+        const { count } = questionOverview(await readItems(this.dataSource, owner, business), false);
+        if (count) questions.push({ business, count });
+      }
+    }
+    return { events, questions };
+  }
+
   private async runDailyCacheCleanup(label: string): Promise<void> {
+    await clearOldActivity(this.dataSource);
     this.logger.log(`Daily cache cleanup started (${label} Asia/Jerusalem)`);
     try {
       let cleanedCount = 0;

@@ -8,7 +8,7 @@ import {
   SyncStatusService,
   isPreviousPullResult,
 } from "../../services/sync-status.service";
-import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
+import { DemoAttempt, DemoConnections, DemoProgress, isWebinarOwner, OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
 import { environment } from "src/environments/environment";
 type MailStartFailure = "connection" | "access" | "request" | "conflict" | "service";
 
@@ -26,6 +26,8 @@ export interface SetupCollectionJob {
   label: string;
   kind: "bank" | "mail";
   state: "running" | "success" | "partial" | "failed" | "pending";
+  demoAttemptId?: string;
+  progress?: DemoProgress;
   baselineReady?: boolean;
   knownRunIds?: string[];
   previousRunId?: string | null;
@@ -51,6 +53,10 @@ export class SetupCollectionService {
   readonly starting = signal(false);
   private owner: string | null = null;
   private synthetic = false;
+  private revision = 0;
+  private demoBankOnly = false;
+  private demoDispatch = false;
+  private demoMailOnly = false;
   private timer?: ReturnType<typeof setInterval>;
   private readonly queuedMail = signal(false);
   private readonly startingMail = signal(false);
@@ -93,12 +99,15 @@ export class SetupCollectionService {
   resetForOwner(owner: string) {
     if (owner !== this.owner || owner !== this.agent.context()) return;
     if (this.timer) clearInterval(this.timer);
+    this.revision++;
     this.classifyAfterBank=false;
     this.jobs.set([]); this.starting.set(false); this.queuedMail.set(false); this.startingMail.set(false); this.save();
   }
   private bind(owner: string | null) {
     if (owner === this.owner) return;
     if (this.timer) clearInterval(this.timer);
+    this.revision++;
+    this.synthetic = isWebinarOwner(owner);
     this.owner = owner;
     this.retainedMailRunIds.set([]);
     if (owner) {
@@ -119,14 +128,54 @@ export class SetupCollectionService {
         sessionStorage.getItem("keepintax.setup.collection:" + owner) || "null"
       );
       if (saved?.owner === owner && Array.isArray(saved.jobs)) {
-        this.synthetic = !!saved.synthetic;
+        this.synthetic = isWebinarOwner(owner) || !!saved.synthetic;
+        if (this.synthetic) {
+          if (saved.synthetic && (saved.starting || saved.queuedMail ||
+              saved.jobs.some((j: SetupCollectionJob) => j.state === "running"))) {
+            this.demoDispatch = !!saved.demoDispatch;
+            this.demoBankOnly = !!saved.bankOnly;
+            this.demoMailOnly = !!saved.mailOnly;
+            this.queuedMail.set(!!saved.queuedMail);
+            this.resumeDemo(owner, saved.jobs);
+          } else if (saved.synthetic && saved.jobs.length) {
+            void this.restoreCompletedDemo(owner, this.revision, saved.jobs);
+          }
+          return;
+        }
         this.jobs.set(saved.jobs);
         if (saved.jobs.some((j: SetupCollectionJob) => j.state === "running" || this.mailInProgress(j)))
           this.poll();
       }
     } catch {}
+    if (isWebinarOwner(owner)) void this.restoreCompletedDemo(owner, this.revision, []);
     if(!this.synthetic && !this.mailActive() && this.retainedMailRunIds().length)void this.restoreRetainedMail(owner);
   }
+  updateDemoMatches(owner: string, matched: number, total: number) {
+    if (!this.synthetic || !this.valid(owner) || this.active()) return;
+    if (!this.jobs().some(job => job.kind === 'mail' && job.progress?.total === total &&
+        (job.progress.matched !== matched || job.progress.review !== total - matched))) return;
+    this.jobs.update(rows => rows.map(job => job.kind === 'mail' && job.progress?.total === total
+      ? {...job, progress:{...job.progress, matched, review:total - matched}} : job));
+    this.save();
+  }
+
+  // Attempt totals describe intake. Manual links and later bank imports change
+  // the current count without rewriting historical mailbox attempts.
+  private async refreshDemoMatches(owner: string, revision: number) {
+    if (!this.valid(owner) || revision !== this.revision ||
+        !this.jobs().some(j => j.kind === 'mail' && j.state === 'success' && j.progress?.total)) return;
+    try {
+      const result = await firstValueFrom(this.http.get<{documents:{matched:string|null}[]}>(
+        environment.apiUrl + 'demo-data/onboarding/documents'));
+      if (revision !== this.revision) return;
+      this.updateDemoMatches(owner, result.documents.filter(d => !!d.matched).length, result.documents.length);
+    } catch {
+      // Never use an older import total as a claim about current matches.
+      if (this.valid(owner) && revision === this.revision && !this.active())
+        this.jobs.update(jobs => jobs.map(j => j.kind === 'mail' ? {...j, progress:undefined} : j));
+    }
+  }
+
   private async restoreRetainedMail(owner:string) {
     const retained=new Set(this.retainedMailRunIds());
     try {
@@ -158,6 +207,11 @@ export class SetupCollectionService {
           JSON.stringify({
             owner: this.owner,
             synthetic: this.synthetic,
+            starting: this.starting(),
+            queuedMail: this.queuedMail(),
+            bankOnly: this.demoBankOnly,
+            demoDispatch: this.demoDispatch,
+            mailOnly: this.demoMailOnly,
             jobs: this.jobs(),
           })
         );
@@ -203,30 +257,40 @@ export class SetupCollectionService {
     if (owner !== this.agent.context()) return;
     this.bind(owner);
     this.classifyAfterBank = !synthetic;
-    await this.start(owner, synthetic, true);
+    await this.start(owner, synthetic, true, false, synthetic);
   }
   async start(
     owner: string,
     synthetic: boolean,
     bankOnly = false,
-    mailOnly = false
+    mailOnly = false,
+    demoDispatch = false
   ) {
     if (owner !== this.agent.context()) return;
     this.bind(owner);
     if (!this.valid(owner)) return;
+    if (isWebinarOwner(owner) && !synthetic) return;
     if (this.starting() || this.jobs().some((j) => j.state === "running")) {
-      if (!bankOnly) this.queuedMail.set(true);
+      if (!bankOnly) {
+        this.queuedMail.set(true);
+        this.save();
+      }
       return;
     }
     const bank = this.jobs().find((j) => j.kind === "bank");
-    const reuseBank = mailOnly || (!bankOnly && bank?.state === "success");
+    const reuseBank = mailOnly || (!bankOnly && bank?.state === "success" && !this.jobs().some(j => j.kind === "bank" && j.state === "failed"));
+    const revision = this.revision;
     this.synthetic = synthetic;
+    this.demoBankOnly = bankOnly;
+    this.demoDispatch = demoDispatch;
+    this.demoMailOnly = reuseBank;
     this.starting.set(true);
     this.startingMail.set(!bankOnly);
     const startedAt = new Date().toISOString();
-    if (reuseBank) this.jobs.set(bank ? [bank] : []);
+    if (reuseBank) this.jobs.update(rows => rows.filter(job => job.kind === "bank"));
     else
       this.jobs.set([
+        ...(synthetic && bankOnly ? this.jobs().filter(j => j.kind === 'mail') : []),
         {
           key: "bank",
           kind: "bank",
@@ -238,7 +302,7 @@ export class SetupCollectionService {
     this.save();
     try {
       if (synthetic) {
-        await this.startDemo(owner, startedAt, bankOnly, reuseBank);
+        await this.runDemo(owner, revision);
         return;
       }
       // Run independent providers separately; one failure must not prevent another import.
@@ -309,84 +373,137 @@ export class SetupCollectionService {
         })(),
       ]);
     } finally {
-      if (this.valid(owner)) {
+      if (this.valid(owner) && revision === this.revision) {
         this.starting.set(false);
         this.startingMail.set(false);
-        this.poll();
+        this.save();
+        if (synthetic) {
+          if (bankOnly && !this.queuedMail()) void this.refreshDemoMatches(owner, revision);
+          this.drainMail(owner);
+        } else this.poll();
       }
     }
   }
-  private async startDemo(
-    owner: string,
-    startedAt: string,
-    bankOnly = false,
-    skipBank = false
-  ) {
+
+  private drainMail(owner: string) {
+    if (!this.queuedMail()) return;
+    this.queuedMail.set(false);
+    void this.start(owner, true, false, true);
+  }
+
+  // Never display stale results from a pre-reset tab, even for the same owner.
+  private async restoreCompletedDemo(owner: string, revision: number, saved: SetupCollectionJob[]) {
     try {
-      const data: any = await this.demo.current();
-      if (!this.valid(owner)) return;
-      const bank = [...data.attempts]
-        .reverse()
-        .find(
-          (a: any) => a.provider === "bank" && a.authorization === "verified"
-        );
-      if (skipBank) {
-      } else if (bank) {
-        try {
-          await firstValueFrom(
-            this.http.post(
-              environment.apiUrl +
-                "demo-data/onboarding/connections/" +
-                encodeURIComponent(bank.id) +
-                "/collect",
-              {}
-            )
-          );
-          if (this.valid(owner)) this.update("bank", { state: "success" });
-        } catch {
-          if (this.valid(owner)) this.update("bank", { state: "failed" });
-        }
-      } else this.update("bank", { state: "failed" });
-      for (const mailbox of bankOnly ? [] : data.mailboxes || []) {
-        if (!this.valid(owner)) return;
-        const key = "mail:" + mailbox.id;
-        this.jobs.update((rows) => [
-          ...rows,
-          {
-            key,
-            kind: "mail",
-            label: mailbox.provider + " · " + mailbox.mailboxKey,
-            state: "running",
-            startedAt,
-          },
-        ]);
-        this.save();
-        const attempt = [...data.attempts]
-          .reverse()
-          .find(
-            (a: any) =>
-              a.provider === mailbox.provider &&
-              a.mailboxKey === mailbox.mailboxKey &&
-              a.authorization === "verified"
-          );
-        try {
-          if (!attempt) throw Error("NO_VERIFIED_MAILBOX");
-          await firstValueFrom(
-            this.http.post(
-              environment.apiUrl +
-                "demo-data/onboarding/mailboxes/" +
-                encodeURIComponent(attempt.id) +
-                "/collect",
-              { from: "2026-11-01", to: "2026-11-30", outcome: "completed" }
-            )
-          );
-          if (this.valid(owner)) this.update(key, { state: "success" });
-        } catch {
-          if (this.valid(owner)) this.update(key, { state: "failed" });
+      const current = await this.demo.current() as DemoConnections;
+      if (!this.valid(owner) || revision !== this.revision || this.starting() || this.jobs().length) return;
+      const jobs: SetupCollectionJob[] = [];
+      if (!saved.length) {
+        // A newly opened demo tab can display an earlier successful import.
+        for (const mailbox of current.mailboxes) {
+          const attempt = [...current.attempts].reverse().find(a => a.provider === mailbox.provider &&
+            a.mailboxKey === mailbox.mailboxKey && a.authorization === 'verified' && a.imported === 'completed');
+          if (attempt) saved.push({key:'mail:' + attempt.id, kind:'mail', demoAttemptId:attempt.id,
+            startedAt:new Date().toISOString(), state:'success', label:attempt.provider === 'gmail' ? 'Gmail' : 'Outlook'});
         }
       }
-    } catch {
-      if (this.valid(owner)) this.update("bank", { state: "failed" });
+      for (const job of saved) {
+        const attempt = current.attempts.find(a => a.id === job.demoAttemptId && a.authorization === 'verified');
+        if (attempt && ['completed', 'empty', 'failed'].includes(attempt.imported)) {
+          jobs.push({...job, state: attempt.imported === 'failed' ? 'failed' : 'success', progress: attempt.progress});
+        }
+      }
+      this.jobs.set(jobs);
+      await this.refreshDemoMatches(owner, revision);
+    } catch { /* No cached counts without a server-confirmed attempt. */ }
+  }
+
+  private resumeDemo(owner: string, saved: SetupCollectionJob[]) {
+    const revision = this.revision;
+    this.starting.set(true);
+    this.startingMail.set(!this.demoBankOnly);
+    void this.runDemo(owner, revision, saved).finally(() => {
+      if (!this.valid(owner) || revision !== this.revision) return;
+      this.starting.set(false);
+      this.startingMail.set(false);
+      this.save();
+      if (!this.queuedMail()) void this.refreshDemoMatches(owner, revision);
+      this.drainMail(owner);
+    });
+  }
+
+  /** Resume only persisted attempt IDs. A stale tab must never advance a new generation. */
+  private async runDemo(owner: string, revision: number, saved?: SetupCollectionJob[]) {
+    const live = () => this.valid(owner) && this.revision === revision;
+    const startedAt = new Date().toISOString();
+    let data: DemoConnections;
+    try {
+      data = await this.demo.current() as DemoConnections;
+      if (!live()) return;
+      if (!data?.synthetic || !Array.isArray(data.attempts)) throw Error('NO_DEMO_SESSION');
+    } catch (error) {
+      if (live()) this.jobs.set([{
+        key: this.demoMailOnly ? 'mail-status' : 'bank',
+        kind: this.demoMailOnly ? 'mail' : 'bank', startedAt, label: 'בדיקת חיבורים',
+        state: 'failed', mailStartFailure: mailStartFailure(error),
+      }]);
+      return;
+    }
+    const attempts = [...data.attempts].reverse().filter(a => a.authorization === 'verified');
+    const selected: DemoAttempt[] = [];
+    if (!this.demoMailOnly) selected.push(...attempts.filter(a => a.provider === 'bank').reverse());
+    if (!this.demoBankOnly) {
+      for (const mailbox of data.mailboxes) {
+        const attempt = attempts.find(a => a.provider === mailbox.provider && a.mailboxKey === mailbox.mailboxKey);
+        if (attempt) selected.push(attempt);
+      }
+    }
+    const jobs: SetupCollectionJob[] = [];
+    for (const attempt of selected) {
+      if (saved && !saved.some(job => job.demoAttemptId === attempt.id)) continue;
+      const banking = attempt.provider === 'bank';
+      jobs.push({
+        key: (banking ? 'bank:' : 'mail:') + attempt.id, kind: banking ? 'bank' : 'mail',
+        label: banking ? 'תנועות בנק וכרטיסי אשראי' : attempt.provider === 'gmail' ? 'Gmail' : 'Outlook',
+        startedAt, state: ['completed','empty'].includes(attempt.imported) ? 'success' : 'running',
+        demoAttemptId: attempt.id, progress: attempt.progress,
+      });
+    }
+    if (!this.demoMailOnly && !jobs.some(j => j.kind === 'bank')) {
+      jobs.push({key:'bank', kind:'bank', label:'תנועות בנק וכרטיסי אשראי', startedAt, state:'failed'});
+    }
+    if (!this.demoBankOnly && !jobs.some(j => j.kind === 'mail')) {
+      jobs.push({key:'mail-status', kind:'mail', label:'בדיקת תיבות המייל', startedAt, state:'failed'});
+    }
+    const retained = (saved ?? this.jobs()).filter(j => (this.demoMailOnly ? j.kind === 'bank' :
+      this.demoBankOnly && j.kind === 'mail') && attempts.some(a => a.id === j.demoAttemptId));
+    this.jobs.set([...retained, ...jobs]);
+    this.save();
+    for (const job of jobs) {
+      if (!job.demoAttemptId || job.state !== 'running' || !live()) continue;
+      const route = job.kind === 'bank' ? 'connections' : 'mailboxes';
+      const url = environment.apiUrl + 'demo-data/onboarding/' + route + '/' +
+        encodeURIComponent(job.demoAttemptId) + '/collect';
+      try {
+        while (live()) {
+          const result = await firstValueFrom(this.http.post<DemoAttempt>(url, {}));
+          if (!live()) return;
+          const running = result.imported === 'running';
+          const success = result.imported === 'completed' || result.imported === 'empty';
+          this.update(job.key, {
+            state: running ? 'running' : success ? 'success' : 'failed',
+            progress: result.progress,
+            mailPhase: job.kind === 'mail' && running ? 'processing' : undefined,
+          });
+          if (!running) break;
+          await new Promise<void>(resolve => setTimeout(resolve, 700));
+        }
+      } catch (error) {
+        if (live()) this.update(job.key, { state: 'failed', mailStartFailure: mailStartFailure(error) });
+      }
+    }
+    if (saved && live() && this.demoDispatch && jobs.length && this.jobs().filter(j => j.kind === 'bank').every(j => j.state === 'success')) {
+      try { await this.agent.start(); }
+      catch { if (live()) this.update(jobs[0].key, {state:'failed'}); }
     }
   }
   private poll() {

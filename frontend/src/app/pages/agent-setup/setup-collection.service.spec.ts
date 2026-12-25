@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { of, throwError, Subject } from 'rxjs';
 import { SetupCollectionService } from './setup-collection.service';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
@@ -20,6 +20,94 @@ describe('onboarding collection boundary',()=>{
     service=TestBed.inject(SetupCollectionService);TestBed.flushEffects();
   });
   afterEach(()=>{localStorage.removeItem('keepintax.home.mail-runs:owner');owner.set(null);TestBed.flushEffects();sessionStorage.removeItem('keepintax.setup.collection:owner');});
+  const verifiedBank = {id:'verified', authorization:'verified', provider:'bank', imported:'not_started'};
+  const gmail = {id:'m1', authorization:'verified', provider:'gmail', mailboxKey:'primary', imported:'not_started'};
+  const status = {synthetic:true, attempts:[verifiedBank, gmail], mailboxes:[gmail]};
+  function response(path:string) {
+    return TestBed.inject(HttpTestingController).expectOne(r=>r.url.endsWith('demo-data/onboarding/' + path));
+  }
+  it('renders only persisted batches, drains queued mail and never contacts production adapters', fakeAsync(() => {
+    void service.startBankForClassification('owner', true);
+    response('connections').flush(status); flushMicrotasks();
+    const bank = response('connections/verified/collect');
+    expect(bank.request.body).toEqual({});
+    bank.flush({imported:'running', progress:{completed:12,total:120}}); flushMicrotasks();
+    expect(service.jobs()[0].progress?.completed).toBe(12);
+    void service.start('owner',true,false,true);
+    tick(699);
+    expect(service.jobs()[0].state).toBe('running');tick(1);
+    response('connections/verified/collect').flush({imported:'completed',progress:{completed:120,total:120}});
+    flushMicrotasks();response('connections').flush(status);flushMicrotasks();
+    const mailRequest = response('mailboxes/m1/collect');
+    expect(mailRequest.request.body).toEqual({});
+    mailRequest.flush({imported:'running',progress:{completed:3,total:30,matched:2,review:1}});
+    flushMicrotasks();expect(service.jobs()[1].progress?.matched).toBe(2);
+    tick(700);
+    response('mailboxes/m1/collect').flush({imported:'completed',progress:{completed:30,total:30,matched:27,review:3}});
+    flushMicrotasks();
+    expect(service.jobs().map(j=>j.state)).toEqual(['success','success']);
+    expect(service.mailActive()).toBeFalse();
+    expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();expect(mail.getGmailSyncStatus).not.toHaveBeenCalled();
+    TestBed.inject(HttpTestingController).verify();
+  }));
+  it('collects each verified incomplete bank once, skipping completed and canceled attempts', fakeAsync(() => {
+    void service.start('owner',true,true);
+    response('connections').flush({...status,attempts:[
+      {...verifiedBank,id:'prior',imported:'completed'}, {...verifiedBank,id:'card'},
+      {...verifiedBank,id:'cancel',authorization:'canceled'}, verifiedBank,
+    ]});flushMicrotasks();
+    response('connections/card/collect').flush({imported:'completed'});flushMicrotasks();
+    response('connections/verified/collect').flush({imported:'completed'});flushMicrotasks();
+    expect(service.jobs().map(j=>j.state)).toEqual(['success','success','success']);
+    TestBed.inject(HttpTestingController).verify();
+  }));
+  it('restores a completed mail counter only after confirming the attempt on the server', fakeAsync(() => {
+    void service.start('owner',true,false,true);response('connections').flush(status);flushMicrotasks();
+    response('mailboxes/m1/collect').flush({imported:'completed'});flushMicrotasks();
+    owner.set(null);TestBed.flushEffects();owner.set('owner');TestBed.flushEffects();
+    expect(service.jobs()).toEqual([]);
+    response('connections').flush({...status,attempts:[{...gmail,imported:'completed',progress:{completed:45,total:45}}]});
+    flushMicrotasks();expect(service.jobs()[0].progress?.completed).toBe(45);
+    response('documents').flush({documents:Array.from({length:45},(_,i)=>({matched:i<44?'linked':null}))});flushMicrotasks();
+    expect(service.jobs()[0].progress?.matched).toBe(44);
+    expect(service.jobs()[0].progress?.review).toBe(1);
+    TestBed.inject(HttpTestingController).verify();
+  }));
+  it('reconciles mail-first counts after bank collection and preserves manual links', fakeAsync(() => {
+    void service.start('owner',true,false,true);response('connections').flush(status);flushMicrotasks();
+    response('mailboxes/m1/collect').flush({imported:'completed',progress:{total:3,completed:3,matched:0,review:3}});
+    flushMicrotasks();void service.start('owner',true,true);
+    response('connections').flush(status);flushMicrotasks();
+    response('connections/verified/collect').flush({imported:'completed'});flushMicrotasks();
+    response('documents').flush({documents:[{matched:'id'}, {matched:null}, {matched:null}]});flushMicrotasks();
+    const totals = () => service.jobs().find(j=>j.kind==='mail')?.progress;
+    expect(totals()?.matched).toBe(1);
+    service.updateDemoMatches('owner',2,3);
+    expect(totals()?.review).toBe(1);
+    TestBed.inject(HttpTestingController).verify();
+  }));
+  it('invalidates in-flight batches on reset even for the same signed-in owner', fakeAsync(() => {
+    void service.start('owner',true,true); response('connections').flush(status);flushMicrotasks();
+    const post=response('connections/verified/collect');
+    service.resetForOwner('owner');post.flush({imported:'running'});tick(1000);
+    expect(service.jobs()).toEqual([]);TestBed.inject(HttpTestingController).verify();
+  }));
+  it('resumes only the saved verified attempt after refresh and exposes failures for retry', fakeAsync(() => {
+    void service.start('owner',true,false,true);response('connections').flush(status);flushMicrotasks();
+    response('mailboxes/m1/collect').flush({imported:'running',progress:{completed:1,total:30}});flushMicrotasks();
+    owner.set(null);TestBed.flushEffects();owner.set('owner');TestBed.flushEffects();
+    response('connections').flush(status);flushMicrotasks();
+    response('mailboxes/m1/collect').flush({imported:'failed'});tick(700);
+    expect(service.jobs()[0].state).toBe('failed');expect(service.mailRetryable()).toBeTrue();
+    TestBed.inject(HttpTestingController).verify();
+  }));
+  it('does not resume an old generation against a different verified bank', fakeAsync(() => {
+    void service.start('owner',true,true);response('connections').flush(status);flushMicrotasks();
+    response('connections/verified/collect').flush({imported:'running'});flushMicrotasks();
+    owner.set(null);TestBed.flushEffects();owner.set('owner');TestBed.flushEffects();
+    response('connections').flush({...status,attempts:[{...verifiedBank,id:'other'}]});tick(700);
+    expect(service.jobs()[0].state).toBe('failed');TestBed.inject(HttpTestingController).verify();
+  }));
   it('does not pull merely by creating or loading the setup service',()=>{expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();expect(mail.startRecentMailboxImport).not.toHaveBeenCalled();});
   it('ignores an old terminal bank result and reports a fresh partial result',async()=>{
     await service.start('owner',false);await service.check();expect(service.jobs()[0].state).toBe('running');

@@ -46,3 +46,7 @@ subscription/attempt IDs and confirms no CardCom request occurred. The card
 instructs testers to sign in directly with its synthetic credentials for the
 access-block UI; entering through admin impersonation bypasses billing
 restrictions by design.
+
+Onboarding-owner profiles use the same admin create, enter and reset controls.
+They open in a session-isolated tab. Reset retains the demo identity. Close
+the previous demo tab and enter again from the refreshed card.

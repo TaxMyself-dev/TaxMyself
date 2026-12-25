@@ -147,8 +147,9 @@ export class EmailRunLifecycleService {
         "SELECT d.id AS source_id,j.id,j.state,j.error_code,j.attempt_id,j.result_json,j.lease_expires_at AS expires,j.updated_at FROM document_processing_jobs j JOIN imported_documents d ON d.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(j.context_json,'$.importId')) AS UNSIGNED) AND d.firebase_id=j.owner AND d.business_number=j.business WHERE d.email_run_id=? AND d.firebase_id=? AND j.purpose='GMAIL' ORDER BY j.id",
         [id, owner],
       );
+      // Production tables can use different collations for the same business identifier.
       const claims = await q(
-        'SELECT d.id AS source_id,e.status,e.deleted_at,e.confirmed_expense_id,e.matched_transaction_id FROM imported_documents d JOIN user u ON u.firebaseId=d.firebase_id JOIN extracted_document e ON e.user_id=u.`index` AND e.business_number=d.business_number AND CAST(e.drive_file_id AS BINARY)=CAST(d.drive_file_id AS BINARY) WHERE d.email_run_id=? AND d.firebase_id=?',
+        'SELECT d.id AS source_id,e.status,e.deleted_at,e.confirmed_expense_id,e.matched_transaction_id FROM imported_documents d JOIN user u ON u.firebaseId=d.firebase_id JOIN extracted_document e ON e.user_id=u.`index` AND CAST(e.business_number AS BINARY)=CAST(d.business_number AS BINARY) AND CAST(e.drive_file_id AS BINARY)=CAST(d.drive_file_id AS BINARY) WHERE d.email_run_id=? AND d.firebase_id=?',
         [id, owner],
       );
       const instant = (v: any) =>

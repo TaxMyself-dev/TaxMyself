@@ -36,11 +36,15 @@ Valid selected IDs are re-resolved through AgentClassificationService.prepare an
 
 GET onboarding/result returns current SYSTEM-classified, non-rejected, nonprivate, approved mapped RECOGNIZED PNL rows only; annual/technical/nonrecognized/private items and questions are omitted. It reports pending work, not inferred VAT totals. Actual VAT needs document evidence; never promise legal approval from a bank label. POST onboarding/authorize validates current owner/business/approved profile and records standing consent idempotently, no callback-only auto consent. Model usage, rows and errors stay owner-scoped. No actual demo resets or write-bypass HTTP modes.
 
-POST onboarding/reset-demo is explicit, owner+AI guarded, restricted to keepintax-dev + ONBOARDING_DEMO_ENABLED and the exact two registered synthetic identity/email/role/business matches. It uses the worker advisory lock and one transaction, refuses protected rows or permanent rules, pauses standing consent, clears only those demo classifications/cache mirrors/items, preserving profile/connections/accounts. No production/general-owner reset.
+POST onboarding/reset-demo is explicit, owner+AI guarded, restricted to keepintax-dev and the exact two verified synthetic owner/email/role/business matches. It uses the worker advisory lock and one transaction, refuses protected rows or permanent rules, pauses standing consent, clears only those demo classifications/cache mirrors/items, preserving profile/connections/accounts. No production/general-owner reset.
 
 Readiness additionally loads the five supplemental onboarding facts by owner/business, with FOR UPDATE under a write boundary, and incorporates them into the profile fingerprint. Missing/cleared/invalid answers block activation and ongoing batches even if an older profile was approved; no default no inference for legacy users.
 
-## Temporary onboarding rollout — 2026-12-09
+## Owner setup access
+
+Onboarding automation requires the real account owner and their own AI entitlement. Demo-only operation checks still apply. See ../agent-onboarding/README.md for the current policy.
+
+## Previous onboarding rollout — 2026-12-09
 
 Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
 role or registered demo identity. The server reads persisted role/email and uses
@@ -61,8 +65,11 @@ Initial dispatch candidate: start wakes the exact owner immediately; retain the
 global dedicated-connection advisory lock and busy guard. Approved batches drain
 without interval gaps, at most20 admitted batches/120 seconds per approved business.
 Do not remove per-batch consent/version/AI/source checks or per-write atomicity.
-The automatic approved read and result/pending scope is current Jerusalem month
-plus two preceding months; enforce before LIMIT and at writes. Model group18 unchanged.
+Scope the onboarding pull and its result summary to the current Jerusalem month
+and two preceding months. Normal automation and clarification replies cover all
+eligible imported dates. Keep the separate DEV experiment bounds. After Feezback
+persists unmatched rows, wake the owner through the same dispatcher as replies.
+Keep polling for missed imports and association changes. Model group size stays 18.
 
 ## Preparation rule reads (2026-12-13)
 Approved windows now use loadWindowRules: at most300 rows, deduplicated exact
@@ -108,3 +115,22 @@ HTTP status and duration, including auth failures, without query strings or
 payloads. A request interrupted by a restart can have a request or queue entry
 without a final entry. Logs from before the journal cannot be matched reliably
 to an account by their UUID alone.
+
+## Webinar onboarding (2026-12-24)
+
+The two reserved webinar UIDs never use legacy classification, activity mapping,
+live preview or bulk inference. They require the shared verifiedDemoOwner gate,
+a confirmed understanding, standing consent, assigned sources, AI and banking
+entitlements. A disabled demo or stale generation must fail closed. Synthetic
+purchases are identified by fixture key, external ID, merchant, payment source,
+currency and amount. Use the three **completed** months before the reset's
+webinarMonth. Leave the ordinary owner calendar and provider flow unchanged.
+
+Only the decision is simulated. Resolve one current authorized catalog entry,
+revalidate at write time, persist via the normal one-time SYSTEM transaction and
+do not infer a recurring rule from fixture rows. Unknown or ambiguous answers,
+missing catalog entries and the scripted manual purchase go to manual review.
+Keep document links, manual choices, confirmation/lock checks and read state.
+The worker retires manually classified questions on the next scan. A bell
+answer wakes the worker after commit. Classification-only reset remains a DEV
+diagnostic. Full webinar reset is owned by the admin demo module.

@@ -1,4 +1,5 @@
 import { isRetryableFeezbackError } from './core/feezback-retry.utils';
+import { notifyTransactionImport } from './transaction-imports';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingWindow, transactionWithinWindow } from '../shared/onboarding-window';
 import { onboardingBankingBlocksClassification } from './onboarding-banking-progress';
@@ -1689,7 +1690,7 @@ export class FeezbackService {
     transactions: NormalizedTransaction[],
     context: string,
   ): Promise<any> {
-    return this.withConnectedUserLock(firebaseId, async () => {
+    const saved = await this.withConnectedUserLock(firebaseId, async () => {
       const onboardingRange = this.onboardingPullWindow?.getStore();
       transactions = transactions.filter(tx =>
         experimentIncludes(firebaseId, tx.transactionDate) &&
@@ -1738,6 +1739,9 @@ export class FeezbackService {
       throw new BankingBatchError([bankingIssue(this.logger,'transaction_save',firebaseId,'transaction_processing_failed',error,
         undefined,{received:transactions.length,saveOutcomeUnknown:transactions.length},false)]);
     });
+    // Publish after persistence and lock release. Never wait for AI on the sync path.
+    if (saved.savedToCacheOnly > 0) notifyTransactionImport(firebaseId);
+    return saved;
   }
 
   private async withConnectedUserLock<T>(firebaseId: string, operation: () => Promise<T>, disconnected: () => Promise<T>): Promise<T> {
@@ -2742,6 +2746,8 @@ export class FeezbackService {
   }
 
   async ownerHistoryWindow(owner: string) {
+    const onboarding = this.onboardingPullWindow?.getStore();
+    if (onboarding) return onboarding;
     if (this.adminHistory?.getStore() || !this.billingService?.importWindow || experimentWindow(owner)) {
       return this.getSyncWindow(owner);
     }
@@ -2762,11 +2768,18 @@ export class FeezbackService {
   /** Only invoked after an exact onboarding attempt verifies and saves its sources. */
   async prefetchOnboardingTransactions(firebaseId: string): Promise<void> {
     if (devExperimentEnabled()) return;
-    const window = this.billingService?.importWindow ? await this.ownerHistoryWindow(firebaseId) : onboardingWindow();
+    const window = onboardingWindow();
+    if (this.billingService?.importWindow) {
+      const allowed = await this.billingService.importWindow(firebaseId);
+      if (allowed.from > window.from) window.from = allowed.from;
+      if (allowed.to < window.to) window.to = allowed.to;
+      if (window.from > window.to) return;
+    }
     const state = await this.userSyncStateService.getSyncState(firebaseId);
     const coverage = fullSyncCoverage(state);
     if (state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
         !state.fullSkipReason && coverage && coverage.from <= window.from && coverage.to >= window.to &&
+        (!state.lastConsentInitiatedAt || (state.fullStartedAt && state.fullStartedAt >= state.lastConsentInitiatedAt)) &&
         (await this.hasOnboardingSourceCoverage(firebaseId, state.fullRunId))) return;
     return this.onboardingPullWindow.run(window, () => this.triggerFullSync(firebaseId, 'webhook'));
   }

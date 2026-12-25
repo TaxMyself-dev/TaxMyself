@@ -2,8 +2,8 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { bulkInput, MAX_PREVIEW_INPUT_CHARS } from './bulk-preview.domain';
 import { ClassificationPreviewService } from './preview.service';
 const user = {
-  firebaseId: 'onboarding-demo-exempt-v1',
-  actorFirebaseId: 'onboarding-demo-exempt-v1',
+  firebaseId: 'preview-test-owner',
+  actorFirebaseId: 'preview-test-owner',
   businessNumber: null,
   delegationScopes: [],
   isDelegatedAccess: false,
@@ -112,7 +112,17 @@ const request = (snapshot: any) => ({
   transactionId: snapshot.rows[0].id,
   snapshotId: snapshot.rows[0].snapshotId,
 });
-describe('demo purpose preview isolation', () => {
+describe('purpose preview isolation', () => {
+  it.each(['exempt', 'licensed'])('never calls a live model for %s webinar sessions', async key => {
+    const f = fixture();
+    const uid = 'onboarding-demo-' + key + '-v1';
+    const demo = { ...user, firebaseId: uid, actorFirebaseId: uid };
+    await f.service.prewarmForOnboarding(demo, '999410012');
+    await expect(f.service.read(demo)).rejects.toThrow('LIVE_PREVIEW_DISABLED_FOR_DEMO');
+    await expect(f.service.bulkForAutomation(demo, {})).rejects.toThrow('LIVE_PREVIEW_DISABLED_FOR_DEMO');
+    expect(f.model.activityMap).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     process.env.DB_DATABASE = 'keepintax-dev';
     process.env.ONBOARDING_DEMO_ENABLED = 'true';
@@ -1246,7 +1256,21 @@ it('keeps the HTTP preview DEV-only while the internal automation read is owner/
   }
 });
 
-it('constrains automation dates in SQL before the pending-row LIMIT', async () => {
+it('reads all imported dates in normal automation and retains the batch limit', async () => {
+  const saved = { ...process.env };
+  try {
+    process.env.DEV_ONBOARDING_TIMING = 'false';
+    const f = fixture();
+    await f.service.readForAutomation(user, '999410012');
+    const sql = f.db.query.mock.calls.find(c => c[0].includes('FROM full_transactions_cache'))[0];
+    expect(sql).not.toMatch(/c\.transactionDate\s*[<>]/);
+    expect(sql).toContain('LIMIT 300');
+  } finally {
+    process.env = saved;
+  }
+});
+
+it('constrains experiment dates in SQL before the pending-row LIMIT', async () => {
   const saved = { ...process.env };
   Object.assign(process.env, {
     NODE_ENV: 'test',

@@ -95,6 +95,26 @@ describe('Open banking trial enrollment', () => {
     expect(sub.status).toBe('TRIAL'); expect(sub.planId).toBeNull(); expect(sub.nextBillingDate).toBeNull();
     expect(debts).toEqual([]);
   });
+  it.each([null, 1])('connects without enrolling or scheduling billing with card %s', async paymentMethodId => {
+    sub.paymentMethodId = paymentMethodId;
+    expect((await service.options('owner')).skipTrialEnrollment).toBe(true);
+    await service.assertCanConnect(owner);
+    await service.connectionVerified('owner');
+    jest.setSystemTime(end);
+    expect(await service.activateDue(7)).toBe(false);
+    expect(events).toEqual([]);
+    expect(sub).toMatchObject({ planId: null, nextBillingDate: null, trialEnd: end });
+    expect(await service.options('owner')).toMatchObject({ status: 'TRIAL_EXPIRED', skipTrialEnrollment: false });
+    await expect(service.assertCanConnect(owner)).rejects.toThrow();
+  });
+  it('retains owner, pending payment and cancellation checks during trial', async () => {
+    await expect(service.assertCanConnect({ ...owner, isDelegatedAccess: true })).rejects.toThrow();
+    debts.push({ activeAttemptId: 1 });
+    await expect(service.assertCanConnect(owner)).rejects.toThrow();
+    debts.length = 0;
+    sub.canceledAt = new Date();
+    await expect(service.assertCanConnect(owner)).rejects.toThrow();
+  });
   it('requires a saved card before writing approval and ignores legacy approval without a card', async () => {
     await expect(prepare()).rejects.toThrow('כרטיס');
     expect(events).toEqual([]);
@@ -103,6 +123,10 @@ describe('Open banking trial enrollment', () => {
     await service.assertCanConnect(owner);
     sub.paymentMethodId = null;
     expect((await service.options('owner')).enrollment).toBeNull();
+    await service.assertCanConnect(owner);
+    await service.connectionVerified('owner');
+    expect(events.map(event => event.metadata.command)).toEqual(['PREPARE']);
+    jest.spyOn(service as any, 'canSkipTrialEnrollment').mockReturnValue(false);
     await expect(service.assertCanConnect(owner)).rejects.toThrow('כרטיס');
     expect(sub.status).toBe('TRIAL');
   });

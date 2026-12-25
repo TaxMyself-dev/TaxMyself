@@ -176,7 +176,7 @@ export class FeezbackWebhookService {
     const sub = typeof payload.user === 'string' ? payload.user.split('@')[0] : '';
     const role = sub === owner+'_sub_spouse' ? 'spouse' : sub === owner+'_sub' ? 'primary' : undefined;
     const progress = context?.owner === owner && (!sub || role) ? trackBankingAttempt(owner, context.id, 'webhook', {
-      role, consentId: typeof payload.consent === 'string' && payload.consent ? payload.consent : undefined, terminal,
+      role, consentId: typeof payload.consent === 'string' && payload.consent ? payload.consent : undefined, terminal, dataReady: !!readiness,
     }) : undefined;
     try {
       const result = readiness
@@ -217,13 +217,9 @@ export class FeezbackWebhookService {
       throw new BadRequestException('Missing webhook identifiers');
     }
 
-    // UserDataIsAvailable is Feezback's signal that data is ready. We only
-    // refresh Source rows here (discover accounts/cards + grant OPEN_BANKING /
-    // hasOpenBanking) so the UI shows the user as connected. We deliberately do
-    // NOT trigger a transaction sync from the webhook: the post-consent dialog
-    // shows the user a "למשיכת התנועות לחץ כאן" button, and the actual pull is
-    // user-initiated via POST /transactions/trigger-sync. This avoids pulling a
-    // year of transactions before the user has asked for them.
+    // Discover and verify the linked sources. A matching onboarding attempt
+    // also prefetches its transaction window after this data-ready notification.
+    // Ordinary connections retain the manual pull flow.
     //
     // Safety:
     //   - Webhook controller ACKs immediately and runs this async — webhook

@@ -119,18 +119,26 @@ Assistant QA cache consistency: the dedicated seed must project its final slim c
 
 `backend/scripts/add-demo-january-computer.ts --apply` adds only the January laptop to the existing banking demo in dev, preserving tester edits. It uploads a private synthetic PDF and uses the current catalog without overriding account law. Re-runs do not recreate an existing document.
 
-## Onboarding-only DEV fixtures (2026-12-02)
+## Tamar and Amit webinar accounts
 
-`onboarding/` owns two new registration-only profiles, static waiting data and the
-protected synthetic bank/Gmail/Outlook adapter. Use `scripts/onboarding-demo.ts`
-for seed/verify/reset; generic admin seed/reset deliberately refuses these profiles.
-Credentials stay under ignored `.local/onboarding-demo/`, never in profile exports.
-All activation requires the DEV database, pinned owner fixture capability/version,
-self actor and (for bank) normal OPEN_BANKING subscription access. The demo module
-also fences real provider connect routes for exactly the two pinned synthetic UIDs;
-it grants no synthetic permission and leaves ordinary users' real routes unchanged.
-No real email integration/token is persisted. Pending receipt extraction and PDF
-rendering are explicit simulations; no Drive upload or paid AI is performed.
-See [onboarding demo operations](../../../docs/operations/onboarding-demo-users.md)
-for exact API/CLI contracts, actual DEV counts, reset fences, verification and the
-unapplied onboarding/settings/normal-preview integration dependencies.
+Use Demo Data's existing create, enter and reset actions. There is no additional
+webinar environment switch. Only matching configured and connected databases
+`keepintax-dev` and `keepintax-prod` support onboarding. The existing
+`demo_connection_attempt` table must already exist. Admin listing omits just
+these two profiles when the table is missing. Do not run the legacy development
+CLI in production or provision schema from the app.
+
+`onboarding/access.ts` pins the two owner UIDs, registration numbers and emails.
+The admin controller still requires a direct administrator. The login uses the
+existing Firebase custom token path. A pre-existing shared identity must match
+the UID and verified email, be enabled, have no extra claims and have no external
+provider. Registration creates a complimentary, payment-free subscription in
+the same transaction. Reset retains registration and clears only that owner's
+synthetic data, chat and notifications, and advances the generation. A real
+integration, payment setup, foreign source or active chat blocks reset.
+Production resets are performed from the admin panel. Self-reset is DEV-only.
+
+Never grant synthetic access by email alone. The bank, Drive and mail egress
+checks apply to pinned UIDs even if an ownership check fails. Preserve normal
+AI and OPEN_BANKING module checks. Manual chat and automatic import are
+separate operations. See the [operations notes](../../../docs/operations/onboarding-demo-users.md).

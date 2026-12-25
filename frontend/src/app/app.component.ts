@@ -1,3 +1,4 @@
+import { ONBOARDING_PATH } from './pages/agent-onboarding/onboarding-navigation';
 import { AiChatService } from './components/ai-chat/ai-chat.service';
 import { DocumentRetryMonitor } from './services/document-retry-monitor.service';
 import { environment } from '../environments/environment';
@@ -17,8 +18,9 @@ import { MessageService } from 'primeng/api';
 import { GenericService } from './services/generic.service';
 import { BillingStateService, BILLING_BLOCKING_STATUSES } from './services/billing-state.service';
 import { AccessService } from './services/access.service';
-import { AppFeature } from './shared/access-control';
+import { AutomationActivityService } from './services/automation-activity.service';
 import { MyAgentService } from './components/my-agent/my-agent.service';
+import { AppFeature, ModuleName } from './shared/access-control';
 import { NetworkStatusService } from './services/pwa/network-status.service';
 import { AppRefreshService } from './services/pwa/app-refresh.service';
 import { StartupService } from './services/startup.service';
@@ -38,7 +40,6 @@ export class AppComponent implements OnInit {
   protected genericService = inject(GenericService);
   protected billingStateService = inject(BillingStateService);
   private readonly accessService = inject(AccessService);
-  private readonly aiAccess = inject(MyAgentService);
   private readonly networkStatus = inject(NetworkStatusService);
   private readonly appRefresh = inject(AppRefreshService);
   /** Eagerly construct the cold-start gate so the global loader is on immediately. */
@@ -47,12 +48,32 @@ export class AppComponent implements OnInit {
 
   // Tracks the settled URL after each navigation — drives billing dialog visibility.
   private readonly currentUrl = signal<string>('');
+  private readonly activity = inject(AutomationActivityService);
+  private readonly agentOwner = inject(MyAgentService);
+  private readonly activityOwner = computed(() =>
+    this.showTopNav() && this.accessService.canAccessModule(ModuleName.OPEN_BANKING) &&
+    this.genericService.businesses().length ? this.agentOwner.setupOwnerContext() : null);
+  protected readonly bubble = computed(() => {
+    const path = this.currentUrl().split(/[?#]/)[0].replace(/\/$/, '');
+    if (!path || path === '/my-account' || path === ONBOARDING_PATH || path.startsWith('/billing') ||
+        !this.activityOwner() || this.showBillingDialog() || this.aiChat.isOpen()) return null;
+    const business = this.activity.latest();
+    const list = this.genericService.businesses();
+    const name = list.find(b => b.businessNumber === business)?.businessName;
+    if (business && !list.some(b => b.businessNumber === business)) return null;
+    const notice = this.activity.notice(business);
+    return notice ? { notice, name: list.length > 1 ? name || business : '' } : null;
+  });
+  protected showQuestions(business: string) {
+    void this.router.navigate(['/my-account'], {queryParams:{activityQuestions:business}});
+  }
 
   // Show the blocking billing dialog when the backend reports a blocking status,
   // but never on auth or billing routes (avoids dialog-loop when navigating to /billing/plans).
   protected readonly showBillingDialog = computed(() => {
     const url = this.currentUrl();
-    if (!url || ['/login', '/register'].includes(url) || url.startsWith('/billing')) {
+    if (!url || ['/login', '/register'].includes(url) || url.startsWith('/billing') ||
+        url.split(/[?#]/, 1)[0] === ONBOARDING_PATH) {
       return false;
     }
     if (
@@ -152,7 +173,6 @@ export class AppComponent implements OnInit {
 
     const items = [
       { label: 'דף הבית', routerLink: '/my-account' },
-      ...(this.aiAccess.onboardingContext() ? [{ label: 'AI', routerLink: '/ai' }] : []),
       ...(showTransactions ? [{ label: 'תזרים', routerLink: '/transactions' }] : []),
       { label: 'דוחות', routerLink: '/reports' },
       ...(hasBusiness ? [{ label: 'הנהלת חשבונות', routerLink: '/book-keeping' }] : []),
@@ -188,6 +208,10 @@ export class AppComponent implements OnInit {
     private messageService: MessageService,
     private clientPanelService: ClientPanelService,
   ) {
+    effect(cleanup => {
+      const owner = this.activityOwner();
+      if (owner) cleanup(untracked(() => this.activity.connect(owner)));
+    });
     this.recoverOnReconnect();
     this.releaseStartupLoaderAfterFirstNavigation();
   }

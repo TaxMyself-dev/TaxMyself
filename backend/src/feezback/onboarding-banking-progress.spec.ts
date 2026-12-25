@@ -52,8 +52,10 @@ it('uses only a matching owner, attempt and role and does not treat old permissi
   expect(trackBankingAttempt(owner, attempt, 'webhook', { role: 'spouse' })).toBeUndefined();
   trackBankingAttempt(owner, attempt, 'manual')?.finish(ready('old'));
   expect(bankingAttemptPhase(owner, attempt)).toBe('waiting');
-  trackBankingAttempt(owner, attempt, 'manual')?.finish(ready('new'));
+  expect(trackBankingAttempt(owner, attempt, 'manual')?.finish(ready('new'))).toBe(false);
   expect(bankingAttemptPhase(owner, attempt)).toBe('ready');
+  expect(trackBankingAttempt(owner, attempt, 'webhook', { dataReady: true, consentId: 'new' })?.finish(ready('new'))).toBe(true);
+  expect(trackBankingAttempt(owner, attempt, 'webhook', { dataReady: true, consentId: 'new' })).toBeUndefined();
 });
 
 it('keeps a failed or canceled additional attempt separate from existing permissions', () => {

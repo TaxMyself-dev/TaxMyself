@@ -1,3 +1,5 @@
+import { SetupCollectionService } from '../agent-setup/setup-collection.service';
+import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { SubscriptionHistoryNoticeComponent } from '../../components/subscription-history-notice.component';
 import { TrialHistoryNoticeComponent } from 'src/app/components/trial-history-notice.component';
 import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
@@ -23,8 +25,6 @@ import { AddCategoryComponent } from 'src/app/components/add-category/add-catego
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
 import { ClassifyTranComponent } from 'src/app/components/classify-tran/classify-tran.component';
-import { DashboardNavigateComponent } from 'src/app/components/dashboard-navigate/dashboard-navigate.component';
-import { GenericTableComponent } from 'src/app/components/generic-table/generic-table.component';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { MannualExpenseComponent } from 'src/app/components/mannual-expense/mannual-expense.component';
 import { MenuButtonComponent } from 'src/app/components/menu-button/menu-button.component';
@@ -62,12 +62,10 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
     FormsModule,
     IonicModule,
     SharedModule,
-    DashboardNavigateComponent,
     AvatarModule,
     AvatarGroupModule,
     ButtonComponent,
     MenuButtonComponent,
-    GenericTableComponent,
     AccountAssociationDialogComponent,
     AddBillComponent,
     ClassifyTranComponent,
@@ -80,10 +78,9 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
 export class MyAccountPage implements OnInit {
   // Root uses Angular router-outlet; Ionic entry hooks are not guaranteed.
   readonly directNoticeActive = signal(true);
-  private readonly homeOverride = signal<{ owner: string; newHome: boolean } | null>(null);
   readonly betaRefresh = signal(0);
 
-  canPreviewHome(): boolean {
+  canReadHomeOverview(): boolean {
     if (!this.userData?.firebaseId) return false;
     if (this.isDelegatedClientView() || this.authService.isViewingAsClient()) {
       return this.authService.canAdminOperateViewingDemoUser() && this.userData.isDemo === true;
@@ -92,17 +89,6 @@ export class MyAccountPage implements OnInit {
       this.accessService.canAccessModule(ModuleName.AI);
   }
 
-  showNewHome(): boolean {
-    if (!this.canPreviewHome()) return false;
-    const override = this.homeOverride();
-    if (override?.owner === this.userData.firebaseId) return override.newHome;
-    return !this.isDelegatedClientView() && !this.authService.isViewingAsClient();
-  }
-
-  toggleHome(): void {
-    if (!this.canPreviewHome()) return;
-    this.homeOverride.set({ owner: this.userData.firebaseId, newHome: !this.showNewHome() });
-  }
   readonly agentConsentReturn=signal(false);
   readonly directNoticeRefresh = signal(0);
   readonly bankingError = signal<BankingSupportError | null>(null);
@@ -203,6 +189,15 @@ export class MyAccountPage implements OnInit {
   buttonSize = ButtonSize;
   buttonColor = ButtonColor;
   isMobile = computed(() => this.genericService.isMobile());
+  readonly moreActions = signal(false);
+  @ViewChild(HomeBetaComponent) private home?: HomeBetaComponent;
+
+  warnPartialOverview(): void {
+    if (!this.bankingError()) {
+      this.messageService.add({ key: 'br', severity: 'warn', summary: 'הסנכרון לא הושלם',
+        detail: 'ייתכן שחלק מהתנועות חסרות.', closable: true, life: 10000 });
+    }
+  }
 
   // Feezback onboarding dialog (shown only when arriving from Feezback URL)
   // 'awaiting-webhook' = consent OK, waiting for the UserDataIsAvailable webhook
@@ -468,6 +463,8 @@ export class MyAccountPage implements OnInit {
     return this.clientPanelService.getSelectedClientId() != null;
   }
 
+  private readonly setupCollection = inject(SetupCollectionService);
+
   resetDemoData(): void {
     if (!this.userData?.canSelfResetDemoData || this.isDelegatedClientView() || this.isResettingDemoData()) return;
     if (!window.confirm('לאפס את סביבת הדמו? כל השינויים שביצעת בנתוני הדמו יימחקו.')) return;
@@ -479,7 +476,10 @@ export class MyAccountPage implements OnInit {
         next: (result) => {
           if (result.restartOnboarding) {
             const owner = this.authService.getCurrentAuthUser()?.uid;
-            if (owner) clearOwnerSetupReturn(owner);
+            if (owner) {
+              clearOwnerSetupReturn(owner);
+              this.setupCollection.resetForOwner(owner);
+            }
             void this.router.navigateByUrl('/agent/setup', { replaceUrl: true });
             return;
           }
@@ -628,7 +628,7 @@ export class MyAccountPage implements OnInit {
   });
 
   private checkNewHomeCache(): Subscription | undefined {
-    if (!this.directNoticeActive() || !this.hasOpenBanking() || !this.showNewHome() ||
+    if (isWebinarOwner(this.userData?.firebaseId) || !this.directNoticeActive() || !this.hasOpenBanking() || !this.canReadHomeOverview() ||
         this.isDelegatedClientView() || this.authService.isViewingAsClient()) return undefined;
 
     return this.syncStatusService.syncIfCacheEmpty().subscribe({
@@ -643,12 +643,6 @@ export class MyAccountPage implements OnInit {
     console.log("MyAccountPage initialized");
 
     this.userData = this.authService.getUserDataFromLocalStorage();
-    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
-      if (params.get('onboarding') === 'documents' && this.canPreviewHome()) {
-        this.homeOverride.set({ owner: this.userData.firebaseId, newHome: true });
-      }
-    });
-
     if (this.userData?.employmentStatus === 'employee' && this.userData?.spouseEmploymentStatus === 'employee') {
       this.isOnlyEmployer.set(true);
     }
@@ -663,6 +657,12 @@ export class MyAccountPage implements OnInit {
     this.transactionService.getAllBills();
     this.accountsList = this.transactionService.accountsList;
 
+    if (isWebinarOwner(this.userData?.firebaseId)) {
+      // Re-read the true connection state after a synthetic consent or reset.
+      // Do not start a live sync or a post-login Feezback fallback.
+      this.authService.refreshOwnerProfile().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe();
+      return;
+    }
     if (this.hasOpenBanking()) {
       // Read cached rows while polling determines whether a job is running.
       this.syncProcessStatus.set(null);
@@ -1278,7 +1278,7 @@ export class MyAccountPage implements OnInit {
             hasFetched = true;
             this.getTransToClassify();
           }
-          if (stageState.failureReason) {
+          if (stageState.failureReason && !(this.isMobile() && stageState.supportError)) {
             this.messageService.add({
               severity: 'warn',
               summary: 'סנכרון חלקי',
@@ -1508,6 +1508,10 @@ export class MyAccountPage implements OnInit {
   }
 
   connectToOpenBanking(): void {
+    if (isWebinarOwner(this.userData?.firebaseId)) {
+      void this.router.navigateByUrl('/settings?section=banking');
+      return;
+    }
     const result = this.accessHandlerService.handleFeatureAccess(AppFeature.OPEN_BANKING_CONNECT);
     if (!result.allowed) return;
     this.consentChecked.set(false);
@@ -1516,7 +1520,8 @@ export class MyAccountPage implements OnInit {
 
   confirmConsentAndConnect(): void {
     this.consentDialogVisible.set(false);
-    this.router.navigate(['/billing/open-banking']);
+    if (isWebinarOwner(this.userData?.firebaseId)) void this.router.navigateByUrl('/settings?section=banking');
+    else this.router.navigate(['/billing/open-banking']);
   }
 
   private doConnectToOpenBanking(): void {
@@ -1646,9 +1651,14 @@ export class MyAccountPage implements OnInit {
     {
       type: 'action',
       id: 'quick-upload',
-      label: 'העלאה מהירה ל-Drive',
+      label: this.isMobile() && this.hasOpenBanking() ? 'העלאת מסמך' : 'העלאה מהירה ל-Drive',
       icon: 'pi pi-cloud-upload',
-      action: () => this.openQuickUploadToDrive(),
+      action: () => {
+        const business = this.isMobile() && this.home?.data()?.banking ? this.home.business() : null;
+        this.openQuickUploadToDrive(undefined, business ? {
+          businessNumber: business.businessNumber, businessName: business.businessName,
+        } : undefined);
+      },
     },
     ...(this.isMobile() ? [{
       type: 'action' as const,
@@ -1727,10 +1737,8 @@ export class MyAccountPage implements OnInit {
       focusOnShow: false,
       data: business ?? (capturedFile ? { capturedFile } : undefined),
     });
-    if (this.showNewHome()) {
-      ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(result => {
-        if (result?.uploaded) this.betaRefresh.update(n => n + 1);
-      });
-    }
+    ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(result => {
+      if (result?.uploaded) this.betaRefresh.update(n => n + 1);
+    });
   }
 }

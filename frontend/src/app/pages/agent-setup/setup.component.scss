@@ -356,8 +356,19 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .gmail-action ::ng-deep button::before { background-image: url("/assets/owner-onboarding/gmail.svg"); }
 .outlook-action ::ng-deep button::before { background-image: url("/assets/owner-onboarding/outlook.svg"); }
-.bank-invitation { font-size: 20px; margin-block: 26px 12px; }
-.bank-reassurance { display: flex; align-items: center; gap: 5px; margin-block: 12px; }
+.bank-invitation { text-wrap: balance; }
+.bank-reassurance { margin-block: 16px; line-height: 1.6; text-wrap: pretty; }
+.bank-info {
+  width: fit-content;
+  max-width: 60ch;
+  margin-block-end: 12px;
+  line-height: 1.6;
+  summary { cursor: pointer; list-style: none; padding-block: 8px; font-weight: 600; }
+  section { padding: 16px; background: #edf7f3; border-radius: 12px; }
+  ol { padding-inline-start: 22px; }
+  ul { list-style: none; padding: 0; }
+}
+.bank-connection p { margin: 0; line-height: 1.5; text-wrap: pretty; }
 .result-columns, .classified-scroll .classification-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(70px, 18%) minmax(60px, 16%);
@@ -398,7 +409,10 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .category-percentage { display: inline-flex; gap: 5px; align-items: center; }
 .category-percentage i { width: 9px; height: 9px; border-radius: 50%; }
 @media (max-width: 520px) {
-  .bank-connection, .bank-retry, .expense-breakdown { flex-wrap: wrap; }
+  .bank-retry, .expense-breakdown { flex-wrap: wrap; }
+  .bank-connection { flex-direction: column; align-items: flex-start; gap: 16px; }
+
+  .body h1.bank-invitation { font-size: 19px; line-height: 1.45; letter-spacing: normal; margin: 8px 0 16px; }
   .category-list { flex-basis: 100%; }
 }
 
@@ -406,6 +420,12 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .results-step h1 { font-weight: 700; }
 .footer { padding:0; inline-size:100%; display:grid; align-items:center; gap:15px 18px; grid-template-columns:1fr auto auto; }
 .footer > app-p-button:last-child:not(.setup-back) { grid-column: 3; margin: 0; }
+.bank-pull-status { grid-column: 2; margin: 0; font-size: 0.875rem; color: #41555a; }
+.bank-pull-status i { margin-inline-end: 4px; }
+.bank-pull-warning { color: #98464a; }
+@media (prefers-reduced-motion: reduce) {
+  .bank-pull-status .pi-spin { animation: none; }
+}
 .setup-back { justify-self: start; grid-column: 1; }
 .footer ::ng-deep .setup-back button { color: #204f56; }
 .bank-step .payment-purposes > h2, .mailbox-connection h2,

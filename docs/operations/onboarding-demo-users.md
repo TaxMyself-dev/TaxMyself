@@ -1,3 +1,76 @@
+# Admin webinar walkthrough
+
+Use **Admin panel → Demo data → תמר / עמית**. Create a missing profile or reset an existing one before the first rehearsal of this version. Reset keeps the login identifiers, replaces the profile details and clears the previous rehearsal. Open the owner tab from the admin card. No additional webinar environment flag is needed. Close stale demo tabs before starting another rehearsal.
+
+The two profiles require the existing `demo_connection_attempt` table and the regular application onboarding, classification, billing and chat schemas. The admin list checks for the demo table. If it is absent, coordinate the existing `2026-12-02_onboarding_demo.sql` definition with the authorized database release owner before enabling this flow. No startup DDL, production checks or live data changes are part of local development. The legacy private CLI remains development-only.
+
+## Rehearsal — תמר ועמית
+
+סגרו לשוניות ישנות. באדמין בחרו **אפס משתמש** לכל דמו קיים לפני הכניסה הראשונה לגרסה זו. מזהי הכניסה נשארו לפי סוג העוסק, והדמו המורשה הוא עכשיו תמר. האיפוס מחליף את הפרטים והנתונים הקודמים. אם הדמו לא קיים בחרו **צור משתמש**. היכנסו דרך הכרטיס של הדמות.
+
+| לפי סדר ההיכרות | תמר · אדריכלית · עוסק מורשה | עמית · עורך וידאו · עוסק פטור |
+| --- | --- | --- |
+| פעילות | אדריכלות ותכנון מבנים | עריכת וידאו והפקת סרטונים |
+| מקום עבודה | גם וגם | מהבית |
+| יש רכב | כן | כן |
+| שימוש ברכב | עסקי ופרטי | עסקי ופרטי |
+| רכישת מוצרים או חומרי גלם | כן | כן |
+| פירוט | נייר לתוכניות, ציוד שרטוט ולוחות | כבלים ואביזרים לעמדת העריכה |
+| עובדים | לא | לא |
+| מקום עסק בתשלום | כן | לא |
+| נסיעות עסקיות לחו״ל | לא | לא |
+| פרילנסרים או ספקי משנה | כן | לא |
+| יבוא | לא | לא |
+| עמלות או הוצאות שמקוזזות מהתקבולים | לא | לא |
+| דיווח מע״מ | דו־חודשי | השאלה לא מופיעה |
+| מה עוד חשוב שנדע על העסק שלך? | אני שוכרת משרד לחלק מהשבוע ועובדת גם בבית. נעזרת במהנדסים, מודדים ויועצים. | אני עובד מהבית בלבד וגם שכיר בחצי משרה. המשכורת והתקבולים נכנסים לאותו חשבון. |
+
+אשרו את הסיכום והסיווג. התשובות מותאמות לנתונים הקבועים. שינוי תשובה בשאלון לא יוצר תנועות חדשות או משנה את הסיווגים האוטומטיים.
+
+### חיבור חשבונות
+
+- תמר משלמת 1,850 ₪ בחודש למשרד משותף בנמל. חברו את 99420001 וכרטיס 9421 לחשבון העסקי. חברו את 99420002 וכרטיס 9423 לחשבון המעורב. השוו את עלויות אופק מדידות, לב הנדסה ויועצי נגישות כרמל לאורך שלושה חודשים.
+- עמית מקבל 5,300 ₪ בחודש כשכיר בחצי משרה לצד תקבולים משלושה לקוחות. חברו את 99410001 וכרטיס 9412 לאותו חשבון מעורב. השוו את עלויות חוות הרינדור למנויים הקבועים.
+- בשני הדמואים שכר הדירה בבית פרטי. חשמל ואינטרנט בבית משמשים לעבודה, וכל שש קבלות פז מסווגות כדלק באותו רכב בשימוש מעורב. הנתונים מציגים תשלומים בפועל. ההכרה לצורכי מס מחושבת בנפרד.
+
+### הפעמון והמסמכים
+
+1. אחרי חיבור הבנק עקבו אחר ההתקדמות ובדקו את המקורות בהגדרות. על סופר פארם ענו ״קנייה לבית״. על קרביץ של תמר ענו ״נייר להדפסת תוכניות ללקוח״ ועל KSP של עמית ״כבל למסך בעמדת העריכה״. את הקנייה מה־24 סווגו ידנית כהוצאות משרד.
+2. חברו Gmail או Outlook. אצל תמר אשרו את אופק מדידות ולב הנדסה (TAD23 ו־TAD25). שייכו את קרביץ בסך 349 ₪ (TAD44) ל־23 בחודש האחרון. השאירו את הדפסות תוכנית (TAD45) ללא תשלום.
+3. אצל עמית אשרו את חוות הרינדור (AVD18). שייכו את KSP בסך 160 ₪ (AVD29) ל־23 בחודש האחרון. השאירו את מעבדת סאונד (AVD30) ללא תשלום. בשני המקרים לקנייה מה־24 חסרה קבלה.
+4. נסו חיבור תיבה שנייה ובדקו שאין כפילויות. לאחר איפוס אפשר להדגים חיבור מייל לפני הבנק, ביטול ורענון באמצע הקליטה.
+
+### מה לשאול בצ׳אט
+
+שאלו ״כמה שילמתי על דלק בשלושת החודשים המלאים האחרונים?״, ״כמה עולים לי המנויים הקבועים לתוכנות בחודש?״ ו״לאיזו הוצאה עדיין חסרה קבלה?״. המספרים מתייחסים לבחירת כל המקורות ולסיום הטיפול לפי התסריט.
+
+| שלושה חודשים, בשקלים | תמר | עמית |
+| --- | ---: | ---: |
+| תנועות | 183 | 126 |
+| תקבולי העסק | 73,000 | 22,500 |
+| הוצאות העסק | 27,675 | 6,656 |
+| משכורת | 0 | 15,900 |
+| הוצאות פרטיות | 26,219 | 15,039 |
+| שינוי בתזרים | 19,106 | 16,705 |
+| דלק | 1,519 | 1,047 |
+| מנויי תוכנה לחודש | 722 | 362 |
+| מסמכים | 51 | 36 |
+| התאמות אוטומטיות | 47 | 33 |
+| אישור או בחירה ידנית | 3 | 2 |
+| ללא תנועה | 1 | 1 |
+
+## Boundaries and diagnostics
+
+The first connection pins the calendar month in the owner record. Each collect request commits up to 15 payments or four documents under the owner lock. Repeating a completed attempt returns the receipt. The review endpoint resolves candidates only from imported payments for that owner. Matched documents and slim transactions store reciprocal IDs. The expected answers in `webinar.json` stay server-side. Automatic decisions and PDFs are local. An explicit chat question still uses the normal chat model. No model call is needed for the automated flow.
+
+For the isolated integration test, run `bash scripts/test-webinar-mysql.sh` from backend with a local MySQL 8 installation. It creates its own socket-only data directory and stops the server after the run. Use MYSQL_BASEDIR and MYSQLD for a nonstandard installation. The printed temporary directory contains synthetic data only. Do not point any verification script at production.
+
+---
+
+## Historical development notes
+
+Earlier setup commands, fixed November dates, credentials, counts and switch requirements below describe the original development fixtures. Use the admin instructions above for the webinar.
+
 # Onboarding demos: DEV-only synthetic connections
 
 Current continuation (2026-12-07): use codex/onboarding-setup / C:\Users\user\Keepintax\TaxMyself-onboarding-setup. Both current DEV users have business/home account scenarios; see the latest scenario section below. The original implementation/status report below is historical, not the current integration or runtime-port state.

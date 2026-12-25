@@ -47,6 +47,37 @@ describe('home beta writes', () => {
     };
     return manager;
   }
+  it('moves an open income using the destination income catalog and rejects expense selections', async () => {
+    const payment = { ...row, kind: 'income', amount: 334 };
+    const income = { id: 7, name: 'benefit', category: { name: 'income' }, isPrivate: false };
+    const catalog: any = {
+      getMergedIncomeCatalog: jest.fn().mockResolvedValue([income]),
+      getMergedExpenseCatalog: jest.fn(),
+      resolveSubCategory: jest.fn().mockResolvedValue({ subCategory: income }),
+    };
+    const service: any = { classifyForHome: jest.fn().mockResolvedValue(undefined) };
+    const context: any = { userId: 'owner', businessNumber: 'B' };
+    const body = { id: row.id, business: 'A', targetBusiness: 'B', period: '2026-11',
+      name: row.name, billId: row.billId, subId: 7, applyToMerchant: false, tax: null, vat: null,
+      expectedCategory: row.category, expectedSubCategory: row.subCategory, expectedDocument: null };
+    const manager = () => {
+      const m = fixture();
+      m.findOne.mockResolvedValueOnce({ ...cache, amount: 334 })
+        .mockResolvedValueOnce(slim).mockResolvedValueOnce({ businessNumber: 'A' })
+        .mockResolvedValueOnce(null).mockResolvedValueOnce({ ...slim, subCategoryId: 7, businessNumber: 'B' });
+      return m;
+    };
+    await expect(classifyHome(manager(), service, catalog, context, 1, payment,
+      { ...body, subId: 999 }, true)).rejects.toMatchObject({ status: 400 });
+    expect(service.classifyForHome).not.toHaveBeenCalled();
+    const m = manager();
+    await classifyHome(m, service, catalog, context, 1, payment, body, true);
+    expect(catalog.getMergedIncomeCatalog).toHaveBeenCalledWith(context);
+    expect(catalog.getMergedExpenseCatalog).not.toHaveBeenCalled();
+    expect(service.classifyForHome).toHaveBeenCalledWith(m, 'owner',
+      expect.objectContaining({ businessNumber: 'B', subCategoryId: 7, selectionType: 'INCOME' }), undefined, 'A');
+  });
+
   it('links the receipt as primary and keeps the original invoice and VAT', async () => {
     const m = fixture();
     await linkHomeDocuments(m, 'owner', 1, 'A', row, [11, 10]);
@@ -66,12 +97,22 @@ describe('home beta writes', () => {
       { matchedDocumentId: 11 },
     );
   });
-  it('rejects stale, foreign or locked targets before writes', async () => {
-    for (const changed of [
-      { ...cache, confirmed: true },
-      { ...cache, isLocked: true },
-      { ...cache, amount: -119 },
-    ]) {
+  it.each([{ confirmed: true }, { isLocked: true }])(
+    'links missing evidence without changing closed accounting fields (%j)',
+    async (closed) => {
+      const m = fixture();
+      m.findOne.mockResolvedValueOnce({ ...cache, ...closed })
+        .mockResolvedValueOnce({ ...slim, ...closed });
+      await linkHomeDocuments(m, 'owner', 1, 'A', { ...row, editable: false }, [10]);
+      expect(m.update).toHaveBeenCalledTimes(1);
+      expect(m.update).toHaveBeenCalledWith(
+        ExtractedDocument, { id: 10, userId: 1, businessNumber: 'A' },
+        { status: 'attached', matchedTransactionId: 1, matchStatus: 'manual_link' },
+      );
+    },
+  );
+  it('rejects stale or foreign targets before writes', async () => {
+    for (const changed of [{ ...cache, amount: -119 }]) {
       const m = fixture();
       m.findOne.mockResolvedValueOnce(changed);
       await expect(linkHomeDocuments(m, 'owner', 1, 'A', row, [10])).rejects.toThrow();

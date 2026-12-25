@@ -14,23 +14,20 @@ import {
   DemoTransactionTemplate,
 } from '../demo-profile.types';
 
-export const ONBOARDING_IDENTITIES = {
-  exempt: { id: '999410012', email: 'demo+onboarding-exempt@keepintax.local' },
-  licensed: {
-    id: '999410020',
-    email: 'demo+onboarding-licensed@keepintax.local',
-  },
-} as const;
-export type OnboardingDemoKey = keyof typeof ONBOARDING_IDENTITIES;
+import { ONBOARDING_IDENTITIES, OnboardingDemoKey, onboardingEnabled } from './access';
+export { ONBOARDING_IDENTITIES, OnboardingDemoKey } from './access';
 
 /** UI and dispatch eligibility. Writes still use the persisted owner capability. */
 export function canRestartOnboardingDemo(user: { firebaseId?: string; email?: string; id?: string } | null | undefined): boolean {
-  return process.env.ONBOARDING_DEMO_ENABLED === 'true' &&
+  // Keep self-reset restricted to DEV. Production reset uses the existing admin action.
+  return onboardingEnabled() &&
     process.env.DB_DATABASE === 'keepintax-dev' &&
     Object.entries(ONBOARDING_IDENTITIES).some(([key, identity]) =>
       user?.firebaseId === `onboarding-demo-${key}-v1` && user.email === identity.email && user.id === identity.id,
     );
 }
+
+export const WEBINAR_NAMES = { licensed: 'תמר', exempt: 'עמית' } as const;
 
 /** Registration only. Never pass the waiting fixture to the generic seeder. */
 export function onboardingRegistration(
@@ -45,9 +42,10 @@ export function onboardingRegistration(
   const licensed = key === 'licensed';
   return {
     id: `onboarding-${key}`,
-    label: licensed ? 'אונבורדינג · עמית (עוסק מורשה)' : 'אונבורדינג · תמר (עוסק פטור)',
+    label: licensed ? 'אונבורדינג · תמר · אדריכלית (עוסק מורשה)' : 'אונבורדינג · עמית · עורך וידאו (עוסק פטור)',
     description:
-      'זהות סינתטית חדשה; חיבורים, פרופיל עסק ושיוכים מתחילים ריקים.',
+      licensed ? 'משרד שכור בחלק מהשבוע ועבודה מהבית · חשבון עסקי וחשבון מעורב'
+        : 'עריכה מהבית ועבודה כשכיר בחצי משרה · חשבון מעורב אחד',
     email: identity.email,
     password,
     syntheticOpenBanking: true,
@@ -55,35 +53,21 @@ export function onboardingRegistration(
     role: [UserRole.REGULAR],
     hasOpenBanking: false,
     user: {
-      fName: licensed ? 'עמית' : 'תמר',
+      fName: WEBINAR_NAMES[key],
       lName: 'הדגמה',
       id: identity.id,
       phone: licensed ? '0500000042' : '0500000041',
-      gender: licensed ? Gender.MALE : Gender.FEMALE,
+      gender: licensed ? Gender.FEMALE : Gender.MALE,
       dateOfBirth: '1990-01-01',
       city: 'חיפה',
-      employmentStatus: EmploymentType.SELF_EMPLOYED,
-      familyStatus: licensed ? FamilyStatus.MARRIED : FamilyStatus.SINGLE,
+      employmentStatus: licensed ? EmploymentType.SELF_EMPLOYED : EmploymentType.BOTH,
+      familyStatus: FamilyStatus.SINGLE,
     },
-    ...(licensed
-      ? {
-          spouse: {
-            fName: 'מיכל',
-            lName: 'הדגמה',
-            id: '999410038',
-            phone: '0500000043',
-            email: 'onboarding-spouse@example.invalid',
-            gender: Gender.FEMALE,
-            dateOfBirth: '1991-01-01',
-            employmentStatus: EmploymentType.EMPLOYEE,
-          },
-        }
-      : {}),
     businesses: [
       {
         businessName: licensed
-          ? 'עמית — שירותי מחשוב (הדגמה)'
-          : 'תמר — עריכה לשונית (הדגמה)',
+          ? 'תמר — אדריכלות (הדגמה)'
+          : 'עמית — עריכת וידאו (הדגמה)',
         businessNumber: identity.id,
         businessType: licensed ? BusinessType.LICENSED : BusinessType.EXEMPT,
         proprietorRole: BusinessProprietorRole.PRIMARY,
@@ -252,4 +236,20 @@ export function selectedBankFixture(
       sourceNames.includes(p.paymentIdentifier!),
     ),
   };
+}
+
+// The earlier 20-payment development diagnostics have their own source roster.
+// A webinar account and its card share a bill. Both bank accounts belong to Tamar.
+export function webinarSources(key: OnboardingDemoKey): DemoStandaloneSource[] {
+  const bank = (sourceName: string) => ({ sourceName, sourceType: SourceType.BANK_ACCOUNT });
+  const card = (sourceName: string) => ({ sourceName, sourceType: SourceType.CREDIT_CARD, isDirect: false });
+  if (key === 'exempt') return [bank('99410001'), card('9412')];
+  if (key === 'licensed') return [bank('99420001'), card('9421'), bank('99420002'), card('9423')];
+  throw new Error('UNKNOWN_ONBOARDING_DEMO');
+}
+
+export function selectedWebinarSources(key: OnboardingDemoKey, names: readonly string[]) {
+  const sources = webinarSources(key).filter(s => names.includes(s.sourceName));
+  if (!names.length || names.length !== sources.length) throw new Error('INVALID_FIXTURE_SOURCE_SELECTION');
+  return { sources };
 }

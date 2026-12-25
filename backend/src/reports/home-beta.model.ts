@@ -33,6 +33,13 @@ export function safeHomeFiles<T extends Pick<ExtractedDocument, 'driveFileId' | 
 
 export function summarizeHome(payments: HomePayment[], documents: ExtractedDocument[]) {
   const byId = new Map(documents.map((d) => [d.id, d]));
+  const attachments = new Map<number, number[]>();
+  for (const doc of documents) {
+    if (doc.status !== ExtractedDocStatus.ATTACHED || !doc.matchedTransactionId) continue;
+    const ids = attachments.get(doc.matchedTransactionId) ?? [];
+    ids.push(doc.id);
+    attachments.set(doc.matchedTransactionId, ids);
+  }
   const partner = (d?: ExtractedDocument) => {
     const p = byId.get(d?.pairedWithDocumentId);
     return p && p.pairedWithDocumentId === d.id ? p : null;
@@ -41,6 +48,11 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
     const s = c.slim;
     const cardFxFee = isCardFxFee(c.merchantName);
     const scope = s?.reportScope ?? c.reportScope;
+    const annual = scope === ExpenseReportScope.ANNUAL || s?.reviewDisposition === 'annual';
+    const locked = c.isLocked || s?.isLocked;
+    const approved = c.confirmed || s?.confirmed;
+    const reportingPeriod = s?.vatReportingDate ?? c.vatReportingDate ??
+      s?.annualReportingYear ?? c.annualReportingYear;
     const blocked = !!(
       s?.isRejected ||
       s?.reviewDisposition ||
@@ -60,13 +72,11 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
         : 'other';
     const doc = s ? byId.get(s.matchedDocumentId) : undefined;
     const documentId = doc && doc.matchedTransactionId === s.id ? doc.id : null;
+    const attachedIds = attachments.get(s?.id) ?? [];
     const rejected = documentId && doc.status === ExtractedDocStatus.REJECTED;
-    const evidence = rejected ? 'rejected' : documentId
-      ? 'linked'
-      : kind === 'business' && !s?.matchedDocumentId && !s?.confirmed && !c.confirmed
-      ? 'missing'
-      : 'unknown';
-    const editable = !(blocked || c.isLocked || c.confirmed || s?.isLocked || s?.confirmed);
+    const evidence = attachedIds.length || (documentId && !rejected)
+      ? 'linked' : rejected ? 'rejected' : 'missing';
+    const editable = !(blocked || locked || approved);
     return {
       id: c.externalTransactionId,
       transactionId: s?.id ?? null,
@@ -84,12 +94,20 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       paymentIdentifier: c.paymentIdentifier,
       sourceRecordId: c.sourceRecordId,
       sourceType: c.source?.sourceType,
-      annual: scope === ExpenseReportScope.ANNUAL || s?.reviewDisposition === 'annual',
+      annual,
+      canAttachDocument: !!s && Number(c.amount) < 0 &&
+        (kind === 'business' || (annual && !s.isRejected && !!(locked || approved))),
       kind,
       evidence,
       documentId,
+      readOnlyReason: locked ? (reportingPeriod ? 'reported' : 'locked') : approved ? 'approved' : null,
+      taxPercent: s?.taxPercent ?? c.taxPercent ?? null,
+      vatPercent: s?.vatPercent ?? c.vatPercent ?? null,
       editable: editable && (!doc || (doc.status === ExtractedDocStatus.PENDING_REVIEW && !doc.confirmedExpenseId)),
-      documentIds: documentId ? [documentId, partner(doc)?.id].filter(Boolean) : [],
+      documentIds: [
+        ...(documentId ? [documentId, partner(doc)?.id].filter(Boolean) : []),
+        ...attachedIds,
+      ],
       subId: s?.subCategoryId ?? c.subCategoryId ?? null,
       ils:
         !c.currency || c.currency === 'ILS'
@@ -133,4 +151,15 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       hasFile: !!d.driveFileId,
     })),
   };
+}
+
+export function documentMatchesPayment(doc: ExtractedDocument, row: ReturnType<typeof summarizeHome>['rows'][number]): boolean {
+  const amount = Number(doc.amount);
+  if (!doc.driveFileId || !(amount > 0) || (row.cardFxFee && doc.currency !== 'ILS')) return false;
+  const cents = (value: number) => Math.round(Math.abs(value) * 100);
+  if (row.originalCurrency === doc.currency && row.originalAmount != null)
+    return cents(amount) === cents(row.originalAmount);
+  if (row.currency === doc.currency) return cents(amount) === cents(row.amount);
+  const ils = doc.currency === 'ILS' ? amount : doc.ilsAmount == null ? null : Number(doc.ilsAmount);
+  return ils != null && row.ils != null && Math.abs(cents(ils) - cents(row.ils)) <= 100;
 }

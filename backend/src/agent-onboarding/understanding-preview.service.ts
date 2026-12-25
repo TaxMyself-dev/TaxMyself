@@ -1,3 +1,4 @@
+import { verifiedDemoOwner } from '../demo-data/onboarding/access';
 import {
   setupAdditionalValues,
   setupAdditionalMissing,
@@ -56,6 +57,7 @@ export interface PreviewRequest {
 interface Continuation {
   output?: UnderstandingOutput;
   operationId?: string;
+  demoGeneration?: number;
   owner: string;
   business: string;
   version: PreviewRequest['version'];
@@ -161,6 +163,7 @@ export class UnderstandingPreviewService {
     this.active.add(user.firebaseId);
     try {
       const scope = await this.profiles.scope(user, body.businessNumber);
+      let latest: Awaited<ReturnType<OnboardingService['readMemory']>>;
       const current = async (): Promise<UnderstandingBinding> => {
         await this.domain.assertAiAccess(user);
         const now = await this.profiles.scope(user, scope.business),
@@ -174,6 +177,7 @@ export class UnderstandingPreviewService {
           throw new ConflictException(
             'הפרופיל השתנה. יש לרענן ולהתחיל בדיקה מחדש.',
           );
+        latest = snapshot;
         return {
           ownerUid: scope.owner,
           businessNumber: scope.business,
@@ -181,6 +185,7 @@ export class UnderstandingPreviewService {
         };
       };
       const binding = await current();
+      const demo = await verifiedDemoOwner(this.db, scope.owner, scope.business);
       let input: UnderstandingInput;
       if (body.continuation) {
         if (
@@ -192,6 +197,7 @@ export class UnderstandingPreviewService {
           throw new BadRequestException('נדרשת תשובת הבהרה של עד 1500 תווים.');
         const prior = this.decode(body.continuation);
         if (
+          prior.demoGeneration !== demo?.generation ||
           prior.owner !== scope.owner ||
           prior.business !== scope.business ||
           prior.version.person !== body.version.person ||
@@ -254,7 +260,7 @@ export class UnderstandingPreviewService {
             text: answers.businessStory,
           });
       }
-      const result = this.costs
+      const result = demo ? { output: demoUnderstanding(input) } : this.costs
         ? await this.costs.measure(
             {
               owner: scope.owner,
@@ -278,7 +284,15 @@ export class UnderstandingPreviewService {
           )
         : await this.analyzer().analyze(input, binding, current);
       await current();
+      const corrections = result.output.answerCorrections;
+      const correctedAnswers = result.output.status === 'ready' && corrections?.length
+        ? correctedSetupAnswers({
+            ...setupFromFields(latest!.fields),
+            ...setupAdditionalFromFacts(latest!.facts),
+          }, corrections, input)
+        : undefined;
       return {
+        correctedAnswers,
         output: result.output,
         supportedFacts: understandingSupportedFacts(result.output),
         continuation: this.sign({
@@ -288,6 +302,7 @@ export class UnderstandingPreviewService {
           input,
           output: result.output,
           operationId: randomUUID(),
+          demoGeneration: demo?.generation,
           question: result.output.question?.text || 'מה נתקן בתיאור העסק?',
           expires: Date.now() + 15 * 60 * 1000,
         }),
@@ -319,7 +334,9 @@ export class UnderstandingPreviewService {
     const prior = this.decode(body.continuation),
       scope = await this.profiles.scope(user, body.businessNumber);
     await this.domain.assertAiAccess(user);
+    const demo = await verifiedDemoOwner(this.db, scope.owner, scope.business);
     if (
+      prior.demoGeneration !== demo?.generation ||
       prior.owner !== scope.owner ||
       prior.business !== scope.business ||
       !prior.operationId ||
@@ -433,4 +450,21 @@ export class UnderstandingPreviewService {
       [operation, owner, business],
     );
   }
+}
+
+// Submitted text is already validated by the same structured setup form.
+// Never expose future transactions or the scenario answer key in the summary.
+function demoUnderstanding(input: UnderstandingInput): UnderstandingOutput {
+  validateUnderstandingInput(input);
+  const facts: UnderstandingOutput['facts'] = input.sources
+    .filter(source => source.id === 'activity' || source.id === 'workplace')
+    .map(({ id, text }) => ({
+      id, dimension: id, value: text, origin: 'explicit', state: 'supported',
+      evidence: [{ sourceId: id, quote: text }],
+    }));
+  const story = input.sources.find(source => source.kind === 'narrative')?.text;
+  return {
+    status: 'ready', facts, question: null, issues: [], unknowns: [],
+    summary: story?.slice(0, 900) || 'פעילות העסק לפי הפרטים שמילאת בטופס ההיכרות.',
+  };
 }

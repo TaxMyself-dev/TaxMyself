@@ -1,3 +1,4 @@
+import { assertSelf } from '../auto-classification/auto-classification.policy';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import {
   CanActivate,
@@ -48,6 +49,13 @@ function identity(req: AuthenticatedRequest): AgentHarnessUser {
     isDelegatedAccess: req.isDelegatedAccess === true,
     isAdminImpersonation: req.isAdminImpersonation === true,
   };
+}
+@Injectable()
+export class SetupOwnerGuard implements CanActivate {
+  canActivate(context: ExecutionContext): boolean {
+    assertSelf(identity(context.switchToHttp().getRequest<AuthenticatedRequest>()));
+    return true;
+  }
 }
 @Injectable()
 export class OnboardingAiGuard implements CanActivate {

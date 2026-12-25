@@ -422,173 +422,10 @@ p.block-title {
   line-height: normal;
 }
 
-
-.mobile-header,
-.mobile-menu-overlay {
-  display: none;
-}
-
 @media (max-width: 768px) {
 
   :host {
     overflow-x: hidden;
-  }
-
-  .mobile-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    direction: rtl;
-    height: 67px;
-    padding: 0 16px;
-    border-bottom: 1px solid #ebebeb;
-    background: #fff;
-    position: sticky;
-    top: 0;
-    z-index: 100;
-    width: 100%;
-    box-sizing: border-box;
-    flex-shrink: 0;
-  }
-
-  .mobile-header__start {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .mobile-header__hamburger {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    background: none;
-    border: none;
-    cursor: pointer;
-    padding: 8px;
-
-    span {
-      display: block;
-      width: 28px;
-      height: 2px;
-      background-color: #363636;
-      border-radius: 2px;
-    }
-  }
-
-  .mobile-header__bell {
-    background: none;
-    border: none;
-    cursor: pointer;
-    padding: 8px;
-    font-size: 20px;
-    color: #363636;
-  }
-
-  .mobile-header__logo {
-    font-size: 16px;
-    font-weight: 700;
-    color: #204f56;
-    letter-spacing: 1px;
-  }
-
-  .mobile-menu-overlay {
-    display: block;
-    position: fixed;
-    inset: 0; 
-    z-index: 300;
-    background: transparent;
-    pointer-events: none;
-    transition: background 300ms ease;
-
-    &.mobile-menu--open {
-      background: rgba(0, 0, 0, 0.4);
-      pointer-events: auto;
-    }
-  }
-
-  .mobile-menu-panel {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 229px;
-    background: #fff;
-    display: flex;
-    flex-direction: column;
-    padding: 30px 20px;
-    gap: 16px;
-    transform: translateX(100%);
-    transition: transform 300ms ease;
-    box-shadow: -4px 0 14px rgba(0, 0, 0, 0.15);
-    overflow-y: auto;
-
-    .mobile-menu--open & {
-      transform: translateX(0);
-    }
-  }
-
-  .mobile-menu-panel__top {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .mobile-menu-panel__close {
-    align-self: flex-start;
-    background: none;
-    border: none;
-    cursor: pointer;
-    font-size: 18px;
-    color: #363636;
-    padding: 0;
-  }
-
-  .mobile-menu-panel__user {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 12px;
-    direction: rtl;
-  }
-
-  .mobile-menu-panel__user-text {
-    display: flex;
-    flex-direction: column;
-    text-align: right;
-  }
-
-  .mobile-menu-panel__name {
-    font-size: 14px;
-    font-weight: 700;
-    color: #363636;
-  }
-
-  .mobile-menu-panel__divider {
-    border: none;
-    border-top: 1px solid #ebebeb;
-    margin: 4px 0;
-  }
-
-  .mobile-menu-panel__links {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 49px;
-    text-align: right;
-
-    li {
-      font-size: 16px;
-      color: #363636;
-      cursor: pointer;
-    }
-
-    a {
-      text-decoration: none;
-      color: #363636;
-      font-size: 16px;
-    }
   }
 
   .page-wrapper {
@@ -1079,4 +916,25 @@ p.block-title {
   &__direct-note { color: #6b7280; font-size: 13px; margin-right: auto; }
 
   app-p-button { margin-right: auto; }
+}
+
+.page-wrapper.mobile-dashboard {
+  box-sizing: border-box;
+  padding: 12px clamp(12px, 4vw, 20px) 30px;
+  row-gap: 8px;
+  > app-subscription-history-notice:empty, > app-trial-history-notice:empty { display: none; }
+  .user-info-block {
+    padding: 0;
+    align-items: center;
+    gap: 4px;
+    &:not(.user-info-block--delegated) {
+      grid-template-areas: "greeting more primary-action" "secondary-actions secondary-actions secondary-actions";
+      grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+  }
+  .avatar-text { overflow-wrap: anywhere; }
+  .my-account-avatar, .last-login, .user-info-buttons:not(.expanded) { display: none; }
+  .more-actions { grid-area: more; }
+  .user-info-buttons.expanded { display: flex; flex-wrap: wrap; }
+  .dashboard-actions { width: auto; margin: 0; }
 }

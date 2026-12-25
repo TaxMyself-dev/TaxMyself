@@ -1,3 +1,4 @@
+import * as access from '../demo-data/onboarding/access';
 import {
   BadRequestException,
   ConflictException,
@@ -83,6 +84,27 @@ function fixture(costs?: any) {
   return { service, profiles, domain, analyze, snapshot, db };
 }
 describe('owner-bound understanding preview', () => {
+  it('uses only the submitted form for webinar understanding and rejects a reset continuation', async () => {
+    const costs = { measure: jest.fn() };
+    const f = fixture(costs);
+    const uid = 'onboarding-demo-exempt-v1', businessNumber = '999410012';
+    const demo = { ...owner(), firebaseId: uid, actorFirebaseId: uid };
+    const gate = jest.spyOn(access, 'verifiedDemoOwner').mockResolvedValue({ key: 'exempt', generation: 2 });
+    try {
+      const result = await f.service.preview(demo, { ...body(), businessNumber });
+      expect(result.output).toMatchObject({ status: 'ready', summary: 'תיאור קצר' });
+      expect(result.supportedFacts[0].value).toBe('יועץ');
+      expect(f.analyze).not.toHaveBeenCalled();
+      expect(costs.measure).not.toHaveBeenCalled();
+      expect(f.profiles.prepareChanges).not.toHaveBeenCalled();
+      gate.mockResolvedValue({ key: 'exempt', generation: 3 });
+      await expect(f.service.accept(demo, { businessNumber, continuation: result.continuation })).rejects.toThrow();
+      expect(f.profiles.prepareChanges).not.toHaveBeenCalled();
+    } finally {
+      gate.mockRestore();
+    }
+  });
+
   it('passes custom answers verbatim to the analyzer without inventing a workplace', async () => {
     const f = fixture();
     await f.service.preview(owner(), {

@@ -111,7 +111,11 @@ alone cannot authorize a revoked subscription. See docs/features/ai-module.md.
 ## Chat customer and draft actions
 AgentDocumentsService exposes business-scoped customer creation and updates plus draft prepare/read/save, with fresh AI/INVOICES and delegation checks. Writes use DOCUMENTS_WRITE; no issuance/send path exists. AgentDocumentOperation is a private durable replay ledger registered with root TypeORM, not the generic agent gateway. Apply the additive SQL manually before enabling writes. See docs/features/agent-document-drafts.md.
 
-## Temporary onboarding rollout — 2026-12-09
+## Owner setup access
+
+Setup read/profile/entry operations are owner-only. Onboarding AI access still checks the real owner and their AI entitlement. See ../agent-onboarding/README.md for the current policy.
+
+## Previous onboarding rollout — 2026-12-09
 
 Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
 role or registered demo identity. The server reads persisted role/email and uses

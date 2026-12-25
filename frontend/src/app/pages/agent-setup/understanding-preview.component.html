@@ -1,10 +1,14 @@
 <section class="business-review" dir="rtl" aria-labelledby="business-review-title" [attr.aria-busy]="busy">
   @if (busy) {
-    <h1 id="business-review-title">מכינים סיכום קצר</h1>
+    <h1 id="business-review-title">{{ profile ? 'מעדכנים את הסיכום' : 'מכינים סיכום קצר' }}</h1>
     <div class="loading" role="status">
       <p-progressSpinner ariaLabel="מכינים את הסיכום" [style]="{width: '42px', height: '42px'}" />
+      @if (profile) {
+        <strong>אין בעיה, מעדכנים את הפרטים…</strong>
+      } @else {
       <strong>קוראים את התשובות שלך</strong>
       <span>מיד נראה לך מה הבנו על העסק.</span>
+      }
     </div>
   } @else {
     @let clarifying = profile?.status === 'clarification_needed' && !!profile?.question;
@@ -12,7 +16,7 @@
     @if (error) { <p class="error" role="alert">{{ error }}</p> }
     @if (profile; as current) {
       @let previewCards = cards();
-      <p class="summary">@if (ownerName.trim()) { <span class="greeting">{{ ownerName.trim() }}, </span> }{{ current.summary }}</p>
+      <p class="summary">@if (ownerName.trim()) { <span class="greeting">{{ ownerName.trim() }}, </span> }{{ summaryText(current) }}@if (current.status === 'ready') {<br />הכול מדויק, או שיש משהו שתרצה לתקן?}</p>
       @if (previewCards.length) {
         <dl class="cards">
           @for (card of previewCards; track card.label) {

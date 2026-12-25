@@ -55,6 +55,10 @@ export class UnderstandingPreviewComponent implements OnChanges {
       this.correcting = false;
     }
   }
+  summaryText(profile: UnderstandingPreview) {
+    if (profile.status !== 'ready') return profile.summary;
+    return profile.summary.replace(/\s*הכו?ל מדויק[^?]*[?]\s*$/, '').trimEnd();
+  }
   disputed() {
     const ids = new Set(
       this.profile?.issues

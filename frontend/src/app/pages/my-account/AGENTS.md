@@ -104,11 +104,12 @@ The page wrapper uses its parent's available width (100%), not viewport width
 routed content area. This is a presentation invariant; accounting, data and
 authorization behavior are unchanged.
 
-## Opt-in home beta
+## Default home
 
-The existing dashboard is the default. The new section replaces the suggested
-actions and transaction area only after an admin or demo owner opts in. Admin
-impersonation is limited to a demo profile. Never infer authorization from the UI.
+/my-account always renders HomeBetaComponent for the loaded profile. The old
+dashboard markup is commented out and there is no switch. Overview reads
+retain the server eligibility rules. Connected users without overview access
+see a notice and a link to cash flow when permitted.
 HomeBetaComponent resets detail and package state on identity, business, period
 or banking changes. The initial period is the current Jan–Feb style pair. The
 filters only affect the displayed list. External users download a ZIP with no delivery state.
@@ -116,8 +117,7 @@ Document search filters by name, type, date or amount before pagination and
 updates the filter counts. It resets on scope changes independently of the
 transaction search.
 Represented users filter archive approval/rejection and linkage independently. Rejection
-reasons are optional, never an additional task. Returning to the old home
-does not reset accounting permissions for enrolled businesses.
+reasons are optional, never an additional task. Home navigation preserves accounting permissions for enrolled businesses.
 
 Loading the home dashboard is read-only. Do not post enter or management on
 opening, switching businesses or changing the reporting period. Leave existing
@@ -135,7 +135,9 @@ control defaults are unchanged elsewhere. Search narrows counts and rows before
 pagination. Income uses the existing kind. Annual covers annual report scope
 or explicit annual routing, independently of income. Reset search on scope changes. HomeCalculationComponent shows
 the full period totals even while a list filter is active. Omit the VAT
-metric, column and editor for exempt businesses. Keep the calculation table
+metric, column and editor for exempt businesses. The yellow card rounds only
+for display. On mobile its completion action selects the standard missing filter and scrolls to it.
+On desktop it narrows missing rows to estimateIds until another filter is selected. The rule dialog retains document-only totals. Keep the calculation table
 inside the dialog. An absent number is unknown, never the same as zero.
 The editor distinguishes a business-wide subcategory default from an
 individual decision. Changing the default applies to open and future items
@@ -167,9 +169,17 @@ See the home-beta branch entry in the setup topic.
 
 ### Home beta classification
 
+The payment popup uses a separate income catalog for positive transactions. Changing the selected business loads its income options and retains matching names when available. The income editor saves a single payment.
+
 Home classification keeps the selected expense category on a private draft. Hide upload, matching and the business picker for private drafts. Both scopes use the same Save action. With multiple businesses, switching an expense to another one reloads only that business's options, cancels obsolete requests and displays the destination VAT treatment. Preserve the category by name if available. Never reuse another business's percentages or subcategory ID.
 
 
 ## Trial-history UI integration
 
 The Home mail banner consumes persisted server activity from SetupCollectionService. Waiting/delayed/stopping/stopped states do not claim active analysis. Stopped work links to settings for retry/cancel. Retained run IDs remain bound to the owner and are restored through read-only status; a settings action updates tracking in this tab. Keep the upstream file-preview/list layout and final overview refresh.
+
+## Webinar home
+
+A webinar owner refreshes the verified owner profile on dashboard entry. Do
+not start provider cache recovery. The mail banner reads persisted demo batch
+counts, links to settings for matching and keeps live-provider run IDs separate.

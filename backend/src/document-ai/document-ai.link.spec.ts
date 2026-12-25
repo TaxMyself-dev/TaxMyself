@@ -67,6 +67,18 @@ describe('queued transaction-link completion (mock DB)', () => {
     ).rejects.toThrow('unavailable');
     expect(t.docs.update).not.toHaveBeenCalled();
   });
+  it('completes an explicit home upload to an approved and locked payment without changing its accounting fields', async () => {
+    const t = subject();
+    t.slim.confirmed = true;
+    t.slim.isLocked = true;
+    t.slim.matchedDocumentId = 44;
+    t.doc.status = 'pending_review';
+    t.doc.documentKind = 'EXPENSE_INVOICE';
+    await t.service.linkQueuedDocToTx('owner', 8, 'biz', 1, 2, true);
+    expect(t.slims.update).not.toHaveBeenCalled();
+    expect(t.docs.update).toHaveBeenCalledWith({ id: 1 },
+      { status: 'attached', matchedTransactionId: 2, matchStatus: 'manual_link' });
+  });
   it('acknowledges its already completed link after a completion-status crash', async () => {
     const t = subject();
     t.doc.matchedTransactionId = 2;

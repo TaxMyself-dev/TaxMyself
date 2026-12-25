@@ -1,3 +1,6 @@
+import { notifyTransactionImport } from '../feezback/transaction-imports';
+import * as access from '../demo-data/onboarding/access';
+import scenarios = require('../demo-data/onboarding/webinar.json');
 import { TransactionProcessingService } from '../transactions/transaction-processing.service';
 import { onboardingWindow } from '../shared/onboarding-window';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
@@ -392,6 +395,20 @@ describe('standing-consent classifier', () => {
       ),
     ).toBe(true);
   });
+  it('dispatches an imported owner immediately and stops listening on shutdown', async () => {
+    const f = setup();
+    const tick = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
+    f.service.onModuleInit();
+    try {
+      notifyTransactionImport('owner');
+      expect(tick).toHaveBeenCalledWith('owner');
+    } finally {
+      f.service.onModuleDestroy();
+    }
+    notifyTransactionImport('owner');
+    expect(tick).toHaveBeenCalledTimes(1);
+  });
+
   it('only one local dispatcher runs even while MySQL lock acquisition is pending', async () => {
     const f = setup();
     let release: () => void;
@@ -539,12 +556,19 @@ describe('standing-consent classifier', () => {
       false,
     );
   });
-  it('dispatches available onboarding transactions and reports incomplete bank coverage separately', async () => {
+  it('blocks onboarding until the pull is terminal and admits a partial pull with persisted transactions', async () => {
     const f = setup(), owner = 'prefetch-dispatch-owner';
     const window = onboardingWindow();
     const stage = { fullProcessStatus: 'running', fullResultStatus: 'none', fullRunId: 'current',
       fullCoverageRunId: null as string | null, fullCoverageFrom: window.from, fullCoverageTo: window.to };
-    const rows = [{ consentId: 'verified', status: 'success', resultRunId: 'previous' }];
+    const rows = [{ consentId: 'verified', status: 'success', resultRunId: 'previous', sourceRecordId: 7 }];
+    let available = false;
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation((sql, params) =>
+      String(sql).includes('SELECT 1 FROM full_transactions_cache c')
+        ? Promise.resolve(available ? [{ 1: 1 }] : [])
+        : query(sql, params),
+    );
     const readSyncState = jest.fn(async () => stage);
     const repository = f.db.getRepository.getMockImplementation();
     f.db.getRepository.mockImplementation((entity: any) => {
@@ -554,26 +578,28 @@ describe('standing-consent classifier', () => {
     });
     const start = jest.spyOn(f.service, 'start').mockResolvedValue({ queued: true, message: '' });
     const dispatch = () => f.service.startOnboarding(autoIdentity(owner), 'biz');
-    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+    await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
 
     stage.fullProcessStatus = 'completed';
     stage.fullResultStatus = 'success';
-    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
-
     stage.fullCoverageRunId = 'current';
-    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+    await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
 
     rows[0].resultRunId = 'current';
-    rows.push({ consentId: 'direct', status: 'skipped_direct', resultRunId: 'current' });
+    rows.push({ consentId: 'direct', status: 'skipped_direct', resultRunId: 'current', sourceRecordId: 8 });
+    await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
+    expect(start).not.toHaveBeenCalled();
+
+    available = true;
     await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: false });
 
-    rows[0].status = 'failed';
+    rows[1].status = 'failed';
     stage.fullResultStatus = 'partial_success';
     await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
 
     readSyncState.mockRejectedValueOnce(new Error('sync state unavailable'));
-    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
-    expect(start).toHaveBeenCalledTimes(6);
+    await expect(dispatch()).rejects.toThrow('sync state unavailable');
+    expect(start).toHaveBeenCalledTimes(2);
   });
 
   it('does not dispatch onboarding classification without an active banking connection', async () => {
@@ -864,7 +890,7 @@ describe('standing-consent classifier', () => {
             { ...cache },
             committed.includes(tx) ? {} : null,
             manager,
-            { firebaseId: 'owner', hasOpenBanking: bankConnected },
+            { firebaseId: _owner, hasOpenBanking: bankConnected },
           );
           for (const effect of staged) {
             effects.push(effect);
@@ -937,6 +963,41 @@ describe('standing-consent classifier', () => {
       },
     };
   }
+  it('persists webinar outcomes through owner-locked one-time writes without model or recurring rules', async () => {
+    const f = progressive();
+    const owner = 'onboarding-demo-exempt-v1', business = '999410012';
+    jest.spyOn(access, 'verifiedDemoOwner').mockResolvedValue({ key: 'exempt', generation: 1, webinarMonth: '2026-12' });
+    const ids = ['AV1-05', 'AV3-12', 'AV3-13', 'AV3-25'];
+    f.caches.forEach((c, i) => {
+      const t = scenarios[0].transactions.find(x => x.id === ids[i]);
+      Object.assign(c, { externalTransactionId: t.id, merchantName: t.merchant, amount: t.amount,
+        paymentIdentifier: t.source, transactionDate: new Date(t.date), currency: 'ILS',
+        businessNumber: business, userId: owner });
+      Object.assign(f.rows[i], { externalId: t.id, merchant: t.merchant, amount: t.amount, date: t.date });
+      f.states.set(t.id, 'pending');
+    });
+    const template = (await f.catalogFor.getMockImplementation()())[0];
+    f.catalogFor.mockResolvedValue([{ ...template, name: 'תוכנות' }, { ...template, id: 6, name: 'הוצאות משרד' }]);
+    const bulkForAutomation = jest.fn();
+    (f.service as any).preview = { readForAutomation: async () => ({ rows: f.rows }), bulkForAutomation };
+    await f.service.processApprovedBatch(owner, business, 1);
+    expect(f.committed).toEqual(['AV1-05']);
+    expect(f.effects.filter(effect => effect.args.includes('manual'))).toHaveLength(1);
+    expect(f.effects.filter(effect => effect.args.includes('question'))).toHaveLength(2);
+    expect(f.savedRules()).toHaveLength(0);
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
+      ? [{ id: 2, state: 'pending', answer: 'כבל למסך בעמדת העריכה' }] : query(sql, args));
+    f.states.set('AV3-12', 'pending');
+    await f.service.processApprovedBatch(owner, business, 1);
+    expect(f.committed).toEqual(['AV1-05', 'AV3-12']);
+    expect(f.savedRules()).toHaveLength(0);
+    expect(await f.service.process(owner, 1, 1)).toBe('skip');
+    expect(bulkForAutomation).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.processing.automaticRule).not.toHaveBeenCalled();
+  });
+
   it('returns full charged amounts for qualifying saved results and separates pending examples', async () => {
     const f = progressive();
     let resultReads = 0;
@@ -1050,6 +1111,18 @@ describe('standing-consent classifier', () => {
     expect(f.caches[0].privateOverride).toBeUndefined();
     expect(f.effects[0].args).toContain('תרומות מוכרות');
     expect(f.effects[0].args).toContain('annual');
+  });
+
+  it('classifies imported history outside the onboarding months through the locked write', async () => {
+    const f = progressive();
+    f.rows[0].date = '2020-01-01';
+    f.caches[0].transactionDate = new Date(f.rows[0].date);
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: [f.rows[0]] }),
+      bulkForAutomation: async () => ({ results: [f.entry(1)] }),
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.caches[0].category).toBe('office');
   });
 
   it('saves a permanent private override with an ordinary expense label', async () => {
@@ -1418,7 +1491,7 @@ describe('standing-consent classifier', () => {
     }
     expect(bulk).toHaveBeenCalledTimes(1);
     expect(f.savedRules()).toHaveLength(1);
-    expect(applyExisting).toHaveBeenCalledWith('owner', 2, 1, true);
+    expect(applyExisting).toHaveBeenCalledWith('owner', 2, 1, true, expect.any(Function));
   });
 
   it('leaves matched followers pending when saving the leader fails', async () => {

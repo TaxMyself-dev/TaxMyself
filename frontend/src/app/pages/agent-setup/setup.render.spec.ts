@@ -60,6 +60,8 @@ describe("owner setup full page composition", () => {
           provide: MyAgentService,
           useValue: {
             context: () => "owner",
+            setupOwnerContext: () => "owner",
+            loadSetupAccess: () => undefined,
             reply: jasmine.createSpy('reply').and.resolveTo(),
             status: async () => ({
               connected: false,
@@ -288,7 +290,7 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(component.understandingDialog()).toBeFalse();
     expect(component.value('workplace')).toBe('home');
-    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('נחבר את הבנקאות הפתוחה');expect(modal.textContent).not.toContain('תיבות אימייל');
+    component.step.set(1);fixture.detectChanges();expect(modal.querySelector('.bank-invitation')?.textContent).toContain('חברו חשבונות בנק וכרטיסי אשראי');expect(modal.textContent).not.toContain('תיבות אימייל');
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
     const markers = Array.from(stepMap.querySelectorAll<HTMLElement>('.number'));
     expect(markers.length).toBe(4);
@@ -515,7 +517,12 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
     fixture.detectChanges();
-    spyOn(component, 'move').and.callFake(async step => { component.step.set(step); });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const readiness = http.match(r => r.url.endsWith('/onboarding/bank-readiness')).filter(r => !r.cancelled);
+    expect(readiness.length).toBe(1);
+    readiness[0].flush({status:'ready'});
+    fixture.detectChanges();
+    spyOn(component,'saveProfile').and.resolveTo();
     const start = Array.from(modal.querySelectorAll('button')).find(
       button => button.textContent?.trim() === 'התחל סיווג',
     )!;
@@ -523,15 +530,16 @@ describe("owner setup full page composition", () => {
     start.click();
     await Promise.resolve();
     expect(authorize).toHaveBeenCalled();
-    expect(component.step()).toBe(3);
+    expect(component.step()).toBe(1);
     const dispatch = http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/start'));
     // This render fixture supplies each result snapshot directly.
     component['stopPolling']();
     const runId = dispatch.request.body.classificationRunId;
     expect(runId).toMatch(/^[0-9a-f-]{36}$/);
     dispatch.flush({bankImportIncomplete:false, classificationRunId:runId});
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(component.step()).toBe(3);
+    fixture.detectChanges();
     const expectTiming = (milestone: string) => {
       const request = http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/timing') &&
         r.body.milestone === milestone);

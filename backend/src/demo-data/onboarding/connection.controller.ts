@@ -16,7 +16,7 @@ import {
   decodeDemoPayload,
 } from './connection.service';
 import { OnboardingDemoMail } from './mail.service';
-import { waitingOnboardingFixture } from './registration.fixture';
+import { webinarSources } from './registration.fixture';
 
 @Controller('demo-data/onboarding')
 @UseGuards(FirebaseAuthGuard)
@@ -50,7 +50,7 @@ export class OnboardingDemoController {
       return payload.provider === 'bank'
         ? {
             synthetic: true,
-            sources: waitingOnboardingFixture(root.fixture_key).sources,
+            sources: webinarSources(root.fixture_key),
           }
         : {
             synthetic: true,
@@ -79,7 +79,10 @@ export class OnboardingDemoController {
       body?.importFailure === true,
     );
   }
-  @Post('connections/:id/collect') collectBank(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+  @Post('connections/:id/collect') collectBank(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
     return this.connections.collectBank(request, id);
   }
   @Post('mailboxes/:id/collect') collect(
@@ -88,6 +91,16 @@ export class OnboardingDemoController {
     @Body() body: any,
   ) {
     return this.mail.collect(request, id, body);
+  }
+  @Get('documents') documents(@Req() request: AuthenticatedRequest) {
+    return this.mail.list(request);
+  }
+  @Post('documents/:id/match') match(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: { externalId: string; generation: number },
+  ) {
+    return this.mail.match(request, id, body);
   }
   @Get('documents/:id/pdf') async pdf(
     @Req() request: AuthenticatedRequest,

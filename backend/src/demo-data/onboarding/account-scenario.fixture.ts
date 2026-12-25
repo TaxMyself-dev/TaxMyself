@@ -6,8 +6,8 @@ export function onboardingAccountScenario(key: OnboardingDemoKey) {
   return key === 'exempt'
     ? {
         accounts: [
-          { key: 'business', name: 'העסק של תמר', usage: 'business' },
-          { key: 'home', name: 'הבית של תמר', usage: 'home' },
+          { key: 'business', name: 'עסק בדיקה', usage: 'business' },
+          { key: 'home', name: 'בית בדיקה', usage: 'home' },
         ],
         sourceAccounts: {
           '99410001': 'business',
@@ -17,9 +17,9 @@ export function onboardingAccountScenario(key: OnboardingDemoKey) {
       }
     : {
         accounts: [
-          { key: 'business', name: 'העסק של עמית', usage: 'business' },
-          { key: 'home', name: 'הבית של עמית ומיכל', usage: 'home' },
-          { key: 'mixed', name: 'עמית — משולב', usage: 'mixed' },
+          { key: 'business', name: 'עסק בדיקה', usage: 'business' },
+          { key: 'home', name: 'בית בדיקה', usage: 'home' },
+          { key: 'mixed', name: 'חשבון בדיקה משולב', usage: 'mixed' },
         ],
         sourceAccounts: {
           '99420001': 'business',

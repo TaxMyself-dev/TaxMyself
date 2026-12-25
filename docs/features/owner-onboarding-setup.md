@@ -406,7 +406,7 @@ after provider return, and does not change the introduction form. One verified G
 
 ## Entry decisions and required mail — 2026-12-23
 
-While the global host checks the owner, the workspace and navigation are hidden. The router may mount the home component in the background. The existing startup modal and provider callback rules still apply. After the business introduction is complete, ordinary setup entry without a saved position opens the payment methods step, including for an existing banking connection. The owner selects Start classification to continue to results and then mail. Returning to a saved results position opens payment methods again. Saved introduction and mail positions and provider callbacks retain their resume rules. The final action checks the owner’s mailbox again before starting the import. A disconnected account, pending disconnect or unverified demo connection cannot complete setup. Connecting mail is required to finish setup, not to use independent banking functions.
+While the global host checks the owner, the workspace and navigation are hidden. The router may mount the home component in the background. The existing startup modal and provider callback rules still apply. After the business introduction is complete, ordinary setup entry without a saved position opens the payment methods step, including for an existing banking connection. The owner selects Start classification to continue to results and then mail. A return to payment methods or results checks saved classification before deciding whether to continue directly to mail. Saved introduction and mail positions and provider callbacks retain their resume rules. The final action checks the owner’s mailbox again before starting the import. A disconnected account, pending disconnect or unverified demo connection cannot complete setup. Connecting mail is required to finish setup, not to use independent banking functions.
 
 After saving partial answers, the guarded POST /api/agent-setup/entry accepts a businessNumber and action later or resume. Only the owner’s personal profile invitation changes to setup_deferred. The legacy invitation API reports deferred. Profile writes preserve this marker, manual resumption clears it, and full reset removes it. The existing invitation column is used without a migration. The old browser-only later flag cannot override the account decision. A new deferral is required to save a previous browser-only choice on the server.
 
@@ -433,3 +433,40 @@ redundant bills. Already classified, locked or confirmed transactions keep their
 business attribution. Rules scoped to a bill could otherwise apply to new sources,
 so any rules on a duplicate group stop preparation with a conflict and rollback.
 No schema change or change to classification rules.
+
+### Transaction readiness on the payment methods step
+
+The data-ready webhook starts the existing onboarding prefetch after verifying
+the linked sources. The payment methods step reads persisted readiness every
+500 ms with one request in flight. Account purpose selection stays available
+while the footer shows progress. Start classification is enabled after a
+terminal successful or partial pull with outgoing bank transactions in the
+classification window. A terminal partial pull shows a muted warning. An empty
+or failed pull keeps classification disabled. The start endpoint applies the
+same readiness check before dispatch. Synthetic webinar and DEV experiment
+collection retain their existing flows.
+
+
+## Introduction corrections, return and upgrade — 2026-12-25
+
+The owner can save the introduction before obtaining AI access. Active trials
+use the existing full entitlement. Without AI, Next validates and saves the
+form before showing the plan chooser. Opening /billing/plans first saves the
+owner cursor. Returning after an upgrade restores the answers for review and
+signed approval. No AI or bank operation is granted by the client.
+
+Licensed businesses, limited companies and authorized partnerships require
+monthly or bimonthly VAT cadence. Exempt individuals have no cadence field.
+Exempt partnerships show the registration's fixed not-required status.
+
+After a ready clarification the server projects the validated correction
+against current version-bound answers. The form reflects that draft on Back.
+Accept revalidates the signed corrections and commits them with the summary.
+The narrative is independent. Preview itself does not save changes.
+
+For ordinary banking returns outside provider callbacks, a connected, enabled
+owner with approved introductions and assigned sources can skip to mail when a
+fresh successful bank pull has outgoing transactions and all businesses have
+complete persisted results. A pending, failed, incomplete or still-saving run
+cannot qualify. The check never dispatches classification. Provider callbacks,
+saved introduction and mail positions retain precedence.

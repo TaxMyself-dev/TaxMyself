@@ -53,7 +53,7 @@ import {
 import { Type } from 'class-transformer';
 import { DataSource } from 'typeorm';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
-import { OnboardingAiGuard } from './onboarding.controller';
+import { OnboardingAiGuard, SetupOwnerGuard } from './onboarding.controller';
 import { AuthenticatedRequest } from '../interfaces/authenticated-request.interface';
 import { OnboardingService } from './onboarding.service';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
@@ -69,7 +69,7 @@ import { User } from '../users/user.entity';
 import { Source } from '../transactions/source.entity';
 import { TransactionsService } from '../transactions/transactions.service';
 import { SourceType } from '../enum';
-import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/registration.fixture';
+import { verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
 import { accountPlan, prepareAccounts } from './setup-accounts';
 import { readBusinessIntroductions } from './business-introductions';
@@ -112,7 +112,7 @@ function identity(req: AuthenticatedRequest) {
 }
 
 @Controller('api/agent-setup')
-@UseGuards(FirebaseAuthGuard, OnboardingAiGuard)
+@UseGuards(FirebaseAuthGuard, SetupOwnerGuard)
 export class SetupController {
   private readonly logger = new Logger(SetupController.name);
   constructor(
@@ -132,7 +132,6 @@ export class SetupController {
     const user = identity(req);
     assertSelf(user);
     const scope = await this.profiles.scope(user, body.businessNumber);
-    await this.domain.assertAiAccess(user);
     const later = body.action === 'later';
     // Keep the cursor separate from answer keys and update it atomically with deferral.
     const savePosition = later && body.step != null;
@@ -150,6 +149,7 @@ export class SetupController {
     return { setupDeferred: later };
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Get('connection-updates')
   async connectionUpdates(
     @Req() req: AuthenticatedRequest,
@@ -179,6 +179,7 @@ export class SetupController {
     }
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('understanding') preview(
     @Req() req: AuthenticatedRequest,
     @Body() body: PreviewRequest,
@@ -186,6 +187,7 @@ export class SetupController {
     return this.understanding.preview(identity(req), body);
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('understanding/accept') async acceptUnderstanding(
     @Req() req: AuthenticatedRequest,
     @Body() body: { businessNumber: string; continuation: string },
@@ -199,6 +201,7 @@ export class SetupController {
       .catch(() => this.logger.warn('ONBOARDING_MAP_PREWARM_UNAVAILABLE'));
     return this.read(req, body.businessNumber);
   }
+  @UseGuards(OnboardingAiGuard)
   @Post('accounts/defaults') async defaults(
     @Req() req: AuthenticatedRequest,
     @Body() body: { businessNumber: string; includeMixed?: boolean },
@@ -253,14 +256,14 @@ export class SetupController {
     const activeIds = new Set(
       activeRows.map((row: { id: number }) => Number(row.id)),
     );
-    // Preserve owner/AI authorization across the asynchronous reads.
-    await this.domain.assertAiAccess(user);
+    const webinar = await verifiedDemoOwner(this.db, scope.owner, scope.business);
+    if (webinar) await this.domain.assertAiAccess(user);
     const answers = {
       ...setupFromFields(snapshot.fields),
       ...setupAdditionalFromFacts(snapshot.facts),
     };
     return {
-      devExperiment: devExperimentEnabled(),
+      devExperiment: !webinar && devExperimentEnabled(),
       experimentWindow: experimentWindow(user.firebaseId),
       businessNumber: scope.business,
       setupDeferred: snapshot.setupDeferred === true,
@@ -279,13 +282,8 @@ export class SetupController {
       })),
       ownerName: owner?.fName || '',
       spouseName: owner?.spouseFName || '',
-      classificationPreviewEnabled: process.env.DB_DATABASE === 'keepintax-dev',
-      syntheticConnections:
-        process.env.ONBOARDING_DEMO_ENABLED === 'true' &&
-        process.env.DB_DATABASE === 'keepintax-dev' &&
-        Object.values(ONBOARDING_IDENTITIES).some(
-          (identity) => identity.email === owner?.email,
-        ),
+      classificationPreviewEnabled: !!webinar || process.env.DB_DATABASE === 'keepintax-dev',
+      syntheticConnections: !!webinar,
       version: snapshot.version,
       answers: { ...answers, businessStory: setupStory(snapshot.facts) },
       missing: [
@@ -298,7 +296,7 @@ export class SetupController {
             ?.vatReportingType,
         ),
       ],
-      accountsNeedSetup: accountPlan(scope.directory, bills, owner?.fName).some(target => target.needed),
+      accountsNeedSetup: accountPlan(scope.directory, bills, owner?.fName, scope.owner).some(target => target.needed),
       bills: bills.map((b) => ({
         id: b.id,
         name: b.billName,
@@ -321,6 +319,7 @@ export class SetupController {
     };
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('experiment/start') async startExperiment(
     @Req() req: AuthenticatedRequest,
     @Body() body: { businessNumber: string },
@@ -446,6 +445,7 @@ export class SetupController {
     return this.read(req, body.businessNumber);
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('accounts') async createAccount(
     @Req() req: AuthenticatedRequest,
     @Body() body: AccountDto,
@@ -489,6 +489,7 @@ export class SetupController {
     });
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('sources/:id/assignment') async assign(
     @Req() req: AuthenticatedRequest,
     @Param('id') rawId: string,
@@ -521,6 +522,7 @@ export class SetupController {
     );
   }
 
+  @UseGuards(OnboardingAiGuard)
   @Post('accounts/:id') async updateAccount(
     @Req() req: AuthenticatedRequest,
     @Param('id') rawId: string,

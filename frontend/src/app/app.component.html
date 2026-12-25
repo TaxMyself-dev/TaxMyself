@@ -73,3 +73,7 @@
 </div>
 <app-pwa-banners />
 <app-owner-setup-host />
+
+@if (bubble(); as update) {
+  <app-work-activity [floating]="true" [notice]="update.notice" [name]="update.name" (answer)="showQuestions($event)" />
+}

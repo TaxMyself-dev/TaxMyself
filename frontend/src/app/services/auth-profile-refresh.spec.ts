@@ -32,6 +32,15 @@ describe('fresh signed-in owner profile', () => {
     auth.resumeBankingSession();
     expect(http.post).toHaveBeenCalledTimes(2);
   });
+  it('never requests live recovery for webinar owners, including foreground resume', async () => {
+    const uid = 'onboarding-demo-exempt-v1';
+    firebase.next({uid});
+    cached = {...cached, firebaseId:uid};
+    http.post = jasmine.createSpy().and.returnValue(of(null));
+    await auth.recoverBankingOnEntry(cached);
+    auth.resumeBankingSession();
+    expect(http.post).not.toHaveBeenCalled();
+  });
   it('keeps the authenticated session usable on a recovery transport error', async () => {
     http.post = jasmine.createSpy().and.returnValue(throwError(() => new Error('offline')));
     await auth.recoverBankingOnEntry(cached);
