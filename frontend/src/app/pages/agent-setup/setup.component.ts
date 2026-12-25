@@ -104,6 +104,25 @@ interface SetupClassificationResult {
   category?: string;
   subCategory?: string;
 }
+const businessDisplayNames = new Map([
+  ['תוכנות', 'תוכנות ומנויים'],
+  ['ספקים', 'ספקים ויועצים חיצוניים'],
+  ['ייעוץ מקצועי', 'ספקים ויועצים חיצוניים'],
+  ['הנהלת חשבונות', 'הנהלת חשבונות וראיית חשבון'],
+  ['רואה חשבון', 'הנהלת חשבונות וראיית חשבון'],
+  ['עמלות ודמי כרטיס', 'עמלות ודמי ניהול'],
+  ['שליחויות', 'הוצאות משרד'],
+]);
+
+function expenseGroupName(row: SetupClassificationResult) {
+  const category = row.category?.trim();
+  const subCategory = row.subCategory?.trim();
+  if (!subCategory) return category;
+  const bankFee = category === 'בנק, אשראי ותנועות' && subCategory === 'עמלות ודמי כרטיס';
+  if (category !== 'עסק' && !bankFee) return category;
+  return businessDisplayNames.get(subCategory) ?? subCategory;
+}
+
 const amountFormatters = new Map<string, Intl.NumberFormat>();
 function formatAmount(amount: number, currency: string) {
   let formatter = amountFormatters.get(currency);
@@ -591,7 +610,7 @@ export class SetupComponent implements OnDestroy {
     for (const row of recognized.values()) decisions.set(row.id, row);
     for (const row of decisions.values()) {
       if (row.label !== 'business' || row.saving) continue;
-      const name = row.category || (recognized.has(row.id) ? 'הוצאות מוכרות' : 'הוצאות עסקיות אחרות');
+      const name = expenseGroupName(row) || (recognized.has(row.id) ? 'הוצאות מוכרות' : 'הוצאות עסקיות אחרות');
       if (!categories.has(name)) categories.set(name, []);
       categories.get(name)!.push(row);
     }
@@ -667,7 +686,7 @@ export class SetupComponent implements OnDestroy {
   }
 
   private chart(categories: ReturnType<SetupComponent['summarize']>['groups']) {
-    const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9'];
+    const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9', '#df985a', '#7772b4', '#d57284'];
     const values = categories.map(group => group.rows.reduce((sum, row) => {
       if (row.ilsAmount == null && row.currency && row.currency !== 'ILS') return sum;
       const amount = Number(row.ilsAmount ?? row.amount);

@@ -123,6 +123,31 @@ describe("owner setup full page composition", () => {
     return {fixture, http, modal};
   }
 
+  it('groups business aliases once and keeps the original classifications in the breakdown', async () => {
+    const {fixture} = await openSetup();
+    const component = fixture.componentInstance;
+    const rows = [
+      ['רכב ותחבורה', 'דלק'], ['רכב ותחבורה', 'כבישי אגרה'],
+      ['עסק', 'רואה חשבון'], ['עסק', 'הנהלת חשבונות'],
+      ['עסק', 'ספקים'], ['עסק', 'ייעוץ מקצועי'],
+      ['עסק', 'הוצאות משרד'], ['עסק', 'שליחויות'],
+      ['עסק', 'עמלות ודמי כרטיס'], ['בנק, אשראי ותנועות', 'עמלות ודמי כרטיס'],
+      ['דיור והוצאות הבית', 'חשמל'], ['עסק', 'תחום חדש'], ['אישי מותאם', 'ספקים'],
+    ].map(([category, subCategory], i) => ({
+      id: i + 1, category, subCategory, merchantName: 'ספק', amount: -10, currency: 'ILS',
+    }));
+    component.results.set({rows, decisions: [{...rows[0], label: 'business'}]});
+    const summary = component.resultSummary();
+    expect(summary.count).toBe(13);
+    expect(summary.groups.map(g => [g.name, g.rows.length])).toEqual([
+      ['רכב ותחבורה', 2], ['הנהלת חשבונות וראיית חשבון', 2],
+      ['ספקים ויועצים חיצוניים', 2], ['הוצאות משרד', 2], ['עמלות ודמי ניהול', 2],
+      ['דיור והוצאות הבית', 1], ['תחום חדש', 1], ['אישי מותאם', 1],
+    ]);
+    expect(summary.groups[0].rows.map(r => r.subCategory)).toEqual(['דלק', 'כבישי אגרה']);
+    fixture.destroy();
+  });
+
   it("keeps bank actions above the bottom edge with an outlined back arrow and no divider", async () => {
     const {fixture, modal} = await openSetup();
     const component = fixture.componentInstance;
@@ -663,15 +688,18 @@ describe("owner setup full page composition", () => {
     expect(details.querySelector(':scope > summary')?.textContent).toContain('הצג פירוט לפי קטגוריות');
     details.open = true;
     expect(details.querySelector('.category-pie')).not.toBeNull();
-    expect(details.querySelector('.category-percentage')?.textContent).toContain('100.0%');
+    expect(Array.from(details.querySelectorAll('.category-list summary strong'), el => el.textContent?.trim()))
+      .toEqual(['תוכנות ומנויים', 'ציוד']);
+    expect(group.querySelector('.category-percentage')?.textContent).toContain('6.7%');
     expect(group.open).toBeFalse();
     group.open = true;
     const rowsRegion = group.querySelector<HTMLElement>('.classification-group-rows')!;
     expect(getComputedStyle(rowsRegion).overflowY).toBe('auto');
     expect(parseFloat(getComputedStyle(rowsRegion).maxBlockSize)).toBeCloseTo(window.innerHeight / 2, 0);
-    expect(group.querySelector('summary')?.textContent).toContain('750');
+    expect(group.querySelector('summary')?.textContent).toContain('50');
     expect(group.textContent).toContain('ישראכרט 8742');
-    expect(group.textContent).toContain('ציוד');
+    expect(rowsRegion.textContent).toContain('תוכנות');
+    expect(rowsRegion.textContent).not.toContain('ספק שני');
     expect(group.textContent).toContain('ספק מהבקשה המהירה');
     const card = modal.querySelector<HTMLElement>('.classification-card')!;
     const cardBounds = card.getBoundingClientRect(), groupBounds = group.getBoundingClientRect();

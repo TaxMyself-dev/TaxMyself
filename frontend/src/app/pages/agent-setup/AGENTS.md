@@ -1,5 +1,11 @@
 # Owner setup
 
+The results chart and its expandable list share display groups for ordinary and
+webinar owners. Keep the category for vehicle, household and other groups. For
+עסק, use the subcategory with the aliases in businessDisplayNames. Both catalog
+paths for עמלות ודמי כרטיס share a label. Group only when presenting results,
+preserving the original subcategory on each transaction and existing totals.
+
 The banking checkbox includes a link labelled תנאי השימוש to the single local /assets/legal/open-banking-terms-v1.html document in a separate tab. Opening it does not accept or start the connection. Automatic-classification wording remains specific to setup. The publication candidate and immutable version are described in docs/features/open-banking-terms.md; backend activation requires separately approved/applied acceptance SQL.
 
 Read [feature contract](../../../../../docs/features/owner-onboarding-setup.md) before changing this flow. Keep the single global host, owner isolation, canonical profile writes, explicit account purpose, source-ID ownership checks and server-confirmed connections. Do not equate callback text with successful connection or silently enable automation.
