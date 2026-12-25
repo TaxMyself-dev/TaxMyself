@@ -3,6 +3,9 @@
 - Status: `PUSHED` — source and activation instructions delivered on main at d51247e66.
   DEV SQL activation and critical persistence verification completed on 25 December
   2026 under explicit approval. Production SQL/deployment remain unperformed.
+  Subsequent name-only change to terms_acceptance verified in development;
+  Elazar reports manual production creation completed; production structure and
+  application-user write access are awaiting verification. No deployment authorized.
   Wording approved; database activation remains separately gated.
 - Task manager / worker: security review chat, single agent.
 - Worktree: `.test-tmp/open-banking-terms`
@@ -177,3 +180,35 @@ left untouched. Elazar subsequently requested checking and completing main deliv
 - Remaining gate: independently authorized production installation and verification
   before deploying the matching backend/frontend; development success is not a
   production readiness or full browser/provider flow claim.
+
+## Shorter table name and manual production handoff — 25 December 2026
+
+- Elazar approved production table installation and a critical synthetic probe,
+  then requested the shorter generic name terms_acceptance. Finally he took over
+  production creation manually and asked for SQL. No production database connection,
+  DDL, data access, deployment or service restart was performed by this chat.
+- Before the manual handoff, local .env.production lacked the complete expected DB
+  settings. A read-only Cloud Run connection-configuration lookup failed and was
+  not retried after Elazar took over. No secrets were displayed or stored.
+- Updated only the INSERT table identifier, its focused expectation and prepared
+  fresh-install SQL. Added the single row-preserving rename SQL, also appended to
+  cutover.sql after the unchanged historical create. Five columns, guards, version,
+  API/browser contract, UI, consent scope and billing behavior are unchanged.
+  Other consent types are not implemented by a table name change.
+- Critical verification only: service and direct HTTP boundary, 18 Jest tests in
+  2 suites passed with TypeScript diagnostics, exit 0, 175.235 seconds. No frontend
+  changes or module/provider wiring changes; no repeated full build or broad suite.
+- DEV-only guarded helper found new name absent and validated the original table.
+  Executed RENAME TABLE open_banking_terms_acceptance TO terms_acceptance; verified
+  the new schema and absence of the old name, without reading existing customer
+  rows. Existing records are preserved by the rename, with no column mutation.
+- One actual service write to the renamed DEV table was read through an independent
+  connection; owner/version/role/UTC time matched. The uniquely marked synthetic
+  row was deleted and absence verified. Used emitted current service source after
+  the diagnostic-enabled tests, not the stale previous dist artifact. No providers.
+- Supplied the matching CREATE TABLE IF NOT EXISTS terms_acceptance and SHOW CREATE
+  TABLE statements to Elazar, with the condition to rename instead if the old table
+  already exists in production. Elazar subsequently reported production creation
+  completed. Requested SHOW CREATE TABLE terms_acceptance to verify the actual
+  definition; application-user INSERT has not been independently verified. No
+  production readiness/deployment claim is made from creation alone.

@@ -1,7 +1,7 @@
 -- Prepared locally only. Apply ONLY to a separately approved target before deploying
 -- the backend requiring terms acceptance. Do not execute the whole historical cutover.
 -- No customer/bank data, backfill, existing-table mutation or runtime schema creation.
-CREATE TABLE IF NOT EXISTS open_banking_terms_acceptance (
+CREATE TABLE IF NOT EXISTS terms_acceptance (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   owner_uid VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   document_version VARCHAR(64) NOT NULL,

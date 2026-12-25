@@ -3624,3 +3624,9 @@ CREATE TABLE IF NOT EXISTS open_banking_terms_acceptance (
 -- Before release, an authorized operator must verify the exact table definition
 -- (IF NOT EXISTS does not repair a mismatched existing table), access rights,
 -- and successful persistence on the separately authorized target.
+
+-- 2026-12-25: approved shorter generic acceptance table name.
+-- Run this standalone ONLY if the old table exists and the new table is absent.
+-- Fresh installation uses docs/features/open-banking-terms.sql directly.
+-- Do not rerun the historical cutover merely for this rename.
+RENAME TABLE open_banking_terms_acceptance TO terms_acceptance;

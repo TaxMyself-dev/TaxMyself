@@ -22,7 +22,7 @@ export class OpenBankingTermsService {
       // Dedicated additive SQL, prepared separately; never creates a table at
       // runtime. UTC time comes from the server, not a browser-supplied value.
       await this.dataSource.query(
-        'INSERT INTO open_banking_terms_acceptance (owner_uid, document_version, connection_role, accepted_at) VALUES (?, ?, ?, UTC_TIMESTAMP(3))',
+        'INSERT INTO terms_acceptance (owner_uid, document_version, connection_role, accepted_at) VALUES (?, ?, ?, UTC_TIMESTAMP(3))',
         [ownerId, OPEN_BANKING_TERMS_VERSION, spouse ? 'spouse' : 'primary'],
       );
     } catch {
