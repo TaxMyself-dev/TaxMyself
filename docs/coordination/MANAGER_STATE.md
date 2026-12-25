@@ -1,5 +1,14 @@
 # Primary manager state
 
+## Expense activity and sync classification — 2026-12-25
+
+Local merge 6adac6c3 integrates da1a6ecc with d5c8d7b5. The two new
+automation_seen and automation_activity tables were created and verified
+only on keepintax-dev. No other cutover statements ran. On the merged tree,
+207 tests across nine Jest suites (including disposable MySQL) and 66 Chrome
+tests passed. Angular ngc passed with an unrelated NG8113 settings warning.
+No release build, live financial provider test, deployment or push.
+
 ## Webinar onboarding — 2026-12-24
 
 Local integration of 897cd12a with 9abe3d0b and origin/main 15bc6eca.
