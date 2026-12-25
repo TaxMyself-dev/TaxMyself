@@ -7,7 +7,7 @@
 - Intended marketing date: 2026-12-27 (Asia/Jerusalem)
 - This is source review and mocked local verification, not penetration testing,
   a production inspection, or a guarantee of absence of vulnerabilities.
-- No live data/providers, backups, credentials or environment files were accessed.
+- No live data/providers, backups or credentials were accessed; narrow local configuration exceptions are recorded below.
 - Latest local verification is recorded at the end of this document; it
   supersedes the deferred-test notes from the implementation-stage findings.
   Elazar later allowed only the official release script to hash local environment
@@ -146,3 +146,40 @@ only so far; no tests or compilation have been run for it.
   No merge, push, deployment, Docker build, live signup/Drive or Feezback provider
   verification has occurred. Feezback configuration compatibility must be checked
   by an authorized operator before deploying the new fail-closed behavior.
+
+## Main integration preparation — 2026-12-25
+
+- Elazar explicitly authorized integration and normal main push if all required
+  checks pass. Production deployment remains unauthorized.
+- Refreshed origin/main is `087f57538e85dac717a5aadf72a1e31a194afe26`, 126 commits
+  ahead of the original base. Candidate branch is `codex/security-launch-integration`
+  in the same isolated task worktree; the original security branch is preserved.
+- The seven approved security/documentation commits were applied individually
+  on the refreshed base with clean status and whitespace checks after each.
+  Reviewed overlapping Drive provisioning, file-move timeout, bank-history,
+  cache-recovery and webinar settings changes; the newer behavior is preserved.
+- The original-base full backend gate passed 460 suites / 5137 tests (69 skipped),
+  exit 0, 1024.008 seconds; Nest production build also passed. The remaining old-base
+  frontend stage was intentionally stopped after discovering the newer main,
+  so this was not a completed full release verification.
+- Original-base failures had reproduced on clean 3afdfc723 (9 failures, 60 passes)
+  and passed after test-only maintenance (69 tests). Current origin/main already
+  contains equivalent fixes plus newer assertions/scenarios. Commit 8e1868b65
+  is therefore not replayed: all four current-main test files are retained intact.
+- Combined verification selected: official full VerifyOnly gate (backend Jest,
+  Nest/Angular production builds, local smoke-config tests), followed by the
+  five focused frontend security specs plus settings-navigation.spec.ts. The
+  additional settings consumer changed in current main and must preserve webinar
+  isolation alongside permission management. No live application/database boot.
+- Elazar separately authorized only the existing configuration-reporting commands
+  to read local configuration and print safe port results. Main reported frontend
+  4200, backend 3000 and API http://localhost:3000/; synchronize is false. Frontend
+  serve options and launch scripts were reviewed. No secrets were displayed.
+- Main remains unchanged until combined checks pass. No push or deployment yet.
+
+### Additional finding outside the frozen fixes
+
+- register.page.ts currently prints formData to the browser console after copying
+  the password into validation.password. No external transmission was established.
+  Removing that debug log remains a separate change requiring Elazar's approval.
+  S8 maintenance authentication and provider configuration checks remain open.
