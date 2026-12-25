@@ -295,7 +295,7 @@
         @let multiple = data.businesses.length > 1;
         <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? (multiple ? 'מצאנו את ההוצאות של העסקים שלך' : 'מצאנו את ההוצאות של העסק') : 'תוצאות הסיווג')}}</h1>
         @let outgoingCount = results()?.importedOutgoingCount;
-        @if (outgoingCount != null && (!active || summary.classified.length)) {
+        @if (outgoingCount != null) {
           <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
             @if (results()?.classificationOutgoingCount != null && results().classificationOutgoingCount < outgoingCount) {
               מתוכן {{outgoingCount - results().classificationOutgoingCount}} כבר סווגו ידנית.
@@ -329,8 +329,9 @@
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @if (active || finishedProgress || (!results() && !error())) {
-            <app-setup-result-progress data-result-progress [collecting]="demoBank()?.state === 'running'" [progress]="progress" [finished]="finishedProgress"
+          @let saving = classificationSaving() && !active;
+          @if (active || saving || finishedProgress || (!results() && !error())) {
+            <app-setup-result-progress data-result-progress [saving]="saving" [progress]="progress" [finished]="finishedProgress"
               [loading]="!results() && !classificationRequested()" />
           }
           @if (summary.classified.length) {
@@ -350,7 +351,7 @@
             <p>עדיין אין תוצאות סיווג להצגה.</p>
           }
           @if (summary.groups.length || summary.additionalGroups.length) {
-            <details class="classification-details">
+            <details class="classification-details" [open]="finishedProgress">
               <summary><span class="show-details">הצג פירוט לפי קטגוריות</span><span class="hide-details">הסתר פירוט</span></summary>
               @for (business of businessResults(); track business.number) {
               @let chart = business.chart;

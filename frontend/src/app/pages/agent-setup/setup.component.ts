@@ -512,6 +512,11 @@ export class SetupComponent implements OnDestroy {
     const banks = this.collection.jobs().filter(job => job.kind === 'bank');
     return banks.find(job => job.state === 'running') ?? banks.find(job => job.state === 'failed') ?? banks[0];
   });
+  readonly classificationSaving = computed(() => {
+    const result = this.results();
+    return !!(this.analysis()?.saving ||
+      [...(result?.byBusiness?.values() ?? [])].some(part => part.analysis?.saving));
+  });
   readonly resultProgress = computed(() => {
     const bank = this.demoBank();
     if (bank?.state === 'running' && bank.progress?.total > 0) {
@@ -520,6 +525,12 @@ export class SetupComponent implements OnDestroy {
     }
     const data = this.results();
     const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
+    const analysis = this.analysis();
+    if ((analysis?.status === 'complete' || (!analysis && this.classificationSaving())) &&
+        !analysis?.incomplete && !data?.otherIncomplete && !this.classificationInProgress()) {
+      const completedTotal = total || 1;
+      return {total: completedTotal, completed: completedTotal, percent: 100};
+    }
     const received = data?.respondedOutgoingCount;
     if (total <= 0 || received == null) return null;
     const completed = Math.min(total, Math.max(0, Number(received)));
@@ -586,10 +597,12 @@ export class SetupComponent implements OnDestroy {
         taxPercent: row.taxPercent, vatPercent: row.vatPercent,
       });
 
+    const showDecision = (row: SetupClassificationResult) =>
+      !row.saving || (result?.analysis?.status === 'complete' && result.analysis.saving);
     const categories = new Map<string, SetupClassificationResult[]>();
     for (const row of recognized.values()) decisions.set(row.id, row);
     for (const row of decisions.values()) {
-      if (row.label !== 'business' || row.saving) continue;
+      if (row.label !== 'business' || !showDecision(row)) continue;
       const name = row.category || (recognized.has(row.id) ? 'הוצאות מוכרות' : 'הוצאות עסקיות אחרות');
       if (!categories.has(name)) categories.set(name, []);
       categories.get(name)!.push(row);
@@ -600,7 +613,7 @@ export class SetupComponent implements OnDestroy {
     }));
     const additionalGroups: typeof groups = [];
     for (const [label, name] of [['private', 'הוצאות פרטיות'], ['annual', 'לדוח השנתי בלבד'], ['clarification', 'נבדוק בהמשך']] as const) {
-      const rows = [...decisions.values()].filter(row => row.label === label && !row.saving && !recognized.has(row.id));
+      const rows = [...decisions.values()].filter(row => row.label === label && showDecision(row) && !recognized.has(row.id));
       if (rows.length) additionalGroups.push({
         key: label, name, rows, total: label === 'private' ? formatTotals(rows) : '',
       });
@@ -610,7 +623,7 @@ export class SetupComponent implements OnDestroy {
     }
     const byId = [...decisions.values()].sort((a, b) => b.id - a.id);
     const recognizedRows = [...recognized.values()];
-    return { recognizedRows, classified: byId.filter(row => row.label && !row.saving)
+    return { recognizedRows, classified: byId.filter(row => row.label && showDecision(row))
       .sort((a, b) => (b.activityAt ?? '').localeCompare(a.activityAt ?? '') || b.id - a.id), groups, additionalGroups, count: recognizedRows.length, total: formatTotals(recognizedRows) || formatAmount(0, 'ILS') };
   }
 

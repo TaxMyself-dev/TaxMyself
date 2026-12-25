@@ -511,9 +511,10 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.lead')?.textContent).toContain('253 תנועות');
     expect(modal.querySelector('.lead')?.textContent).toContain('8 כבר סווגו ידנית');
-    expect(modal.querySelector('[data-result-progress]')?.textContent).toContain('245 מתוך 245');
+    expect(modal.querySelector('[data-result-progress]')?.textContent).not.toContain('מתוך');
+    expect(modal.querySelector('[data-result-progress] [role=status]')?.textContent).toContain('הסיווג הושלם, מתבצעת שמירה');
     expect(modal.querySelector('[data-result-progress] bdi')?.textContent).toBe('100%');
-    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
+    expect(modal.querySelector('[data-result-progress] .pi-spin')).not.toBeNull();
     component.results.set(emptyResults);
     fixture.detectChanges();
     const emptyCards = modal.querySelectorAll('.result-totals > .classification-total');
@@ -711,11 +712,11 @@ describe("owner setup full page composition", () => {
       .flush({...component.results(),pending:36,decisions:[savedQuestion],analysis:{runId,status:'complete',saving:true,lastRowId:45}});
     await settled;
     fixture.detectChanges();
-    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('תוצאות הסיווג שהתקבלו עד כה');
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו לבדוק את התנועות.');
     expect(modal.querySelector('.classification-total')?.textContent).toContain('750');
     expect(modal.querySelector('.classification-total')?.textContent).toContain('2 הוצאות');
     expectTiming('first_model_label_rendered');
-    const last = {id:45,merchantName:'תוצאת המודל האחרונה',amount:-19,currency:'ILS',label:'private'};
+    const last = {id:45,merchantName:'תוצאת המודל האחרונה',amount:-19,currency:'ILS',label:'private',saving:true};
     const liveExpense = {id:46, merchantName:'הוצאה מהסיווג החי', amount:-100, currency:'ILS', transactionDate:'2026-12-20',
       label:'business', recognized:true, saving:false, taxPercent:40, vatPercent:50};
     const arriving = component.readResults();
@@ -742,18 +743,27 @@ describe("owner setup full page composition", () => {
     expect(savings.querySelector('bdi')?.textContent).toBe(ils.format(40));
     component.results.set(whileSaving);
     fixture.detectChanges();
-    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('תוצאות הסיווג שהתקבלו עד כה');
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו לבדוק את התנועות.');
     const completeBar = modal.querySelector<HTMLProgressElement>('[data-result-progress] progress')!;
-    expect(completeBar.position).toBe(20 / 65);
-    expect(progress.textContent).toContain('30.7%');
+    expect(completeBar.position).toBe(1);
+    expect(progress.textContent).toContain('100%');
+    expect(progress.textContent).toContain('הסיווג הושלם, מתבצעת שמירה');
+    expect(progress.querySelector('button')).toBeNull();
+    expect(modal.querySelector('details.classification-details[open] .additional-group')?.textContent).toContain('הוצאות פרטיות');
+    component.results.update(result => ({
+      ...result,
+      analysis: { ...result.analysis, saving: false },
+      decisions: [saved, savedQuestion, { ...last, saving: false }, liveExpense],
+    }));
+    fixture.detectChanges();
+    expect(progress.textContent).not.toContain('מתבצעת שמירה');
+    expect(progress.querySelector('.pi-spin')).toBeNull();
     const closeBar = modal.querySelector<HTMLButtonElement>('[data-result-progress] button[aria-label="סגירת פס ההתקדמות"]')!;
     expect(closeBar).not.toBeNull();
     closeBar.click();
     fixture.detectChanges();
     expect(modal.querySelector<HTMLElement>('[data-result-progress]')?.hidden).toBeTrue();
-    component.results.update(result => ({ ...result, analysis: { ...result.analysis, saving: false } }));
-    fixture.detectChanges();
-    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('תוצאות הסיווג שהתקבלו עד כה');
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו לבדוק את התנועות.');
     expectTiming('completed_rendered');
     const additionalBusiness = {id:71, merchantName:'ספק עסקי לבדיקה', amount:-9, currency:'ILS', label:'business'};
     component.results.set({ ...component.results(), analysis: null, decisions:[...component.results().decisions,additionalBusiness] });
