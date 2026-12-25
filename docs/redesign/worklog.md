@@ -2877,3 +2877,7 @@ Integrated a21373f4a, b741a5a37 and 59c126530. Keep document matching separate f
 Integrated 403e1a9b with 940a1d21 locally. Retained transaction editing and
 document tabs alongside the owner-scoped continuation flow. No schema change.
 [Integration checks and remaining DEV issue](../tasks/active/continue-classification.md).
+
+## Open banking help — 2026-12-25
+
+Linked Feezback and floated the explanation over the bank card without shifting it. Four focused desktop/mobile checks passed on e26bd3fb. Local only.

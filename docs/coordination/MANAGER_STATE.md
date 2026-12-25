@@ -1022,3 +1022,12 @@ Approved main delivery for developer handoff. Combined 8d0e4d66f and
 passed and both package builds succeeded. Local 4200/3000 checked. No
 deployment, live data or database operations during integration. Keep the
 developer's VS Code branch in place. [Handoff](../tasks/active/home-dashboard-beta.md).
+
+## Open banking explanation — 2026-12-25
+
+Merged 8967f247 and c7c3f44b over cfc72aa5 in e26bd3fb. Local ports verified with node frontend/scripts/start-local.js --print-config and node backend/scripts/start-watch.js --print-config (4200, 3000, http://localhost:3000/). git diff --check main HEAD passed. Presentation only, no production build or push.
+
+From frontend on Node 20.20.2, the temporary config inherited karma.onboarding-banking-progress.conf.cjs with port 9894 and client argument "--grep=keeps the bank step after deferring". Both cases passed on both browser sizes, 129 unrelated tests skipped per size.
+```sh
+node_modules/.bin/ng test --watch=false --browsers=BankingDesktop,BankingMobile --karma-config=/tmp/kit-feezback-link-karma.cjs --progress=false --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.component.spec.ts
+```
