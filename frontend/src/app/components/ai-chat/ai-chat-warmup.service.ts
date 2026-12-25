@@ -35,7 +35,7 @@ export class AiChatWarmupService {
       const user = await this.auth.currentUser;
       if (!user || user.uid !== owner || request.signal.aborted) return;
       const token = await user.getIdToken();
-      if (request.signal.aborted || this.owner !== owner || this.access.onboardingContext() !== owner) return;
+      if (request.signal.aborted || this.owner !== owner || this.access.chatContext() !== owner) return;
       await fetch(`${environment.apiUrl.replace(/\/?$/, '/')}api/agent/fn/readAgentSession`, {
         headers: { Authorization: `Bearer ${token}` },
         signal: request.signal,

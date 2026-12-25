@@ -26,7 +26,7 @@ describe('main AI menu',()=>{
     TestBed.configureTestingModule({providers:[
       {provide:AiChatWarmupService,useValue:{prepare:()=>{}}},
       {provide:DocumentRetryMonitor,useValue:{}},
-      {provide:MyAgentService,useValue:{context:owner,onboardingContext:rolloutOwner}},
+      {provide:MyAgentService,useValue:{context:owner,chatContext:owner,onboardingContext:rolloutOwner}},
       {provide:GenericService,useValue:{businesses:signal([])}},
       {provide:BillingStateService,useValue:{billingState:signal(null),isLoading:signal(false),error:signal(null)}},
       {provide:AccessService,useValue:{getFeatureState:()=>({visible:true})}},

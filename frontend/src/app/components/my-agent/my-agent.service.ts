@@ -39,6 +39,11 @@ export class MyAgentService {
   return !this.client() && !this.auth.isViewingAsClient() ? this.auth.currentUser()?.uid ?? null : null;
  }
  context() { return this.canAccessAi() ? this.setupOwnerContext() : null; }
+ /** Chat is available to entitled owners independently of the setup rollout. */
+ chatContext(): string | null {
+  const status = this.billing.effectiveStatus();
+  return status === 'TRIAL' || status === 'ACTIVE' ? this.context() : null;
+ }
  /** Onboarding rollout only; ordinary AI access remains independent. */
  onboardingContext(): string | null {
   const owner=this.context();

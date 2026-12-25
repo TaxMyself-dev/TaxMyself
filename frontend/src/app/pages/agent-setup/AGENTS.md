@@ -33,9 +33,9 @@ share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automati
 retain their existing AI policy. No schema or existing automation-state change.
 This supersedes the earlier all-AI-owners onboarding rollout.
 
-The shared main-navigation menu also uses onboardingContext for its AI item,
-so ordinary AI-entitled users see no AI item on desktop or mobile. This menu
-restriction does not change direct chat/API entitlement.
+The desktop and mobile AI assistant and its session warmup use
+MyAgentService.chatContext. They require the account owner, TRIAL or ACTIVE
+status and AI module access. The onboarding rollout still controls setup links.
 
 Progressive classification continues to use the existing owner/business-scoped result poll (1s active,4s idle) and transaction-cache invalidation, not SSE/model streaming. Prioritize
 saved-result reads before metadata refresh, coalesce same-context in-flight reads,

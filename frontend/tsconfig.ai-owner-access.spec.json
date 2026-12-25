@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.ai-chat-panel.spec.json",
+  "include": [
+    "src/app/components/ai-chat/ai-chat.spec.ts",
+    "src/app/components/ai-chat/ai-chat-warmup.service.spec.ts",
+    "src/app/components/my-agent/my-agent.service.spec.ts",
+    "src/app/components/topNav/topNav.component.spec.ts",
+    "src/app/pages/ai/ai-menu.spec.ts"
+  ]
+}

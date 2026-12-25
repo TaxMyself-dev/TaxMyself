@@ -33,7 +33,7 @@ describe('AI chat panel',()=>{
     owner=signal<string|null>('admin');
     TestBed.configureTestingModule({imports:[Host,TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),
       {provide:AiChatWarmupService,useValue:{prepare:jasmine.createSpy('prepare')}},
-      {provide:MyAgentService,useValue:{context:owner,onboardingContext:owner,unread:signal(0),inbox:async()=>({items:[]})}},
+      {provide:MyAgentService,useValue:{context:owner,chatContext:owner,onboardingContext:()=>null,unread:signal(0),inbox:async()=>({items:[]})}},
       {provide:AngularFireAuth,useValue:{authState:of(null),idToken:of('token')}},
       {provide:ClientPanelService,useValue:{getSelectedClientId:()=>null,selectedClientId$:of(null)}},
       {provide:SettingsMenuService,useValue:{isMobile:()=>false}},
@@ -52,7 +52,8 @@ describe('AI chat panel',()=>{
       this.chat.set({id:'conversation',messages:[],status:'ready',stop:async()=>{}} as any);
     });
   });
-  it('opens from the navigation button without navigating',()=>{
+  it('opens from navigation for an eligible owner outside the onboarding rollout',()=>{
+    owner.set('regular-owner');
     const state=TestBed.inject(AiChatService),f=TestBed.createComponent(TopNavComponent);
     const navigate=spyOn(TestBed.inject(Router),'navigate');f.detectChanges();
     f.nativeElement.querySelector('.ai-chat-trigger button').click();f.detectChanges();
