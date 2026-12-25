@@ -802,8 +802,10 @@ try {
     $source = Join-Path $script:ReleaseDirectory 'backend-source'
     Invoke-Native $script:GitCommand @('archive', '--format=zip', "--output=$archive", "${commit}:backend")
     Expand-Archive -LiteralPath $archive -DestinationPath $source
-    @('.git', 'node_modules', 'dist', '.env', '.env.*', '*.key', '*.pem') |
-      Set-Content -LiteralPath (Join-Path $source '.gcloudignore') -Encoding ascii
+    $uploadIgnore = Join-Path $source '.gcloudignore'
+    if (!(Test-Path -LiteralPath $uploadIgnore -PathType Leaf)) { throw 'Backend source snapshot is missing .gcloudignore' }
+    @('', '**/.npmrc', '**/*credentials*.json', '**/*ServiceAccount*.json', '**/*.p12', '**/*.pfx') |
+      Add-Content -LiteralPath $uploadIgnore -Encoding ascii
   } }
 
   # Build/deploy a new immutable Cloud Run revision with a direct tag URL but
@@ -812,16 +814,35 @@ try {
     Assert-BuildInputsUnchanged
     if ($script:ReusableBackendImage) {
       Set-ReleaseProgressMode 'reuse'
-      $deploymentInput = "--image=$($script:ReusableBackendImage)"
+      $imageToDeploy = $script:ReusableBackendImage
     } else {
       $source = Join-Path $script:ReleaseDirectory 'backend-source'
-      $deploymentInput = "--source=$source"
+      $registry = "$Region-docker.pkg.dev"
+      $imagePackage = "$registry/$Project/cloud-run-source-deploy/$BackendService"
+      $cache = "$imagePackage-buildkit-cache:linux-amd64-v1"
+      $tag = "${imagePackage}:build-$($script:ReleaseId)-$([guid]::NewGuid().ToString('N'))"
+      $useCache = if ($Rebuild) { 'false' } else { 'true' }
+      $config = Join-Path $repositoryRoot 'scripts/deploy-cloud-build.json'
+      Invoke-Native $script:GcloudCommand @(
+        'builds', 'submit', $source, "--project=$Project", "--region=$Region",
+        "--config=$config", "--substitutions=_REGISTRY=$registry,_IMAGE=$tag,_CACHE=$cache,_USE_CACHE=$useCache",
+        '--quiet'
+      )
+      $digest = (Invoke-NativeCapture $script:GcloudCommand @(
+        'artifacts', 'docker', 'images', 'describe', $tag,
+        "--project=$Project", '--format=value(image_summary.digest)'
+      )).Trim()
+      if ($digest -cnotmatch '^sha256:[0-9a-f]{64}$') {
+        throw 'Cloud Build image could not be verified by sha256 digest'
+      }
+      $imageToDeploy = "$imagePackage@$digest"
+      Assert-BuildInputsUnchanged
     }
     $expectedRevision = "$BackendService-$($script:ReleaseId)"
     try {
       Invoke-Native $script:GcloudCommand @(
         'run', 'deploy', $BackendService,
-        $deploymentInput,
+        "--image=$imageToDeploy",
         "--project=$Project",
         "--region=$Region",
         "--revision-suffix=$($script:ReleaseId)",
@@ -868,8 +889,8 @@ try {
       $script:BackendPromoted = $true
       throw 'The zero-traffic deployment unexpectedly changed production traffic'
     }
-    if ($script:ReusableBackendImage -and $script:CandidateImage -ne $script:ReusableBackendImage) {
-      throw 'Candidate image differs from the verified cached image'
+    if ($script:CandidateImage -ne $imageToDeploy) {
+      throw 'Candidate image differs from the verified image'
     }
     Write-BuildCache 'image' @{ image = $script:CandidateImage }
     Write-ReleaseStatus 'INFO' "Candidate revision: $($script:CandidateRevision)" DarkGray

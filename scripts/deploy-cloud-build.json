@@ -1,0 +1,41 @@
+{
+  "timeout": "2100s",
+  "steps": [
+    {
+      "id": "Registry authentication",
+      "name": "gcr.io/google.com/cloudsdktool/google-cloud-cli:slim",
+      "entrypoint": "bash",
+      "args": [
+        "-ceu",
+        "umask 077; gcloud auth print-access-token > /buildkit-auth/token"
+      ],
+      "volumes": [
+        {
+          "name": "buildkit-auth",
+          "path": "/buildkit-auth"
+        }
+      ]
+    },
+    {
+      "id": "Build and publish backend image",
+      "name": "docker:28.5.2-cli",
+      "entrypoint": "sh",
+      "args": [
+        "-c",
+        "set -eu\nexport DOCKER_CONFIG=/buildkit-auth/docker\nmkdir -p /buildkit-auth/docker\ndocker login -u oauth2accesstoken --password-stdin \"https://$$REGISTRY\" < /buildkit-auth/token\nrm -f /buildkit-auth/token\nprintf '[worker.oci]\\n  max-parallelism = 2\\n' > /tmp/keepintax-buildkit.toml\ndocker buildx create --driver docker-container --driver-opt image=moby/buildkit:v0.24.0 --driver-opt network=cloudbuild --buildkitd-config /tmp/keepintax-buildkit.toml --name keepintax-release --use\ndocker buildx inspect --bootstrap\nset --; if [ \"$$USE_CACHE\" = true ]; then set -- --cache-from \"type=registry,ref=$$CACHE\"; fi\ndocker buildx build --platform linux/amd64 --progress plain --push --tag \"$$IMAGE\" \"$$@\" --cache-to \"type=registry,ref=$$CACHE,mode=max\" ."
+      ],
+      "volumes": [
+        {
+          "name": "buildkit-auth",
+          "path": "/buildkit-auth"
+        }
+      ],
+      "env": [
+        "REGISTRY=${_REGISTRY}",
+        "IMAGE=${_IMAGE}",
+        "CACHE=${_CACHE}",
+        "USE_CACHE=${_USE_CACHE}"
+      ]
+    }
+  ]
+}
