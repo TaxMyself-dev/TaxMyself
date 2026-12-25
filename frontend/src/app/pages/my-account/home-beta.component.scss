@@ -49,8 +49,15 @@ p {
     border-inline-end: 1px solid #c8d9d5;
   }
 }
-.metrics small {
+.last-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin-inline-start: auto;
+
+  small {
+    margin: 0;
+  }
 }
 small {
   display: block;

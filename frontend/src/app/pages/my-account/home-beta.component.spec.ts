@@ -116,17 +116,24 @@ describe('Home beta', () => {
     return { f, http, overview, view, files, collection };
   }
 
-  it('reruns matching through the summary icon and refreshes the overview in place', () => {
+  it('reruns matching through the icon beside the last sync time and refreshes the overview in place', () => {
     const { f, http, overview, view } = setup();
-    overview.flush(view);
+    const lastSync = '2026-12-25T08:15:00Z';
+    overview.flush({ ...view, lastSync, syncStatus: 'partial_success' });
     f.detectChanges();
     const root = f.nativeElement as HTMLElement;
     const button = root.querySelector<HTMLButtonElement>('.rematch button')!;
     const metrics = root.querySelector<HTMLElement>('.metrics')!;
     expect(button.getAttribute('aria-label')).toBe('בדיקה חוזרת של התאמות');
+    const time = root.querySelector<HTMLTimeElement>('.last-sync time')!;
+    expect(button.querySelector('.pi-sync')).not.toBeNull();
+    expect(time.dateTime).toBe(lastSync);
+    expect(time.textContent).toMatch(/25\.12\.2026 \d{2}:\d{2}/);
+    expect(root.textContent).toContain('הסנכרון לא הושלם');
     for (const width of [320, 1000]) {
       metrics.style.width = width + 'px';
       expect(button.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(button.getBoundingClientRect().left).toBeGreaterThanOrEqual(time.getBoundingClientRect().right);
       expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
     }
 
@@ -150,6 +157,7 @@ describe('Home beta', () => {
     f.detectChanges();
     const root = f.nativeElement as HTMLElement;
     const button = root.querySelector<HTMLButtonElement>('.rematch button')!;
+    expect(root.querySelector('.last-sync small')?.textContent).toContain('טרם נרשם זמן סנכרון');
     button.click();
     http.expectOne(r => r.url.endsWith('/rematch')).flush(null, { status: 500, statusText: 'Failed' });
     f.detectChanges();

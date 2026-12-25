@@ -67,20 +67,22 @@
     }
     @if (d.banking) {
       <div class="metrics">
-        <b class="done">
-          @if (d.expenses && canConnect()) {
-            <app-p-button class="rematch" buttonText="בדיקה חוזרת של התאמות" icon="pi pi-sparkles"
-              [iconOnly]="true" [buttonColor]="color.TRANSPARET" [buttonSize]="size.ICON"
-              [disabled]="loading() || busy()" (onButtonClicked)="rematch()" />
-          } @else {
-            <i class="pi pi-sparkles" aria-hidden="true"></i>
-          }
-          מה עשינו עבורך
-        </b>
+        <b class="done"><i class="pi pi-sparkles" aria-hidden="true"></i> מה עשינו עבורך</b>
         <span>משכנו <b>{{d.rows.length}}</b> תנועות</span>
         <span>זיהינו <b>{{d.businessCount}}</b> הוצאות עסקיות</span>
         @if (d.expenses) { <span>קלטנו <b>{{d.documents.length}}</b> מסמכים</span> }
-        @if (d.lastSync && d.syncStatus==='success') { <small>סנכרון אחרון {{d.lastSync | date:'dd.MM HH:mm'}}</small> }
+        <div class="last-sync">
+          @if (d.expenses && canConnect()) {
+            <app-p-button class="rematch" buttonText="בדיקה חוזרת של התאמות" icon="pi pi-sync"
+              [iconOnly]="true" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.ICON"
+              [disabled]="loading() || busy()" (onButtonClicked)="rematch()" />
+          }
+          @if (d.lastSync) {
+            <small>סנכרון אחרון ב־<time [attr.datetime]="d.lastSync" dir="ltr">{{d.lastSync | date:'dd.MM.yyyy HH:mm'}}</time></small>
+          } @else {
+            <small>טרם נרשם זמן סנכרון</small>
+          }
+        </div>
       </div>
       @if (d.syncStatus==='failed'||d.syncStatus==='partial_success') { <p role="status">הסנכרון לא הושלם. ייתכן שחלק מהתנועות חסרות.</p> }
       <div class="hero" [class.single]="!d.calculation" [class.exempt]="d.calculation?.showVat === false">
