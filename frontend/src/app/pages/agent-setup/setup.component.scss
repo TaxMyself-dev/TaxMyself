@@ -338,7 +338,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   background: #e8f4ee;
 }
 .classification-group-rows { max-block-size:50dvh; overflow:auto; overscroll-behavior:contain; }
-.footer ::ng-deep app-p-button:last-child:not(.setup-back) button { min-inline-size: min(240px, 34vw); min-block-size: 44px; font-weight: 700; }
+.footer > app-p-button:last-child:not(.setup-back) ::ng-deep button { min-inline-size: min(240px, 34vw); min-block-size: 44px; font-weight: 700; }
 @media (max-width: 760px) {
   .body { padding: 12px 4px; }
   .body h1 { font-size: 28px; line-height: 35px; }
@@ -420,7 +420,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .results-step h1 { font-weight: 700; }
 .footer { padding:0; inline-size:100%; display:grid; align-items:center; gap:15px 18px; grid-template-columns:1fr auto auto; }
 .footer > app-p-button:last-child:not(.setup-back) { grid-column: 3; margin: 0; }
-.bank-pull-status { grid-column: 2; margin: 0; font-size: 0.875rem; color: #41555a; }
+.bank-pull-status { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-inline-size: 0; margin: 0; font-size: 0.875rem; color: #41555a; }
 .bank-pull-status i { margin-inline-end: 4px; }
 .bank-pull-warning { color: #98464a; }
 @media (prefers-reduced-motion: reduce) {
@@ -450,10 +450,11 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .mail-account-identity > span { color: #808080; }
 
 @media (max-width: 680px) {
+  .bank-pull-status:has(.retry-bank-pull) { grid-column: 1 / -1; grid-row: 1; justify-content: center; }
   .footer { grid-template-columns: auto 1fr auto; gap: 4px; }
   .footer ::ng-deep app-p-button button { padding-inline: 8px; min-block-size: 44px; }
   .footer ::ng-deep .setup-back button { inline-size: 44px; }
-  .footer ::ng-deep app-p-button:last-child:not(.setup-back) button { min-inline-size: min(30vw, 160px); }
+  .footer > app-p-button:last-child:not(.setup-back) ::ng-deep button { min-inline-size: min(30vw, 160px); }
 }
 @media (max-width: 360px) {
   .footer ::ng-deep app-p-button button { padding-inline: 5px; font-size: 14px; }

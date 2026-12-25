@@ -520,7 +520,24 @@ describe("owner setup full page composition", () => {
     await new Promise(resolve => setTimeout(resolve, 0));
     const readiness = http.match(r => r.url.endsWith('/onboarding/bank-readiness')).filter(r => !r.cancelled);
     expect(readiness.length).toBe(1);
-    readiness[0].flush({status:'ready'});
+    readiness[0].flush({status:'failed'});
+    fixture.detectChanges();
+    const retry = modal.querySelector<HTMLButtonElement>('.retry-bank-pull button')!;
+    expect(retry.textContent).toContain('משיכה חוזרת');
+    expect(component.canEnable()).toBeFalse();
+    retry.click();
+    void component.retryBankPull();
+    fixture.detectChanges();
+    expect(modal.querySelector('.retry-bank-pull')).toBeNull();
+    expect(component.canEnable()).toBeFalse();
+    const claim = http.expectOne(r => r.url.endsWith('/onboarding/bank-retry'));
+    expect(claim.request.method).toBe('POST');
+    expect(claim.request.body).toEqual({});
+    claim.flush({status:'waiting'});
+    await Promise.resolve();
+    fixture.detectChanges();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'ready'});
     fixture.detectChanges();
     spyOn(component,'saveProfile').and.resolveTo();
     const start = Array.from(modal.querySelectorAll('button')).find(

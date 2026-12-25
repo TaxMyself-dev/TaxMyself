@@ -333,7 +333,7 @@ export class FeezbackService {
               result.response.errors.push({operation:'database-save',message:result.databaseSaveError,notSaved:persisted.excludedCount});
             }
             await this.userSyncStateService.updateSourceResults(firebaseId, result.sourceResults.map(source => ({
-              ...source, error: source.error == null ? undefined : (typeof source.error === 'string' ? source.error : JSON.stringify(source.error)).slice(0, 255),
+              ...source, adminRange: true, error: source.error == null ? undefined : (typeof source.error === 'string' ? source.error : JSON.stringify(source.error)).slice(0, 255),
             })));
             if (result.normalizedTransactions.length) await this.markConnectedCacheReady(firebaseId,
               result.response.errors.length ? 'partial_success' : 'success', persisted?.newlySavedToCache ?? 0, result.databaseSaveError);
@@ -500,6 +500,7 @@ export class FeezbackService {
           ? source.error
           : JSON.stringify(source.error);
       return {
+        adminRange: true,
         type: source.type,
         sourceId: source.sourceId,
         sourceRecordId: source.sourceRecordId,
@@ -2741,6 +2742,12 @@ export class FeezbackService {
 
   private readonly adminHistory = new AsyncLocalStorage<boolean>();
 
+  private sourcePullContext(): Pick<SourceResult, 'runId' | 'adminRange'> {
+    const runId = this.pullRunScope.getStore();
+    if (runId) return { runId };
+    return this.adminHistory?.getStore() ? { adminRange: true } : {};
+  }
+
   adminRetrySource(owner: string, type: 'bank' | 'card', id: string, record?: number) {
     return this.adminHistory.run(true, () => this.retrySource(owner, type, id, record));
   }
@@ -2765,9 +2772,7 @@ export class FeezbackService {
     return { from: yearBack, to: todayStr };
   }
 
-  /** Only invoked after an exact onboarding attempt verifies and saves its sources. */
-  async prefetchOnboardingTransactions(firebaseId: string): Promise<void> {
-    if (devExperimentEnabled()) return;
+  private async onboardingImportWindow(firebaseId: string) {
     const window = onboardingWindow();
     if (this.billingService?.importWindow) {
       const allowed = await this.billingService.importWindow(firebaseId);
@@ -2775,6 +2780,14 @@ export class FeezbackService {
       if (allowed.to < window.to) window.to = allowed.to;
       if (window.from > window.to) return;
     }
+    return window;
+  }
+
+  /** Only invoked after an exact onboarding attempt verifies and saves its sources. */
+  async prefetchOnboardingTransactions(firebaseId: string): Promise<void> {
+    if (devExperimentEnabled()) return;
+    const window = await this.onboardingImportWindow(firebaseId);
+    if (!window) return;
     const state = await this.userSyncStateService.getSyncState(firebaseId);
     const coverage = fullSyncCoverage(state);
     if (state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
@@ -2782,6 +2795,18 @@ export class FeezbackService {
         (!state.lastConsentInitiatedAt || (state.fullStartedAt && state.fullStartedAt >= state.lastConsentInitiatedAt)) &&
         (await this.hasOnboardingSourceCoverage(firebaseId, state.fullRunId))) return;
     return this.onboardingPullWindow.run(window, () => this.triggerFullSync(firebaseId, 'webhook'));
+  }
+
+  /** Explicit recovery uses the same bounded import, even for an empty covered run.
+   * Wait for the database claim, then let the existing readiness poll report completion. */
+  async retryOnboardingTransactions(owner: string): Promise<void> {
+    if (devExperimentEnabled()) return;
+    const user = await this.userRepository.findOne({ where: { firebaseId: owner }, select: ['hasOpenBanking', 'email'] });
+    if (!user?.hasOpenBanking || usesSyntheticOpenBanking(user.email)) return;
+    const window = await this.onboardingImportWindow(owner);
+    if (!window) return;
+    const job = await this.onboardingPullWindow.run(window, () => this.startFullSync(owner, 'manual'));
+    void job?.completion.catch(() => this.logger.error('[Onboarding] Bank retry failed'));
   }
 
   private async hasOnboardingSourceCoverage(firebaseId: string, runId: string | null) {
@@ -3289,7 +3314,7 @@ export class FeezbackService {
         // Only truly skip when sync completed successfully
         if (syncState.fullProcessStatus === 'completed') {
           console.log(`⏭️  [FullSync] Skipped — cache_exists | status=${syncState.fullProcessStatus} | triggeredBy=${triggeredBy} | firebaseId=${masked}\n`);
-          await this.withConnectedUserLock(firebaseId, () => this.userSyncStateService.markSyncSkipped(firebaseId, 'cache_exists', syncState), async () => undefined).catch(err => {
+          await this.withConnectedUserLock(firebaseId, () => this.userSyncStateService.markSyncSkipped(firebaseId, 'cache_exists', syncState, runId), async () => undefined).catch(err => {
             this.logger.error(`[FullSync] Failed to write skipped(cache_exists) state | firebaseId=${masked} | error=${err?.message}`);
           });
           return;
@@ -3628,7 +3653,7 @@ export class FeezbackService {
         transactionCount: 0,
         error,
       };
-      await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...(this.pullRunScope.getStore() ? {runId:this.pullRunScope.getStore()} : {}) }]).catch(() => {});
+      await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...this.sourcePullContext() }]).catch(() => {});
       return result;
     };
 
@@ -3685,7 +3710,7 @@ export class FeezbackService {
         // Transient — updateSourceResults ignores it, so it never hits the DB.
         rawTransactionsResponse: resp,
       };
-      await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...(this.pullRunScope.getStore() ? {runId:this.pullRunScope.getStore()} : {}) }]);
+      await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...this.sourcePullContext() }]);
       console.log(`  ✓ Bank ***${sourceId.replace(/\D/g,'').slice(-4)} (${userName}) — success | count=${normalized.length}`);
       return result;
     } catch (err: any) {
@@ -3738,7 +3763,7 @@ export class FeezbackService {
           transactionCount: 0,
           error,
         };
-        await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...(this.pullRunScope.getStore() ? {runId:this.pullRunScope.getStore()} : {}) }]).catch(() => {});
+        await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...this.sourcePullContext() }]).catch(() => {});
         return result;
       }
 
@@ -3774,7 +3799,7 @@ export class FeezbackService {
           );
           if (saved.supportIssue) throw new BankingBatchError([saved.supportIssue]);
         }
-        await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...(this.pullRunScope.getStore() ? {runId:this.pullRunScope.getStore()} : {}) }]);
+        await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...this.sourcePullContext() }]);
         if (result.status === 'success') {
           // Open the fetch gate so the user sees what they just pulled.
           await this.markConnectedCacheReady(firebaseId).catch(() => {});
@@ -3790,7 +3815,7 @@ export class FeezbackService {
           transactionCount: 0,
           error: err?.message,
         };
-        await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...(this.pullRunScope.getStore() ? {runId:this.pullRunScope.getStore()} : {}) }]).catch(() => {});
+        await this.userSyncStateService.updateSourceResults(firebaseId, [{ ...result, connectionRole: this.connectionRole, ...this.sourcePullContext() }]).catch(() => {});
         return result;
       }
     }

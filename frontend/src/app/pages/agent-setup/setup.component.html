@@ -454,14 +454,19 @@
           @if (step() === 1 && needsBankReadiness() && (status()?.connected || bankWaiting())) {
             @let pull = bankPullStatus();
             @if (pull !== 'ready') {
-              <p class="bank-pull-status" [class.bank-pull-warning]="pull !== 'waiting'" role="status">
+              <div class="bank-pull-status" [class.bank-pull-warning]="pull !== 'waiting'" role="status">
                 @switch (pull) {
                   @case ('waiting') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מושכים את התנועות מהבנק. זה עשוי לקחת כמה שניות. }
                   @case ('partial') { משיכה חלקית. חלק מהתנועות לא התקבלו. אפשר להמשיך לסיווג. }
                   @case ('empty') { המשיכה הסתיימה בלי תנועות זמינות לסיווג. }
                   @case ('failed') { משיכת התנועות לא הושלמה. }
                 }
-              </p>
+                @if ((pull === 'failed' || pull === 'empty') && status()?.connected && !bankWaiting()) {
+                  <app-p-button class="retry-bank-pull" buttonText="משיכה חוזרת" variant="text"
+                    [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO"
+                    [disabled]="busy() || processing()" (onButtonClicked)="retryBankPull()" />
+                }
+              </div>
             }
           }
           <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':hasAiAccess()?'לשלב הבא':'השלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && (processing() || !canEnable()))" (onButtonClicked)="next()" />

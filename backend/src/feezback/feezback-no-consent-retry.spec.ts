@@ -45,9 +45,9 @@ describe('Disconnected sources are not transaction work', () => {
   it.each(['OB-04|save-failure', 'OB-03|unattributed'])('does not erase unrelated or unproven failure %s', async reason => {
     const { service, sync } = fixture([active, detached]);
     await service.doFullSync('owner', 'login', 'owner', { fullProcessStatus: 'completed', fullResultStatus: 'partial_success',
-      fullRunId: 'unknown-run', fullFailureReason: reason });
+      fullRunId: 'unknown-run', fullFailureReason: reason }, 'new-run');
     expect(service.markConnectedSyncFinished).not.toHaveBeenCalled();
-    expect(sync.markSyncSkipped).toHaveBeenCalledWith('owner', 'cache_exists', expect.objectContaining({ fullFailureReason: reason }));
+    expect(sync.markSyncSkipped).toHaveBeenCalledWith('owner', 'cache_exists', expect.objectContaining({ fullFailureReason: reason }), 'new-run');
   });
   it('retry batch omits disconnected failures from requests and aggregate error counts', async () => {
     const { service } = fixture([active, detached]);

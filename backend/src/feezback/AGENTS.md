@@ -76,9 +76,13 @@ period is rewritten. Cached rows change only on a subsequent pull.
   page is returned. Any page failure fails that source instead of silently
   persisting an incomplete first page; stable provider transaction IDs provide
   final deduplication during normalization.
-- A persisted admin date-range pull that produces usable normalized rows also
-  promotes the client's cache state to `completed` (success or
-  partial-success), allowing transaction read endpoints to expose saved rows.
+- A persisted admin pull can open an empty cache. Preserve completed full-run
+  metadata and tagged source outcomes during admin range and single-source pulls.
+  A login cache hit restores the previous run only while it owns the claim.
+- `POST /api/agent-automation/onboarding/bank-retry` uses the authenticated owner
+  and existing onboarding access checks. Failed or empty imports can start a
+  bounded manual pull. Keep polling bank-readiness after the claim. Only a new
+  verified full pull can rebuild missing source IDs and coverage.
 
 ## Related topics
 - transactions (`TransactionsModule`, `TransactionProcessingService`, `UserSyncStateService`, `Source` entity — this module is the primary external data source feeding the transaction pipeline)

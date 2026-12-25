@@ -14,6 +14,8 @@ export type SourceSyncStatus = 'not_synced' | 'success' | 'failed' | 'skipped_di
 
 export interface SourceResult {
   runId?: string;
+  /** A selected date range cannot replace a full-run outcome. */
+  adminRange?: boolean;
   supportError?: BankingIssue;
   type: 'bank' | 'card';
   /** IBAN last-7 for bank; maskedPan last-4 for card. */
