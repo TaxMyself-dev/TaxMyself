@@ -1,4 +1,6 @@
 import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
+import { AutomationActivityService } from '../../services/automation-activity.service';
+import { WorkActivityComponent } from '../../components/work-activity/work-activity.component';
 import { ContinuationComponent } from './continuation.component';
 import { CommonModule } from '@angular/common';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
@@ -6,7 +8,7 @@ import { FormsModule } from '@angular/forms';
 import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
@@ -154,7 +156,7 @@ export function filterPayments(rows: Payment[], filter: Filter) {
 @Component({
   selector: 'app-home-beta',
   standalone: true,
-  imports: [ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
+  imports: [WorkActivityComponent, ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
   styleUrls: ['./home-beta.component.scss'],
 })
@@ -166,6 +168,18 @@ export class HomeBetaComponent {
   private readonly route = inject(ActivatedRoute);
   private agent = inject(MyAgentService);
   private readonly collection = inject(SetupCollectionService);
+  readonly activity = inject(AutomationActivityService);
+  readonly questionsPanel = viewChild(ContinuationComponent);
+  readonly activityNotice = computed(() => {
+    if (this.webinar() || this.agent.setupOwnerContext() !== this.owner()) return null;
+    const business = this.business()?.businessNumber;
+    if (!business) return null;
+    const { events } = this.activity.current();
+    if (!events.some(e => e.business === business)) return null;
+    const mail = this.data()?.expenses && this.mailImportStatus();
+    return this.activity.notice(business, mail?.busy ? this.activity.mail() || mail.message : '');
+  });
+  private readonly requestedQuestions = toSignal(this.route.queryParamMap.pipe(map(p => p.get('activityQuestions'))));
   private base = environment.apiUrl + 'home-beta/';
   readonly connect = output<void>();
   readonly upload = output<{ businessNumber: string; businessName?: string }>();
@@ -175,13 +189,16 @@ export class HomeBetaComponent {
   readonly bankConnected = input.required<boolean>();
   readonly canReadOverview = input(true);
   readonly canConnect = input(true);
+  readonly mobile = input(false);
+  readonly searchOpen = signal(false);
+  readonly mobileWarning = output<void>();
   readonly color = ButtonColor;
   readonly size = ButtonSize;
   readonly businesses = this.generic.businesses;
   readonly selected = signal('');
   readonly business = computed(
     () => this.businesses().find((b) => b.businessNumber ===
-      (this.selected() || this.onboardingBusiness())) || this.businesses()[0]
+      (this.selected() || this.requestedQuestions() || this.onboardingBusiness())) || this.businesses()[0]
   );
   readonly periods = Array.from({ length: 12 }, (_, i) => periodFor(new Date(), -i));
   readonly period = signal(this.periods[0]);
@@ -448,12 +465,61 @@ export class HomeBetaComponent {
       value, label: this.filterLabels[value], count: filterPayments(this.searched(), value).length,
     }))
   );
+  private filterMenu<T extends string>(
+    options: { value: T; label: string; count?: number }[],
+    selected: string, choose: (value: T) => void
+  ): MenuButtonItem[] {
+    return options.map(({ value, label, count }) => ({
+      type: 'action', label: count == null ? label : label + ' (' + count + ')',
+      icon: value === selected ? 'pi pi-check' : undefined,
+      action: () => choose(value),
+    }));
+  }
+
+  readonly transactionMenu = computed(() => this.filterMenu(this.filters(),
+    this.filter(), value => this.select(value)));
+  readonly transactionLabel = computed(() =>
+    this.filter() === 'all' ? 'כל התנועות' : this.filterLabels[this.filter()]);
+  readonly linkMenu = computed(() => this.filterMenu(this.linkFilters(), this.documentLink(),
+    value => { this.documentLink.set(value); this.docLimit.set(20); }));
+  readonly linkLabel = computed(() => this.linkFilters().find(item => item.value === this.documentLink())?.label);
+  readonly approvalMenu = computed(() => this.filterMenu(this.statuses(), this.documentStatus(),
+    value => { this.documentStatus.set(value); this.docLimit.set(20); }));
+  readonly approvalLabel = computed(() => this.statuses().find(item => item.value === this.documentStatus())?.label);
+
   readonly missingTotal = computed(() => {
     const pending = filterPayments(this.data()?.rows ?? [], 'missing');
     if (!pending.length || pending.some(row => row.ils == null)) return null;
     return pending.reduce((sum, row) => sum + Math.round(Math.abs(row.ils) * 100), 0) / 100;
   });
-  readonly visible = computed(() => filterPayments(this.searched(), this.filter()));
+  private readonly estimatesOnly = signal(false);
+  readonly visible = computed(() => {
+    const rows = filterPayments(this.searched(), this.filter());
+    if (this.mobile() || !this.estimatesOnly()) return rows;
+    const ids = new Set(this.data()?.calculation?.estimateIds);
+    return rows.filter(row => ids.has(row.id));
+  });
+
+  private readonly injector = inject(Injector);
+  private readonly transactionFilters = viewChild<ElementRef<HTMLElement>>('transactionFilters');
+
+  showMissing() {
+    this.tab.set('tx');
+    this.search('');
+    this.select('missing');
+  }
+
+  showEstimated() {
+    this.showMissing();
+    if (!this.mobile()) {
+      this.estimatesOnly.set(true);
+      return;
+    }
+    // Switching from documents creates the filter row on the next render.
+    afterNextRender(() => {
+      this.transactionFilters()?.nativeElement.scrollIntoView({ block: 'start' });
+    }, { injector: this.injector });
+  }
   readonly periodItems: MenuButtonItem[] = this.periods.map((p) => ({
     type: 'action',
     label: p.label,
@@ -500,6 +566,10 @@ export class HomeBetaComponent {
         takeUntilDestroyed()
       )
       .subscribe((value) => {
+        if (this.mobile() && value.banking && value.syncStatus !== this.data()?.syncStatus &&
+            (value.syncStatus === 'failed' || value.syncStatus === 'partial_success')) {
+          this.mobileWarning.emit();
+        }
         this.data.set(value);
       });
     this.writes
@@ -579,11 +649,32 @@ export class HomeBetaComponent {
           this.documentStatus.set('all');
           this.closeDocumentPreview();
           this.message.set('');
+          this.searchOpen.set(false);
           this.query.set('');
           this.select('all');
         }
         this.reload();
       });
+    });
+    effect(() => {
+      const panel = this.questionsPanel();
+      const requested = this.requestedQuestions();
+      if (requested && panel && panel.business() === requested && panel.status()?.count && !panel.busy()) {
+        untracked(() => {
+          void this.router.navigate([], {relativeTo:this.route, queryParams:{activityQuestions:null}, queryParamsHandling:'merge', replaceUrl:true});
+          this.selected.set(requested);
+          void panel.open();
+        });
+      }
+    });
+    let previousResult = '';
+    effect(() => {
+      const key = this.activity.current().events.filter(e => e.business === this.business()?.businessNumber &&
+        e.state === 'done').map(e => e.id).join(',');
+      if (key && key !== previousResult && this.data() && !this.busy() && !this.loading()) {
+        previousResult = key;
+        untracked(() => this.reads.next(true));
+      }
     });
     let wasActive = false;
     effect((onCleanup) => {
@@ -626,6 +717,13 @@ export class HomeBetaComponent {
   reload() {
     this.reads.next(false);
   }
+  toggleSearch() {
+    if (this.searchOpen()) {
+      if (this.tab() === 'docs') this.searchDocuments('');
+      else this.search('');
+    }
+    this.searchOpen.update(open => !open);
+  }
   search(value: string) {
     this.query.set(value);
     this.limit.set(20);
@@ -635,6 +733,7 @@ export class HomeBetaComponent {
     this.docLimit.set(20);
   }
   select(f: Filter) {
+    this.estimatesOnly.set(false);
     this.filter.set(f);
     this.limit.set(20);
   }

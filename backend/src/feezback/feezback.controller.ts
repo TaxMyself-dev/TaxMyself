@@ -18,9 +18,11 @@ import { log } from 'node:console';
 import * as fs from 'fs';
 import * as path from 'path';
 import { FeezbackWebhookRouterService } from './router/feezback-webhook-router.service';
+import { assertFeezbackWebhookAuthentication } from './webhook/feezback-webhook-auth';
 import { UserSyncStateService } from '../transactions/user-sync-state.service';
 import { OpenBankingEnrollmentService } from '../billing/services/open-banking-enrollment.service';
 import { Optional } from '@nestjs/common';
+import { OpenBankingTermsService } from './open-banking-terms.service';
 
 @Controller('feezback')
 @UseInterceptors(FeezbackUserActivityInterceptor)
@@ -33,12 +35,14 @@ export class FeezbackController {
     private readonly usersService: UsersService,
     private readonly routerService: FeezbackWebhookRouterService,
     private readonly userSyncStateService: UserSyncStateService,
-    @Optional() private readonly enrollment?: OpenBankingEnrollmentService,
-    @Optional() private readonly disconnection?: FeezbackDisconnectionService,
+    @Optional() private readonly enrollment: OpenBankingEnrollmentService | undefined,
+    @Optional() private readonly disconnection: FeezbackDisconnectionService | undefined,
+    private readonly terms: OpenBankingTermsService,
   ) { }
 
   @Post('webhook-router')
   handleWebhookRouter(@Req() req: Request, @Res() res: Response): void {
+    assertFeezbackWebhookAuthentication(req.headers['x-feezback-secret'], this.logger);
     // Return 200 immediately (do not block)
     res.status(200).json({ received: true });
 
@@ -128,7 +132,7 @@ export class FeezbackController {
 
   @Post('consent-link')
   @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
-  async createConsentLink(@Req() req: AuthenticatedRequest, @Body() body: { spouse?: boolean; onboardingAttempt?: string } = {}) {
+  async createConsentLink(@Req() req: AuthenticatedRequest, @Body() body: { spouse?: boolean; onboardingAttempt?: string; termsAcceptance?: unknown } = {}) {
     if (body.spouse !== undefined && typeof body.spouse !== 'boolean') throw new BadRequestException('spouse must be boolean');
     const firebaseId = req.user?.firebaseId;
 
@@ -139,12 +143,19 @@ export class FeezbackController {
     await this.enrollment!.assertCanConnect({ subjectFirebaseId: firebaseId,
       actorFirebaseId: req.user?.actorFirebaseId ?? null, isDelegatedAccess: req.isDelegatedAccess,
       isAdminImpersonation: req.isAdminImpersonation });
+    if ((req.user?.actorFirebaseId ?? firebaseId) !== firebaseId || req.isDelegatedAccess || req.isAdminImpersonation) {
+      throw new ForbiddenException('Only the account owner may accept banking terms');
+    }
     if (body.onboardingAttempt !== undefined) {
       if (!isBankingAttempt(body.onboardingAttempt) || req.user?.actorFirebaseId !== firebaseId ||
           req.isDelegatedAccess || req.isAdminImpersonation)
         throw new BadRequestException('Invalid onboarding attempt');
       await this.feezbackService.assertOnboardingIntroductions(firebaseId);
     }
+
+    // Acceptance is recorded even if the later provider link fails; it is not
+    // evidence that a bank was connected. No link is issued on persistence failure.
+    await this.terms.record(firebaseId, body.termsAcceptance, body.spouse === true);
 
     // Create the onboarding link without prerequisite provider reads. Connection
     // proof remains in post-consent/webhook discovery and pending recovery.
@@ -197,7 +208,7 @@ export class FeezbackController {
     @Req() req: AuthenticatedRequest,
     @Query('firebaseId') firebaseId: string,
   ) {
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     if (!adminFirebaseId) throw new ForbiddenException('Admin authentication required');
 
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
@@ -360,7 +371,7 @@ export class FeezbackController {
       persistTransactions = true,
       selectedSources,
     } = body ?? {} as any;
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     if (!adminFirebaseId) throw new ForbiddenException('Admin authentication required');
 
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
@@ -408,7 +419,7 @@ export class FeezbackController {
     @Req() req: AuthenticatedRequest,
     @Param('firebaseId') targetFirebaseId: string,
   ): Promise<{ accounts: any; cards: any }> {
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
     if (!isAdmin) throw new ForbiddenException('Admin access required');
     if (!targetFirebaseId) throw new ForbiddenException('firebaseId path parameter is required');
@@ -426,7 +437,7 @@ export class FeezbackController {
     @Req() req: AuthenticatedRequest,
     @Param('firebaseId') targetFirebaseId: string,
   ): Promise<{ status: string }> {
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
     if (!isAdmin) throw new ForbiddenException('Admin access required');
     if (!targetFirebaseId) throw new ForbiddenException('firebaseId path parameter is required');
@@ -452,7 +463,7 @@ export class FeezbackController {
     @Param('firebaseId') targetFirebaseId: string,
     @Body() body: { type: 'bank' | 'card'; sourceId: string; sourceRecordId?: number },
   ): Promise<SourceResult> {
-    const adminFirebaseId = req.user?.firebaseId;
+    const adminFirebaseId = req.user?.actorFirebaseId ?? req.user?.firebaseId;
     const isAdmin = await this.usersService.isAdmin(adminFirebaseId);
     if (!isAdmin) throw new ForbiddenException('Admin access required');
     if (!targetFirebaseId) throw new ForbiddenException('firebaseId path parameter is required');

@@ -61,29 +61,53 @@ describe('home clarification dialog', () => {
     tick(0);
     return { f, c, request, http, changed, agent };
   }
-  it('opens manual review with the saved notice and offers no retry for it', fakeAsync(() => {
-    const { f, http } = setup({
-      count: 0, batch: null,
-      manualReview: [{ id: 'manual-1', merchant: 'פיזבק טכנולו-י', date: '2026-11-30' }],
+  it('collapses only the ordinary clarification prompt on mobile', fakeAsync(() => {
+    const { f, c, http } = setup({count: 15, batch: null});
+    f.componentRef.setInput('compact', true);
+    f.detectChanges();
+    const host: HTMLElement = f.nativeElement;
+    expect(host.querySelector('.card')).toBeNull();
+    expect(host.querySelector('button')?.textContent).toContain('המשך סיווג · 15 שאלות');
+    c.status.set({...c.status()!, paused: true});
+    f.detectChanges();
+    expect(host.querySelector('.card a')?.textContent).toContain('הסיווג מושהה');
+    f.destroy();
+    http.verify();
+  }));
+
+  it('shows only the clarification prompt for mixed results and hides manual-only results', fakeAsync(() => {
+    const { f, c, http } = setup({
+      count: 9, drafts: 2, batch: null,
+      manualReview: [{ id: 'manual-1', merchant: 'ספק לדוגמה', date: '2026-11-30' }],
     });
     const root: HTMLElement = f.nativeElement;
-    const link = root.querySelector('a')!;
-    expect(link.getAttribute('href')).toBe('/agent/chat?classificationNotice=manual-1');
-    root.style.display = 'block';
-    for (const width of [320, 1024]) {
-      root.style.width = width + 'px';
-      const banner = root.querySelector('.card')!.getBoundingClientRect();
-      const linkBounds = link.getBoundingClientRect();
-      expect(linkBounds.height).toBeGreaterThan(0);
-      expect(linkBounds.left).toBeGreaterThanOrEqual(banner.left);
-      expect(linkBounds.right).toBeLessThanOrEqual(banner.right);
-    }
-    expect(root.textContent).toContain('פיזבק טכנולו-י');
-    expect(root.textContent).not.toContain('בדיקה חוזרת');
-    expect(root.textContent).not.toContain('המשך סיווג');
+    expect(root.querySelector('.card strong')?.textContent).toBe('נשארו 9 שאלות להבהרה');
+    expect(root.querySelector('.card span')?.textContent).toContain('כמה תשובות קצרות');
+    expect(root.querySelector('.card a')).toBeNull();
+    expect(root.querySelector('.card button')?.textContent).toContain('המשך סיווג');
+    c.status.set({...c.status()!, count: 0});
+    f.detectChanges();
+    expect(root.querySelector('.card')).toBeNull();
     http.verify();
     f.destroy();
   }));
+  for (const count of [0, 9]) {
+    it('ignores legacy review links while keeping ' + count + ' real questions', fakeAsync(() => {
+      const { f, http } = setup({
+        count, batch: null,
+        manualReview: [{ id: 'old', merchant: 'legacy', date: '2026-11-30' }],
+      });
+      const root: HTMLElement = f.nativeElement;
+      expect(root.querySelector('a')).toBeNull();
+      expect(root.textContent).not.toContain('legacy');
+      if (count) {
+        expect(root.textContent).toContain('נשארו 9 שאלות להבהרה');
+        expect(root.textContent).toContain('המשך סיווג');
+      } else expect(root.querySelector('.card')).toBeNull();
+      http.verify();
+      f.destroy();
+    }));
+  }
   for (const count of [0, 11]) {
     it(`hides unresolved outcomes while retaining ${count} unanswered questions`, fakeAsync(() => {
       const batch = { run: 'r', pending: 23, total: 23, business: 0, private: 0, waiting: 0 };
@@ -123,6 +147,14 @@ describe('home clarification dialog', () => {
     f.detectChanges();
     tick(0);
     const dialog = f.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    const toggle = dialog.querySelector<HTMLButtonElement>('.toggle-payments')!;
+    expect(dialog.querySelectorAll('.payment .line').length).toBe(1);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('עוד 2 תנועות');
+    expect(dialog.textContent).toContain('התשובה תחול על כל 3 התנועות');
+    toggle.click();
+    f.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
     const rows = Array.from(dialog.querySelectorAll('.payment .line'));
     const bounds = dialog.getBoundingClientRect();
     expect(bounds.width).toBeGreaterThan(0);
@@ -134,6 +166,9 @@ describe('home clarification dialog', () => {
       expect(rect.right).toBeLessThanOrEqual(bounds.right);
     }
     expect(dialog.textContent).toContain('התשובה תחול על כל 3 התנועות');
+    toggle.click();
+    f.detectChanges();
+    expect(dialog.querySelectorAll('.payment .line').length).toBe(1);
     c.inputText('ציוד לעסק');
     void c.submit();
     flushMicrotasks();
@@ -150,8 +185,14 @@ describe('home clarification dialog', () => {
   }));
   it('saves even unfinished text on X and restores the cursor without submitting', fakeAsync(() => {
     const { f, c, request, http } = setup();
+    c.current.transactions = [question('a'), question('extra')];
+    f.detectChanges();
+    f.nativeElement.querySelector('.toggle-payments').click();
+    f.detectChanges();
+    expect(f.nativeElement.querySelectorAll('.payment .line').length).toBe(2);
     c.move(1, true);
     flushMicrotasks();
+    expect(c.expanded()).toBeFalse();
     expect(c.current.id).toBe('b');
     const skip = request('draft');
     expect(skip.request.body.cursor).toBe('b');
@@ -159,9 +200,22 @@ describe('home clarification dialog', () => {
     flushMicrotasks();
     f.detectChanges();
     const text = f.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    const height = text.offsetHeight;
+    expect(height).toBe(48);
+    text.value = 'קנייה למשרד\nציוד לעסק\nתשלום נוסף';
+    text.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    expect(text.offsetHeight).toBeGreaterThan(height);
+    expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight + 1);
+    c.inputText('ציוד למשרד '.repeat(30));
+    f.detectChanges();
+    flushMicrotasks();
+    expect(text.offsetHeight).toBeGreaterThan(height);
+    expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight + 1);
     text.value = 'קנייה למשרד';
     text.dispatchEvent(new Event('input'));
     f.detectChanges();
+    expect(text.offsetHeight).toBe(height);
     f.nativeElement.querySelector('.close-draft button').click();
     flushMicrotasks();
     const draft = request('draft');
@@ -222,10 +276,9 @@ describe('home clarification dialog', () => {
       batch: { run: 'r', pending: 0, total: 2, business: 1, private: 0, waiting: 0 } });
     flushMicrotasks();
     expect(changed).toHaveBeenCalledOnceWith('owner');
-    expect(c.completed()?.business).toBe(1);
     f.detectChanges();
     expect(f.nativeElement.querySelector('.checking')).toBeNull();
-    expect(f.nativeElement.querySelector('.card').textContent).toContain('עסקיות 1');
+    expect(f.nativeElement.querySelector('.card').textContent).not.toContain('עסקיות 1');
     expect(f.nativeElement.querySelector('.card').textContent).not.toContain('תנועות השתנו או לא סווגו');
     f.destroy();
     http.verify();
@@ -253,6 +306,7 @@ describe('home clarification dialog', () => {
   it('keeps navigation, long merchant names and the answer field within the dialog', fakeAsync(() => {
     const { c, f, http } = setup();
     c.current.merchant = 'אבג'.repeat(80);
+    expect(f.nativeElement.querySelector('.toggle-payments')).toBeNull();
     f.detectChanges();
     tick(100);
     const dialog = f.nativeElement.querySelector('.p-dialog') as HTMLElement;

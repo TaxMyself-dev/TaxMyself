@@ -6,6 +6,7 @@ import { createServer, Server } from 'node:http';
 import axios from 'axios';
 import request = require('supertest');
 import { FeezbackController } from '../feezback.controller';
+import { OpenBankingTermsService } from '../open-banking-terms.service';
 import { FeezbackService } from '../feezback.service';
 import { FeezbackDisconnectionService } from '../feezback-disconnection.service';
 import { FeezbackWebhookRouterService } from '../router/feezback-webhook-router.service';
@@ -65,6 +66,7 @@ describe('PSU IP on real local HTTP through the application controllers', () => 
       findFireUser: async () => ({ hasOpenBanking: true }), isAdmin: async () => true,
     };
     const values: [any, any][] = [
+      [OpenBankingTermsService, {}],
       [FeezbackService, banking], [UsersService, users], [UserSyncStateService, { getSyncState: async () => null }],
       [FeezbackDisconnectionService, {}], [FeezbackWebhookRouterService, {}],
       [TransactionsService, {}], [TransactionProcessingService, {}], [SharedService, {}],

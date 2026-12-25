@@ -23,6 +23,7 @@ export function fingerprint(value: unknown): string {
 }
 export interface ClassificationDecision {
   kind: 'rule' | 'clarify';
+  invalidEvidence?: boolean;
   subCategoryId: number | null;
   reason: string;
   question: string | null;
@@ -101,6 +102,7 @@ export function groundedDecision(
   ) {
     return {
       kind: 'clarify',
+      invalidEvidence: true,
       subCategoryId: null,
       reason: 'אין מספיק ראיות למטרת התשלום וליצירת כלל קבוע.',
       question:

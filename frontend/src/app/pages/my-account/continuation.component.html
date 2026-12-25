@@ -1,7 +1,10 @@
 @if (disconnected()) {
 <p role="status">לא ניתן לעדכן כרגע את מצב ההבהרות. ננסה שוב אוטומטית.</p>
-} @if (status(); as s) { @if (s.count || s.batch?.pending || s.active || completed() || s.manualReview?.length ||
-notice() || error()) {
+} @if (status(); as s) { @if (s.count || s.batch?.pending || notice() || error()) {
+@if (compact() && s.count && !s.batch?.pending && !s.paused && !notice() && !error()) {
+  <app-p-button [buttonText]="s.count === 1 ? 'המשך סיווג · שאלה אחת' : 'המשך סיווג · ' + s.count + ' שאלות'"
+    [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [isLoading]="busy()" (onButtonClicked)="open()" />
+} @else {
 <section class="card" dir="rtl" aria-label="המשך סיווג">
   <i class="pi pi-sparkles" aria-hidden="true"></i>
   <div class="copy" aria-live="polite">
@@ -19,22 +22,11 @@ notice() || error()) {
       >נבדקו {{ s.batch.total - s.batch.pending }} מתוך {{ s.batch.total }} תנועות. אפשר להמשיך לעבוד
       כרגיל.</span
     >
-    } @else { @if (completed(); as done) {
-    <strong>הבדיקה הסתיימה</strong>
-    <span>עסקיות {{ done.business }} · פרטיות {{ done.private }} · נדרשת הבהרה נוספת {{ done.waiting }}</span>
-    } @if (s.count) {
+    } @else if (s.count) {
     <strong>{{ s.count === 1 ? 'נשארה שאלה אחת להבהרה' : 'נשארו ' + s.count + ' שאלות להבהרה' }}</strong>
-    <span>{{
-      s.drafts ? 'תשובות שנשמרו כטיוטה · ' + s.drafts : 'כמה תשובות קצרות יעזרו לסוכן להשלים את הסיווג.'
-    }}</span>
-    } @else if (s.active) { <span>סיווג התנועות עדיין מתבצע. שאלות שיישמרו יופיעו כאן.</span> }
+    <span>כמה תשובות קצרות יעזרו לסוכן להשלים את הסיווג.</span>
     } @if (s.paused && (s.count || s.batch?.pending)) {
     <a routerLink="/settings" [queryParams]="{ section: 'agent' }">הסיווג מושהה. מעבר להגדרות הסוכן</a>
-    }
-    @for (item of s.manualReview; track item.id) {
-      <a routerLink="/agent/chat" [queryParams]="{ classificationNotice: item.id }">
-        לבדיקה ידנית - {{ item.merchant || 'תשלום' }} · {{ item.date | date : 'dd.MM.yyyy' }}
-      </a>
     }
     @if (notice()) { <span>{{ notice() }}</span> } @if (!visible() && error()) {
     <span role="alert">{{ error() }}</span> }
@@ -50,6 +42,7 @@ notice() || error()) {
   />
   }
 </section>
+}
 } } @if (visible()) {
 <p-dialog
   [visible]="true"
@@ -66,7 +59,7 @@ notice() || error()) {
 >
   <ng-template pTemplate="header">
     <div class="line heading">
-      <h2 id="continuation-title">בואו נשלים את סיווג התנועות</h2>
+      <h2 id="continuation-title">בואו נשלים את הסיווג</h2>
       <app-p-button
         class="close-draft"
         buttonText="שמירת טיוטה וסגירה"
@@ -80,20 +73,23 @@ notice() || error()) {
     </div>
   </ng-template>
   <div class="body" dir="rtl">
+    @if (current) {
     <p>
-      לסוכן חסר מידע כדי לסווג את התנועות של <b>{{ name() || business() }}</b
-      >. אפשר לדלג ולחזור בהמשך. התשובות יישלחו רק בסיום.
+      היי, {{ items.length === 1 ? 'חסר לי עוד פרט קטן' : 'חסרים לי עוד כמה פרטים' }} כדי לסווג את התנועות של <b>{{ name() || business() }}</b>.
+      אפשר לדלג ולחזור אחר כך. התשובות יישלחו רק בסיום.
     </p>
+    }
     @if ((status()?.count || 0) > items.length) { <small>שאלות נוספות יחכו לסבב הבא.</small> } @if (current;
     as q) {
     <div class="line step" aria-live="polite">
       <b>שאלה {{ index + 1 }} מתוך {{ items.length }}</b
-      ><span>{{ saving() ? 'שומר טיוטה…' : 'ענית על ' + answered + ' שאלות' }}</span>
+      ><span>{{ saving() ? 'שומר טיוטה…' : answered === 1 ? 'ענית על שאלה אחת' : 'ענית על ' + answered + ' שאלות' }}</span>
     </div>
     <progress [value]="index + 1" [max]="items.length" aria-label="התקדמות בשאלות"></progress>
+    @let payments = q.transactions?.length ? q.transactions : [q];
     <div class="payment">
       <strong>{{ q.merchant || 'תשלום' }}</strong>
-      @for (transaction of q.transactions || [q]; track transaction.id) {
+      @for (transaction of expanded() ? payments : [payments[0]]; track transaction.id) {
       <div class="line">
         <div class="merchant">
           <small>{{ transaction.date | date : 'dd.MM.yyyy' }} · {{ transaction.account }}</small>
@@ -102,20 +98,26 @@ notice() || error()) {
         <bdi>{{ -transaction.amount | currency : transaction.currency }}</bdi>
       </div>
       }
+      @if (payments.length > 1) {
+      <button type="button" class="toggle-payments" [attr.aria-expanded]="expanded()" (click)="expanded.set(!expanded())">
+        {{ expanded() ? 'הצגת תנועה אחת' : payments.length === 2 ? 'עוד תנועה אחת' : 'עוד ' + (payments.length - 1) + ' תנועות' }}
+        <i class="pi" [class.pi-chevron-up]="expanded()" [class.pi-chevron-down]="!expanded()" aria-hidden="true"></i>
+      </button>
+      }
     </div>
-    @if (q.transactions) {
-    <small>התשובה תחול על כל {{ q.transactions.length }} התנועות שמופיעות כאן.</small>
+    @if (payments.length > 1) {
+    <small>{{ payments.length === 2 ? 'התשובה תחול על שתי התנועות.' : 'התשובה תחול על כל ' + payments.length + ' התנועות.' }}</small>
     }
     <label for="clarification-answer">{{ q.question }}</label>
-    <div class="answer">
+    <div class="answer" [attr.data-answer]="q.draft" [class.with-status]="voice.active">
       <textarea
         id="clarification-answer"
-        rows="4"
+        rows="1"
         maxlength="1500"
         [ngModel]="q.draft"
         (ngModelChange)="inputText($event)"
         [readOnly]="busy() || conflict()"
-        placeholder="אפשר לענות בקצרה, במילים שלך"
+        placeholder="אפשר לכתוב או להקליט"
       ></textarea>
       <app-setup-dictation
         [voice]="voice"
@@ -125,8 +127,7 @@ notice() || error()) {
       />
     </div>
     @if (voice.error()) { <span role="alert">{{ voice.error() }}</span> } @if (q.draft.length>1500) {
-    <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> } @if (q.rounds>=2) {
-    <a routerLink="/agent/chat" [queryParams]="{ classificationNotice: q.id }">לבדיקה ולסיווג ידני בצ׳אט</a> }
+    <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> }
     @if (confirmSkip) { <span role="alert">דילוג ימחק את התשובה לשאלה הזו. ללחוץ שוב כדי לדלג.</span> } }
     @else {
     <h3>הגעת לסוף הסבב</h3>

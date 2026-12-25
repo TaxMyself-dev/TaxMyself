@@ -74,6 +74,12 @@ describe('settings navigation entry', () => {
     reminderState.owner.set('test-owner');
     reminderState.unfinishedOwner.set('test-owner');
     fixture.detectChanges();
+    if (mobileViewport) {
+      expect(fixture.nativeElement.querySelector('.reminder')).toBeNull();
+      expect(fixture.componentInstance.navigationItems().some(item => item.label === 'המשך ההיכרות')).toBeTrue();
+      http.verify();
+      return;
+    }
     const entry: HTMLElement = fixture.nativeElement.querySelector('.ai-chat-entry');
     const reminder = entry.querySelector<HTMLElement>('.reminder')!;
     const trigger = entry.querySelector<HTMLButtonElement>('.ai-chat-trigger button')!;
@@ -92,21 +98,14 @@ describe('settings navigation entry', () => {
     const triggerBounds = trigger.getBoundingClientRect();
     const actionBounds = continueButton.getBoundingClientRect();
     expect(bounds.top).toBeGreaterThanOrEqual(triggerBounds.bottom);
-    if (mobileViewport) {
-      expect(bounds.left).toBeGreaterThanOrEqual(12);
-      expect(bounds.right).toBeLessThanOrEqual(document.documentElement.clientWidth - 12);
-      expect(actionBounds.bottom).toBeLessThan(bounds.bottom);
-      expect(getComputedStyle(entry, '::after').content).toBe('""');
-    } else {
-      expect(bounds.right).toBeCloseTo(triggerBounds.right, 0);
-      expect(bounds.width).toBe(531);
-      const bubble = reminder.querySelector<HTMLImageElement>('.reminder-bubble')!;
-      const bubbleBounds = bubble.getBoundingClientRect();
-      expect(bubbleBounds.width).toBe(539);
-      expect(bubbleBounds.height).toBe(137);
-      expect(bubbleBounds.left - bounds.left).toBe(-4);
-      expect(bubbleBounds.top - bounds.top).toBe(4);
-    }
+    expect(bounds.right).toBeCloseTo(triggerBounds.right, 0);
+    expect(bounds.width).toBe(531);
+    const bubble = reminder.querySelector<HTMLImageElement>('.reminder-bubble')!;
+    const bubbleBounds = bubble.getBoundingClientRect();
+    expect(bubbleBounds.width).toBe(539);
+    expect(bubbleBounds.height).toBe(137);
+    expect(bubbleBounds.left - bounds.left).toBe(-4);
+    expect(bubbleBounds.top - bounds.top).toBe(4);
     expect(actionBounds.width).toBe(126);
     expect(actionBounds.height).toBe(39);
     close.focus();
@@ -155,11 +154,18 @@ describe('settings navigation entry', () => {
   });
 
   it('provides the same resume link in the mobile navigation drawer', fakeAsync(() => {
+    spyOnProperty(TestBed.inject(Router), 'url').and.returnValue('/my-account');
     isMobile.set(true);
+    aiOwner.set('owner');
     setupOwner.set('owner');
+    TestBed.inject(SetupReminderService).owner.set('owner');
     TestBed.inject(SetupReminderService).unfinishedOwner.set('owner');
     const fixture = TestBed.createComponent(TopNavComponent);
     fixture.componentRef.setInput('menuItems', [{ label: 'הנהלת חשבונות', routerLink: '/book-keeping' }]);
+    fixture.componentRef.setInput('profile', { firebaseId: 'owner', fName: 'דנה' });
+    fixture.detectChanges();
+    expect(fixture.componentInstance.showOnboardingReminder()).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.reminder')).toBeNull();
     fixture.componentInstance.mobileNavigationOpen.set(true);
     fixture.detectChanges();
     tick();

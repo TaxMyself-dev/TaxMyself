@@ -1,6 +1,6 @@
 # Admin webinar walkthrough
 
-Use **Admin panel → Demo data → תמר / עמית**. Create a missing profile or reset an existing one before the first rehearsal of this version. Reset keeps the login identifiers, replaces the profile details and clears the previous rehearsal. Open the owner tab from the admin card. No additional webinar environment flag is needed. Close stale demo tabs before starting another rehearsal.
+Use **Admin panel → Demo data → תמר כהן / עמית ברמן**. Create a missing profile or reset an existing one before the first rehearsal of this version. Reset keeps the login identifiers, replaces both first and last names and clears the previous rehearsal. Updating the code changes the card labels immediately, but does not rename existing stored users. Open the owner tab from the admin card. No additional webinar environment flag is needed. Close stale demo tabs before starting another rehearsal.
 
 The two profiles require the existing `demo_connection_attempt` table and the regular application onboarding, classification, billing and chat schemas. The admin list checks for the demo table. If it is absent, coordinate the existing `2026-12-02_onboarding_demo.sql` definition with the authorized database release owner before enabling this flow. No startup DDL, production checks or live data changes are part of local development. The legacy private CLI remains development-only.
 

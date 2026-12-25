@@ -53,6 +53,9 @@
 
 .guide-list {
   margin-top: 24px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 540px), 1fr));
+  gap: 18px;
 }
 
 .guide-card {
@@ -76,6 +79,15 @@
 .guide-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 17px 40px rgba(24, 42, 57, .12);
+}
+
+.guide-card.webinar-card {
+  background: var(--brand-ink);
+  text-decoration: none;
+  .guide-card__visual { background: #ebfd71; font-weight: 900; }
+  .guide-card__copy strong, .guide-card__copy small { color: white; }
+  .guide-card__meta { color: #9cebd3; }
+  .guide-card__action { color: #ebfd71; }
 }
 
 .guide-card__visual {

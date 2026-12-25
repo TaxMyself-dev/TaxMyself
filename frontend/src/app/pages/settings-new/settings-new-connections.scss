@@ -19,6 +19,8 @@
 .permissions-list { list-style:none; padding:0; margin:16px 0 0; }
 .permissions-list li { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:20px 0; border-bottom:1px solid var(--new-stroke); }
 .permissions-list span { overflow-wrap:anywhere; }
+.permission-details { min-width:0; }
+.permission-details p { margin:8px 0 0; }
 .permissions-list button { font-size:14px; }
 .banking-source-number { font-size:28px; font-weight:400; margin:0 0 20px; }
 .banking-details { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 24px; margin:0; }

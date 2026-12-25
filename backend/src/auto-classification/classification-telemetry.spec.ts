@@ -117,7 +117,7 @@ describe('onboarding classification telemetry', () => {
   });
 
   it('accepts only bounded browser measurements from the real owner and logs only fixed fields', () => {
-    const controller = new AutoClassificationController({} as any);
+    const controller = new AutoClassificationController({} as any, {} as any);
     const req = { user: { firebaseId: 'owner' } } as any;
     const event = { runId, milestone: 'completed_rendered', elapsedMs: 250000, baselineKnown: true };
     expect(controller.onboardingTiming(req, { ...event, rawTransaction: 'sensitive payload' } as any))

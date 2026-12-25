@@ -21,6 +21,7 @@ import { ActivityMap, validateActivityMap } from './activity-map.domain';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -31,7 +32,7 @@ import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
 import { PurposePreviewModel } from './preview.model';
-import { isEvidenceFailure, planBulkGroups } from './bulk-preview.domain';
+import { planBulkGroups } from './bulk-preview.domain';
 import {
   previewHash,
   PreviewDecision,
@@ -220,7 +221,7 @@ export class ClassificationPreviewService {
     const rows = await this.db.query(
       `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,s.sourceType AS sourceType,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
         automation
-          ? `${classificationDateSql(demo)} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId AND finished.classificationType IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
+          ? `${demo ? classificationDateSql(demo) : ''} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId AND finished.classificationType IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
           : ''
       } ${
         automation ? experimentDateSql(user.firebaseId) : ''
@@ -957,31 +958,53 @@ export class ClassificationPreviewService {
                     actor: user.actorFirebaseId,
                     business: body.businessNumber,
                   };
-                  const decide = async () => {
+                  const decide = async (rows: typeof group) => {
                     const response = automation
-                      ? await this.model.decideMany(group, live, owner, {
+                      ? await this.model.decideMany(rows, live, owner, {
                           references: true,
                           ...(admission.groundedResponse && { compact: 'grounded' as const }),
                         })
-                      : await this.model.decideMany(group, live, owner);
+                      : await this.model.decideMany(rows, live, owner);
                     await timed('model.fresh_after_response', live);
+                    if (response.length !== rows.length ||
+                        rows.some(row => !response.some(item => item.id === row.id)))
+                      throw Error('BULK_ROW_SET_INVALID');
                     return response;
                   };
-                  const decisions = trace
-                    ? await trace.group(group.length, plannedAt, decide)
-                    : await decide();
-                  if (
-                    decisions.length !== group.length ||
-                    new Set(decisions.map((d) => d.id)).size !== group.length
-                  )
-                    throw Error('BULK_ROW_SET_INVALID');
+                  const run = (rows: typeof group) => trace
+                    ? trace.group(rows.length, plannedAt, () => decide(rows))
+                    : decide(rows);
+                  // An invalid envelope cannot be attributed to individual rows.
+                  // A valid envelope lets us keep successful neighbors untouched.
+                  const decisions = await run(group).catch((error) => {
+                    if (!automation || !(error instanceof SyntaxError ||
+                        ['BULK_ROW_SET_INVALID', 'BULK_FOREIGN_ROW', 'PREVIEW_MODEL_INCOMPLETE'].includes(error.message)))
+                      throw error;
+                    return group.map(({ id }) => ({ id, error: 'INVALID_BULK_ROW', decision: undefined }));
+                  });
+                  if (automation) {
+                    const retry = group.filter(row =>
+                      !row.input.sources.some(source => source.id === 'answer') &&
+                      !decisions.find(item => item.id === row.id)?.decision);
+                    if (retry.length) {
+                      await live();
+                      const corrected = await run(retry).catch((error) => {
+                        if (error instanceof ConflictException || error instanceof ForbiddenException ||
+                            error instanceof NotFoundException || error instanceof BadRequestException) throw error;
+                        trace?.failed('model.retry', error);
+                        return [];
+                      });
+                      for (const item of corrected)
+                        decisions[decisions.findIndex(previous => previous.id === item.id)] = item;
+                    }
+                  }
                   const outputs = group.map((e) => {
                     const item = decisions.find((d) => d.id === e.row.id);
-                    if (item?.error) {
+                    if (item?.error || (automation && !item?.decision)) {
                       trace?.count('model_row_errors');
                       return {
-                        ...this.failure(e.row.id, new Error(item.error), automation ? 'validate_row' : undefined),
-                        ...(automation && isEvidenceFailure(item.error) && { manualEvidenceReview: true }),
+                        ...this.failure(e.row.id, new Error(item?.error || 'BULK_MISSING_RESULT'), automation ? 'validate_row' : undefined),
+                        ...(automation && { invalidModelOutput: true }),
                       };
                     }
                     const decision = item?.decision;

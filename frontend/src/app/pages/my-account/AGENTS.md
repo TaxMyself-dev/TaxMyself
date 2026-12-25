@@ -1,4 +1,6 @@
 ## Purpose
+
+The banking notice links תנאי השימוש to /assets/legal/open-banking-terms-v1.html in a separate tab. Confirmation still routes through billing enrollment, whose final dialog independently requires explicit terms acceptance. Elazar approved the revised publication wording; backend activation requires the separately approved/applied acceptance SQL described in docs/features/open-banking-terms.md.
 Main integration keeps server verification authoritative: returning from Feezback does not optimistically set hasOpenBanking in UI or local storage.
 The dashboard subscribes to validated owner-profile cache updates so cancellation
 updates `hasOpenBanking` and the existing yellow disconnected banner without a
@@ -135,7 +137,9 @@ control defaults are unchanged elsewhere. Search narrows counts and rows before
 pagination. Income uses the existing kind. Annual covers annual report scope
 or explicit annual routing, independently of income. Reset search on scope changes. HomeCalculationComponent shows
 the full period totals even while a list filter is active. Omit the VAT
-metric, column and editor for exempt businesses. Keep the calculation table
+metric, column and editor for exempt businesses. The yellow card rounds only
+for display. On mobile its completion action selects the standard missing filter and scrolls to it.
+On desktop it narrows missing rows to estimateIds until another filter is selected. The rule dialog retains document-only totals. Keep the calculation table
 inside the dialog. An absent number is unknown, never the same as zero.
 The editor distinguishes a business-wide subcategory default from an
 individual decision. Changing the default applies to open and future items
@@ -166,6 +170,8 @@ See the home-beta branch entry in the setup topic.
 
 
 ### Home beta classification
+
+The expense card and floating bubble share automatic work progress. Show successful results for six seconds per completed event, with a close control. Open questions, unmatched documents and failed work do not keep this notice alive. Continuation owns the question count and resume action. Do not list individual manual-review transactions, drafts or outcome breakdowns on the home banner.
 
 The payment popup uses a separate income catalog for positive transactions. Changing the selected business loads its income options and retains matching names when available. The income editor saves a single payment.
 

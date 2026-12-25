@@ -338,7 +338,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   background: #e8f4ee;
 }
 .classification-group-rows { max-block-size:50dvh; overflow:auto; overscroll-behavior:contain; }
-.footer ::ng-deep app-p-button:last-child:not(.setup-back) button { min-inline-size: min(240px, 34vw); min-block-size: 44px; font-weight: 700; }
+.footer > app-p-button:last-child:not(.setup-back) ::ng-deep button { min-inline-size: min(240px, 34vw); min-block-size: 44px; font-weight: 700; }
 @media (max-width: 760px) {
   .body { padding: 12px 4px; }
   .body h1 { font-size: 28px; line-height: 35px; }
@@ -356,8 +356,33 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .gmail-action ::ng-deep button::before { background-image: url("/assets/owner-onboarding/gmail.svg"); }
 .outlook-action ::ng-deep button::before { background-image: url("/assets/owner-onboarding/outlook.svg"); }
-.bank-invitation { font-size: 20px; margin-block: 26px 12px; }
-.bank-reassurance { display: flex; align-items: center; gap: 5px; margin-block: 12px; }
+.bank-invitation { text-wrap: balance; }
+.bank-reassurance { margin-block: 16px; line-height: 1.6; text-wrap: pretty; }
+.bank-info {
+  position: relative;
+  width: fit-content;
+  margin-block-end: 12px;
+  line-height: 1.6;
+  summary { cursor: pointer; list-style: none; padding-block: 8px; font-weight: 600; }
+  section {
+    position: absolute;
+    inset: 100% 0 auto auto;
+    z-index: 2;
+    box-sizing: border-box;
+    width: min(60ch, 100vw - 48px);
+    max-height: 50dvh;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 16px;
+    background: #edf7f3;
+    border-radius: 12px;
+    box-shadow: 0 6px 24px #153f4526;
+  }
+  a { color: inherit; text-decoration: underline; text-underline-offset: 0.16em; }
+  ol { padding-inline-start: 22px; }
+  ul { list-style: none; padding: 0; }
+}
+.bank-connection p { margin: 0; line-height: 1.5; text-wrap: pretty; }
 .result-columns, .classified-scroll .classification-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(70px, 18%) minmax(60px, 16%);
@@ -398,7 +423,10 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .category-percentage { display: inline-flex; gap: 5px; align-items: center; }
 .category-percentage i { width: 9px; height: 9px; border-radius: 50%; }
 @media (max-width: 520px) {
-  .bank-connection, .bank-retry, .expense-breakdown { flex-wrap: wrap; }
+  .bank-retry, .expense-breakdown { flex-wrap: wrap; }
+  .bank-connection { flex-direction: column; align-items: flex-start; gap: 16px; }
+
+  .body h1.bank-invitation { font-size: 19px; line-height: 1.45; letter-spacing: normal; margin: 8px 0 16px; }
   .category-list { flex-basis: 100%; }
 }
 
@@ -406,7 +434,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .results-step h1 { font-weight: 700; }
 .footer { padding:0; inline-size:100%; display:grid; align-items:center; gap:15px 18px; grid-template-columns:1fr auto auto; }
 .footer > app-p-button:last-child:not(.setup-back) { grid-column: 3; margin: 0; }
-.bank-pull-status { grid-column: 2; margin: 0; font-size: 0.875rem; color: #41555a; }
+.bank-pull-status { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-inline-size: 0; margin: 0; font-size: 0.875rem; color: #41555a; }
 .bank-pull-status i { margin-inline-end: 4px; }
 .bank-pull-warning { color: #98464a; }
 @media (prefers-reduced-motion: reduce) {
@@ -414,6 +442,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .setup-back { justify-self: start; grid-column: 1; }
 .footer ::ng-deep .setup-back button { color: #204f56; }
+.bank-actions ::ng-deep .setup-back button { border: 1px solid currentColor; border-radius: 50%; }
 .bank-step .payment-purposes > h2, .mailbox-connection h2,
 .classification-card h2, .classification-details h2 {
   font-size: 20px;
@@ -436,10 +465,11 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .mail-account-identity > span { color: #808080; }
 
 @media (max-width: 680px) {
+  .bank-pull-status:has(.retry-bank-pull) { grid-column: 1 / -1; grid-row: 1; justify-content: center; }
   .footer { grid-template-columns: auto 1fr auto; gap: 4px; }
   .footer ::ng-deep app-p-button button { padding-inline: 8px; min-block-size: 44px; }
   .footer ::ng-deep .setup-back button { inline-size: 44px; }
-  .footer ::ng-deep app-p-button:last-child:not(.setup-back) button { min-inline-size: min(30vw, 160px); }
+  .footer > app-p-button:last-child:not(.setup-back) ::ng-deep button { min-inline-size: min(30vw, 160px); }
 }
 @media (max-width: 360px) {
   .footer ::ng-deep app-p-button button { padding-inline: 5px; font-size: 14px; }

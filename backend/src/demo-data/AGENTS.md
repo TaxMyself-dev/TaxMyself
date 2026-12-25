@@ -1,5 +1,9 @@
 ## Purpose
 
+Administrative demo routes check the real actor identity. Delegation to an admin
+account cannot authorize demo administration; pinned owner-only flows retain their
+additional direct-owner restrictions.
+
 Direct-demo initial seed/testReset also resolves every cache payment identifier to
 the unique owned Source and persists missing sourceRecordId before creating card
 twins. Bank provenance is required for cashflow exclusion; it must not be inferred
@@ -120,6 +124,11 @@ Assistant QA cache consistency: the dedicated seed must project its final slim c
 `backend/scripts/add-demo-january-computer.ts --apply` adds only the January laptop to the existing banking demo in dev, preserving tester edits. It uploads a private synthetic PDF and uses the current catalog without overriding account law. Re-runs do not recreate an existing document.
 
 ## Tamar and Amit webinar accounts
+
+Admin profile labels and registered user names are `תמר כהן` (licensed) and
+`עמית ברמן` (exempt), without onboarding or business-type text in the labels.
+Reset reapplies both first and last names; existing stored users are not renamed
+by listing the profiles or deploying the code.
 
 Use Demo Data's existing create, enter and reset actions. There is no additional
 webinar environment switch. Only matching configured and connected databases

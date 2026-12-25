@@ -18,7 +18,9 @@ import { MessageService } from 'primeng/api';
 import { GenericService } from './services/generic.service';
 import { BillingStateService, BILLING_BLOCKING_STATUSES } from './services/billing-state.service';
 import { AccessService } from './services/access.service';
-import { AppFeature } from './shared/access-control';
+import { AutomationActivityService } from './services/automation-activity.service';
+import { MyAgentService } from './components/my-agent/my-agent.service';
+import { AppFeature, ModuleName } from './shared/access-control';
 import { NetworkStatusService } from './services/pwa/network-status.service';
 import { AppRefreshService } from './services/pwa/app-refresh.service';
 import { StartupService } from './services/startup.service';
@@ -46,7 +48,22 @@ export class AppComponent implements OnInit {
 
   // Tracks the settled URL after each navigation — drives billing dialog visibility.
   private readonly currentUrl = signal<string>('');
-
+  private readonly activity = inject(AutomationActivityService);
+  private readonly agentOwner = inject(MyAgentService);
+  private readonly activityOwner = computed(() =>
+    this.showTopNav() && this.accessService.canAccessModule(ModuleName.OPEN_BANKING) &&
+    this.genericService.businesses().length ? this.agentOwner.setupOwnerContext() : null);
+  protected readonly bubble = computed(() => {
+    const path = this.currentUrl().split(/[?#]/)[0].replace(/\/$/, '');
+    if (!path || path === '/my-account' || path === ONBOARDING_PATH || path.startsWith('/billing') ||
+        !this.activityOwner() || this.showBillingDialog() || this.aiChat.isOpen()) return null;
+    const business = this.activity.latest();
+    const list = this.genericService.businesses();
+    const name = list.find(b => b.businessNumber === business)?.businessName;
+    if (business && !list.some(b => b.businessNumber === business)) return null;
+    const notice = this.activity.notice(business);
+    return notice ? { notice, name: list.length > 1 ? name || business : '' } : null;
+  });
   // Show the blocking billing dialog when the backend reports a blocking status,
   // but never on auth or billing routes (avoids dialog-loop when navigating to /billing/plans).
   protected readonly showBillingDialog = computed(() => {
@@ -187,6 +204,10 @@ export class AppComponent implements OnInit {
     private messageService: MessageService,
     private clientPanelService: ClientPanelService,
   ) {
+    effect(cleanup => {
+      const owner = this.activityOwner();
+      if (owner) cleanup(untracked(() => this.activity.connect(owner)));
+    });
     this.recoverOnReconnect();
     this.releaseStartupLoaderAfterFirstNavigation();
   }
@@ -308,7 +329,7 @@ export class AppComponent implements OnInit {
     ).subscribe((e: NavigationEnd) => {
       const url = e.urlAfterRedirects || e.url;
       this.currentUrl.set(url);
-      this.showTopNav.set(!(['/login', '/register'].includes(url)));
+      this.showTopNav.set(!['/login', '/register', '/admin-panel/webinar/2026'].includes(url));
       // עדכון תפריט (כולל משרד לרואה חשבון) בכל ניווט – כך שהטאב יופיע גם אחרי כניסה מהדף לוגין
       const userFromStorage = this.authService.getUserDataFromLocalStorage();
       if (userFromStorage) {

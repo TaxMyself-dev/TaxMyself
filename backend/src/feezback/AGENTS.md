@@ -1,4 +1,23 @@
 ## Purpose
+
+POST consent-link now requires explicit current-version termsAcceptance from the real owner. OpenBankingTermsService records it in the dedicated additive terms_acceptance table using UTC server time before sync stamping or provider-link creation. Invalid/missing version returns 400; unavailable persistence returns 503 without starting the connection. Required constructor dependency is registered in FeezbackModule; direct constructor and HTTP fixtures supply it. No entity/runtime DDL is added. The SQL in docs/features/open-banking-terms.sql was explicitly approved and applied on keepintax-dev on 25 December 2026; exact schema and one actual-service synthetic write/read/cleanup were verified. Production installation remains unperformed and must be separately approved/applied/verified before production backend deployment. See docs/features/open-banking-terms.md for the immutable document/version contract, no-history-backfill behavior and limits.
+
+Both POST webhook ingress routes (`/feezback/webhook` and `/feezback/webhook-router`)
+must call the shared `assertFeezbackWebhookAuthentication` before ACK, forwarding,
+payload logging or processing. Temporarily, a missing or blank
+`FEEZBACK_WEBHOOK_SECRET` allows unverified requests with a static warning on
+both routes in every environment. A configured secret requires an exact
+`x-feezback-secret` header. Missing or invalid credentials then return 401.
+Never include credentials or payload fields in authentication logs.
+GET verification remains public and side-effect-free.
+Before deployment, an authorized operator must confirm sender/router/receiver
+credential compatibility and provider retry behavior; local changes do not verify
+live configuration. Email/WhatsApp alerts are deferred. See
+`docs/tasks/active/security-feezback-webhook-authentication.md` at repository root.
+
+Legacy admin diagnostics (debug token, dated pull, account read, source refresh and
+source pull) authorize `actorFirebaseId`, falling back only for older direct-user
+contexts. A delegation to an administrator's account cannot confer admin authority.
 Main integration retains MailService for provider duplicate alerts alongside the optional OpenBankingEnrollmentService for server-verified future billing. Tests supply both dependencies in that order.
 The temporary legacy diagnostic bypass was removed. Consent-link checks owner and subscription eligibility, then creates the onboarding link without provider data discovery or /token requests. Connection proof remains in post-consent/webhook discovery and daily pending recovery. Inherited legacy diagnostic flags have no effect. Local backend launch remains start:watch.
 Integrates with Feezback, the Open Banking (AISP) data provider: handles the consent flow, fetches bank account/card transactions, normalizes them into the app's transaction pipeline, and processes async webhooks that signal consent/data-availability changes.
@@ -76,9 +95,13 @@ period is rewritten. Cached rows change only on a subsequent pull.
   page is returned. Any page failure fails that source instead of silently
   persisting an incomplete first page; stable provider transaction IDs provide
   final deduplication during normalization.
-- A persisted admin date-range pull that produces usable normalized rows also
-  promotes the client's cache state to `completed` (success or
-  partial-success), allowing transaction read endpoints to expose saved rows.
+- A persisted admin pull can open an empty cache. Preserve completed full-run
+  metadata and tagged source outcomes during admin range and single-source pulls.
+  A login cache hit restores the previous run only while it owns the claim.
+- `POST /api/agent-automation/onboarding/bank-retry` uses the authenticated owner
+  and existing onboarding access checks. Failed or empty imports can start a
+  bounded manual pull. Keep polling bank-readiness after the claim. Only a new
+  verified full pull can rebuild missing source IDs and coverage.
 
 ## Related topics
 - transactions (`TransactionsModule`, `TransactionProcessingService`, `UserSyncStateService`, `Source` entity — this module is the primary external data source feeding the transaction pipeline)

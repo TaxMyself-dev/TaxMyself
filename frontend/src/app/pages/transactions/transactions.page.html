@@ -24,9 +24,9 @@
       <div dir="rtl">
         <p>רק רגע לפני שממשיכים — הנה מה שהולך לקרות</p>
         <p>תועבר/י לממשק הבנקאות הפתוחה של <strong>Feezback</strong>, שם תוכל/י לבחור לאילו חשבונות בנק וכרטיסי אשראי הנך מאפשר/ת גישה <strong>לצפייה בלבד</strong> למייצגים מטעם חברת <strong>KeepInTax</strong></p>
-        <p>הנתונים הפיננסיים <strong>אינם נשמרים אצלנו</strong> — הם נמשכים מ-Feezback בכל כניסה למערכת</p>
-        <p>המידע משמש אך ורק לצורך הצגת התנועות בתוך המערכת לצרכי הנהלת חשבונות וניהול ומעקב אחר התזרים</p>
-        <label><input type="checkbox" [checked]="consentChecked()" (change)="consentChecked.set($any($event.target).checked)" /> הבנתי ואני מאשר/ת את החיבור לבנקאות הפתוחה</label>
+        <p>הנתונים נמשכים מ־Feezback ועשויים להישמר זמנית להצגה ולעיבוד. רשומות חשבונאיות שנוצרו מהם נשמרות בנפרד, בהתאם לתנאי השימוש.</p>
+        <p>המידע משמש להצגת תנועות, להנהלת חשבונות, למעקב אחר התזרים ולהתאמה ולסיווג, לרבות באמצעות בינה מלאכותית.</p>
+        <label><input type="checkbox" [checked]="consentChecked()" (change)="consentChecked.set($any($event.target).checked)" /> הבנתי ואני מאשר/ת את החיבור לבנקאות הפתוחה, ומסכים/ה ל<a href="/assets/legal/open-banking-terms-v1.html" target="_blank" rel="noopener" style="text-decoration: underline">תנאי השימוש</a></label>
         <div class="banking-consent-actions">
           <app-p-button buttonText="המשך" [disabled]="!consentChecked()" [buttonColor]="buttonColor.BLACK" (onButtonClicked)="confirmConsentAndConnect()"></app-p-button>
           <app-p-button buttonText="ביטול" [buttonColor]="buttonColor.WHITE" (onButtonClicked)="consentDialogVisible.set(false)"></app-p-button>

@@ -1,0 +1,76 @@
+---
+const { presenting = false } = Astro.props;
+---
+
+<section
+  class="slide tips fund niLive"
+  data-slide={presenting ? '5' : undefined}
+  hidden={presenting}
+  aria-labelledby="niHeading"
+>
+  <p class="eyebrow">{presenting ? 'מחשבון דמי ביטוח לאומי לעצמאי' : 'ביטוח לאומי ובריאות · 2026'}</p>
+  <h2 id="niHeading">האם אני עונה להגדרה וכמה אשלם בשנה?</h2>
+  <div class="fundInputs">
+    <label
+      >רווח שנתי מהעסק (₪)<input
+        id="niProfit"
+        type="text"
+        data-money
+        min="0"
+        step="0.01"
+        inputmode="decimal"
+        required
+        value="60000"
+      /></label
+    ><label
+      >שעות עבודה בעסק בשבוע בממוצע<input
+        id="niHours"
+        type="number"
+        min="0"
+        max="168"
+        step="any"
+        inputmode="decimal"
+        required
+        value="20"
+      /></label
+    ><label
+      >שכר שנתי כשכיר (₪)<input
+        id="niSalary"
+        type="text"
+        data-money
+        min="0"
+        step="0.01"
+        inputmode="decimal"
+        required
+        value="0"
+      /></label>
+  </div>
+  <p class="fundError" id="niError" role="alert" hidden>
+    הזינו רווח ושכר של אפס ומעלה עם עד שתי ספרות אחרי הנקודה, ובין 0 ל־168 שעות בשבוע.
+  </p>
+  <div id="niStatus" role="status" aria-atomic="true" hidden></div>
+  <div class="tipPair" aria-live="polite">
+    <article>
+      <h3>מספיק לעמוד באחד מהתנאים</h3>
+      <ul id="niList">
+        <li>לפחות 20 שעות בשבוע</li><li>רווח שנתי של <bdi dir="ltr">₪&nbsp;82,620</bdi> ומעלה</li><li>
+          לפחות 12 שעות בשבוע וגם רווח שנתי של <bdi dir="ltr">₪&nbsp;24,780</bdi> ומעלה
+        </li>
+      </ul>
+      <p id="niCover"></p>
+    </article>
+    <article>
+      <h3>אומדן שנתי על העסק, כולל דמי בריאות</h3><table
+        class="niBands"
+        aria-label="פירוט שנתי של דמי הביטוח והבריאות לפי מדרגות"
+      >
+        <thead><tr><th>מדרגה</th><th>סכום שנתי במדרגה</th><th>שיעור</th><th>לתשלום</th></tr></thead><tbody
+          id="niRate"></tbody>
+      </table><div class="niSum"><b>סה״כ לשנת 2026</b><strong id="niTotal">—</strong></div><p id="niDelta" hidden={presenting}>
+      </p><p id="niBase" hidden={presenting}></p>
+    </article>
+  </div>
+</section>
+<script>
+  import './insurance.js';
+</script>

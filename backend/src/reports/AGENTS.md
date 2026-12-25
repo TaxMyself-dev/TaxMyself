@@ -91,8 +91,10 @@ keeps its original open lower bound. Evidence upload reuses review linking.
 The home projection is independent of approval and reports. calculateHome
 groups business payments by parent and subcategory. It uses posted expense snapshots and document evidence, including standalone
 documents. Pending invoices contribute VAT, receipts contribute income-tax
-recognition, and combined or paired documents contribute both once. Bank-only
-and rejected items contribute neither. Missing FX and incomplete links stay
+recognition, and combined or paired documents contribute both once. The yellow card adds a separate projection for missing business payments
+using the period VAT rate and effective recognition percentages. Pending manual
+or automatic match candidates reserve each possible payment. Only estimateIds
+contribute to the completion filter. Rejected items, missing FX and incomplete links stay
 unpriced. Exempt profiles get income tax recognition only. Aggregates sum rounded lines.
 
 POST home-beta/classification-rule verifies business scope, eligibility and the

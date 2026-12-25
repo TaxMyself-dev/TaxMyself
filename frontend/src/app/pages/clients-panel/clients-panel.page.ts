@@ -1,10 +1,8 @@
-import { ISRAELI_ID_ERROR, isValidIsraeliId } from 'src/app/shared/israeli-id';
-import { ISRAELI_PHONE_ERROR, isValidIsraeliPhone } from 'src/app/shared/israeli-phone';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { DialogService } from 'primeng/dynamicdialog';
 import { take } from 'rxjs';
-import { ClientPanelService, Client, CreateClientPayload } from 'src/app/services/clients-panel.service';
+import { ClientPanelService, Client } from 'src/app/services/clients-panel.service';
 import { ReferralService } from 'src/app/services/referral.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { GenericService } from 'src/app/services/generic.service';
@@ -18,7 +16,6 @@ import {
   AnnualReportStatusLabels,
   ReportWorkflowStatus,
   ReportWorkflowStatusLabels,
-  businessTypeOptionsList,
   BusinessTypeLabels,
   VATReportingTypeLabels,
   TaxReportingTypeLabels,
@@ -147,14 +144,6 @@ export class ClientPanelPage implements OnInit {
     this.clientSearchTerm.set(term);
   }
 
-  readonly createClientModalVisible = signal(false);
-  readonly creatingClient = signal(false);
-  createClientFormData: CreateClientPayload = this.getEmptyClientFormData();
-  readonly createClientErrors = signal<Record<string, string>>({});
-
-  /** עוסק פטור, עוסק מורשה – לקוחות פרטיים בלבד, כמו בעמוד ההרשמה */
-  readonly businessTypeOptions = businessTypeOptionsList;
-
   // ---------- Tasks tab state ----------
   /** 0 = הלקוחות שלי, 1 = משימות, 2 = קטלוג */
   readonly activeTabIndex = signal<number>(0);
@@ -237,21 +226,6 @@ export class ClientPanelPage implements OnInit {
     return opts;
   });
 
-  private getEmptyClientFormData(): CreateClientPayload {
-    return {
-      email: '',
-      phone: '',
-      fName: '',
-      lName: '',
-      id: '',
-      dateOfBirth: '',
-      businessType: '',
-      businessName: '',
-      businessNumber: '',
-      address: '',
-    };
-  }
-
   private getEmptyTaskFormData(): AddTaskFormData {
     return {
       businessNumber: '',
@@ -280,15 +254,16 @@ export class ClientPanelPage implements OnInit {
 
   /** Fetches (and lazily generates, server-side) this accountant's referral signup link. */
   fetchReferralLink(): void {
+    if (this.loadingReferralLink()) return;
     this.loadingReferralLink.set(true);
+    this.referralLink.set(null);
     this.referralService.getMyReferralCode().subscribe({
       next: (result) => {
         this.referralLink.set(result.link);
         this.loadingReferralLink.set(false);
       },
       error: (err) => {
-        // Non-fatal — e.g. an admin impersonating this view without the
-        // ACCOUNTANT role. Just hide the widget rather than toasting an error.
+        // Keep a visible retry instead of leaving onboarding without an action.
         console.error('Failed to fetch referral link:', err);
         this.loadingReferralLink.set(false);
       },
@@ -444,87 +419,20 @@ export class ClientPanelPage implements OnInit {
 
   private deleteClient(clientId: string): void {
     this.clientService.deleteClient(clientId).subscribe({
-      next: () => {
+      next: (result) => {
         this.clientService.clearClientsCache();
         this.fetchClients();
         this.messageService.add({
-          severity: 'success',
-          summary: 'הצלחה',
-          detail: 'הלקוח הוסר מהרשימה',
-          life: 3000,
+          severity: result.driveStatus === 'COMPLETE' ? 'success' : 'warn',
+          summary: 'הלקוח הוסר מהרשימה',
+          detail: result.message + (result.driveStatus === 'PENDING' ? ' ניתן לנסות שוב ממסך ההרשאות של הלקוח.' : ''),
+          sticky: result.driveStatus === 'PENDING',
+          life: 5000,
           key: 'br',
         });
       },
       error: (err) => {
         const detail = err?.error?.message ?? err?.message ?? 'מחיקה נכשלה. נסה שוב.';
-        this.messageService.add({
-          severity: 'error',
-          summary: 'שגיאה',
-          detail,
-          life: 4000,
-          key: 'br',
-        });
-      },
-    });
-  }
-
-  openCreateClientModal(): void {
-    this.createClientFormData = this.getEmptyClientFormData();
-    this.createClientErrors.set({});
-    this.createClientModalVisible.set(true);
-  }
-
-  closeCreateClientModal(): void {
-    this.createClientModalVisible.set(false);
-  }
-
-  private validateCreateClientForm(): boolean {
-    const form = this.createClientFormData;
-    const err: Record<string, string> = {};
-    const email = (form.email ?? '').trim();
-    const phone = (form.phone ?? '').trim();
-    if (!email) err['email'] = 'אימייל חובה';
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) err['email'] = 'כתובת אימייל לא חוקית';
-    if (!phone) err['phone'] = 'פלאפון חובה';
-    else if (!isValidIsraeliPhone(form.phone)) err['phone'] = ISRAELI_PHONE_ERROR;
-    if (form.id && !isValidIsraeliId(form.id)) err['id'] = ISRAELI_ID_ERROR;
-    this.createClientErrors.set(err);
-    return Object.keys(err).length === 0;
-  }
-
-  submitCreateClient(): void {
-    if (!this.validateCreateClientForm()) return;
-    this.creatingClient.set(true);
-    const form = this.createClientFormData;
-    const payload: CreateClientPayload = {
-      email: form.email.trim(),
-      phone: form.phone.trim(),
-      fName: form.fName?.trim() || undefined,
-      lName: form.lName?.trim() || undefined,
-      id: form.id?.trim() || undefined,
-      dateOfBirth: form.dateOfBirth?.trim() || undefined,
-      businessType: form.businessType?.trim() || undefined,
-      businessName: form.businessName?.trim() || undefined,
-      businessNumber: form.businessNumber?.trim() || undefined,
-      address: form.address?.trim() || undefined,
-    };
-    this.clientService.createClient(payload).subscribe({
-      next: () => {
-        this.clientService.clearClientsCache();
-        this.fetchClients();
-        this.closeCreateClientModal();
-        this.creatingClient.set(false);
-        this.messageService.add({
-          severity: 'success',
-          summary: 'הצלחה',
-          detail: 'הלקוח נוסף בהצלחה',
-          life: 3000,
-          key: 'br',
-        });
-      },
-      error: (err) => {
-        this.creatingClient.set(false);
-        const detail = err?.error?.message ?? err?.message ?? 'לא ניתן להוסיף לקוח. נסה שוב.';
         this.messageService.add({
           severity: 'error',
           summary: 'שגיאה',

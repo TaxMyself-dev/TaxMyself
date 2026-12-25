@@ -100,6 +100,16 @@ describe("owner setup state and tenant boundaries", () => {
     sessionStorage.removeItem("keepintax.setup.bank-return");
     localStorage.removeItem("keepintax.setup.pending-bank-return:owner");
   });
+  async function flushBankReadiness(status: "ready" | "partial") {
+    fixture.detectChanges();
+    // The initial timer runs outside Angular, so whenStable alone cannot await it.
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    http.expectOne({
+      method: "GET",
+      url: environment.apiUrl + "api/agent-automation/onboarding/bank-readiness",
+    }).flush({ status });
+    fixture.detectChanges();
+  }
   async function load() {
     http.expectOne(base).flush(data());
     await fixture.whenStable();
@@ -121,7 +131,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.visible()).toBeTrue();
     expect(component.step()).toBe(0);
     expect(status).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.textContent).toContain("שמירה ויציאה");
+    expect(fixture.nativeElement.textContent).toContain("השלב הבא");
 
     component.form.controls.activity.setValue("עיצוב");
     const close = component.close();
@@ -242,7 +252,7 @@ describe("owner setup state and tenant boundaries", () => {
     });
     await opening;
     expect(component.step()).toBe(1);
-    expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור הבנק");
+    expect(component.returnScreen()?.action).toBe("בואו נמשיך מאיפה שעצרנו");
     expect(component.form.get("activity")?.value).toBe("צילום");
     expect(component.state()?.businessNumber).toBe("second");
     expect(consent).not.toHaveBeenCalled();
@@ -271,12 +281,48 @@ describe("owner setup state and tenant boundaries", () => {
       http.expectOne(req => req.url===base).flush({...approved,setupDeferred:true,
         setupResume:{businessNumber:"biz",step:later.request.body.step,section:0}});
       await opening; fixture.detectChanges();
-      expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור הבנק");
+      expect(component.returnScreen()?.action).toBe("בואו נמשיך מאיפה שעצרנו");
       expect(component.stepIndex()).toBe(1);
       fixture.nativeElement.querySelector(".welcome button").click();
       http.expectOne(base+"/entry").flush({setupDeferred:false});
       await fixture.whenStable(); fixture.detectChanges();
-      expect(fixture.nativeElement.querySelector(".bank-step")).toBeTruthy();
+      const bankStep: HTMLElement = fixture.nativeElement.querySelector(".bank-step");
+      expect(bankStep.querySelector(".bank-invitation")?.textContent).toContain("לייבא תנועות אוטומטית");
+      expect(bankStep.querySelector(".bank-connection")?.textContent).toContain("Feezback");
+      const notice = bankStep.querySelector(".bank-reassurance")!;
+      expect(notice.textContent).toContain("חיבור מאובטח לצפייה בלבד · ללא מסירת סיסמה · ניתן לביטול בכל עת");
+      const info = bankStep.querySelector<HTMLDetailsElement>('.bank-info')!;
+      const previousStyle = document.body.style.cssText;
+      document.body.style.setProperty('display', 'block', 'important');
+      try {
+        const card = bankStep.querySelector<HTMLElement>('.bank-connection')!;
+        const before = card.getBoundingClientRect();
+        info.dispatchEvent(new PointerEvent('pointerenter', {pointerType:'mouse'}));
+        const panel = info.querySelector('section')!;
+        const rect = panel.getBoundingClientRect();
+        expect(before.width).toBeGreaterThan(0);
+        expect(card.getBoundingClientRect().top).toBe(before.top);
+        expect(rect.left).toBeGreaterThanOrEqual(0);
+        expect(rect.right).toBeLessThanOrEqual(window.innerWidth);
+        expect(rect.top).toBeCloseTo(info.getBoundingClientRect().bottom, 0);
+        expect(panel.contains(document.elementFromPoint(rect.right - 35, before.top + 16))).toBeTrue();
+      } finally {
+        document.body.style.cssText = previousStyle;
+      }
+      expect(info.open).toBeTrue();
+      expect(info.textContent).toContain('רשות ניירות ערך');
+      const provider = info.querySelector<HTMLAnchorElement>('a')!;
+      expect(provider.textContent).toBe('Feezback (פיזבק)');
+      expect(provider.href).toBe('https://feezback.com/');
+      expect(provider.target).toBe('_blank');
+      expect(provider.relList.contains('noopener')).toBeTrue();
+      expect(provider.relList.contains('noreferrer')).toBeTrue();
+      info.dispatchEvent(new PointerEvent('pointerleave', {pointerType:'mouse'}));
+      expect(info.open).toBeFalse();
+      info.querySelector('summary')!.click();
+      expect(info.open).toBeTrue();
+      provider.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+      expect(info.open).toBeFalse();
       expect(fixture.nativeElement.querySelector("#setup-activity")).toBeNull();
       expect(consent).not.toHaveBeenCalled();
     });
@@ -341,6 +387,87 @@ describe("owner setup state and tenant boundaries", () => {
     component.form.controls["vehicleUseOther"].setValue("בין אתרי לקוחות");
     expect(component.canUnderstand()).toBeTrue();
   });
+  it("reflects a signed correction on Back without navigating away during the update", async () => {
+    await load();
+    completeAnswers();
+    component.understandingDialog.set(true);
+    component.understanding.set({output:profile(),continuation:"first"});
+    const update = component.understand("יש לי רכב עסקי ופרטי");
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('אין בעיה, מעדכנים את הפרטים');
+    http.expectOne(base+"/understanding").flush({
+      output:{...profile(),summary:'יש רכב. הכול מדויק, או שיש משהו שתרצה לתקן?'},
+      continuation:'second',correctedAnswers:{vehicle:'yes',vehicleUse:'mixed',subcontractors:'yes'},
+    });
+    await update; fixture.detectChanges();
+    expect(component.understandingDialog()).toBeTrue();
+    const summary = fixture.nativeElement.querySelector('.summary');
+    expect(summary.querySelector('br')).toBeTruthy();
+    expect(summary.textContent.split('הכול מדויק').length).toBe(2);
+    await component.backFromSetup();
+    expect(component.form.getRawValue()).toEqual(jasmine.objectContaining({
+      vehicle:'yes',vehicleUse:'mixed',subcontractors:'yes',workplace:'home',
+    }));
+    http.expectNone(base+'/profile');
+  });
+  it("saves a lower plan before upgrade and returns to the saved introduction after payment", async () => {
+    await load();
+    const access = spyOn(TestBed.inject(MyAgentService),'context').and.returnValue(null);
+    const router = TestBed.inject(Router);
+    const navigate = spyOn(router,'navigateByUrl').and.resolveTo(true);
+    completeAnswers();
+    const saved = {...data(),answers:component.form.getRawValue(),missing:[],businessUnderstood:false,
+      businesses:[{...data().businesses[0],vatReportingType:'MONTHLY_REPORT'}]};
+    const next = component.next();
+    http.expectOne(base+'/profile').flush(saved);
+    await next;
+    expect(component.upgradeVisible()).toBeTrue();
+    expect(component.step()).toBe(0);
+    http.expectNone(base+'/understanding');
+    const plans = component.showPlans();
+    const entry = http.expectOne(base+'/entry');
+    expect(entry.request.body.step).toBe(0);
+    entry.flush({setupDeferred:true});
+    await plans;
+    expect(navigate).toHaveBeenCalledWith('/billing/plans');
+    access.and.returnValue('owner');
+    Object.defineProperty(router,'url',{value:'/agent/setup',configurable:true});
+    const open = component.maybeOpen();
+    http.expectOne(base).flush({...saved,setupDeferred:true,setupResume:{businessNumber:'biz',step:0,section:2}});
+    await open;
+    const resume = component.beginSetup();
+    http.expectOne(base+'/entry').flush({setupDeferred:false});
+    await resume;
+    expect(component.form.getRawValue().activity).toBe(saved.answers.activity);
+    const proceed = component.next();
+    await new Promise(resolve => setTimeout(resolve,0));
+    http.expectOne(base+'/understanding').flush({output:profile(),continuation:'signed'});
+    await proceed;
+    expect(component.understandingDialog()).toBeTrue();
+  });
+  for (const [label, changes, expected] of [
+    ['saved',{},2], ['pending',{pending:1},1], ['saving',{analysis:{status:'complete',saving:true}},1],
+    ['failed',{counts:[{state:'failed',count:1}]},1], ['running',{analysis:{status:'running'}},1],
+    ['empty',{importedOutgoingCount:0},1], ['partial',{respondedOutgoingCount:1},1],
+  ] as const) {
+    it('checks stored classification on re-entry: '+label, async () => {
+      await load(); component.visible.set(false);
+      spyOn(TestBed.inject(MyAgentService),'status').and.resolveTo({enabled:true,connected:true,businesses:[]} as any);
+      Object.defineProperty(TestBed.inject(Router),'url',{value:'/agent/setup',configurable:true});
+      const opening = component.maybeOpen();
+      http.expectOne(base).flush({...data(),businessUnderstood:true,missing:[],unassigned:[],sources:[{...data().sources[0],billId:2}]});
+      await new Promise(resolve => setTimeout(resolve,0));
+      http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'ready'});
+      await new Promise(resolve => setTimeout(resolve,0));
+      http.expectOne(r => r.url.endsWith('/onboarding/result')).flush({pending:0,importedOutgoingCount:2,
+        classificationOutgoingCount:2,respondedOutgoingCount:2,...changes});
+      await opening;
+      expect(component.error()).toBe("");
+      expect(component.results()?.pending).toBe((changes as {pending?:number}).pending ?? 0);
+      expect(component.step()).toBe(expected);
+      http.expectNone(r => r.method === 'POST');
+    });
+  }
   it("analyzes only on explicit action and never saves derived profile facts", async () => {
     await load();
     completeAnswers();
@@ -421,6 +548,10 @@ describe("owner setup state and tenant boundaries", () => {
   it("shows reporting cadence only for non-exempt businesses", async () => {
     await load();
     expect(component.needsReporting()).toBeTrue();
+    for (const type of ["LIMITED_COMPANY", "AUTHORIZED_PARTNERSHIP"]) {
+      component.state.update(s => ({...s!, businesses: [{number:"biz",name:"עסק",type}]}));
+      expect(component.needsReporting()).toBeTrue();
+    }
     for (const type of ["EXEMPT", "EXEMPT_PARTNERSHIP"]) {
       component.state.update((s) => ({
         ...s!,
@@ -527,7 +658,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.visible()).toBeTrue();
     expect(component.error()).toContain("לא הצלחנו לשמור");
   });
-  it("keeps the original welcome after starting and deferring without any answers", async () => {
+  it("offers to continue after starting and deferring without any answers", async () => {
     localStorage.setItem("keepintax.setup.entry:owner", "started");
     const blank = {...data(), sources:[], unassigned:[], setupDeferred:true,
       answers:{...data().answers,activity:"   "},setupResume:{businessNumber:"biz",step:0,section:2}};
@@ -537,8 +668,8 @@ describe("owner setup state and tenant boundaries", () => {
     const opening = component.maybeOpen();
     http.expectOne(base).flush(blank);
     await opening; fixture.detectChanges();
-    expect(component.returnScreen()).toBeNull();
-    expect(fixture.nativeElement.querySelector('#welcome-title').textContent).toContain('איזה כיף שהצטרפת');
+    expect(component.returnScreen()?.action).toBe('בואו נמשיך מאיפה שעצרנו');
+    expect(fixture.nativeElement.querySelector('#welcome-title').textContent).toContain('איזה כיף שחזרת');
     expect(component.introductionSection()).toBe(2);
     const failed = component.beginSetup();
     http.expectOne(base+"/entry").flush({}, {status:503,statusText:"Unavailable"});
@@ -553,7 +684,7 @@ describe("owner setup state and tenant boundaries", () => {
   it("shows the four return screens in navigation order and continues without changing steps", async () => {
     http.expectOne(base).flush({...data(),answers:{...data().answers,activity:"צילום"}});
     await fixture.whenStable();
-    const actions = ["ממשיכים להיכרות","ממשיכים לחיבור הבנק","ממשיכים לתוצאות","ממשיכים לחיבור המייל"];
+    const actions = ["בואו נמשיך מאיפה שעצרנו","בואו נמשיך מאיפה שעצרנו","בואו נמשיך מאיפה שעצרנו","בואו נמשיך מאיפה שעצרנו"];
     for (const [i,step] of [0,1,3,2].entries()) {
       component.step.set(step);
       component.welcome.set(true);
@@ -631,9 +762,7 @@ describe("owner setup state and tenant boundaries", () => {
     } finally {
       document.body.style.setProperty('display', bodyDisplay, bodyDisplayPriority);
     }
-    await new Promise(resolve => setTimeout(resolve, 0));
-    http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'partial'});
-    fixture.detectChanges();
+    await flushBankReadiness("partial");
     expect(start.disabled).toBeFalse();
     expect(fixture.nativeElement.querySelector('.bank-pull-warning').textContent).toContain('משיכה חלקית');
     start.click();
@@ -651,17 +780,23 @@ describe("owner setup state and tenant boundaries", () => {
       fixture.detectChanges();fixture.detectChanges();
       expect(fixture.nativeElement.querySelector(".setup-resolving")).toBeTruthy();
       http.expectOne(base).flush({...data(),businessUnderstood:true,missing:[],unassigned:[]});
+      if (!account?.connected || account.remoteDisconnectPending) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'waiting'});
+      }
       await fixture.whenStable();fixture.detectChanges();
       expect(fixture.nativeElement.querySelector(".setup-resolving")).toBeNull();
       const expected = !account?.connected || !!account.remoteDisconnectPending;
       expect(component.visible()).toBe(expected);
       if (expected) {
         expect(component.step()).toBe(1);
-        expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור הבנק");
+        expect(component.returnScreen()?.action).toBe("בואו נמשיך מאיפה שעצרנו");
         await component.beginSetup(); fixture.detectChanges();
         http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
         const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
         expect(start.textContent).toContain("התחל סיווג");
+        expect(start.disabled).toBeTrue();
+        await flushBankReadiness("ready");
         expect(start.disabled).toBeFalse();
       }
     });
@@ -767,6 +902,8 @@ describe("owner setup state and tenant boundaries", () => {
         if (step === 3) {
           const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
           expect(start.textContent).toContain("התחל סיווג");
+          expect(start.disabled).toBeTrue();
+          await flushBankReadiness("ready");
           expect(start.disabled).toBeFalse();
           http.expectNone(r => r.url.endsWith("/onboarding/result"));
         }
@@ -787,7 +924,7 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectOne(r=>r.url===base && r.params.get("businessNumber")==="second").flush({...saved,businessNumber:"second"});
     await new Promise(resolve=>setTimeout(resolve,0));
     await opening; fixture.detectChanges();
-    expect(component.returnScreen()?.action).toBe("ממשיכים להיכרות");
+    expect(component.returnScreen()?.action).toBe("בואו נמשיך מאיפה שעצרנו");
     const continuing = component.beginSetup();
     const resume=http.expectOne(base+"/entry");
     expect(resume.request.body).toEqual({action:"resume",businessNumber:"second"});
@@ -875,6 +1012,11 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.welcome()).toBeFalse();
       expect(component.step()).toBe(step);
       expect(component.visible()).toBeTrue();
+      if (step === 1) {
+        expect(component.bankPullStatus()).toBe("waiting");
+        await flushBankReadiness("ready");
+        expect(component.bankPullStatus()).toBe("ready");
+      }
     });
   }
   it("opens payment methods for an old browser return marker pointing to results", async () => {
@@ -1329,9 +1471,8 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.canEnable()).withContext(usageType).toBe(ready);
     }
   });
-  it('reviews an already approved second business before banking without another model request', fakeAsync(() => {
-    http.expectOne(base).flush(data());
-    flushMicrotasks();
+  it('reviews an already approved second business before banking without another model request', async () => {
+    await load();
     const businesses = [{...data().businesses[0], introductionReady:true},
       { number:'second', name:'צילום', type:'EXEMPT', introductionReady:true }];
     const state = { ...data(), businesses, businessUnderstood:true, missing:[] };
@@ -1340,21 +1481,21 @@ describe("owner setup state and tenant boundaries", () => {
     completeAnswers();
     spyOn(component,'saveProfile').and.resolveTo();
     (component as any).dirty = false;
-    void component.next();
-    flushMicrotasks();
+    const next = component.next();
+    await new Promise(resolve => setTimeout(resolve,0));
     http.expectOne(r => r.url === base && r.params.get('businessNumber') === 'second')
       .flush({...state, businessNumber:'second', answers:{...data().answers,activity:'צילום'}});
-    flushMicrotasks();
+    await next;
     expect(component.form.controls.activity.value).toBe('צילום');
     expect(component.step()).toBe(0);
     expect(component.introductionNotice()).toContain('צילום');
-    void component.move(1);
-    flushMicrotasks();
+    const moving = component.move(1);
+    await new Promise(resolve => setTimeout(resolve,0));
     http.expectOne(base + '/accounts/defaults').flush({...state, businessNumber:'second'});
-    flushMicrotasks();
+    await moving;
     expect(component.step()).toBe(1);
     fixture.destroy();
-  }));
+  });
   it('uses the selected business bill without switching the setup context', async () => {
     await load();
     const businesses = [...data().businesses, { number:'second', name:'עסק שני', type:'EXEMPT', introductionReady:true }];
@@ -1700,6 +1841,8 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.step()).toBe(1);
     expect(component.state()!.sources[0].billId).toBe(2);
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
+    expect(component.canEnable()).toBeFalse();
+    await flushBankReadiness("ready");
     expect(component.canEnable()).toBeTrue();
     fixture.destroy();
   });

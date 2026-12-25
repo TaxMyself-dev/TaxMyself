@@ -57,7 +57,7 @@ describe('Banking without a stored consent copy',()=>{
     const current={consents:[{consentId:'pending',connectionRole:'primary',status:'received',sources:[]}],complete:true,hasOpenBanking:false,errors:[]};
     const provider={refreshUserSources:jest.fn().mockResolvedValue(current)};
     const stored={storedTargets:jest.fn()};
-    const controller=new FeezbackController(provider as any,{} as any,{} as any,{} as any,undefined,stored as any);
+    const controller=new FeezbackController(provider as any,{} as any,{} as any,{} as any,undefined,stored as any,{} as any);
     expect(await controller.refreshPermissions({user:{firebaseId:'owner'}} as any)).toBe(current);
     expect(stored.storedTargets).not.toHaveBeenCalled();
   });

@@ -1,0 +1,305 @@
+---
+const { presenting = false } = Astro.props;
+---
+
+<section
+  class="slide expense-demo"
+  data-slide={presenting ? '12' : undefined}
+  hidden={presenting}
+  aria-labelledby="title1"
+>
+  <h2 id="title1">כמה ההוצאה הזאת באמת שווה לי?</h2>
+  <div class="calc-grid">
+    <section class="panel" aria-label="נתוני הדוגמה">
+      <div class="segmented" role="group" aria-label="סוג עסק">
+        <button type="button" data-business="exempt" aria-pressed="false">עוסק פטור</button><button
+          type="button"
+          data-business="authorized"
+          aria-pressed="true">עוסק מורשה</button
+        >
+      </div>
+      <div class="amount-field">
+        <label for="expenses">סכום ההוצאה כולל מע״מ</label><div class="amount-input">
+          <input
+            id="expenses"
+            type="text"
+            data-money
+            inputmode="decimal"
+            min="0"
+            max="100000"
+            step="0.01"
+            value="1180"
+          /><span>₪</span>
+        </div><label class="sr-only" for="expenseRange">שינוי סכום ההוצאה</label><input
+          id="expenseRange"
+          type="range"
+          min="0"
+          max="100000"
+          step="100"
+          value="1180"
+        />
+      </div>
+      <div class="deductible">
+        <span>הוצאה מוכרת למס הכנסה</span><strong class="number" id="deductible">—</strong>
+      </div>
+    </section>
+    <section class="rate-panel" aria-label="שיעורים להמחשה">
+      {
+        [
+          { id: 'taxPercent', title: 'מס שולי', max: 50, initial: 20, choices: [0, 10, 20, 31, 47] },
+          {
+            id: 'insurancePercent',
+            title: 'ביטוח לאומי ובריאות',
+            max: 18,
+            initial: presenting ? 0 : 18,
+            choices: [0, 7.7, 12.09, 12.17, 18],
+          },
+        ].map(({ id, title, max, initial, choices }) => (
+          <div class="rate-control">
+            <div class="rate-header">
+              <label for={id}>{title}</label>
+              <div dir="ltr">
+                <input
+                  type="text"
+                  inputmode="decimal"
+                  id={id}
+                  value={initial}
+                  maxlength="5"
+                  min="0"
+                  max={max}
+                  data-money
+                  autocomplete="off"
+                  aria-describedby="calcError"
+                />
+                %
+              </div>
+            </div>
+            <input
+              class="rate-slider"
+              type="range"
+              aria-label={'שינוי באחוזים של ' + title}
+              min="0"
+              max={max}
+              step="1"
+              value={initial}
+            />
+            <div class="shortcuts" dir="ltr" role="group" aria-label={'בחירה מהירה · ' + title}>
+              {choices.map((n) => (
+                <button type="button" data-rate={n} aria-pressed={n === initial}>
+                  {n}%
+                </button>
+              ))}
+            </div>
+          </div>
+        ))
+      }
+    </section>
+    <section class="result" aria-label="תוצאת הדוגמה" aria-live="polite">
+      <div>
+        <span class="result-label">כמה חסכתי?</span><div class="result-total number" id="total">
+          —
+        </div><span class="result-percent" id="percent">—</span>
+      </div><dl class="breakdown">
+        <div><dt>מס הכנסה</dt><dd class="number" id="tax">—</dd></div><div>
+          <dt>ביטוח לאומי ובריאות</dt><dd class="number" id="insurance">—</dd>
+        </div><div><dt>קיזוז מע״מ</dt><dd class="number" id="vat">—</dd></div>
+      </dl>
+    </section>
+  </div>
+  <p id="calcError" class="calc-warning" role="alert"></p>
+</section>
+<script>
+  import './expense.js';
+</script>
+<style>
+  .expense-demo {
+    padding: clamp(20px, 4vh, 50px) 4vw;
+  }
+  .expense-demo h2 {
+    font-size: clamp(32px, 4vw, 55px);
+    margin-bottom: 12px;
+  }
+  .expense-demo .sub {
+    font-size: clamp(18px, 1.7vw, 23px);
+    margin-bottom: 0;
+  }
+  .calc-grid {
+    grid-template-columns: 1fr 1.1fr 1fr;
+    gap: 18px;
+  }
+  .panel,
+  .rate-panel,
+  .result {
+    padding: clamp(18px, 1.9vw, 32px);
+    border-radius: 22px;
+    min-width: 0;
+  }
+  .panel,
+  .rate-panel {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 18px;
+  }
+  .amount-field {
+    margin: 0;
+    background: #fff;
+    border-radius: 14px;
+    padding: 15px;
+  }
+  .amount-input {
+    font-size: 26px;
+    direction: rtl;
+  }
+  .amount-input input {
+    border-bottom: 0;
+    font-size: clamp(25px, 2.5vw, 36px);
+  }
+  .amount-field input[type='range'] {
+    cursor: pointer;
+  }
+  .deductible {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 18px;
+  }
+  .deductible strong {
+    font-size: clamp(26px, 2.6vw, 40px);
+    text-align: right;
+  }
+  .rate-panel {
+    background: white;
+    border: 1px solid var(--line);
+  }
+  .rate-control + .rate-control {
+    border-top: 1px solid var(--line);
+    padding-top: 18px;
+  }
+  .rate-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .rate-header label {
+    font-weight: 700;
+    font-size: clamp(17px, 1.55vw, 22px);
+  }
+  .rate-header div {
+    font-size: 24px;
+    font-weight: bold;
+    display: flex;
+    align-items: center;
+    color: #135746;
+    background: #e6f8f1;
+    border-radius: 10px;
+    padding: 3px 8px;
+  }
+  .rate-header input {
+    width: 5ch;
+    min-width: 0;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    text-align: right;
+    font: inherit;
+    color: inherit;
+  }
+  .rate-slider {
+    width: 100%;
+    direction: ltr;
+    appearance: none;
+    cursor: pointer;
+    display: block;
+    height: 32px;
+    margin: 6px 0 8px !important;
+    background: linear-gradient(to right, #1bb88f var(--fill), #e3eae7 var(--fill)) center/100% 8px no-repeat;
+  }
+  .rate-slider::-webkit-slider-thumb {
+    appearance: none;
+    width: 23px;
+    height: 23px;
+    border-radius: 50%;
+    border: 3px solid white;
+    background: #111733;
+    box-shadow: 0 0 0 2px #33c9a3;
+    transition: transform 0.12s;
+  }
+  .rate-slider:active::-webkit-slider-thumb {
+    transform: scale(1.18);
+  }
+  .rate-slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 3px solid white;
+    background: #111733;
+    box-shadow: 0 0 0 2px #33c9a3;
+  }
+  .shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .shortcuts button {
+    flex: 1 0 auto;
+    color: var(--navy);
+    font-size: 16px;
+    font-weight: bold;
+    background: #f0f4f2;
+    border: 0;
+    border-radius: 10px;
+    min-height: 35px;
+    padding: 3px;
+    transition: background 0.15s;
+  }
+  .shortcuts button:hover {
+    background: #cbf5e9;
+  }
+  .shortcuts button[aria-pressed='true'] {
+    background: var(--navy);
+    color: var(--lime);
+  }
+  .result-total {
+    text-align: right;
+    font-size: clamp(40px, 4.4vw, 72px);
+  }
+  .calc-warning:empty {
+    display: none;
+  }
+  @media (max-width: 1000px) {
+    .calc-grid {
+      grid-template-columns: 1fr 1.1fr;
+    }
+    .result {
+      display: grid;
+      grid-column: 1/-1;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      align-items: center;
+    }
+    .breakdown {
+      margin: 0;
+    }
+    .breakdown div {
+      padding: 8px 0;
+    }
+  }
+  @media (max-width: 650px) {
+    .calc-grid,
+    .result {
+      grid-template-columns: 1fr;
+    }
+    .panel,
+    .rate-panel {
+      gap: 12px;
+    }
+    .expense-demo {
+      padding: 22px 5vw;
+    }
+    .result-total {
+      font-size: 44px;
+    }
+  }
+</style>

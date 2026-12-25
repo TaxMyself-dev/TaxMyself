@@ -35,7 +35,7 @@ describe("owner setup full page composition", () => {
       document.body.style.setProperty("display", bodyDisplay, bodyPriority);
     else document.body.style.removeProperty("display");
   });
-  it("renders five questions, read-only registration and four top steps within the viewport", async () => {
+  async function openSetup() {
     sessionStorage.removeItem("keepintax.setup.return");
     TestBed.overrideProvider(SetupConnectionUpdates, {useValue:{watch:()=>noConnectionUpdates}});
     TestBed.configureTestingModule({
@@ -60,6 +60,8 @@ describe("owner setup full page composition", () => {
           provide: MyAgentService,
           useValue: {
             context: () => "owner",
+            setupOwnerContext: () => "owner",
+            loadSetupAccess: () => undefined,
             reply: jasmine.createSpy('reply').and.resolveTo(),
             status: async () => ({
               connected: false,
@@ -118,6 +120,37 @@ describe("owner setup full page composition", () => {
     originalParent.appendChild(fixture.nativeElement);
     expect(getComputedStyle(workspace).display).not.toBe("none");
     root.remove();
+    return {fixture, http, modal};
+  }
+
+  it("keeps bank actions above the bottom edge with an outlined back arrow and no divider", async () => {
+    const {fixture, modal} = await openSetup();
+    const component = fixture.componentInstance;
+    component.welcome.set(false);
+    component.step.set(1);
+    fixture.detectChanges();
+    const bounds = modal.getBoundingClientRect();
+    const footerButtons = Array.from(modal.querySelectorAll<HTMLButtonElement>('.footer button'));
+    expect(footerButtons.length).toBe(2);
+    expect(footerButtons[0].getAttribute('aria-label')).toBe('חזרה');
+    expect(footerButtons[1].textContent).toContain('התחל סיווג');
+    const actions = modal.querySelector<HTMLElement>('.footer.bank-actions')!;
+    expect(getComputedStyle(actions).borderTopWidth).toBe('0px');
+    const backStyle = getComputedStyle(footerButtons[0]);
+    expect(parseFloat(backStyle.borderTopWidth)).toBeGreaterThanOrEqual(1);
+    expect(backStyle.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(footerButtons[0].getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+    for (const button of footerButtons) {
+      const rect = button.getBoundingClientRect();
+      expect(bounds.bottom - rect.bottom).toBeGreaterThanOrEqual(window.innerWidth <= 620 ? 18 : 24);
+    }
+    footerButtons[0].click();
+    await fixture.whenStable();
+    expect(component.step()).toBe(0);
+  });
+
+  it("renders five questions, read-only registration and four top steps within the viewport", async () => {
+    const {fixture, http, modal} = await openSetup();
     const welcome = modal.querySelector<HTMLElement>(".welcome")!;
     expect(welcome.querySelector("#welcome-title")?.textContent).toContain("איזה כיף שהצטרפת");
     expect(welcome.clientWidth).toBeGreaterThan(300);
@@ -288,7 +321,7 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(component.understandingDialog()).toBeFalse();
     expect(component.value('workplace')).toBe('home');
-    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('נחבר את הבנקאות הפתוחה');expect(modal.textContent).not.toContain('תיבות אימייל');
+    component.step.set(1);fixture.detectChanges();expect(modal.querySelector('.bank-invitation')?.textContent).toContain('חברו חשבונות בנק וכרטיסי אשראי');expect(modal.textContent).not.toContain('תיבות אימייל');
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
     const markers = Array.from(stepMap.querySelectorAll<HTMLElement>('.number'));
     expect(markers.length).toBe(4);
@@ -515,7 +548,29 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
     fixture.detectChanges();
-    spyOn(component, 'move').and.callFake(async step => { component.step.set(step); });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const readiness = http.match(r => r.url.endsWith('/onboarding/bank-readiness')).filter(r => !r.cancelled);
+    expect(readiness.length).toBe(1);
+    readiness[0].flush({status:'failed'});
+    fixture.detectChanges();
+    const retry = modal.querySelector<HTMLButtonElement>('.retry-bank-pull button')!;
+    expect(retry.textContent).toContain('משיכה חוזרת');
+    expect(component.canEnable()).toBeFalse();
+    retry.click();
+    void component.retryBankPull();
+    fixture.detectChanges();
+    expect(modal.querySelector('.retry-bank-pull')).toBeNull();
+    expect(component.canEnable()).toBeFalse();
+    const claim = http.expectOne(r => r.url.endsWith('/onboarding/bank-retry'));
+    expect(claim.request.method).toBe('POST');
+    expect(claim.request.body).toEqual({});
+    claim.flush({status:'waiting'});
+    await Promise.resolve();
+    fixture.detectChanges();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'ready'});
+    fixture.detectChanges();
+    spyOn(component,'saveProfile').and.resolveTo();
     const start = Array.from(modal.querySelectorAll('button')).find(
       button => button.textContent?.trim() === 'התחל סיווג',
     )!;
@@ -523,15 +578,16 @@ describe("owner setup full page composition", () => {
     start.click();
     await Promise.resolve();
     expect(authorize).toHaveBeenCalled();
-    expect(component.step()).toBe(3);
+    expect(component.step()).toBe(1);
     const dispatch = http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/start'));
     // This render fixture supplies each result snapshot directly.
     component['stopPolling']();
     const runId = dispatch.request.body.classificationRunId;
     expect(runId).toMatch(/^[0-9a-f-]{36}$/);
     dispatch.flush({bankImportIncomplete:false, classificationRunId:runId});
-    await Promise.resolve();
-    await Promise.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(component.step()).toBe(3);
+    fixture.detectChanges();
     const expectTiming = (milestone: string) => {
       const request = http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/timing') &&
         r.body.milestone === milestone);

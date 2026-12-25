@@ -19,10 +19,16 @@ describe('Israeli identity numbers', () => {
       { personal: {} },
       { personal: { id: '12345674' } },
       { personal: { id: '012345674' }, spouse: { spouseId: '012345675' } },
-      { personal: { id: '012345674' }, spouse: { id: '012345675' } },
     ]) {
       await expect(UsersService.prototype.signup.call({}, dto)).rejects.toThrow(ISRAELI_ID_ERROR);
     }
+  });
+
+  it('does not let spouse input override the owner identity number', async () => {
+    const context = { dataSource: { transaction: jest.fn().mockRejectedValue(new Error('transaction reached')) } };
+    await expect(UsersService.prototype.signup.call(context, {
+      personal: { id: '012345674' }, spouse: { id: '012345675' },
+    })).rejects.toThrow('transaction reached');
   });
 
   it('allows companies without personal ID and optional blank spouse ID', async () => {

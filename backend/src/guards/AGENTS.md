@@ -5,7 +5,11 @@ Backend authentication and role/access guards shared by protected controllers.
 ## Key entities/files
 
 - `firebase-auth.guard.ts` verifies Firebase identity and attaches authenticated
-  request context. When `AUTH_MFA_REQUIRED=true`, it also rejects every
+  request context. Firebase verification includes the SDK's revoked/disabled-user
+  check (`verifyIdToken(token, true)`); fail closed on verification failure. This
+  adds a dependency on Firebase account-status availability, and does not cancel
+  work already completed before the next authorization check.
+  When `AUTH_MFA_REQUIRED=true`, it also rejects every
   protected request whose verified Firebase ID token does not contain
   `firebase.sign_in_second_factor`; the stable response code is
   `MFA_REQUIRED`. Keep the flag false until TOTP is enabled and tested in the

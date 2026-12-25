@@ -10,11 +10,11 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import * as admin from 'firebase-admin';
 import { DelegationService } from './delegation.service';
-import { DelegationStatus, DelegationScope } from './delegation.entity';
+import { Delegation, DelegationStatus, DelegationScope } from './delegation.entity';
 
 describe('DelegationService — referral signup', () => {
   let service: DelegationService;
-  let delegationRepo: { findOne: jest.Mock; create: jest.Mock; save: jest.Mock };
+  let delegationRepo: { findOne: jest.Mock; create: jest.Mock; save: jest.Mock; update: jest.Mock };
   let userRepo: { findOne: jest.Mock; createQueryBuilder: jest.Mock };
 
   function makeQueryBuilder(executeResult: { affected: number }) {
@@ -32,6 +32,11 @@ describe('DelegationService — referral signup', () => {
       findOne: jest.fn(),
       create: jest.fn((x) => x),
       save: jest.fn(async (x) => x),
+      update: jest.fn(async (where, changes) => {
+        const row = await delegationRepo.findOne({ where });
+        if (row) Object.assign(row, changes);
+        return { affected: row ? 1 : 0 };
+      }),
     };
     userRepo = { findOne: jest.fn(), createQueryBuilder: jest.fn() };
 
@@ -45,8 +50,11 @@ describe('DelegationService — referral signup', () => {
       userRepo as any,
       {} as any, // businessRepository — unused by these methods
       {} as any, // mailService — unused by these methods
-      {} as any, // usersService — unused by these methods
-      {} as any, // dataSource — unused by these methods
+      { revokeAccountantDriveAccess: jest.fn().mockResolvedValue({ folderIds: [], pendingFolderIds: [], retainedFolderIds: [] }) } as any,
+      { createQueryRunner: () => ({ connect: jest.fn(), release: jest.fn(),
+        query: jest.fn().mockResolvedValue([{ acquired: 1 }]),
+        manager: { getRepository: (entity: unknown) => entity === Delegation ? delegationRepo : userRepo },
+      }) } as any,
     );
   });
 
@@ -126,7 +134,7 @@ describe('DelegationService — referral signup', () => {
 
     it('is a no-op (no new row) when a delegation already exists for this pair', async () => {
       userRepo.findOne.mockResolvedValue({ firebaseId: 'acc-1', fName: 'דנה', lName: 'כהן' });
-      delegationRepo.findOne.mockResolvedValue({ id: 1 });
+      delegationRepo.findOne.mockResolvedValue({ id: 1, status: DelegationStatus.ACTIVE });
 
       const result = await service.consentToReferral('user-1', 'CODE1234');
       expect(result.message).toBe('הגישה לרואה החשבון כבר קיימת');
@@ -158,9 +166,8 @@ describe('DelegationService — referral signup', () => {
 
       await service.revokeDelegation('client-1', 42);
 
-      expect(delegationRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 42, status: DelegationStatus.REVOKED }),
-      );
+      expect(delegationRepo.update).toHaveBeenCalledWith(
+        { id: 42, userId: 'client-1', status: DelegationStatus.ACTIVE }, { status: DelegationStatus.REVOKED });
     });
 
     it('throws NotFoundException when the delegation does not exist', async () => {
@@ -180,14 +187,15 @@ describe('DelegationService — referral signup', () => {
       expect(delegationRepo.save).not.toHaveBeenCalled();
     });
 
-    it('throws BadRequestException when already REVOKED', async () => {
+    it('rechecks Drive idempotently when already REVOKED', async () => {
       delegationRepo.findOne.mockResolvedValue({
         id: 42,
         userId: 'client-1',
         agentId: 'acc-1',
         status: DelegationStatus.REVOKED,
       });
-      await expect(service.revokeDelegation('client-1', 42)).rejects.toThrow(BadRequestException);
+      await expect(service.revokeDelegation('client-1', 42)).resolves.toMatchObject({ status: DelegationStatus.REVOKED, driveStatus: 'COMPLETE' });
+      expect(delegationRepo.update).not.toHaveBeenCalled();
       expect(delegationRepo.save).not.toHaveBeenCalled();
     });
   });

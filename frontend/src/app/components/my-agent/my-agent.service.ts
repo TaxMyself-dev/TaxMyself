@@ -17,7 +17,7 @@ export interface AgentStatus {
 }
 export interface AgentNotice {
  id:string;business_number:string;state:string;reason:string;question:string|null;read_at:string|null;updated_at:string;
- category:string|null;sub_category:string|null;manualReview?:boolean;answer?:string;
+ category:string|null;sub_category:string|null;
  display:{merchant:string;date:string;amount:number;currency:string;account:string;paymentIdentifier?:string;paymentType?:string;paymentRole?:string};
 }
 @Injectable({providedIn:'root'})
@@ -39,6 +39,11 @@ export class MyAgentService {
   return !this.client() && !this.auth.isViewingAsClient() ? this.auth.currentUser()?.uid ?? null : null;
  }
  context() { return this.canAccessAi() ? this.setupOwnerContext() : null; }
+ /** Chat is available to entitled owners independently of the setup rollout. */
+ chatContext(): string | null {
+  const status = this.billing.effectiveStatus();
+  return status === 'TRIAL' || status === 'ACTIVE' ? this.context() : null;
+ }
  /** Onboarding rollout only; ordinary AI access remains independent. */
  onboardingContext(): string | null {
   const owner=this.context();

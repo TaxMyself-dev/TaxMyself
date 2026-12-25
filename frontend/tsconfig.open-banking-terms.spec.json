@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./out-tsc/open-banking-terms-spec",
+    "types": ["jasmine", "node"],
+    "skipLibCheck": true
+  },
+  "files": ["src/test.ts", "src/polyfills.ts", "src/app/shared/shared.module.ts"],
+  "include": [
+    "src/app/pages/agent-setup/setup-bank-consent.component.spec.ts",
+    "src/app/pages/billing/open-banking/open-banking.page.spec.ts",
+    "src/app/services/feezback-terms.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

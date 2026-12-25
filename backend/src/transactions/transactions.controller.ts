@@ -139,6 +139,21 @@ export class TransactionsController {
     return { dismissed: true };
   }
 
+  @Get('automation-activity')
+  @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+  @RequireModule(ModuleName.OPEN_BANKING)
+  @Header('Cache-Control', 'private, no-store')
+  async automationActivity(@Req() request: AuthenticatedRequest) {
+    const { firebaseId, actorFirebaseId, role } = request.user;
+    if (!firebaseId || role === 'agent' || request.isDelegatedAccess || request.isAdminImpersonation ||
+        (actorFirebaseId && actorFirebaseId !== firebaseId)) throw new ForbiddenException();
+    const user = await this.usersService.findByFirebaseId(firebaseId);
+    if (!user?.hasOpenBanking || usesSyntheticOpenBanking(user.email)) return { events: [], questions: [] };
+    const [ai, expenses] = await Promise.all([ModuleName.AI, ModuleName.EXPENSES].map(
+      module => this.billingService.hasModuleAccess(firebaseId, module, false, false)));
+    return this.processingService.automationActivity(firebaseId, ai, expenses);
+  }
+
   @Get('sync-status')
   @UseGuards(FirebaseAuthGuard)
   async getSyncStatus(@Req() request: AuthenticatedRequest) {
@@ -552,7 +567,7 @@ export class TransactionsController {
     @Req() request: AuthenticatedRequest,
     @Param('firebaseId') targetFirebaseId: string,
   ): Promise<{ status: 'cleared' }> {
-    const adminId = request.user?.firebaseId;
+    const adminId = request.user?.actorFirebaseId ?? request.user?.firebaseId;
     const isAdmin = await this.usersService.isAdmin(adminId);
     if (!isAdmin) {
       throw new ForbiddenException('Admin access required');

@@ -139,6 +139,7 @@
 </button>
           @if (introductionSection() === 2) {<div class="introduction-content section-2" id="setup-intro-2">
             @if (introductionErrors() && missingIntroduction(2).length) {<p class="error" role="alert">יש להשלים את השדות המסומנים כדי להמשיך.</p>}
+        @if (exemptPartnership()) { <p>תקופת דיווח מע״מ — לא נדרש (שותפות פטורה)</p> }
         @if (needsReporting()) {<div class="question" [class.invalid]="invalidIntroduction('period')"><app-input-select [parentForm]="reportingForm" controlName="period" labelText="מהי תקופת דיווח המע״מ של העסק? (חובה)" placeholder="חודשי או דו־חודשי" [items]="reportingOptions" [showClear]="false" [disabled]="busy() || voice.active" /><p class="muted">לפי תקופת הדיווח שנקבעה לעסק. יש לבחור חודשי או דו־חודשי כדי להפעיל את האוטומציה.</p></div>}
         <div class="question"><h2><label for="setup-business-story">מה עוד חשוב שנדע על העסק שלך?</label></h2>
           <p class="muted">אפשר לספר במילים שלך על העבודה, הלקוחות, הספקים או ההוצאות. השאלה אינה חובה.</p>
@@ -158,11 +159,40 @@
         @let bank = bankView();
         @switch (bank) {
           @case ('invite') {
-            <h1>נחבר את הבנקאות הפתוחה</h1>
-            <p class="lead">{{data.businesses.length > 1 ? 'חברו כאן את כל חשבונות הבנק וכרטיסי האשראי של העסקים. אחר כך נשייך כל אחד מהם לעסק המתאים.' : 'חברו חשבונות בנק וכרטיסי אשראי כדי שנוכל לזהות הוצאות שעשויות להיות קשורות לעסק.'}}</p>
-            <h2 class="bank-invitation">אנחנו מזמינים אתכם להירשם לבנקאות פתוחה ולהקל על התהליך</h2>
-            <div class="bank-connection"><img src="assets/owner-onboarding/bank.svg" alt="" /><div><h2>הרשמה לבנקאות פתוחה</h2><p>נבחר אילו חשבונות וכרטיסים לחבר דרך Feezback.</p></div><app-p-button buttonText="התחבר עכשיו" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" /></div>
-            <p class="bank-reassurance"><img src="assets/owner-onboarding/bank-notice.svg" alt="" /><strong>היי היי, אל תדאג</strong> החיבור דורש את האישור שלך אצל הגוף הפיננסי. לא יבוצעו פעולות בחשבון.</p>
+            <h1 class="bank-invitation">חברו חשבונות בנק וכרטיסי אשראי כדי לייבא תנועות אוטומטית.</h1>
+            @if (data.businesses.length > 1) {
+              <p class="lead">חברו כאן את החשבונות והכרטיסים של כל העסקים. בהמשך נשייך כל אחד מהם לעסק המתאים.</p>
+            }
+            <details class="bank-info" #info
+              (pointerenter)="$event.pointerType === 'mouse' && (info.open = true)"
+              (pointerleave)="$event.pointerType === 'mouse' && (info.open = false)"
+              (keydown.escape)="info.open = false">
+              <summary><i class="pi pi-info-circle" aria-hidden="true"></i> איך זה עובד?</summary>
+              <section>
+                <h2>🔒 הכסף שלכם נשאר בשליטה שלכם</h2>
+                <p>החיבור מתבצע באמצעות בנקאות פתוחה, בשיתוף חברת <a href="https://feezback.com/" target="_blank" rel="noopener noreferrer"><strong><bdi>Feezback</bdi> (פיזבק)</strong></a>, חברה ישראלית המתמחה בבנקאות פתוחה, בעלת רישיון למתן שירות מידע פיננסי ומפוקחת על ידי רשות ניירות ערך.</p>
+                <strong>איך זה עובד?</strong>
+                <ol>
+                  <li>בוחרים את הבנק או חברת האשראי שלכם.</li>
+                  <li>עוברים לאתר או לאפליקציה הרשמית שלהם ומזדהים כרגיל.</li>
+                  <li>מאשרים הרשאה לשיתוף המידע לצפייה בלבד.</li>
+                </ol>
+                <strong>חשוב לדעת</strong>
+                <ul>
+                  <li>✓ הסיסמה שלכם נשארת אצלכם ואינה מועברת אלינו.</li>
+                  <li>✓ אין לנו אפשרות להעביר כספים או לבצע פעולות בחשבון.</li>
+                  <li>✓ תוכלו לבטל את ההרשאה בכל עת.</li>
+                </ul>
+                <p>מכאן אנחנו כבר נדאג לזהות את ההוצאות שלכם, להתאים להן מסמכים ולעזור לכם לוודא שלא פספסתם אף הוצאה.</p>
+              </section>
+            </details>
+            <div class="bank-connection">
+              <img src="assets/owner-onboarding/bank.svg" alt="" />
+              <p>נבחר אילו חשבונות וכרטיסים לחבר דרך <bdi>Feezback</bdi>.</p>
+              <app-p-button buttonText="התחברו עכשיו" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO"
+                [disabled]="busy()" (onButtonClicked)="requestBank()" />
+            </div>
+            <p class="bank-reassurance">🔒 חיבור מאובטח לצפייה בלבד · ללא מסירת סיסמה · ניתן לביטול בכל עת</p>
           }
           @case ('waiting') {
             <h1>מעדכנים את אמצעי התשלום</h1>
@@ -233,7 +263,7 @@
           } @else {
             <div class="notice" role="status">אמצעי התשלום יופיעו כאן אחרי אימות החיבור לבנק.</div>
           }
-        <div class="bank-add-source"><app-p-button buttonText="+ חיבור חשבון או כרטיס נוסף" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" /><small>הבחירות שכבר סימנת יישמרו</small></div><p class="muted">גם אם סימנת אמצעי תשלום כ״בעיקר לפרטי״, עדיין נחפש בו הוצאות שעשויות להיות עסקיות.</p>
+        <div class="bank-add-source"><app-p-button buttonText="+ חיבור חשבון או כרטיס נוסף" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" /></div><p class="muted">גם אם סימנת אמצעי תשלום כ״בעיקר לפרטי״, עדיין נחפש בו הוצאות שעשויות להיות עסקיות.</p>
         }
         </section>
       }
@@ -415,29 +445,31 @@
   }
   </div>
   @if (!welcome() && state()) {
-    <div class="footer" dir="rtl">
+    <div class="footer" [class.bank-actions]="step() === 1" dir="rtl">
       @if (step() || understandingDialog()) {
-        <app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [iconOnly]="true" variant="text" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" [disabled]="busy() || understandingBusy()" (onButtonClicked)="backFromSetup()" />
+        <app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [iconOnly]="true" [variant]="step() === 1 ? 'outlined' : 'text'" [buttonColor]="step() === 1 ? C.WHITE_BORDER : C.TRANSPARET" [buttonSize]="S.ICON" [disabled]="busy() || understandingBusy()" (onButtonClicked)="backFromSetup()" />
       }
       @if (!understandingDialog()) {
-        @if (!hasAiAccess()) {
-          <p>להמשך לחיבור חשבונות ולסיווג אוטומטי נדרשת גישה למודול AI.</p>
-          <app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy()" (onButtonClicked)="close()" />
-        } @else if (step() !== 2) {
+        @if (step() !== 2) {
           @if (step() === 1 && needsBankReadiness() && (status()?.connected || bankWaiting())) {
             @let pull = bankPullStatus();
             @if (pull !== 'ready') {
-              <p class="bank-pull-status" [class.bank-pull-warning]="pull !== 'waiting'" role="status">
+              <div class="bank-pull-status" [class.bank-pull-warning]="pull !== 'waiting'" role="status">
                 @switch (pull) {
                   @case ('waiting') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מושכים את התנועות מהבנק. זה עשוי לקחת כמה שניות. }
                   @case ('partial') { משיכה חלקית. חלק מהתנועות לא התקבלו. אפשר להמשיך לסיווג. }
                   @case ('empty') { המשיכה הסתיימה בלי תנועות זמינות לסיווג. }
                   @case ('failed') { משיכת התנועות לא הושלמה. }
                 }
-              </p>
+                @if ((pull === 'failed' || pull === 'empty') && status()?.connected && !bankWaiting()) {
+                  <app-p-button class="retry-bank-pull" buttonText="משיכה חוזרת" variant="text"
+                    [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO"
+                    [disabled]="busy() || processing()" (onButtonClicked)="retryBankPull()" />
+                }
+              </div>
             }
           }
-          <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && (processing() || !canEnable()))" (onButtonClicked)="next()" />
+          <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':hasAiAccess()?'לשלב הבא':'השלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && (processing() || !canEnable()))" (onButtonClicked)="next()" />
         } @else {
           <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state() || !hasConnectedMail()" (onButtonClicked)="finish()" />
         }
@@ -446,6 +478,14 @@
   }
 </main>
 }
+
+<p-dialog header="איזה כיף שאתם מצטרפים אלינו!" [visible]="upgradeVisible()" (visibleChange)="upgradeVisible.set($event)"
+  [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(460px, calc(100vw - 24px))',direction:'rtl'}">
+  <p>הפרטים שמילאתם נשמרו. כדי לחבר חשבונות בנק וכרטיסי אשראי ולזהות הוצאות אוטומטית, צריך לשדרג את המנוי.</p>
+  <p>אחרי השדרוג תוכלו להמשיך מאותה נקודה.</p>
+  <app-p-button buttonText="לצפייה בתוכניות המנוי" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO"
+    [disabled]="busy()" (onButtonClicked)="showPlans()" />
+</p-dialog>
 
 <p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>אפשר להמשיך אחר כך דרך התזכורת בדף הבית.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);close()" /></div></p-dialog>
 

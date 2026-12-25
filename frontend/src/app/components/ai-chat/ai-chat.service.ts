@@ -2,12 +2,12 @@ import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { MyAgentService } from '../my-agent/my-agent.service';
 import { AiChatWarmupService } from './ai-chat-warmup.service';
 
-/** Panel state and entry warmup. Existing AI entitlement/rollout remains authoritative. */
+/** Panel state and entry warmup. Chat eligibility is independent of the onboarding rollout. */
 @Injectable({providedIn: 'root'})
 export class AiChatService {
   private readonly access = inject(MyAgentService);
   private readonly warmup = inject(AiChatWarmupService);
-  readonly owner = computed(() => this.access.onboardingContext());
+  readonly owner = computed(() => this.access.chatContext());
   private readonly opened = signal(false);
   private readonly maximized = signal(false);
   readonly mounted = signal(false);

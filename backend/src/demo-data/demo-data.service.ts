@@ -334,9 +334,9 @@ export class DemoDataService {
         // Keep registration, subscription and business keys in place during reset.
         await this.purgeUserData(m, uid, dbRowsReset, true);
         const registration = onboardingRegistration(root.fixture_key, randomBytes(24).toString('base64url'));
-        const { fName, gender, employmentStatus, familyStatus } = registration.user;
+        const { fName, lName, gender, employmentStatus, familyStatus } = registration.user;
         await m.update(User, { firebaseId: uid }, {
-          fName, gender, employmentStatus, familyStatus,
+          fName, lName, gender, employmentStatus, familyStatus,
           spouseFName: null, spouseLName: null, spouseId: null, spouseGender: null,
           spouseDateOfBirth: null, spousePhone: null, spouseEmail: null, spouseEmploymentStatus: null,
           hasOpenBanking: false,

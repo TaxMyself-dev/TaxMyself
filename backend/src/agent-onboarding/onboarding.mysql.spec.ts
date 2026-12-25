@@ -1,3 +1,6 @@
+import { SetupController } from './setup.controller';
+import { UnderstandingPreviewService } from './understanding-preview.service';
+import { emptySetup, setupFacts, setupFromFields, setupAdditionalFromFacts, setupStory, approvedBusinessFact } from './setup.domain';
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -68,6 +71,14 @@ suite('onboarding transactional MySQL', () => {
         .join('\n');
       for (const statement of sql.split(';').filter((s) => s.trim()))
         await db.query(statement);
+      // Only the profile portion applies here. This fixture has no banking tables.
+      const profileMigration = readFileSync(
+        join(__dirname, '../../scripts/migrations/2026-12-02_onboarding_setup.sql'), 'utf8',
+      ).split('SET @has_usage')[0];
+      await db.transaction(async manager => {
+        for (const statement of profileMigration.split(';').filter(s => s.trim()))
+          await manager.query(statement);
+      });
     }
     service = new OnboardingService(db, {
       ownerBusinesses: async () => [
@@ -685,5 +696,63 @@ suite('onboarding transactional MySQL', () => {
         extraction: { intent: 'guidance', facts: [], clarification: null },
       }),
     ).rejects.toThrow('AGENT_PROFILE_NO_CHANGE');
+  });
+  it('round trips the saved introduction and owner cursor across an upgrade', async () => {
+    const actor = {...user, firebaseId: owners[3], actorFirebaseId: owners[3]};
+    const businessNumber = '111';
+    const controller = new SetupController(service, {} as any, db, {} as any, {} as any);
+    const request = {user:actor} as any;
+    // The disposable schema has no external bank, billing or user directory tables.
+    jest.spyOn(controller, 'read').mockImplementation(async () =>
+      await service.readMemory(actor,businessNumber) as any);
+    const initial = await service.readMemory(actor,businessNumber);
+    await controller.save(request, {businessNumber, version:initial.version, operationId:randomUUID(),
+      answers:{...emptySetup(),activity:'צילום',workplace:'office',vehicle:'no'}});
+    const cursor = {businessNumber,step:0,section:2};
+    await controller.entry(request,{...cursor,action:'later'});
+    const paused = await service.readMemory(actor,businessNumber);
+    expect(paused.setupResume).toEqual(cursor);
+    expect(paused.setupDeferred).toBe(true);
+    expect(setupFromFields(paused.fields).activity).toBe('צילום');
+    expect((await service.readMemory(user,businessNumber)).setupResume).toBeUndefined();
+    await controller.entry(request,{businessNumber,action:'resume'});
+    const resumed = await service.readMemory(actor,businessNumber);
+    expect(resumed.setupResume).toBeUndefined();
+    expect(setupFromFields(resumed.fields)).toMatchObject({activity:'צילום',workplace:'office',vehicle:'no'});
+  });
+  it('persists signed setup corrections alongside approval and reloads the questionnaire', async () => {
+    const actor = {...user, firebaseId: owners[3], actorFirebaseId: owners[3]};
+    const businessNumber = '222';
+    const answers = {...emptySetup(), activity:'עיצוב', workplace:'office', vehicle:'no',
+      materials:'no', employees:'no', paidPremises:'no', businessTravelAbroad:'no',
+      imports:'no', subcontractors:'no', deductedExpenses:'no', businessStory:'עיצוב אתרים'} as const;
+    const initial = await service.readMemory(actor, businessNumber);
+    const facts = setupFacts(answers, initial.fields, initial.facts);
+    const operationId = randomUUID();
+    await service.prepareChanges(actor, { businessNumber, operationId, version:initial.version,
+      message:facts.map(f => f.statement).join('\n'), extraction:{intent:'share',facts,clarification:null} }, initial);
+    await service.commit(actor,businessNumber,operationId,true);
+    const {version} = await service.readMemory(actor,businessNumber);
+    const preview = new UnderstandingPreviewService(service, {assertAiAccess:async () => {}} as any);
+    const reply = 'אני עובד מהבית, יש לי רכב עסקי ופרטי, עובדים וספקי משנה';
+    const evidence = [{sourceId:'clarification-1',quote:reply}];
+    const output = {status:'ready',summary:'עסק לעיצוב',issues:[],unknowns:[],question:null,facts:[]};
+    const analyze = jest.fn().mockResolvedValueOnce({output}).mockResolvedValueOnce({output:{
+      ...output,summary:reply, facts:[{id:'update',dimension:'vehicle',state:'supported',value:reply,evidence}],
+      answerCorrections:Object.entries({workplace:'home',vehicle:'yes',vehicleUse:'mixed',employees:'yes',
+        subcontractors:'yes'}).map(([field,value]) => ({field,value,detail:'',evidence})),
+    }});
+    jest.spyOn(preview as any,'analyzer').mockReturnValue({analyze});
+    const first = await preview.preview(actor,{businessNumber,version,answers});
+    const next = await preview.preview(actor,{businessNumber,version,continuation:first.continuation,reply});
+    expect(next.correctedAnswers).toMatchObject({vehicle:'yes',vehicleUse:'mixed',subcontractors:'yes'});
+    expect((await service.readMemory(actor,businessNumber)).version).toEqual(version);
+    await preview.accept(actor,{businessNumber,continuation:next.continuation});
+    const saved = await service.readMemory(actor,businessNumber);
+    expect({...setupFromFields(saved.fields),...setupAdditionalFromFacts(saved.facts)}).toMatchObject({
+      workplace:'home',vehicle:'yes',vehicleUse:'mixed',employees:'yes',subcontractors:'yes',imports:'no',materials:'no',
+    });
+    expect(setupStory(saved.facts)).toBe(answers.businessStory);
+    expect(approvedBusinessFact(saved.facts)).toBeTruthy();
   });
 });

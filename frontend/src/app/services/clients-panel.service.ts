@@ -5,6 +5,7 @@ import { LoadingController } from '@ionic/angular';
 import { Observable, BehaviorSubject, of, map, catchError } from 'rxjs';
 import { TransactionCacheService } from './transaction-cache.service';
 import { AuthService } from './auth.service';
+import type { PermissionRevocationResult } from './my-permissions.service';
 
 /** Client row for accountant panel (from getUsersForAgent). One row per (user, business). */
 export interface Client {
@@ -25,20 +26,6 @@ export interface Client {
   vatReportingType: string | null;
   taxReportingType: string | null;
   nationalInsRequired: boolean | null;
-}
-
-/** Payload for creating a new client by accountant (הקמת לקוח). */
-export interface CreateClientPayload {
-  email: string;
-  phone: string;
-  fName?: string;
-  lName?: string;
-  id?: string;
-  dateOfBirth?: string;
-  businessType?: string;
-  businessName?: string;
-  businessNumber?: string;
-  address?: string;
 }
 
 @Injectable({
@@ -158,26 +145,10 @@ export class ClientPanelService {
     return user ? user.fullName : null;
   }
 
-  /**
-   * Create a new client (הקמת לקוח). Backend creates Firebase user (email + password KE+phone),
-   * User in DB, and Delegation. Requires current user to have role ACCOUNTANT.
-   */
-  createClient(payload: CreateClientPayload): Observable<{ firebaseId: string; fullName: string }> {
-    const url = `${environment.apiUrl}delegations/create-client`;
-    // AuthInterceptor adds Bearer token from Firebase idToken
-    return this.http.post<{ firebaseId: string; fullName: string }>(url, payload);
-  }
-
   /** Remove client from accountant's list (deletes delegation only). */
-  deleteClient(clientId: string): Observable<void> {
+  deleteClient(clientId: string): Observable<PermissionRevocationResult> {
     const url = `${environment.apiUrl}delegations/client/${encodeURIComponent(clientId)}`;
-    return this.http.delete<void>(url);
+    return this.http.delete<PermissionRevocationResult>(url);
   }
 
-  /** Send invitation email to an existing user to grant access. */
-  sendInvitation(email: string): Observable<unknown> {
-    const url = `${environment.apiUrl}delegations/invite`;
-    // AuthInterceptor adds Bearer token from Firebase idToken
-    return this.http.post(url, { email });
-  }
 }

@@ -32,6 +32,7 @@ export interface Calculation {
   documented: Amounts;
   estimated: Amounts;
   estimateCount: number;
+  estimateIds?: string[];
   excluded: number;
 }
 export interface RuleChange {
@@ -59,6 +60,7 @@ export class HomeCalculationComponent {
   readonly subtitle = input.required<string>();
   readonly busy = input(false);
   readonly error = input('');
+  readonly showEstimated = output<void>();
   readonly editPayment = output<Payment>();
   readonly saveRule = output<RuleChange>();
   readonly color = ButtonColor;
@@ -75,7 +77,8 @@ export class HomeCalculationComponent {
     return (['vat', 'tax'] as const).filter(k => k === 'tax' || c.showVat).map(k => ({
       key: k,
       title: k === 'vat' ? 'פוטנציאל קיזוז מע״מ' : 'פוטנציאל הוצאות מוכרות',
-      value: c.amounts[k],
+      titleCard: k === 'vat' ? 'קיזוז מע״מ' : 'הוצאה מוכרת למס הכנסה',
+      value: c.documentOnly ? c.documented[k] : c.amounts[k],
     }));
   });
 

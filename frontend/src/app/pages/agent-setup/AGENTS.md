@@ -1,5 +1,7 @@
 # Owner setup
 
+The banking checkbox includes a link labelled תנאי השימוש to the single local /assets/legal/open-banking-terms-v1.html document in a separate tab. Opening it does not accept or start the connection. Automatic-classification wording remains specific to setup. The publication candidate and immutable version are described in docs/features/open-banking-terms.md; backend activation requires separately approved/applied acceptance SQL.
+
 Read [feature contract](../../../../../docs/features/owner-onboarding-setup.md) before changing this flow. Keep the single global host, owner isolation, canonical profile writes, explicit account purpose, source-ID ownership checks and server-confirmed connections. Do not equate callback text with successful connection or silently enable automation.
 
 Focused tests use `frontend/tsconfig.setup-spec.json`, including the real dialog rendering test. The two schema additions were approved and verified on keepintax-dev; production activation is outside that local approval.
@@ -33,9 +35,9 @@ share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automati
 retain their existing AI policy. No schema or existing automation-state change.
 This supersedes the earlier all-AI-owners onboarding rollout.
 
-The shared main-navigation menu also uses onboardingContext for its AI item,
-so ordinary AI-entitled users see no AI item on desktop or mobile. This menu
-restriction does not change direct chat/API entitlement.
+The desktop and mobile AI assistant and its session warmup use
+MyAgentService.chatContext. They require the account owner, TRIAL or ACTIVE
+status and AI module access. The onboarding rollout still controls setup links.
 
 Progressive classification continues to use the existing owner/business-scoped result poll (1s active,4s idle) and transaction-cache invalidation, not SSE/model streaming. Prioritize
 saved-result reads before metadata refresh, coalesce same-context in-flight reads,

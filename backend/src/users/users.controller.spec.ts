@@ -5,6 +5,7 @@ describe('UsersController', () => {
   function subject(overrides: Record<string, unknown> = {}) {
     const userService = {
       signup: jest.fn().mockResolvedValue(undefined),
+      findByFirebaseId: jest.fn().mockResolvedValue(null),
       signin: jest.fn().mockResolvedValue({ firebaseId: 'firebase-1' }),
       findFireUser: jest.fn().mockResolvedValue({ firebaseId: 'firebase-1' }),
       isAdmin: jest.fn().mockResolvedValue(true),
@@ -25,12 +26,21 @@ describe('UsersController', () => {
     expect(subject().controller).toBeDefined();
   });
 
-  it('delegates signup and returns the accepted DTO', async () => {
+  it('registers only the verified identity and does not echo credentials', async () => {
     const { controller, userService } = subject();
-    const dto = { email: 'new-user@example.com' } as any;
+    const dto = { personal: { firebaseId: 'other-user', email: 'other@example.com', password: 'test-only' } };
+    const request = { signupIdentity: { uid: 'new-user', email: 'owner@example.com' } } as any;
+    await expect(controller.createUser(request, dto)).resolves.toEqual({ success: true });
+    expect(userService.signup).toHaveBeenCalledWith({ personal: {
+      firebaseId: 'new-user', email: 'owner@example.com', password: 'test-only',
+    } });
+  });
 
-    await expect(controller.createUser(dto)).resolves.toBe(dto);
-    expect(userService.signup).toHaveBeenCalledWith(dto);
+  it('does not allow registration to replace an existing user', async () => {
+    const { controller, userService } = subject({ findByFirebaseId: jest.fn().mockResolvedValue({ firebaseId: 'owner' }) });
+    await expect(controller.createUser({ signupIdentity: { uid: 'owner', email: 'owner@example.com' } } as any, {}))
+      .rejects.toMatchObject({ status: 409 });
+    expect(userService.signup).not.toHaveBeenCalled();
   });
 
   it('signs in the authenticated Firebase identity', async () => {

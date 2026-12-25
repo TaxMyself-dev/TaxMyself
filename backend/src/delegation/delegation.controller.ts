@@ -5,21 +5,22 @@ import {
   Delete,
   Patch,
   Body,
-  Headers,
+  Header,
   UseGuards,
-  Query,
   Param,
   ParseIntPipe,
   Req,
   HttpCode,
   HttpStatus,
   ForbiddenException,
+  GoneException,
 } from '@nestjs/common';
 import { DelegationService } from './delegation.service';
 import { UsersService } from 'src/users/users.service';
 import { FirebaseAuthGuard } from 'src/guards/firebase-auth.guard';
 import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.interface';
 import { CreateClientByAccountantDto } from './dtos/create-client-by-accountant.dto';
+import { DelegationRevocationResponse } from './delegation-revocation';
 
 @Controller('delegations')
 export class DelegationController {
@@ -30,28 +31,19 @@ export class DelegationController {
 
 
   @Post('invite')
-  async sendInvitation(
-    @Body('email') email: string, 
-    @Headers('token') token: string): Promise<any> {
-      console.log("delegation invite - start");
-      const userId = await this.usersService.getFirbsaeIdByToken(token);
-      return this.delegationService.handleInvitation(email, userId);
+  async sendInvitation(): Promise<never> {
+    throw new GoneException('מסלול ההזמנה הישן נסגר. יש להעתיק את קישור ההפניה האישי ממסך הלקוחות ולשלוח אותו ללקוח.');
   }
 
 
   @Get('approve-delegation')
-  async ApproveDelegation(@Query('token') token: string): Promise<any> {
-
-    const result = await this.delegationService.grantPermission(token);
-
-    if (result.success) {
-      return {
-        message: result.message, // Provide a success message only
-      };
-    } else {
-      throw new Error('Delegation failed'); // This would rarely trigger as exceptions are thrown for errors
-    }
-
+  @HttpCode(HttpStatus.GONE)
+  @Header('Content-Type', 'text/plain; charset=utf-8')
+  @Header('Cache-Control', 'no-store')
+  async ApproveDelegation(): Promise<string> {
+    // Old links remain readable but cannot grant or reactivate access.
+    // Never consume their token or redirect it into the referral consent flow.
+    return 'קישור האישור הזה אינו פעיל עוד. פתיחתו כעת אינה מעניקה הרשאה. יש לבקש מרואה החשבון קישור הפניה חדש ולהמשיך דרכו.';
   }
 
 
@@ -83,7 +75,9 @@ export class DelegationController {
    */
   @Get('my-permissions')
   @UseGuards(FirebaseAuthGuard)
+  @Header('Cache-Control', 'no-store')
   async getMyPermissions(@Req() request: AuthenticatedRequest): Promise<any> {
+    this.requireOwner(request);
     const firebaseId = request.user?.firebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
     return this.delegationService.getDelegationsForOwner(firebaseId);
@@ -99,6 +93,9 @@ export class DelegationController {
     @Req() request: AuthenticatedRequest,
     @Body('email') email: string,
   ): Promise<{ message: string }> {
+    if (request.user?.role === 'agent' || request.user?.actorFirebaseId !== request.user?.firebaseId) {
+      throw new ForbiddenException('רק בעל החשבון יכול להעניק הרשאה');
+    }
     const firebaseId = request.user?.firebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
     if (!email || typeof email !== 'string' || !email.trim()) {
@@ -119,14 +116,27 @@ export class DelegationController {
   async revokeDelegation(
     @Req() request: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
-  ): Promise<{ message: string }> {
-    if (request.user?.role === 'agent') {
-      throw new ForbiddenException('לרואה חשבון אין הרשאה לבטל הרשאות');
-    }
+  ): Promise<DelegationRevocationResponse> {
+    this.requireOwner(request);
     const firebaseId = request.user?.firebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
-    await this.delegationService.revokeDelegation(firebaseId, id);
-    return { message: 'ההרשאה בוטלה בהצלחה' };
+    return this.delegationService.revokeDelegation(firebaseId, id);
+  }
+
+  @Patch(':id/retry-drive')
+  @UseGuards(FirebaseAuthGuard)
+  async retryDriveRevocation(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<DelegationRevocationResponse> {
+    this.requireOwner(request);
+    return this.delegationService.revokeDelegation(request.user.firebaseId, id, true);
+  }
+
+  private requireOwner(request: AuthenticatedRequest): void {
+    if (!request.user?.firebaseId || request.user.role === 'agent' || request.user.actorFirebaseId !== request.user.firebaseId) {
+      throw new ForbiddenException('פעולה זו זמינה לבעל החשבון בלבד');
+    }
   }
 
   /**
@@ -161,6 +171,9 @@ export class DelegationController {
     @Req() request: AuthenticatedRequest,
     @Body('code') code: string,
   ): Promise<{ message: string; accountantName: string }> {
+    if (request.user?.role === 'agent' || request.user?.actorFirebaseId !== request.user?.firebaseId) {
+      throw new ForbiddenException('רק בעל החשבון יכול להעניק הרשאה');
+    }
     const firebaseId = request.user?.firebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
     if (!code || typeof code !== 'string' || !code.trim()) {
@@ -170,9 +183,8 @@ export class DelegationController {
   }
 
   /**
-   * Create a new client by an accountant (רואה חשבון).
-   * Requires: Bearer token, user must have role ACCOUNTANT.
-   * Creates Firebase user (email + password = "KE" + phone), User in DB, and Delegation.
+   * Temporarily retired for launch: clients complete their own registration.
+   * Keep a clear response for older frontends; never invoke account provisioning.
    */
   @Post('create-client')
   @UseGuards(FirebaseAuthGuard)
@@ -181,48 +193,26 @@ export class DelegationController {
     @Req() request: AuthenticatedRequest,
     @Body() dto: CreateClientByAccountantDto,
   ): Promise<{ firebaseId: string; fullName: string }> {
-    const firebaseId = request.user?.firebaseId;
-    if (!firebaseId) {
-      throw new ForbiddenException('לא אותחל משתמש');
-    }
-
-    const isAccountant = await this.usersService.isAccountant(firebaseId);
-    if (!isAccountant) {
-      throw new ForbiddenException('גישה מותרת רק לרואה חשבון');
-    }
-
-    return this.delegationService.createClientByAccountant(firebaseId, dto);
+    throw new GoneException('יצירת לקוח בידי רואה החשבון הושבתה זמנית. יש לשלוח ללקוח את קישור ההרשמה האישי כדי שישלים את ההרשמה בעצמו.');
   }
 
   /**
-   * Remove a client from the accountant's list (delete delegation only).
-   * Only the accountant who owns the delegation can delete it.
+   * Remove a client from the real accountant's list, preserving the revoked
+   * record for owner retry. Return the actual Drive outcome rather than 204.
    */
   @Delete('client/:clientId')
   @UseGuards(FirebaseAuthGuard)
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   async deleteClient(
     @Req() request: AuthenticatedRequest,
     @Param('clientId') clientId: string,
-  ): Promise<void> {
-    const firebaseId = request.user?.firebaseId;
+  ): Promise<DelegationRevocationResponse> {
+    const firebaseId = request.user?.actorFirebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
     const isAccountant = await this.usersService.isAccountant(firebaseId);
     if (!isAccountant) throw new ForbiddenException('גישה מותרת רק לרואה חשבון');
-    await this.delegationService.deleteClientByAccountant(firebaseId, clientId);
+    return this.delegationService.deleteClientByAccountant(firebaseId, clientId);
   }
-
-  /**
-   * Grant permission to a delegate
-   * POST /delegations
-   */
-  // @Post()
-  // async grantPermission(
-  //   @Body('ownerId') ownerId: string, // User granting access
-  //   @Body('delegateId') delegateId: string, // User receiving access
-  // ) {
-  //   return this.delegationService.grantPermission(ownerId, delegateId);
-  // }
 
   /**
    * Revoke permission from a delegate

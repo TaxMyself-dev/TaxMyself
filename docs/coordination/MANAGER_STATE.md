@@ -1,5 +1,79 @@
 # Primary manager state
 
+## AI assistant owner access — 2026-12-25
+
+Applied b47a620a as 989095c0 on local 66ff28d0 without importing unrelated remote history. Desktop and mobile chat and warmup require an AI-entitled TRIAL or ACTIVE owner. Setup rollout, server authorization, billing, schema, accounting and external contracts are unchanged. Local integration only.
+
+The initial 40/41 run exposed a missing AutomationActivityService test provider on local main. Updated the menu fixture and reran all 41 successfully with Angular template compilation. Service and direct consumers only. No production build, release, push or deployment.
+
+From frontend with Node 20.20.2:
+```sh
+NG_BUILD_MAX_WORKERS=1 NODE_OPTIONS=--max-old-space-size=4096 CHROME_BIN=/usr/bin/google-chrome ./node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.ai-owner-access.spec.json $(node -p "require('./tsconfig.ai-owner-access.spec.json').include.map(s=>'--include='+s).join(' ')")
+```
+
+## Activity banners — 2026-12-25
+
+Local main includes f307d27c. Both viewports passed 55/55 and Angular compilation passed. Main ports 4200/3000 verified. No push. [Verification](../tasks/active/activity-banners.md).
+
+## Expense activity and sync classification — 2026-12-25
+
+Local merge 6adac6c3 integrates da1a6ecc with d5c8d7b5. The two new
+automation_seen and automation_activity tables were created and verified
+only on keepintax-dev. No other cutover statements ran. On the merged tree,
+207 tests across nine Jest suites (including disposable MySQL) and 66 Chrome
+tests passed. Angular ngc passed with an unrelated NG8113 settings warning.
+No release build, live financial provider test, deployment or push.
+
+## Webinar year-end tips and offer - 2026-12-25
+
+PUSHED and CLOSED at f2582269f on main and codex/integration. Six commits through 1ff1fd3aa on 722cf7e85. Focused presentation verification on the isolated integration tree (identical application files). Landing npm run build:webinar, npm run build, node tests/webinar-boundary.mjs and node tests/calculators.mjs all exited 0. Checked 18 private slides, contents and demo placement, public separation, slogan, list prices 69/109/169 and offers 49/79/119. Worker checked four screen widths. No Angular, Nest logic, billing or schema changes in this delivery. Main defaults 4200/3000. Git only, no deployment. Preserve webinar-dev. Full record at f2582269f:docs/tasks/active/webinar-tip-order.md.
+
+## Open banking terms — 2026-12-25
+
+Latest follow-up: Elazar requested terms_acceptance as the shorter table name.
+DEV was renamed without data loss; 18 focused tests and a real single-record
+write/independent read/cleanup passed. Only the INSERT identifier changed in code.
+Elazar took over production creation manually and reported the table created.
+Exact production metadata and application-user INSERT remain unverified; no
+production DB connection or mutation was performed by this chat. No deployment.
+
+Follow-up: Elazar explicitly approved keepintax-dev installation only and minimal
+critical verification. The table was created and checked; the actual service
+persisted one synthetic approval, an independent connection verified its fields
+and UTC time, and the owned test row was removed with absence verified. No customer
+data/provider calls or production access. Production installation remains gated.
+See the task's development activation record; no application code changed.
+
+PUSHED at d51247e66 on main and codex/integration, verified on remote and local
+tracking refs. Elazar approved the revised full terms, local-only
+schema preparation, and subsequent main integration/push. Clean main 3cd5330a2
+preserves the two demo-name commits; worker be879ab1f integrated as 8b5de224f.
+79 focused combined backend tests and Nest build passed. Frontend tree matches
+the tested worker exactly: reuse 35 AOT tests and its successful production build.
+Main effective ports 4200/3000 and API http://localhost:3000/ checked without
+server boot or exposing environment values. No DB access, SQL execution or deploy.
+The additive acceptance table MUST be separately installed/verified before the
+backend is deployed; absent/failed persistence blocks new bank links with 503.
+[Task and evidence](../tasks/active/open-banking-terms.md) and
+[Hebrew activation instructions](../features/open-banking-terms-activation.md).
+This is focused source-delivery verification, not full release/cloud/live proof.
+
+## Approved security fixes — 2026-12-25
+
+PUSHED at 52e834f27 after Elazar's explicit main-delivery approval. Fast-forward
+from 7941c3ede preserves the concurrent webinar work. Verified 5461 backend tests,
+31 frontend AOT tests, 17 smoke configuration tests and both production builds;
+74 opt-in/skipped backend tests are not claimed as passed. Main ports 4200/3000
+and API http://localhost:3000/ rechecked. No deployment, live access or schema change.
+[Verification and remaining work](../tasks/active/security-launch-review.md)
+records provider compatibility, S8, historical credentials/shares, signup console
+logging and GitHub-reported dependency alerts requiring triage. Keep the security
+worktree for these open follow-ups. This is a documentation-only delivery follow-up.
+
+## Webinar presenter and calculators - 2026-12-25
+
+PUSHED and CLOSED at 02edee8aa on origin/main and codex/integration. Integrated all 44 commits through 81426f19c with 087f57538. Four public calculators, private 18-slide webinar and return to Admin > Content. Angular production, Nest and Astro builds passed. Chrome Headless passed 9 admin and 22 calculator tests, Jest passed 4 guard tests, calculator and public/private boundary scripts passed. Main defaults 4200/3000 with http://localhost:3000/. No deployment. Keep webinar-dev running for the requested demo. Full task at 02edee8aa:docs/tasks/active/webinar-calculators.md.
+
 ## Webinar onboarding — 2026-12-24
 
 Local integration of 897cd12a with 9abe3d0b and origin/main 15bc6eca.
@@ -982,3 +1056,12 @@ Approved main delivery for developer handoff. Combined 8d0e4d66f and
 passed and both package builds succeeded. Local 4200/3000 checked. No
 deployment, live data or database operations during integration. Keep the
 developer's VS Code branch in place. [Handoff](../tasks/active/home-dashboard-beta.md).
+
+## Open banking explanation — 2026-12-25
+
+Merged 8967f247 and c7c3f44b over cfc72aa5 in e26bd3fb. Local ports verified with node frontend/scripts/start-local.js --print-config and node backend/scripts/start-watch.js --print-config (4200, 3000, http://localhost:3000/). git diff --check main HEAD passed. Presentation only, no production build or push.
+
+From frontend on Node 20.20.2, the temporary config inherited karma.onboarding-banking-progress.conf.cjs with port 9894 and client argument "--grep=keeps the bank step after deferring". Both cases passed on both browser sizes, 129 unrelated tests skipped per size.
+```sh
+node_modules/.bin/ng test --watch=false --browsers=BankingDesktop,BankingMobile --karma-config=/tmp/kit-feezback-link-karma.cjs --progress=false --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.component.spec.ts
+```

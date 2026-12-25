@@ -82,7 +82,14 @@ export class AdminPanelPage implements OnInit {
     private adminPanelService: AdminPanelService,
     private router: Router,
     private route: ActivatedRoute,
-  ) { }
+  ) {
+    // Select before the first render so Back never mounts the clients dashboard.
+    const navigation = this.router.getCurrentNavigation();
+    if (navigation?.trigger === 'popstate' &&
+        navigation.previousNavigation?.finalUrl?.toString().split(/[?#]/)[0] === '/admin-panel/webinar/2026') {
+      this.selectedTab = 'content';
+    }
+  }
 
   ngOnInit() {}
 

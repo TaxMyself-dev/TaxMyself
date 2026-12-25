@@ -246,18 +246,24 @@ export class UserSyncStateService {
    * Called when a gate blocks the sync before any data is fetched.
    *
    * no_access    → status set to 'failed'    (user cannot sync; retry button shown)
-   * cache_exists → status set to 'completed' (cache is already built; data is ready)
+   * cache_exists → restore the exact pre-login state while we still own the claim.
+   * Coverage fields are untouched by markSyncRunning.
    */
-  async markSyncSkipped(userId: string, skipReason: SyncSkipReason, previous?: UserSyncState | null): Promise<void> {
-    const processStatus: ProcessStatus = skipReason === 'no_access' ? 'failed' : 'completed';
-    const now = new Date();
+  async markSyncSkipped(userId: string, skipReason: SyncSkipReason, previous?: UserSyncState | null, claimedRunId?: string): Promise<void> {
+    if (skipReason === 'cache_exists') {
+      if (!previous || !claimedRunId) return;
+      await this.repo.update({ userId, fullRunId: claimedRunId, fullProcessStatus: 'running' }, {
+        triggeredBy: previous.triggeredBy, fullRunId: previous.fullRunId,
+        fullStartedAt: previous.fullStartedAt, fullFinishedAt: previous.fullFinishedAt,
+        fullProcessStatus: previous.fullProcessStatus, fullResultStatus: previous.fullResultStatus,
+        fullRowsWritten: previous.fullRowsWritten, fullFailureReason: previous.fullFailureReason,
+        fullSkipReason: previous.fullSkipReason,
+      });
+      return;
+    }
     await this.repo.update({ userId }, {
-      fullProcessStatus: processStatus,
-      fullResultStatus: skipReason === 'cache_exists' ? previous?.fullResultStatus ?? 'none' : 'none',
-      fullRowsWritten: skipReason === 'cache_exists' ? previous?.fullRowsWritten ?? 0 : 0,
-      fullFinishedAt: now,
-      fullSkipReason: skipReason,
-      fullFailureReason: skipReason === 'cache_exists' ? previous?.fullFailureReason ?? null : null,
+      fullProcessStatus: 'failed', fullResultStatus: 'none', fullRowsWritten: 0,
+      fullFinishedAt: new Date(), fullSkipReason: skipReason, fullFailureReason: null,
     });
   }
 
@@ -340,7 +346,9 @@ export class UserSyncStateService {
   ): Promise<void> {
     const state = await this.repo.findOne({ where: { userId } });
     if (state?.fullProcessStatus === 'running') return;
-    // A subset pull can make cache readable; it cannot certify the whole sync.
+    // A subset pull may open an empty cache, but must not rewrite a completed
+    // run's status, finish time, row count or coverage (even on partial failure).
+    if (state?.fullProcessStatus === 'completed' && state.fullRunId) return;
     const preserveFailure = resultStatus === 'success' &&
       (state?.fullResultStatus === 'partial_success' || state?.fullResultStatus === 'failed');
     await this.repo.upsert(
@@ -443,6 +451,8 @@ export class UserSyncStateService {
       const sourceRecordId = source.id;
       const existing = await sourceRepo.findOne({ where: { userId, sourceRecordId } });
       if (existing) {
+        // Keep the outcome and its run ID together, including failed outcomes.
+        if (src.adminRange && existing.resultRunId) continue;
         if (!existing.consentId && src.runId && run?.fullStartedAt && existing.consentVerifiedAt > run.fullStartedAt) continue;
         // Discovery owns consent rotation. An older pull must not restore a
         // revoked consent or overwrite a newly reconnected source's identifiers.
@@ -450,6 +460,8 @@ export class UserSyncStateService {
           (src.resourceId && existing.resourceId && src.resourceId !== existing.resourceId)) continue;
         await sourceRepo.update({
           userId, sourceRecordId,
+          // A full pull may have committed between the read and this update.
+          ...(src.adminRange ? { resultRunId: IsNull() } : {}),
           consentId: existing.consentId ?? IsNull(),
           resourceId: existing.resourceId ?? IsNull(),
         }, {

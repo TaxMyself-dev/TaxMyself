@@ -163,6 +163,7 @@ export class UnderstandingPreviewService {
     this.active.add(user.firebaseId);
     try {
       const scope = await this.profiles.scope(user, body.businessNumber);
+      let latest: Awaited<ReturnType<OnboardingService['readMemory']>>;
       const current = async (): Promise<UnderstandingBinding> => {
         await this.domain.assertAiAccess(user);
         const now = await this.profiles.scope(user, scope.business),
@@ -176,6 +177,7 @@ export class UnderstandingPreviewService {
           throw new ConflictException(
             'הפרופיל השתנה. יש לרענן ולהתחיל בדיקה מחדש.',
           );
+        latest = snapshot;
         return {
           ownerUid: scope.owner,
           businessNumber: scope.business,
@@ -282,7 +284,15 @@ export class UnderstandingPreviewService {
           )
         : await this.analyzer().analyze(input, binding, current);
       await current();
+      const corrections = result.output.answerCorrections;
+      const correctedAnswers = result.output.status === 'ready' && corrections?.length
+        ? correctedSetupAnswers({
+            ...setupFromFields(latest!.fields),
+            ...setupAdditionalFromFacts(latest!.facts),
+          }, corrections, input)
+        : undefined;
       return {
+        correctedAnswers,
         output: result.output,
         supportedFacts: understandingSupportedFacts(result.output),
         continuation: this.sign({
@@ -434,7 +444,9 @@ export class UnderstandingPreviewService {
   private async requeue(owner: string, business: string, operation: string) {
     if (!this.db) return;
     await this.db.query(
-      "UPDATE agent_auto_items i JOIN agent_onboarding_profiles p ON p.owner_uid=i.owner_uid AND p.scope_key=i.business_number JOIN agent_onboarding_facts f ON f.profile_id=p.id AND f.status='active' JOIN agent_onboarding_changes ch ON ch.id=f.change_id AND ch.proposal_id=? SET i.state='pending',i.retry_at=NULL,i.question=NULL,i.read_at=NULL,i.updated_at=NOW(3) WHERE i.owner_uid=? AND i.business_number=? AND i.state IN ('waiting','failed') AND i.updated_at<f.recorded_at AND NOT EXISTS(SELECT 1 FROM slim_transactions s WHERE s.userId=i.owner_uid AND s.externalTransactionId=i.external_id AND s.classificationType IS NOT NULL)",
+      "UPDATE agent_auto_items i JOIN agent_onboarding_profiles p ON p.owner_uid=i.owner_uid AND p.scope_key=i.business_number JOIN agent_onboarding_facts f ON f.profile_id=p.id AND f.status='active' JOIN agent_onboarding_changes ch ON ch.id=f.change_id AND ch.proposal_id=? SET i.state='pending',i.retry_at=NULL,i.question=NULL,i.read_at=NULL,i.updated_at=NOW(3) WHERE i.owner_uid=? AND i.business_number=? AND i.state IN ('waiting','failed') " +
+        "AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.clarificationKind')),'') <> 'manual' " +
+        "AND i.updated_at<f.recorded_at AND NOT EXISTS(SELECT 1 FROM slim_transactions s WHERE s.userId=i.owner_uid AND s.externalTransactionId=i.external_id AND s.classificationType IS NOT NULL)",
       [operation, owner, business],
     );
   }

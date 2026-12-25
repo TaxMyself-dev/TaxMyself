@@ -32,6 +32,7 @@ import { TransactionsModule } from 'src/transactions/transactions.module';
 import { User } from 'src/users/user.entity';
 import { AgentBooksService } from './agent-books.service';
 import { AgentClassificationService } from './agent-classification.service';
+import { FeezbackModule } from '../feezback/feezback.module';
 import { AgentDomainService } from './agent-domain.service';
 import { AgentHarnessController } from './agent-harness.controller';
 import { AgentHarnessService } from './agent-harness.service';
@@ -44,6 +45,7 @@ import { AgentHarnessService } from './agent-harness.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Delegation, User, AgentDocumentOperation]),
+    FeezbackModule,
     ExpensesModule,
     BusinessModule,
     TransactionsModule,

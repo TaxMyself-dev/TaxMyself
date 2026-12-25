@@ -50,6 +50,7 @@
 .setup-content { outline: none; overflow: auto; overscroll-behavior: contain; }
 .body { padding: 28px max(16px, (100% - 940px) / 2) 32px; }
 .footer { border-top: 1px solid #dde7e4; padding: 12px var(--edge); }
+.footer.bank-actions { border-top: 0; padding-bottom: 24px; }
 .welcome { display: flex; flex: 1; text-align: center; }
 .welcome-inner { width: min(910px, 100%); padding: 32px 18px; margin: auto; }
 .spark { display: grid; place-items: center; margin: 0 auto 22px; width: 64px; height: 64px; font-size: 36px; color: #339b80; border-radius: 50%; background: #ebfd71; box-shadow: 0 0 0 9px #f7fcd8; }
@@ -79,6 +80,8 @@
   .brand small { max-width: 36vw; }
   .steps { gap: 0; }
   .step { flex: 1; flex-direction: column; font-size: 12px; gap: 3px; padding: 4px 0; white-space: normal; text-align: center; }
+  .step.active { flex-grow: 1.32; border-radius: 20px; }
+  .step > span:last-child { max-width: 100%; text-wrap: balance; }
   .welcome-inner { padding: 22px 15px; }
   .spark { width: 42px; height: 42px; font-size: 26px; margin-bottom: 12px; box-shadow: 0 0 0 6px #f7fcd8; }
   .hello, .intro { font-size: 16px; }
@@ -90,6 +93,7 @@
   .benefits article h2 { font-size: 17px; margin: 0; }
   .benefits article p { font-size: 14px; }
   .footer { padding: 8px 12px; }
+  .footer.bank-actions { padding-bottom: 18px; }
   .body { padding: 16px 12px; }
 }
 

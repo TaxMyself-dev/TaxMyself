@@ -41,7 +41,6 @@ interface Batch {
 interface Status {
   count: number;
   drafts: number;
-  manualReview?: { id: string; merchant: string; date: string }[];
   active: boolean;
   paused: boolean;
   batch: Batch | null;
@@ -60,6 +59,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   readonly owner = input.required<string>();
   readonly business = input.required<string>();
   readonly name = input<string>();
+  readonly compact = input(false);
   readonly color = ButtonColor;
   readonly size = ButtonSize;
   readonly voice = new AgentVoice();
@@ -73,10 +73,10 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   readonly busy = signal(false);
   readonly saving = signal(false);
   readonly visible = signal(false);
+  readonly expanded = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
   readonly disconnected = signal(false);
-  readonly completed = signal<Batch | null>(null);
   readonly conflict = signal(false);
   items: Question[] = [];
   index = 0;
@@ -84,7 +84,6 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   private destroyed = false;
   private timer?: ReturnType<typeof setTimeout>;
   private debounce?: ReturnType<typeof setTimeout>;
-  private dismissTimer?: ReturnType<typeof setTimeout>;
   private request = 0;
   private dirty = new Set<Question>();
   private writes: Promise<void> = Promise.resolve();
@@ -107,7 +106,6 @@ export class ContinuationComponent implements OnInit, OnDestroy {
     this.destroyed = true;
     clearTimeout(this.timer);
     clearTimeout(this.debounce);
-    clearTimeout(this.dismissTimer);
     this.voice.cancel();
   }
   private async refresh(details = false) {
@@ -125,6 +123,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
       this.status.set(next);
       this.disconnected.set(false);
       if (details) {
+        this.expanded.set(false);
         this.items = next.items || [];
         this.index = Math.max(
           0,
@@ -145,18 +144,6 @@ export class ContinuationComponent implements OnInit, OnDestroy {
         this.cache.invalidate(JSON.stringify([this.owner(), null, this.business()]));
         this.transactions.notifyClassificationChanged(this.owner());
         void this.agent.inbox(undefined, true).catch(() => undefined);
-      }
-      if (
-        next.batch &&
-        !next.batch.pending &&
-        (old?.batch?.pending || (old?.batch?.run !== next.batch.run && old))
-      ) {
-        const { business, private: privateCount, waiting } = next.batch;
-        this.completed.set(business || privateCount || waiting ? next.batch : null);
-        clearTimeout(this.dismissTimer);
-        this.dismissTimer = this.zone.runOutsideAngular(() =>
-          setTimeout(() => this.zone.run(() => this.completed.set(null)), 15000)
-        );
       }
     } catch {
       if (this.live() && request === this.request) {
@@ -245,6 +232,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
     if (skip) this.inputText('');
     this.confirmSkip = false;
     const old = this.current;
+    this.expanded.set(false);
     this.index = Math.max(0, Math.min(this.items.length, this.index + step));
     this.voice.error.set(null);
     if (old) this.dirty.add(old);
@@ -302,7 +290,6 @@ export class ContinuationComponent implements OnInit, OnDestroy {
       if (!this.live()) return;
       this.visible.set(false);
       this.items = [];
-      this.completed.set(null);
       if (result.skipped) this.notice.set(result.skipped + ' שאלות השתנו ולא נשלחו שוב.');
       this.status.update((s) => ({
         ...s!,

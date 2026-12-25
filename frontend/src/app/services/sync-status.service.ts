@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { catchError, map, Observable, EMPTY, of, switchMap, exhaustMap, timeout, takeWhile, tap, throwError, timer } from 'rxjs';
+import { Subject, catchError, map, Observable, EMPTY, of, switchMap, exhaustMap, timeout, takeWhile, tap, throwError, timer } from 'rxjs';
 import { BankingSupportError, bankingRequestError } from '../components/open-banking-management/open-banking-error.component';
 import { environment } from 'src/environments/environment';
 
@@ -74,6 +74,8 @@ const TERMINAL_STATUSES: ProcessStatus[] = ['completed', 'failed', 'skipped'];
 
 @Injectable({ providedIn: 'root' })
 export class SyncStatusService {
+  private readonly syncEvents = new Subject<void>();
+  readonly activityChanged = this.syncEvents.asObservable();
   private readonly http = inject(HttpClient);
   private readonly url = `${environment.apiUrl}transactions/sync-status`;
   private readonly triggerUrl = `${environment.apiUrl}transactions/trigger-sync`;
@@ -185,6 +187,7 @@ export class SyncStatusService {
 
   retrySource(type: 'bank' | 'card', sourceId: string, sourceRecordId?: number): Observable<SourceResult> {
     return this.http.post<SourceResult>(this.retryUrl, { type, sourceId, sourceRecordId }).pipe(
+      tap(() => this.syncEvents.next()),
       tap(res => console.log('[SyncStatus] retrySource response:', res.status)),
       catchError(err => {
         console.error('[SyncStatus] retrySource failed:', err?.message ?? err);
@@ -196,6 +199,10 @@ export class SyncStatusService {
   /** Single HTTP poll — returns null on network/HTTP error. */
   getSyncResponse(): Observable<SyncResponse | null> {
     return this.http.get<SyncResponse>(this.url).pipe(
+      tap(result => {
+        if (result?.fullSync?.processStatus === 'running' || result?.fullSync?.rowsWritten > 0)
+          this.syncEvents.next();
+      }),
       timeout(15_000),
       catchError((err) => {
         console.log('[SyncStatus] HTTP error while fetching sync status:', err?.status ?? err?.message ?? err);

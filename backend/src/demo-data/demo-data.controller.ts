@@ -160,7 +160,7 @@ export class DemoDataController {
   }
 
   private async assertAdmin(request: AuthenticatedRequest): Promise<void> {
-    const firebaseId = request.user?.firebaseId;
+    const firebaseId = request.user?.actorFirebaseId ?? request.user?.firebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
     const isAdmin = await this.usersService.isAdmin(firebaseId);
     if (!isAdmin) throw new ForbiddenException('גישה מותרת רק למנהל');

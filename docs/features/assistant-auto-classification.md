@@ -53,13 +53,21 @@ with the business and transaction details, never sends or approves it.
 
 ## Load, recovery and concurrency
 
-- A 15-second dispatcher discovers committed bank/cache and association
-  changes. No model call executes inside the bank sync or user HTTP request.
+- After a Feezback batch with unmatched rows commits and releases the owner
+  lock, the importing process immediately queues the owner for a background
+  scan. Repeated queued requests coalesce. Cache reads and restored-only batches
+  do not trigger it. Sync does not wait for inference. A 15-second poll recovers
+  missed notifications, lock contention, restarts and later account assignments.
+- Onboarding fetches the current Jerusalem month and two preceding months
+  within the subscription entitlement. Its summary stays in that window.
+  Approved classification and follow-up answers cover all eligible imported
+  dates, including older cached rows. The isolated DEV timing run retains its bounds.
 - `agent_auto_preferences` persists consent, version, keyset cursor and next
   turn. `agent_auto_items` persists outcomes, questions, replies and retries.
 - One dedicated MySQL advisory lock globally serializes workers across backend
   instances; the local busy flag also prevents overlapping timers.
-- Each turn handles at most 10 eligible rows and at most 3 sequential model
+- Approved profiles use batches of up to 300 rows with groups of up to 18.
+  Each legacy turn handles at most 10 eligible rows and at most 3 sequential model
   calls for one user, then rotates by next-scan time. Existing rules avoid model
   calls. No `OFFSET`, whole-history array or bulk rule backfill is used.
 - No arbitrary history cutoff. After reaching the end the durable cursor wraps
@@ -68,6 +76,15 @@ with the business and transaction details, never sends or approves it.
 - Requests have a 30-second timeout, 1,200-token output cap and 80,000-character
   complete-input cap. Oversized evidence becomes a question; it is not silently
   truncated. Technical failures retry at most three times, 120 seconds apart.
+- An invalid model response gets one retry before the owner has answered.
+  Keep valid decisions and real clarification questions from the first attempt.
+  If the repeated response is invalid, ask a short question in נדרשת הבהרה.
+- After an owner answer, an unresolved decision closes the automation item as
+  `resolved` with `clarificationKind=unclassified`. This closes only the question.
+  It creates no classification or rule. The transaction stays in טרם סווג.
+  The owner can classify it there. No further question, review link, inbox
+  notice or profile-triggered retry is generated. Legacy `manual` items stay
+  hidden without rewriting the saved answers.
 - Before writing, user/cache/slim locks, consent version, current banking/module
   access, onboarding versions, owned source/bill, catalog and merchant rules
   are checked again. Profile and rule rows are locked during final validation.
@@ -200,3 +217,43 @@ recurring-group expansion, validation, and write results. The file may contain
 financial data, onboarding evidence and full model output. Keep it private and
 remove the two settings and local trace files when the investigation is done.
 The existing routine logs stay separate.
+
+## Activity on the expense card and across routes
+
+The owner shell observes GET /transactions/automation-activity with a private,
+uncached, read-only request. It also listens for sync status and single-source
+retry responses. A running task is checked every three seconds and idle tabs
+every fifteen seconds. A hidden tab suspends requests. Changing owner or
+entering a delegated context tears down the subscription. No poll starts a
+bank pull, model call, or matching run.
+
+The current business has one expandable notice inside the home expense card.
+The same service supplies a dismissible floating notice on other workspace
+routes, outside the flex layout. Setup, billing, and open chat suppress the
+bubble. Existing mail-only and webinar home states remain available.
+Questions open the existing continuation dialog for the selected business.
+Results expire after six seconds in the UI. Open questions remain actionable.
+A document without a matching payment is waiting, with no active spinner.
+The next transaction import retries the existing pending-document matcher.
+The matching activity covers all intake channels that reach that matcher.
+It reports saved pairs, without inferring the channel or expense approval.
+
+### Storage and rollout
+
+Apply only the two new CREATE TABLE statements for automation_seen and
+automation_activity in docs/redesign/cutover.sql through the normal reviewed
+schema process before enabling this backend. Neither table is created on
+startup. Missing activity storage emits a rate-limited warning and omits
+updates without blocking transaction or document writes.
+
+The first imported batch per owner/business seeds a baseline. Later imports
+deduplicate a SHA-256 fingerprint of the owner, business and stable external
+transaction identifier, including across nightly cache removal. Existing
+slim decisions are excluded. The baseline and fingerprints survive cleanup.
+A changed provider identifier without an existing slim link can appear new.
+Activity records contain counts and scope only. The API reads up to 200 recent
+rows, hides unfinished work after five minutes and completed work after 90
+seconds. Daily cleanup removes activity records older than a day. Business
+ownership, banking permission and module entitlements are checked server-side.
+No new financial, tax, document matching or confirmation decisions are made
+by this display path.

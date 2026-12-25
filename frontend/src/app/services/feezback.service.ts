@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { OpenBankingTermsAcceptance } from './open-banking-terms';
 import { environment } from 'src/environments/environment';
 import { BankingSupportError } from '../components/open-banking-management/open-banking-error.component';
 
@@ -67,10 +68,11 @@ export class FeezbackService {
     return this.http.get<{ offerSpouse: boolean }>(`${environment.apiUrl}feezback/connection-options`);
   }
 
-  createConsentLink(spouse = false, onboardingAttempt?: string): Observable<any> {
+  createConsentLink(spouse = false, onboardingAttempt?: string, termsAcceptance?: OpenBankingTermsAcceptance): Observable<any> {
     const url = `${environment.apiUrl}feezback/consent-link`;
     // The Authorization header is automatically added by AuthInterceptor
-    return this.http.post<any>(url, { ...(spouse ? { spouse: true } : {}), ...(onboardingAttempt ? { onboardingAttempt } : {}) });
+    return this.http.post<any>(url, { ...(spouse ? { spouse: true } : {}), ...(onboardingAttempt ? { onboardingAttempt } : {}),
+      ...(termsAcceptance ? { termsAcceptance } : {}) });
   }
 
   /**

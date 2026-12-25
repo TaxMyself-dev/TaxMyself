@@ -1,5 +1,6 @@
 # build output
 dist/
+.webinar-build/
 # generated types
 .astro/
 

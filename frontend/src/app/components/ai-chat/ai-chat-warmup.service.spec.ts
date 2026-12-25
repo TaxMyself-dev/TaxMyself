@@ -20,7 +20,7 @@ describe('AI chat entry warmup', () => {
     currentUser = { uid: 'owner', getIdToken: token };
     request = spyOn(window, 'fetch').and.resolveTo(new Response('{}'));
     TestBed.configureTestingModule({ providers: [
-      { provide: MyAgentService, useValue: { onboardingContext: owner } },
+      { provide: MyAgentService, useValue: { chatContext: owner } },
       { provide: AngularFireAuth, useValue: { get currentUser() { return Promise.resolve(currentUser); } } },
     ] });
     warmup = TestBed.inject(AiChatWarmupService);
