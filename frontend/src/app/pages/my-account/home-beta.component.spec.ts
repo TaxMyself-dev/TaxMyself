@@ -132,8 +132,11 @@ describe('Home beta', () => {
     expect(root.textContent).toContain('הסנכרון לא הושלם');
     for (const width of [320, 1000]) {
       metrics.style.width = width + 'px';
-      expect(button.getBoundingClientRect().width).toBeGreaterThan(0);
-      expect(button.getBoundingClientRect().left).toBeGreaterThanOrEqual(time.getBoundingClientRect().right);
+      const bounds = button.getBoundingClientRect();
+      expect(bounds.width).toBe(20);
+      expect(bounds.height).toBe(20);
+      expect(getComputedStyle(button).borderTopWidth).toBe('0px');
+      expect(bounds.left).toBeGreaterThanOrEqual(time.getBoundingClientRect().right);
       expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
     }
 

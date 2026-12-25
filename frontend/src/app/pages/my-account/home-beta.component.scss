@@ -58,6 +58,29 @@ p {
   small {
     margin: 0;
   }
+
+  .rematch ::ng-deep .p-button {
+    inline-size: 20px;
+    min-inline-size: 0;
+    block-size: 20px;
+    padding: 0;
+    border: 0;
+    color: inherit;
+
+    &:hover,
+    &:focus {
+      color: inherit;
+    }
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
+    }
+
+    .pi-sync {
+      font-size: 20px;
+    }
+  }
 }
 small {
   display: block;

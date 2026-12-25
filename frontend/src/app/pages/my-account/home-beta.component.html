@@ -74,7 +74,7 @@
         <div class="last-sync">
           @if (d.expenses && canConnect()) {
             <app-p-button class="rematch" buttonText="בדיקה חוזרת של התאמות" icon="pi pi-sync"
-              [iconOnly]="true" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.ICON"
+              [iconOnly]="true" [buttonColor]="color.TRANSPARET" [buttonSize]="size.AUTO"
               [disabled]="loading() || busy()" (onButtonClicked)="rematch()" />
           }
           @if (d.lastSync) {
