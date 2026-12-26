@@ -239,21 +239,26 @@ lock. Approved batches continue without interval gaps, stopping on no work, erro
 after the deadline). The 15-second dispatcher remains recovery; busy/foreign-lock
 requests remain recoverable through persisted preferences. Legacy inference is unchanged.
 
-Approved automation reads/results/pending counts cover the current Jerusalem month
-and two previous months through today. Filter before LIMIT300 and recheck dates at
-write time. Existing classified history is retained. Batch model sizes stay18/54.
-New DEV timing runs use that rolling window; previously persisted runs retain their
-frozen dates. No model/profile/map preparation optimizations belong to this step.
+Explicit onboarding classification uses the bank pull's requested dates. For a
+normal pull these cover the current Jerusalem month and two previous months
+through the request day, intersected with the billing import allowance.
+The sync claim records this range and its run ID in user_sync_state.onboardingPull.
+A partial result retains the range. Reusing a successful broader pull pins only
+the requested subset after checking coverage and active sources. Login syncs
+preserve the pin. New consent clears it and a newly claimed onboarding retry
+replaces it. A legacy row without a pin uses the onboarding calendar at sync
+start, narrowed by verified coverage when available. Demo and DEV experiment
+runs retain their own calendars.
 
-Bank classification can reuse today's complete successful full pull only with a
-server-issued matching-run range proof covering the entire required window AND a
-successful current-run outcome for each active source. The proof is a bounded
-24-hour process cache populated only after full sync completion; restart or another
-replica loses the optimization and falls back to a pull. No database coverage is
-invented from transaction date extrema or a generic success flag. Partial, stale,
-missing-source/range and experiment states keep their existing pull path. Bank
-ingestion window itself is unchanged outside the separately bounded DEV experiment.
-No schema migration, production operation, main integration or push.
+The server passes the readiness range to the explicit worker. Candidate reads
+and model revalidation filter before LIMIT 300. The same inclusive date bounds
+apply to rule and model writes, live decisions, saved results and counters.
+Each business remains independently scoped. Ordinary automation and home
+continuation still have access to eligible older transactions. A range does
+not identify only newly inserted rows, and previous decisions remain intact.
+
+Before upgrading an existing database, apply the standalone onboardingPull
+ALTER in docs/redesign/cutover.sql once. Do not replay the historical file.
 
 When a classification action starts/reuses an unfinished real bank pull, collection
 polling wakes classification once on successful/partial completion, including the

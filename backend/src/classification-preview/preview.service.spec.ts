@@ -700,6 +700,24 @@ describe('provider bulk preview', () => {
       snapshotId: r.snapshotId,
     })),
   });
+  it('keeps the pull window on every onboarding model read without narrowing ordinary automation', async () => {
+    const f = setup(2);
+    const range = { from: '2026-10-01', to: '2026-12-26' };
+    const snapshot = await f.service.readForAutomation(user, '999410012', [], range);
+    await f.service.bulkForAutomation(user, body(snapshot), { onboardingRange: range });
+    const statements = () => f.db.query.mock.calls.map(([sql]) => sql as string)
+      .filter(sql => sql.includes('FROM full_transactions_cache'));
+    expect(statements().length).toBeGreaterThanOrEqual(3);
+    for (const sql of statements()) {
+      expect(sql).toContain("c.transactionDate >= '2026-10-01'");
+      expect(sql).toContain("c.transactionDate < DATE_ADD('2026-12-26', INTERVAL 1 DAY)");
+    }
+    f.db.query.mockClear();
+    await f.service.readForAutomation(user, '999410012');
+    expect(statements()).toHaveLength(1);
+    expect(statements()[0]).not.toContain('c.transactionDate >=');
+  });
+
   it('makes three 18-row model calls, builds one map, holds owner lock and scopes row answers', async () => {
     const f = setup(),
       snapshot = await f.service.read(user),

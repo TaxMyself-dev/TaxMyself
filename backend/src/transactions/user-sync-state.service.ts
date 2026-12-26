@@ -33,6 +33,14 @@ export class UserSyncStateService {
     @InjectRepository(Source) private readonly accountSourceRepo: Repository<Source>,
   ) {}
 
+  async pinCoveredOnboarding(userId: string, fullRunId: string, window: { from: string; to: string }) {
+    const result = await this.repo.update(
+      { userId, fullRunId, fullProcessStatus: 'completed', fullResultStatus: 'success', fullCoverageRunId: fullRunId },
+      { onboardingPull: { ...window, runId: fullRunId } },
+    );
+    return result.affected === 1;
+  }
+
   /**
    * Atomically tries to acquire the per-user "sync running" lock at the DB level
    * and returns whether it was acquired. The implementation is race-safe across
@@ -53,14 +61,17 @@ export class UserSyncStateService {
   async markSyncRunning(
     userId: string,
     triggeredBy: 'login' | 'webhook' | 'manual',
+    onboarding?: { from: string; to: string },
   ): Promise<{ acquired: boolean; runId?: string }> {
+    const runId = randomUUID();
     const statusFields = {
       triggeredBy,
       fullProcessStatus: 'running' as ProcessStatus,
       fullResultStatus: 'none' as ResultStatus,
       fullRowsWritten: 0,
       fullStartedAt: new Date(),
-      fullRunId: randomUUID(),
+      fullRunId: runId,
+      ...(onboarding ? { onboardingPull: { ...onboarding, runId } } : {}),
       fullFinishedAt: null,
       fullFailureReason: null,
       fullSkipReason: null,
@@ -235,7 +246,7 @@ export class UserSyncStateService {
       }
       if (changed && latest?.fullProcessStatus && latest.fullProcessStatus!=='running') {
         await manager.update(UserSyncState,{userId,fullProcessStatus:Not('running')},{
-          fullProcessStatus:'empty',fullResultStatus:'none',fullRowsWritten:0,fullRunId:null,
+          fullProcessStatus:'empty',fullResultStatus:'none',fullRowsWritten:0,fullRunId:null,onboardingPull:null,
           fullStartedAt:null,fullFinishedAt:null,fullFailureReason:null,fullSkipReason:null,
         });
       }
@@ -539,7 +550,7 @@ export class UserSyncStateService {
   async markConsentInitiated(userId: string): Promise<void> {
     const now = new Date();
     await this.repo.upsert(
-      { userId, lastConsentInitiatedAt: now } as UserSyncState,
+      { userId, onboardingPull: null, lastConsentInitiatedAt: now } as UserSyncState,
       ['userId'],
     );
     const masked = userId.length >= 8 ? userId.substring(0, 8) + '...' : userId;
@@ -554,7 +565,7 @@ export class UserSyncStateService {
    * permanently locked out of login sync.
    */
   async clearConsentInitiated(userId: string): Promise<void> {
-    await this.repo.update({ userId }, { lastConsentInitiatedAt: null });
+    await this.repo.update({ userId }, { lastConsentInitiatedAt: null, onboardingPull: null });
   }
 
   /**

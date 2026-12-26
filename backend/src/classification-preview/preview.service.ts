@@ -1,7 +1,7 @@
 import { forEachConcurrent } from '../shared/for-each-concurrent';
 import { timed } from '../shared/performance-probe';
 import { classificationDiagnostic, classificationDiagnosticError, classificationTelemetry } from '../auto-classification/classification-telemetry';
-import { classificationDateSql } from '../auto-classification/classification-window';
+import { classificationDateSql, OnboardingRange, rangeSql } from '../auto-classification/classification-window';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import {
   devExperimentEnabled,
@@ -52,6 +52,7 @@ export interface AutomationBulkAdmission {
   canStart?: () => boolean;
   groundedResponse?: boolean;
   excludeTransactionIds?: readonly number[];
+  onboardingRange?: OnboardingRange;
   answerContexts?: ReadonlyMap<number, string>;
   groupMembers?: ReadonlyMap<number, readonly { transactionId: number; snapshotId: string; answer?: string }[]>;
 }
@@ -119,8 +120,8 @@ export class ClassificationPreviewService {
   read(user: AgentHarnessUser, businessNumber?: string) {
     return this.readContext(user, businessNumber, false);
   }
-  readForAutomation(user: AgentHarnessUser, businessNumber: string, excluded: readonly number[] = []) {
-    return this.readContext(user, businessNumber, true, false, excluded);
+  readForAutomation(user: AgentHarnessUser, businessNumber: string, excluded: readonly number[] = [], onboardingRange?: OnboardingRange) {
+    return this.readContext(user, businessNumber, true, false, excluded, onboardingRange);
   }
   private async readContext(
     user: AgentHarnessUser,
@@ -128,6 +129,7 @@ export class ClassificationPreviewService {
     automation = false,
     profileOnly = false,
     excluded: readonly number[] = [],
+    onboardingRange?: OnboardingRange,
   ): Promise<PreviewSnapshot> {
     assertSelf(user);
     if (!automation && onboardingDemoKey(user.firebaseId))
@@ -221,7 +223,7 @@ export class ClassificationPreviewService {
     const rows = await this.db.query(
       `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,s.sourceType AS sourceType,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
         automation
-          ? `${demo ? classificationDateSql(demo) : ''} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId AND finished.classificationType IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
+          ? `${onboardingRange ? rangeSql(onboardingRange) : demo ? classificationDateSql(demo) : ''} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId AND finished.classificationType IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
           : ''
       } ${
         automation ? experimentDateSql(user.firebaseId) : ''
@@ -800,14 +802,14 @@ export class ClassificationPreviewService {
       const handed = new Set<number>();
       try {
         const snapshot = await (automation
-          ? this.readForAutomation(user, body.businessNumber, admission.excludeTransactionIds)
+          ? this.readForAutomation(user, body.businessNumber, admission.excludeTransactionIds, admission.onboardingRange)
           : this.read(user, body.businessNumber));
         let pending: Promise<PreviewSnapshot> | undefined;
         const fresh = () =>
           pending ??
           (pending = (
             automation
-              ? this.readForAutomation(user, body.businessNumber, admission.excludeTransactionIds)
+              ? this.readForAutomation(user, body.businessNumber, admission.excludeTransactionIds, admission.onboardingRange)
               : this.read(user, body.businessNumber)
           ).finally(() => {
             pending = undefined;

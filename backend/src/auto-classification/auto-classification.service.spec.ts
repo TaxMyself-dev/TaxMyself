@@ -570,11 +570,38 @@ describe('standing-consent classifier', () => {
       false,
     );
   });
+  it('offers a bank retry when verified sources were refreshed but no pull started', async () => {
+    const f = setup();
+    const now = Date.now();
+    const stage = {
+      lastConsentInitiatedAt: new Date(now - 180_000),
+      lastSourcesRefreshAt: new Date(now - 190_000),
+      sourcesRefreshFailureReason: null as string | null,
+      fullStartedAt: new Date(now - 200_000),
+      fullProcessStatus: 'completed',
+    };
+    const repository = f.db.getRepository.getMockImplementation();
+    f.db.getRepository.mockImplementation((entity: any) =>
+      entity === UserSyncState ? { findOne: async () => stage } : repository(entity),
+    );
+    const readiness = () => f.service.onboardingBankReadiness(autoIdentity('owner'));
+    await expect(readiness()).resolves.toEqual({ status: 'waiting' });
+    stage.lastSourcesRefreshAt = new Date(now - 10_000);
+    await expect(readiness()).resolves.toEqual({ status: 'waiting' });
+    stage.lastSourcesRefreshAt = new Date(now - 90_000);
+    stage.sourcesRefreshFailureReason = 'partial_source_discovery';
+    await expect(readiness()).resolves.toEqual({ status: 'waiting' });
+    stage.sourcesRefreshFailureReason = null;
+    await expect(readiness()).resolves.toEqual({ status: 'failed' });
+    stage.fullProcessStatus = 'running';
+    await expect(readiness()).resolves.toEqual({ status: 'waiting' });
+  });
+
   it('blocks onboarding until the pull is terminal and admits a partial pull with persisted transactions', async () => {
     const f = setup(), owner = 'prefetch-dispatch-owner';
-    const window = onboardingWindow();
-    const stage = { fullProcessStatus: 'running', fullResultStatus: 'none', fullRunId: 'current',
-      fullCoverageRunId: null as string | null, fullCoverageFrom: window.from, fullCoverageTo: window.to };
+    const pin = { from: '2025-10-01', to: '2025-12-31' };
+    const stage = { onboardingPull: { ...pin, runId: 'current' }, fullProcessStatus: 'running', fullResultStatus: 'none', fullRunId: 'current',
+      fullCoverageRunId: null as string | null, fullCoverageFrom: pin.from, fullCoverageTo: pin.to };
     const rows = [{ consentId: 'verified', status: 'success', resultRunId: 'previous', sourceRecordId: 7 }];
     let available = false;
     const query = f.db.query.getMockImplementation();
@@ -611,9 +638,16 @@ describe('standing-consent classifier', () => {
     stage.fullResultStatus = 'partial_success';
     await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
 
+    readSyncState.mockResolvedValueOnce(stage).mockResolvedValueOnce({
+      ...stage, onboardingPull: { ...stage.onboardingPull, from: '2025-11-01' },
+    });
+    await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
     readSyncState.mockRejectedValueOnce(new Error('sync state unavailable'));
     await expect(dispatch()).rejects.toThrow('sync state unavailable');
     expect(start).toHaveBeenCalledTimes(2);
+    expect(start.mock.calls.map(args => args[3])).toEqual([pin, pin]);
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('SELECT 1 FROM full_transactions_cache'),
+      [owner, [7, 8], pin.from, pin.to]);
   });
 
   it('does not dispatch onboarding classification without an active banking connection', async () => {
@@ -1072,8 +1106,9 @@ describe('standing-consent classifier', () => {
   it('streams onboarding previews only until saving finishes and falls back to saved rows', async () => {
     const f = progressive();
     const key = JSON.stringify(['owner', 'biz']);
-    const preview = { id: 2, label: 'business', amount: -100, merchantName: 'Temporary', currency: 'ILS', recognized: true };
-    const analysis = { runId: 'run', status: 'running', saving: false, lastRowId: 2, rows: new Map([[2, preview]]) };
+    const preview = { id: 2, transactionDate: '2026-11-01', label: 'business', amount: -100, merchantName: 'Temporary', currency: 'ILS', recognized: true };
+    const analysis = { window: { from: '2026-10-01', to: '2026-12-26' }, runId: 'run', status: 'running',
+      saving: false, lastRowId: 2, rows: new Map([[2, preview], [3, { ...preview, id: 3, transactionDate: '2026-09-30' }]]) };
     const retained = (f.service as any).onboardingAnalyses;
     retained.set(key, analysis);
     let persisted: unknown[] = [];
@@ -1360,7 +1395,7 @@ describe('standing-consent classifier', () => {
       account: { vatPercent: 42, taxPercent: 30, isActive: true, recognitionType: 'RECOGNIZED', reportScope: 'pnl' },
     }]);
     const analysis = {
-      runId: 'sample', status: 'running' as const, saving: false,
+      window: { from: '2026-10-01', to: '2026-12-26' }, runId: 'sample', status: 'running' as const, saving: false,
       rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[],
     };
     (f.service as any).preview = {
@@ -1381,6 +1416,32 @@ describe('standing-consent classifier', () => {
     for (const write of analysis.writes) await write();
     expect(f.committed).toEqual(['tx-1', 'tx-2']);
   });
+  it('excludes history and future rows before inference and rechecks dates at deferred writes', async () => {
+    const f = progressive();
+    const window = { from: '2026-10-01', to: '2026-12-26' };
+    const analysis = { window, runId: 'pinned', status: 'running' as const, saving: false,
+      rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[] };
+    ['2026-09-30', window.from, window.to, '2026-12-27'].forEach((date, i) => {
+      f.rows[i].date = date;
+      f.caches[i].transactionDate = new Date(date);
+    });
+    const readForAutomation = jest.fn(async () => ({ rows: f.rows }));
+    const bulkForAutomation = jest.fn(async (_user, body, admission) => {
+      expect(admission.onboardingRange).toEqual(window);
+      expect(body.requests.map(r => r.transactionId)).toEqual([2, 3]);
+      const results = [f.entry(2), f.entry(3)];
+      await admission.onGroup(results, async () => {});
+      return { results };
+    });
+    (f.service as any).preview = { readForAutomation, bulkForAutomation };
+    await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
+    expect(readForAutomation).toHaveBeenCalledWith(expect.anything(), 'biz', [], window);
+    expect([...analysis.rows.keys()]).toEqual([2, 3]);
+    f.caches[2].transactionDate = new Date('2026-12-27');
+    for (const write of analysis.writes) await write();
+    expect(f.committed).toEqual(['tx-2']);
+  });
+
   it('keeps debit card evidence out of a merchant rule group', async () => {
     const f = progressive();
     f.caches.slice(0, 2).forEach(cache => Object.assign(cache, { merchantName: 'MAX', billId: 2 }));
@@ -1401,7 +1462,7 @@ describe('standing-consent classifier', () => {
   it.each([[false, false], [true, false], [false, true]])('groups by merchant and bill (separate pages: %s, same month: %s)', async (separate, sameMonth) => {
     const f = progressive();
     const analysis = {
-      runId: 'merchant-group', status: 'running' as const, saving: false,
+      window: onboardingWindow(), runId: 'merchant-group', status: 'running' as const, saving: false,
       rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[],
     };
     const { from, to } = onboardingWindow();
