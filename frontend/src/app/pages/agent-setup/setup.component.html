@@ -295,7 +295,7 @@
         @let multiple = data.businesses.length > 1;
         <h1>{{active ? 'מסווגים את התנועות שלך' : (results() ? (multiple ? 'מצאנו את ההוצאות של העסקים שלך' : 'מצאנו את ההוצאות של העסק') : 'תוצאות הסיווג')}}</h1>
         @let outgoingCount = results()?.importedOutgoingCount;
-        @if (outgoingCount != null && (!active || summary.classified.length)) {
+        @if (outgoingCount != null) {
           <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
             @if (results()?.classificationOutgoingCount != null && results().classificationOutgoingCount < outgoingCount) {
               מתוכן {{outgoingCount - results().classificationOutgoingCount}} כבר סווגו ידנית.
@@ -328,9 +328,10 @@
               [disabled]="processing()" (onButtonClicked)="collectAndClassify(true)" />
           }
           @let progress = resultProgress();
-          @let finishedProgress = resultProgressFinished() && !currentCard();
-          @if (active || finishedProgress || (!results() && !error())) {
-            <app-setup-result-progress data-result-progress [collecting]="demoBank()?.state === 'running'" [progress]="progress" [finished]="finishedProgress"
+          @let finishedProgress = resultProgressFinished();
+          @let saving = classificationSaving() && finishedProgress;
+          @if (active || saving || finishedProgress || (!results() && !error())) {
+            <app-setup-result-progress data-result-progress [saving]="saving" [progress]="progress" [finished]="finishedProgress"
               [loading]="!results() && !classificationRequested()" />
           }
           @if (currentCard(); as card) {
@@ -370,7 +371,8 @@
             <p>עדיין אין תוצאות סיווג להצגה.</p>
           }
           @if (summary.groups.length || summary.additionalGroups.length) {
-            <details class="classification-details" open>
+            <!-- Both attribute values open the details. Change the value once on completion to reopen after a manual collapse. -->
+            <details class="classification-details" [attr.open]="classificationRequested() && finishedProgress ? 'open' : ''">
               <summary><span class="show-details">הצג פירוט לפי קטגוריות</span><span class="hide-details">הסתר פירוט</span></summary>
               @for (business of businessResults(); track business.number) {
               @let chart = business.chart;
