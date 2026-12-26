@@ -3,22 +3,21 @@ import { Component, computed, effect, input, signal } from '@angular/core';
 @Component({
   selector: 'app-setup-result-progress',
   standalone: true,
-  host: {'[hidden]': 'finished() && dismissed()'},
+  host: {'[hidden]': 'finished() && !saving() && dismissed()'},
   template: `
     @let value = visibleProgress();
     <div class="progress-caption">
-      <span class="progress-status">
-        @if (!finished()) { <i class="pi pi-spinner pi-spin" aria-hidden="true"></i> }
-        @if (value) {
-          @if (finished() && value.completed === value.total) { <span>הצגת התוצאות הושלמה ·</span> }
-          {{value.completed}} מתוך {{value.total}} {{collecting() ? 'תנועות נקלטו' : 'תנועות קיבלו תוצאה'}}
-        } @else {
-          {{finished() ? 'הצגת התוצאות הושלמה' : loading() ? 'טוענים את תוצאות הסיווג…' : 'בודקים את התנועות שלך…'}}
+      <span class="progress-status" role="status">
+        @if (!finished() || saving()) { <i class="pi pi-spinner pi-spin" aria-hidden="true"></i> }
+        @if (saving()) {
+          <span>הסיווג הושלם, מתבצעת שמירה</span>
+        } @else if (!value && !finished()) {
+          {{loading() ? 'טוענים את תוצאות הסיווג…' : 'בודקים את התנועות שלך…'}}
         }
       </span>
       <span class="progress-end">
         @if (value) { <bdi>{{value.percent}}%</bdi> }
-        @if (finished()) {
+        @if (finished() && !saving()) {
           <button type="button" aria-label="סגירת פס ההתקדמות" (click)="dismissed.set(true)">
             <i class="pi pi-times" aria-hidden="true"></i>
           </button>
@@ -47,7 +46,7 @@ import { Component, computed, effect, input, signal } from '@angular/core';
 })
 export class SetupResultProgressComponent {
   readonly loading = input(false);
-  readonly collecting = input(false);
+  readonly saving = input(false);
   readonly finished = input(false);
   readonly dismissed = signal(false);
   readonly progress = input<{ completed: number; total: number; percent: number } | null>(null);
@@ -58,7 +57,7 @@ export class SetupResultProgressComponent {
 
   constructor() {
     effect(() => {
-      if (!this.finished()) this.dismissed.set(false);
+      if (!this.finished() || this.saving()) this.dismissed.set(false);
     });
   }
 }

@@ -1,3 +1,4 @@
+import { SetupCategoryIconComponent } from './setup-category-icon.component';
 import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
 import { returnScreens, welcomeBenefits } from './setup-welcome';
 import { ONBOARDING_RESUME_NAV_SOURCE } from '../agent-onboarding/onboarding-navigation';
@@ -102,8 +103,15 @@ interface SetupClassificationResult {
   paymentSource?: string;
   saving?: boolean;
   category?: string;
+  categoryId?: number;
   subCategory?: string;
 }
+const finalCardLimit = 5;
+const feedIntervalMs = 1000;
+// Match the 70% exit and 90% fade-out in setup-result-card.scss.
+const flightStartMs = feedIntervalMs * 0.7;
+const flightDurationMs = feedIntervalMs * 0.2;
+
 const businessDisplayNames = new Map([
   ['תוכנות', 'תוכנות ומנויים'],
   ['ספקים', 'ספקים ויועצים חיצוניים'],
@@ -224,6 +232,7 @@ export function connectionReturnMessage(url: string): string {
   selector: "app-owner-setup",
   standalone: true,
   imports: [
+    SetupCategoryIconComponent,
     ScreenLoaderComponent,
     NgTemplateOutlet,
     SetupDictationComponent,
@@ -242,7 +251,7 @@ export function connectionReturnMessage(url: string): string {
     InputSelectComponent,
   ],
   templateUrl: "./setup.component.html",
-  styleUrls: ["./setup.component.scss", "./setup-payment-purposes.scss", "./setup-page.scss"],
+  styleUrls: ["./setup.component.scss", "./setup-payment-purposes.scss", "./setup-page.scss", "./setup-result-card.scss"],
 })
 export class SetupComponent implements OnDestroy {
   private http = inject(HttpClient);
@@ -532,6 +541,11 @@ export class SetupComponent implements OnDestroy {
     const banks = this.collection.jobs().filter(job => job.kind === 'bank');
     return banks.find(job => job.state === 'running') ?? banks.find(job => job.state === 'failed') ?? banks[0];
   });
+  readonly classificationSaving = computed(() => {
+    const result = this.results();
+    return !!(this.analysis()?.saving ||
+      [...(result?.byBusiness?.values() ?? [])].some(part => part.analysis?.saving));
+  });
   readonly resultProgress = computed(() => {
     const bank = this.demoBank();
     if (bank?.state === 'running' && bank.progress?.total > 0) {
@@ -540,6 +554,12 @@ export class SetupComponent implements OnDestroy {
     }
     const data = this.results();
     const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
+    const analysis = this.analysis();
+    if ((analysis?.status === 'complete' || (!analysis && this.classificationSaving())) &&
+        !analysis?.incomplete && !data?.otherIncomplete && !this.classificationInProgress()) {
+      const completedTotal = total || 1;
+      return {total: completedTotal, completed: completedTotal, percent: 100};
+    }
     const received = data?.respondedOutgoingCount;
     if (total <= 0 || received == null) return null;
     const completed = Math.min(total, Math.max(0, Number(received)));
@@ -585,7 +605,7 @@ export class SetupComponent implements OnDestroy {
       const summary = businesses.length > 1
         ? this.summarize(result, !!result?.analysis)
         : this.resultSummary();
-      return { ...business, summary, chart: this.chart(summary.groups),
+      return { ...business, summary, chart: this.chart(this.displayGroups(summary.groups)),
         deduction: this.deduction(business.type, result, summary.recognizedRows) };
     });
   });
@@ -606,23 +626,25 @@ export class SetupComponent implements OnDestroy {
         taxPercent: row.taxPercent, vatPercent: row.vatPercent,
       });
 
+    const showDecision = (row: SetupClassificationResult) =>
+      !row.saving || (result?.analysis?.status === 'complete' && result.analysis.saving);
     const categories = new Map<string, SetupClassificationResult[]>();
     for (const row of recognized.values()) decisions.set(row.id, row);
     for (const row of decisions.values()) {
-      if (row.label !== 'business' || row.saving) continue;
+      if (row.label !== 'business' || !showDecision(row)) continue;
       const name = expenseGroupName(row) || (recognized.has(row.id) ? 'הוצאות מוכרות' : 'הוצאות עסקיות אחרות');
       if (!categories.has(name)) categories.set(name, []);
       categories.get(name)!.push(row);
     }
 
     const groups = [...categories].map(([name, rows]) => ({
-      key: 'category:' + name, name, rows, total: formatTotals(rows),
+      key: 'category:' + name, name, rows, categoryId: rows[0]?.categoryId, total: formatTotals(rows),
     }));
     const additionalGroups: typeof groups = [];
     for (const [label, name] of [['private', 'הוצאות פרטיות'], ['annual', 'לדוח השנתי בלבד'], ['clarification', 'נבדוק בהמשך']] as const) {
-      const rows = [...decisions.values()].filter(row => row.label === label && !row.saving && !recognized.has(row.id));
+      const rows = [...decisions.values()].filter(row => row.label === label && showDecision(row) && !recognized.has(row.id));
       if (rows.length) additionalGroups.push({
-        key: label, name, rows, total: label === 'private' ? formatTotals(rows) : '',
+        key: label, name, rows, categoryId: undefined, total: label === 'private' ? formatTotals(rows) : '',
       });
     }
     for (const group of [...groups, ...additionalGroups]) {
@@ -630,62 +652,103 @@ export class SetupComponent implements OnDestroy {
     }
     const byId = [...decisions.values()].sort((a, b) => b.id - a.id);
     const recognizedRows = [...recognized.values()];
-    return { recognizedRows, classified: byId.filter(row => row.label && !row.saving)
+    return { recognizedRows, classified: byId.filter(row => row.label && showDecision(row))
       .sort((a, b) => (b.activityAt ?? '').localeCompare(a.activityAt ?? '') || b.id - a.id), groups, additionalGroups, count: recognizedRows.length, total: formatTotals(recognizedRows) || formatAmount(0, 'ILS') };
   }
 
-  private readonly shownResultIds = signal<number[]>([]);
-  readonly typingResultId = signal<number | null>(null);
+  readonly cardDuration = feedIntervalMs;
+  private snapshotResultIds = new Set<number>();
   private resultFeedKey: string | null = null;
   private resultFeedLive = false;
-  private incomingResultIds: number[] = [];
+  private readonly cardQueue = signal<number[]>([]);
+  private readonly landed = signal(false);
   private nextResultTimer?: ReturnType<typeof setTimeout>;
-  readonly presentedResults = computed(() => {
-    const rows = new Map(this.resultSummary().classified.map(row => [row.id, row]));
-    return this.shownResultIds().flatMap(id => {
-      const row = rows.get(id);
-      return row ? [row] : [];
-    });
+  private flightTimer?: ReturnType<typeof setTimeout>;
+  private landingTimer?: ReturnType<typeof setTimeout>;
+  readonly currentCard = computed(() => {
+    const id = this.cardQueue()[0];
+    return id == null ? null : this.resultSummary().classified.find(row => row.id === id);
   });
+  private readonly awaitingLanding = computed(() => new Set(this.cardQueue().slice(this.landed() ? 1 : 0)));
+  readonly additionalResults = computed(() => this.displayGroups(this.resultSummary().additionalGroups));
+
+  // Keep the authoritative totals and progress independent of the card animation.
+  // Only defer the detail rows until their card reaches the matching group.
+  private displayGroups(groups: ReturnType<SetupComponent['summarize']>['groups']) {
+    const pending = this.awaitingLanding();
+    const id = this.cardQueue()[0];
+    return groups.map(group => {
+      const rows = pending.size ? group.rows.filter(row => !pending.has(row.id)) : group.rows;
+      return {
+        ...group, rows, target: id != null && group.rows.some(row => row.id === id),
+        total: rows.length === group.rows.length || !group.total ? group.total : formatTotals(rows),
+      };
+    });
+  }
 
   private syncResultFeed(key: string | null, ids: number[], live: boolean) {
-    const playNewRows = live || this.resultFeedLive;
-    this.resultFeedLive = !!key && live;
-    if (key !== this.resultFeedKey || !key || (!playNewRows && !this.nextResultTimer)) {
-      if (key === this.resultFeedKey && key) {
-        const current = new Set(ids);
-        const shown = this.shownResultIds().filter(id => current.has(id));
-        const known = new Set(shown);
-        ids = [...ids.filter(id => !known.has(id)), ...shown];
-      }
-      clearTimeout(this.nextResultTimer);
-      this.nextResultTimer = undefined;
-      this.resultFeedKey = key;
-      this.incomingResultIds = [];
-      this.typingResultId.set(null);
-      this.shownResultIds.set(ids);
-      return;
-    }
+    const reset = !key || key !== this.resultFeedKey;
     const current = new Set(ids);
-    const shown = this.shownResultIds().filter(id => current.has(id));
-    this.shownResultIds.set(shown);
-    this.incomingResultIds = this.incomingResultIds.filter(id => current.has(id));
-    const scheduled = new Set([...shown, ...this.incomingResultIds]);
-    if (playNewRows) this.incomingResultIds.push(...ids.filter(id => !scheduled.has(id)).reverse());
-    else this.shownResultIds.set([...ids.filter(id => !scheduled.has(id)), ...shown]);
-    if (!this.nextResultTimer && this.incomingResultIds.length) this.revealNextResult();
+    const previous = this.cardQueue();
+    const queue = reset ? [] : previous.filter(id => current.has(id));
+    // Reopening saved results must not replay history. A fresh running analysis
+    // can already contain decisions on its first poll.
+    const requested = this.requestedAnalysis();
+    const currentRun = requested && this.analysis()?.runId === requested && this.renderedAnalysis() !== requested;
+    if (key && (live || currentRun || (!reset && (this.resultFeedLive || previous.length)))) {
+      const arrivals = ids.filter(id => !this.snapshotResultIds.has(id)).reverse();
+      queue.push(...arrivals);
+    }
+    this.snapshotResultIds = current;
+    this.resultFeedKey = key;
+    this.resultFeedLive = !!key && live;
+    // Preserve the in-flight card and bound the tail after large final batches.
+    if (!live && queue.length > finalCardLimit)
+      queue.splice(queue[0] === previous[0] ? 1 : 0, queue.length - finalCardLimit);
+    if (reset || previous[0] !== queue[0]) this.startCard(queue);
+    else if (previous.length !== queue.length || previous.some((id, i) => id !== queue[i]))
+      this.cardQueue.set(queue);
   }
 
-  private revealNextResult() {
-    this.nextResultTimer = undefined;
-    const id = this.incomingResultIds.shift();
-    this.typingResultId.set(id ?? null);
-    if (id === undefined) return;
-    this.shownResultIds.update(shown => [id, ...shown]);
-    this.nextResultTimer = setTimeout(() => this.revealNextResult(), 220);
+  private clearCardTimers() {
+    clearTimeout(this.nextResultTimer);
+    clearTimeout(this.flightTimer);
+    clearTimeout(this.landingTimer);
   }
 
-  private chart(categories: ReturnType<SetupComponent['summarize']>['groups']) {
+  private startCard(queue: number[]) {
+    this.clearCardTimers();
+    this.cardQueue.set(queue);
+    this.landed.set(false);
+    if (!queue.length) return;
+    this.flightTimer = setTimeout(() => this.flyToGroup(), flightStartMs);
+    this.landingTimer = setTimeout(() => this.landed.set(true), flightStartMs + flightDurationMs);
+    this.nextResultTimer = setTimeout(() => this.startCard(this.cardQueue().slice(1)), feedIntervalMs);
+  }
+
+  private flyToGroup() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const host: HTMLElement = this.setupHost.nativeElement;
+    const token = host.querySelector<HTMLElement>('.result-flight');
+    const details = host.querySelector<HTMLDetailsElement>('.classification-details');
+    const target = details?.querySelector<HTMLElement>(details.open
+      ? '.card-target > summary' : ':scope > summary');
+    if (!token || !target || !target.getClientRects().length) return;
+    const from = token.getBoundingClientRect();
+    const to = (target.querySelector('.group-amount') ?? target).getBoundingClientRect();
+    const x = to.left + to.width / 2 - from.left - from.width / 2;
+    const y = to.top + to.height / 2 - from.top - from.height / 2;
+    token.animate([
+      { opacity: 0, transform: 'translate(0,0) scale(.85)' },
+      { opacity: 1, offset: .16 },
+      { opacity: 1, offset: .82 },
+      { opacity: 0, transform: `translate(${x}px,${y}px) scale(.72)` },
+    ], { duration: flightDurationMs, easing: 'ease-in-out' });
+    target.animate([{ backgroundColor: '#ccf6e3' }, { backgroundColor: 'transparent' }],
+      { delay: flightDurationMs, duration: 490 });
+  }
+
+  private chart(categories: ReturnType<SetupComponent['displayGroups']>) {
     const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9', '#df985a', '#7772b4', '#d57284'];
     const values = categories.map(group => group.rows.reduce((sum, row) => {
       if (row.ilsAmount == null && row.currency && row.currency !== 'ILS') return sum;
@@ -1242,12 +1305,12 @@ export class SetupComponent implements OnDestroy {
   }
   private observeRenderedClassification() {
     const analysis = this.analysis();
-    const host = this.setupHost.nativeElement;
+    const host: HTMLElement = this.setupHost.nativeElement;
     const resultsVisible = this.step() === 3 && this.visible() && document.visibilityState !== 'hidden';
     if (analysis?.status === 'complete' && resultsVisible && this.renderedAnalysis() !== analysis.runId &&
         host.querySelector('.classification-card')?.getClientRects().length &&
-        (analysis.lastRowId == null || host.querySelector('[data-analysis-label="' + analysis.lastRowId + '"]')?.getClientRects().length) &&
-        this.resultSummary().classified.every(row => !!host.querySelector('[data-analysis-label="' + row.id + '"]')?.getClientRects().length))
+        (analysis.lastRowId == null || this.snapshotResultIds.has(analysis.lastRowId)) &&
+        !this.cardQueue().length)
       this.renderedAnalysis.set(analysis.runId);
     const timing = this.classificationTiming;
     if (!timing || timing.business !== this.state()?.businessNumber ||
@@ -1530,14 +1593,11 @@ export class SetupComponent implements OnDestroy {
     effect(() => {
       const summary = this.resultSummary();
       const result = this.results();
-      const analysis = this.analysis();
       const key = result && this.visible() && this.step() === 3
         ? 'business:' + (this.state()?.businessNumber ?? '')
         : null;
-      const ids = summary.classified.map(row => row.id);
-      const live = analysis
-        ? analysis.status === 'running'
-        : this.classificationRequested() && this.classificationActive();
+      const ids = summary.classified.map(row => row.id).filter(Number.isFinite);
+      const live = this.classificationInProgress();
       untracked(() => this.syncResultFeed(key, ids, live));
     });
     effect(() => {
@@ -2801,7 +2861,7 @@ export class SetupComponent implements OnDestroy {
     this.resultPoll = undefined;
   }
   ngOnDestroy() {
-    clearTimeout(this.nextResultTimer);
+    this.clearCardTimers();
     this.clearUnderstanding();
     this.voice.cancel();
     this.reminder.owner.set(null);

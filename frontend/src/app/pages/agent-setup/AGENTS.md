@@ -97,3 +97,7 @@ collection. The progress bar labels imported rows separately from classified
 expenses. Ordinary owner collection and provider polling remain independent.
 
 After explicit checkbox confirmation, setup passes current-owner banking acceptance through transient Router info alongside the existing onboarding attempt. Billing requests no duplicate terms confirmation for that navigation.
+
+## Classification icons
+
+The animated ticket, group heading and subcategory use SetupCategoryIconComponent with inline Angular SVG. Keep icons decorative and use the local tag fallback for unknown categories. Do not import Ionic or Ionicons here. Setup loads during application startup, so a component registration change can also affect admin navigation.
