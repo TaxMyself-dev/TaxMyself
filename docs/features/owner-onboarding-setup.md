@@ -353,7 +353,7 @@ The expense and deduction cards share the same recognized rows. During explicit 
 
 While waiting for the first result, the screen shows the progress bar without placeholder transactions. Previously saved results remain visible during a new run.
 
-The results step shows the number of imported outgoing transactions above the classification progress bar. The bar displays a percentage when available. Successful analysis reaches 100% at server-confirmed completion, including outcomes that require clarification. Completed decisions appear in the category breakdown while writes are pending. During that time the bar shows a spinner and “הסיווג הושלם, מתבצעת שמירה”. During analysis the existing saved results remain visible, and recognized totals continue to use saved results. An incomplete analysis retains the partial-results status.
+The results step shows the number of imported outgoing transactions above the classification progress bar. The bar displays a percentage when available. Successful analysis reaches 100% at server-confirmed completion, including outcomes that require clarification. Completed decisions appear in the category breakdown while writes are pending. At 100% the spinner stops and the progress bar can be dismissed. Background writes do not block mailbox navigation. During analysis the existing saved results remain visible, and recognized totals continue to use saved results. An incomplete analysis retains the partial-results status.
 
 On return from banking with automation already enabled or a prior classification request, check current results for the selected business. Reuse saved results when there are imported outgoing transactions and no pending work. An active analysis or save continues without another dispatch. A failed refresh leaves the user on the banking step so they can retry. A completed historical analysis does not wait for a new rendering milestone. Bank import coverage is evaluated independently from classification progress.
 
@@ -361,8 +361,12 @@ Failed or missing model decisions and unavailable categories become clarificatio
 
 Explicit onboarding publishes validated model labels to the one-second result
 poll as groups return. Its read-only card displays labeled results only. It
-shows completion after rendering the latest available result from the final
-analysis payload, with partial results indicated when a group or row failed.
+freezes the animation queue at server-confirmed completion with at most five
+one-second cards including the active card. Later results go directly to the
+breakdown. The green completion message appears when the queue drains, without
+waiting for persistence. Failed or partial results keep their separate status.
+The completion rendering milestone measures the visible result, independently
+of the worker finish time.
 The worker defers classification and outcome writes until all admitted groups
 finish, including later pages of the existing 300-row batch window. Existing
 write-time checks still run. Quota and activity-map operations retain their

@@ -1,3 +1,12 @@
+.ticket-window {
+  min-height: 0;
+  &.expanded { min-height: 206px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ticket-window:not(.expanded) { transition: min-height 180ms ease-out; }
+}
+.classification-success { color: #23846d; font-weight: 600; }
+
 .result-stage {
   position: relative;
   isolation: isolate;
@@ -100,7 +109,7 @@
   .body.results-step h1 { font-size: 24px; line-height: 30px; }
   .body.results-step .lead { margin-block-end: 4px; }
   .classification-card.classifying { margin-block-start: 4px; }
-  .result-stage { min-height: 152px; }
+  .ticket-window.expanded, .result-stage { min-height: 152px; }
   .result-ticket { padding-block: 10px; }
   .ticket-answer { margin-top: 4px; padding-top: 4px; min-height: 34px; }
 }

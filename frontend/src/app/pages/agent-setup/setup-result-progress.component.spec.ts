@@ -19,9 +19,7 @@ it('keeps the spinner to the right of the status when a measured result count ar
   expect(status.firstElementChild).toBe(spinner);
   expect(host.querySelector('progress')?.position).toBe(.5);
   expect(host.querySelector('bdi')?.textContent).toBe('50%');
-  fixture.componentRef.setInput('collecting', true);
-  fixture.detectChanges();
-  expect(status.textContent).toContain('25 מתוך 50 תנועות נקלטו');
+  expect(status.textContent?.trim()).toBe('');
 });
 
 it('keeps measured progress accurate through completion, dismissal and restart', () => {
@@ -41,7 +39,7 @@ it('keeps measured progress accurate through completion, dismissal and restart',
   expect(host.hidden).toBeFalse();
   expect(host.querySelector('progress')?.position).toBe(43 / 50);
   expect(statusText(host)).not.toContain('הצגת התוצאות הושלמה');
-  expect(statusText(host)).toContain('43 מתוך 50');
+  expect(host.querySelector('bdi')?.textContent).toBe('86%');
   expect(host.querySelector('.pi-spin')).toBeNull();
   const dismiss = host.querySelector<HTMLButtonElement>('.progress-end button')!;
   expect(dismiss.previousElementSibling?.textContent).toBe('86%');
@@ -60,7 +58,8 @@ it('keeps measured progress accurate through completion, dismissal and restart',
   fixture.detectChanges();
   expect(host.hidden).toBeFalse();
   expect(host.querySelector('progress')?.position).toBe(1);
-  expect(statusText(host)).toContain('הצגת התוצאות הושלמה');
+  expect(host.querySelector('bdi')?.textContent).toBe('100%');
+  expect(host.querySelector('.pi-spin')).toBeNull();
 });
 
 function statusText(host: HTMLElement) { return host.querySelector('.progress-status')?.textContent ?? ''; }
