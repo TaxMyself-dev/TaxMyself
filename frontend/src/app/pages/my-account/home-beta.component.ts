@@ -526,7 +526,13 @@ export class HomeBetaComponent {
       this.transactionFilters()?.nativeElement.scrollIntoView({ block: 'start' });
     }, { injector: this.injector });
   }
-  readonly periodItems: MenuButtonItem[] = this.periods.map((p) => ({
+  private readonly annualPeriods = [...new Set(this.periods.map(p => p.key.slice(0, 4)))].map(year => ({
+    key: year,
+    label: 'שנתי ' + year,
+    startDate: year + '-01-01',
+    endDate: year + '-12-31',
+  }));
+  readonly periodItems: MenuButtonItem[] = [...this.annualPeriods, ...this.periods].map((p) => ({
     type: 'action',
     label: p.label,
     action: () => this.period.set(p),

@@ -125,6 +125,13 @@ describe('home beta', () => {
     expect(docs.andWhere).toHaveBeenCalledWith(expect.stringContaining('OR d.id IN'), expect.objectContaining({ linkedIds: [7] }));
   });
 
+  it('uses the whole calendar year for annual dashboard selections', () => {
+    expect(homePeriod('2024')).toEqual({ from: '2024-01-01', until: '2025-01-01' });
+    for (const key of ['202', '2026-00', '2026-13', '2026-01-01', '2026 ', '2100']) {
+      expect(() => homePeriod(key)).toThrow();
+    }
+  });
+
   it('uses exclusive end of calendar pairs across years', () => {
     expect(homePeriod('2026-11')).toEqual({ from: '2026-11-01', until: '2027-01-01' });
     expect(() => homePeriod('2026-12')).toThrow();

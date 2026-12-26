@@ -7,6 +7,8 @@ import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from '..
 import { ExpenseReportScope } from '../enum';
 
 export function homePeriod(key: string) {
+  if (typeof key === 'string' && /^20\d{2}$/.test(key))
+    return { from: key + '-01-01', until: (Number(key) + 1) + '-01-01' };
   if (typeof key !== 'string' || !/^20\d{2}-(01|03|05|07|09|11)$/.test(key))
     throw new BadRequestException('תקופה לא תקינה');
   const [year, month] = key.split('-').map(Number);

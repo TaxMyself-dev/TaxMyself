@@ -114,6 +114,8 @@ retain the server eligibility rules. Connected users without overview access
 see a notice and a link to cash flow when permitted.
 HomeBetaComponent resets detail and package state on identity, business, period
 or banking changes. The initial period is the current Jan–Feb style pair. The
+menu offers a full calendar year for each year in the 12 pairs, using YYYY
+for annual requests and YYYY-MM for pairs. The
 filters only affect the displayed list. External users download a ZIP with no delivery state.
 Document search filters by name, type, date or amount before pagination and
 updates the filter counts. It resets on scope changes independently of the
