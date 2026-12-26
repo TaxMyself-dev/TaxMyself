@@ -1,3 +1,4 @@
+import { SetupHostComponent } from '../agent-setup/setup-host.component';
 import { DemoDataComponent } from '../../shared/demo-data/demo-data.component';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -41,11 +42,13 @@ describe('Admin action layout', () => {
       html.dir = 'rtl';
       html.classList.add('hydrated');
       TestBed.configureTestingModule({
-        imports:[AdminPanelPage, IonicModule.forRoot({animated:false}), NoopAnimationsModule],
+        // AppModule loads setup eagerly. Its imports must preserve admin tab registration.
+        imports:[SetupHostComponent,
+          AdminPanelPage, IonicModule.forRoot({animated:false}), NoopAnimationsModule],
         providers:[provideRouter([]), provideHttpClient(), provideHttpClientTesting(), MessageService, DialogService,
           providePrimeNG({theme:{preset:Aura}}),
           {provide:GenericService,useValue:{isMobile:signal(width<=768),businesses:signal([]),businessSelectItems:signal([])}},
-          {provide:AuthService,useValue:{getUserDataFromLocalStorage:()=>null,isViewingAsClient:()=>false}}],
+          {provide:AuthService,useValue:{getCurrentAuthUser:()=>({uid:"owner"}),getUserDataFromLocalStorage:()=>null,isViewingAsClient:()=>false}}],
       });
       const fixture = TestBed.createComponent(AdminPanelPage);
       const page = fixture.componentInstance;
@@ -65,7 +68,13 @@ describe('Admin action layout', () => {
         const tab = buttons.find(item => item.value === value)!;
         await tab.componentOnReady();
         tab.scrollIntoView({inline:'nearest',block:'nearest',behavior:'instant'});
-        tab.click();
+        await render();
+        expect(tab.offsetTop).withContext(value).toBe(buttons[0].offsetTop);
+        // Hit-test the text as a user would. Calling tab.click() bypasses broken label styles.
+        const rect = (tab.firstElementChild ?? tab).getBoundingClientRect();
+        const target = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        expect(target).withContext(value).toBe(tab);
+        (target as HTMLElement).click();
         await render();
       };
       const inspect = (name: string) => {

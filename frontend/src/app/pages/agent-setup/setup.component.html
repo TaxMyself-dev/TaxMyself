@@ -338,7 +338,7 @@
               @for (row of [card]; track row.id) {
                 <article class="result-ticket" [attr.data-saved-expense]="!analysis() && row.recognized ? row.id : null">
                   <div class="ticket-top">
-                    <ion-icon [src]="categoryIcon(row.category || (row.label && classificationLabels[row.label]), row.subCategory)" aria-hidden="true" />
+                    <app-setup-category-icon [name]="categoryIcon(row.category || (row.label && classificationLabels[row.label]), row.subCategory)" />
                     <div class="ticket-merchant">
                       <strong>{{row.merchantName || 'תנועה'}}</strong>
                       <small>
@@ -397,7 +397,7 @@
               <ng-template #resultGroup let-group="group" let-category="category" let-showShare="showShare">
                 <details class="classification-group" [class.card-target]="group.target" [class.additional-group]="!category">
                   <summary>
-                    <strong><ion-icon class="category-icon" [src]="categoryIcon(group.name)" aria-hidden="true" />{{group.name}}</strong>
+                    <strong><app-setup-category-icon class="category-icon" [name]="categoryIcon(group.name)" />{{group.name}}</strong>
                     @if (category) {
                       @if (showShare) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
                       <span>{{group.rows.length === 0 ? 'בסיווג…' : group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}}</span>
@@ -440,7 +440,7 @@
             <small>
               @if (row.transactionDate) {<span>{{row.transactionDate | date:'dd.MM'}}</span>}
               @if (row.paymentSource) {<span>{{row.paymentSource}}</span>}
-              @if (row.subCategory) {<span><ion-icon class="category-icon" [src]="categoryIcon(row.category, row.subCategory)" aria-hidden="true" />{{row.subCategory}}</span>}
+              @if (row.subCategory) {<span><app-setup-category-icon class="category-icon" [name]="categoryIcon(row.category, row.subCategory)" />{{row.subCategory}}</span>}
             </small>
           </div>
           <bdi class="classification-amount">{{resultAmount(row)}}</bdi>

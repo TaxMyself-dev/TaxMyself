@@ -86,3 +86,7 @@ attempt IDs against current server state before continuing. An owner change
 or a reset invalidates delayed responses. Confirmed mail waits behind bank
 collection. The progress bar labels imported rows separately from classified
 expenses. Ordinary owner collection and provider polling remain independent.
+
+## Classification icons
+
+The animated ticket, group heading and subcategory use SetupCategoryIconComponent with inline Angular SVG. Keep icons decorative and use the local tag fallback for unknown categories. Do not import Ionic or Ionicons here. Setup loads during application startup, so a component registration change can also affect admin navigation.

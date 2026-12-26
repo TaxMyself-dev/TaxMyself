@@ -1,4 +1,4 @@
-import { IonIcon } from '@ionic/angular/standalone';
+import { SetupCategoryIconComponent, type CategoryIcon } from './setup-category-icon.component';
 import { returnScreens, welcomeBenefits } from './setup-welcome';
 import { ONBOARDING_RESUME_NAV_SOURCE } from '../agent-onboarding/onboarding-navigation';
 import { SetupReminderService } from './setup-reminder.service';
@@ -109,7 +109,7 @@ const feedIntervalMs = 1000;
 // Match the 70% exit and 90% fade-out in setup-result-card.scss.
 const flightStartMs = feedIntervalMs * 0.7;
 const flightDurationMs = feedIntervalMs * 0.2;
-const categoryIcons = new Map(Object.entries({
+const categoryIcons = new Map<string, CategoryIcon>(Object.entries({
   'דיור והוצאות הבית': 'home', 'אוכל וצריכה שוטפת': 'restaurant',
   'רכב ותחבורה': 'car', 'קניות': 'bag', 'ילדים ומשפחה': 'people',
   'בריאות וביטוחים': 'heart', 'פנאי וחופשות': 'airplane', 'עסק': 'briefcase',
@@ -117,7 +117,7 @@ const categoryIcons = new Map(Object.entries({
   'רכוש קבוע (פחת)': 'cube', 'חשמל': 'flash', 'מים': 'water', 'חשמל ומים': 'flash',
   'פרטית': 'person', 'עסקית': 'briefcase', 'נדרשת הבהרה': 'help-circle',
   'הוצאות פרטיות': 'person', 'לדוח השנתי בלבד': 'document-text', 'נבדוק בהמשך': 'help-circle',
-}));
+} as const));
 const amountFormatters = new Map<string, Intl.NumberFormat>();
 function formatAmount(amount: number, currency: string) {
   let formatter = amountFormatters.get(currency);
@@ -219,7 +219,7 @@ export function connectionReturnMessage(url: string): string {
   selector: "app-owner-setup",
   standalone: true,
   imports: [
-    IonIcon,
+    SetupCategoryIconComponent,
     ScreenLoaderComponent,
     NgTemplateOutlet,
     SetupDictationComponent,
@@ -632,7 +632,7 @@ export class SetupComponent implements OnDestroy {
 
   categoryIcon(category?: string, subCategory?: string) {
     const name = subCategory === 'חשמל' || subCategory === 'מים' ? subCategory : category;
-    return 'svg/' + (categoryIcons.get(name ?? '') ?? 'pricetag') + '-outline.svg';
+    return categoryIcons.get(name ?? '') ?? 'tag';
   }
 
   readonly cardDuration = feedIntervalMs;

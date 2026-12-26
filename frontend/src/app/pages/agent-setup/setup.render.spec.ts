@@ -666,7 +666,7 @@ describe("owner setup full page composition", () => {
     const details = modal.querySelector<HTMLDetailsElement>('.classification-details')!;
     const group = details.querySelector<HTMLDetailsElement>('.classification-group')!;
     expect(details.open).toBeTrue();
-    expect(group.querySelector('ion-icon')?.src).toBe('svg/briefcase-outline.svg');
+    expect(group.querySelector('app-setup-category-icon[data-icon=briefcase] path')?.getAttribute('d')).toBeTruthy();
     expect(details.querySelector(':scope > summary')?.textContent).toContain('הצג פירוט לפי קטגוריות');
 
     expect(details.querySelector('.category-pie')).not.toBeNull();
@@ -792,8 +792,8 @@ describe("owner setup full page composition", () => {
     component.results.set({...previousResults,pending:0,rows:[...travel,water]});
     fixture.detectChanges();
     expect(modal.querySelector('.result-stage')).toBeNull();
-    expect(Array.from(modal.querySelectorAll('ion-icon')).some(icon => icon.src === 'svg/water-outline.svg')).toBeTrue();
-    expect(Array.from(modal.querySelectorAll('ion-icon')).some(icon => icon.src === 'svg/car-outline.svg')).toBeTrue();
+    expect(modal.querySelector('app-setup-category-icon[data-icon=water] path')?.getAttribute('d')).toBeTruthy();
+    expect(modal.querySelector('app-setup-category-icon[data-icon=car] path')?.getAttribute('d')).toBeTruthy();
     expect(modal.querySelectorAll('.classification-group-rows article').length).toBeGreaterThanOrEqual(8);
     const breakdown = modal.querySelector<HTMLDetailsElement>('.classification-details')!;
     breakdown.open = false;
@@ -822,6 +822,9 @@ describe("owner setup full page composition", () => {
     const stage = modal.querySelector<HTMLElement>('.result-stage')!;
     expect(stage.style.getPropertyValue("--card-cycle")).toBe("1000ms");
     const ticket = stage.querySelector<HTMLElement>('.result-ticket')!;
+    const icon = ticket.querySelector<SVGPathElement>('app-setup-category-icon[data-icon=car] path');
+    expect(icon?.getTotalLength()).toBeGreaterThan(0);
+    expect(icon?.getBoundingClientRect().width).toBeGreaterThan(0);
     expect(ticket.scrollWidth).toBeLessThanOrEqual(ticket.clientWidth + 1);
     expect(ticket.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
     expect(stage.scrollWidth).toBeLessThanOrEqual(stage.clientWidth + 1);
