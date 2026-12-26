@@ -1,4 +1,6 @@
 import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
+import { OnboardingDemoPageComponent } from './onboarding-demo-page.component';
+import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { provideRouter } from '@angular/router';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { OnboardingDemoProviderComponent } from './onboarding-demo-provider.component';
@@ -6,7 +8,7 @@ import { OnboardingDemoProviderComponent } from './onboarding-demo-provider.comp
 describe('OnboardingDemoProviderComponent',()=>{
   let component:OnboardingDemoProviderComponent,http:HttpTestingController;
   beforeEach(async()=>{
-    await TestBed.configureTestingModule({imports:[OnboardingDemoProviderComponent,HttpClientTestingModule],providers:[provideRouter([])]}).compileComponents();
+    await TestBed.configureTestingModule({imports:[OnboardingDemoPageComponent,OnboardingDemoProviderComponent,HttpClientTestingModule],providers:[provideRouter([]), {provide: MyAgentService, useValue: {context: () => "owner"}}]}).compileComponents();
     component=TestBed.createComponent(OnboardingDemoProviderComponent).componentInstance;
     component.apiRoot='http://localhost:3024/';http=TestBed.inject(HttpTestingController);
   });
@@ -192,13 +194,44 @@ describe('OnboardingDemoProviderComponent',()=>{
     expect(returnSpy).toHaveBeenCalledOnceWith('onboarding-connections');
   }));
 
-  for (const [provider, providerName] of [['gmail', 'Gmail'], ['outlook', 'Outlook']]) {
-    it('connects a ' + providerName + ' fixture after both confirmation steps and returns to onboarding', async () => {
+  it('centers the Gmail flow inside the routed page below navigation', () => {
+    const fixture = TestBed.createComponent(OnboardingDemoPageComponent);
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    const provider = fixture.debugElement.children[0].componentInstance as OnboardingDemoProviderComponent;
+    provider.state = { provider: 'gmail', authorization: 'started' };
+    provider.choices = {mailboxes: [{key: 'primary', email: 'licensed-primary@gmail.example.invalid'}]};
+    const html = document.documentElement;
+    const hydrated = html.classList.contains('hydrated');
+    html.classList.add('hydrated');
+    try {
+      page.style.height = '900px';
+      for (const step of ['handoff', 'account', 'permissions', 'success'] as const) {
+        provider.mailStep = step;
+        fixture.detectChanges();
+        for (const width of [980, 360]) {
+          page.style.width = width + 'px';
+          const host = page.getBoundingClientRect();
+          const panel = page.querySelector<HTMLElement>('.mail-demo')!;
+          const rect = panel.getBoundingClientRect();
+          expect(Math.abs(rect.top + rect.bottom - host.top - host.bottom)).withContext(step).toBeLessThan(2);
+          expect(Math.abs(rect.left + rect.right - host.left - host.right)).withContext(step).toBeLessThan(2);
+          expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
+        }
+      }
+    } finally {
+      if (!hydrated) html.classList.remove('hydrated');
+    }
+  });
+
+  for (const [profile, label] of [['licensed', 'tamar.c'], ['exempt', 'amit.b']]) {
+    const provider = 'gmail', providerName = 'Gmail';
+    it('connects the sole Gmail account for ' + profile + ' after consent and returns to onboarding', async () => {
       const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
       fixture.componentRef.setInput('ownerUid', 'demo-owner');
       fixture.detectChanges();
       fixture.componentInstance.state = { provider, authorization: 'started' };
-      fixture.componentInstance.choices = { mailboxes: [{ key: 'primary', email: 'licensed-primary@' + provider + '.example.invalid' }] };
+      fixture.componentInstance.choices = { mailboxes: [{ key: 'primary', email: profile + '-primary@gmail.example.invalid' }, { key: 'additional', email: 'legacy@example.invalid' }] };
       fixture.detectChanges();
       const demo = fixture.componentInstance;
       demo.attemptId = provider;
@@ -220,7 +253,9 @@ describe('OnboardingDemoProviderComponent',()=>{
         button!.click();
       };
       click('המשך לבחירת תיבה');
-      click('tamar.c•••@' + provider + '.com');
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Composio wants access to your Google Account');
+      expect(fixture.nativeElement.textContent).toContain(label + '•••@gmail.com');
       http.expectNone(status(provider) + '/outcome');
       click('המשך להרשאות');
       fixture.detectChanges();
@@ -246,8 +281,6 @@ describe('OnboardingDemoProviderComponent',()=>{
         if (!wasHydrated) html.classList.remove('hydrated');
       }
       click('חזרה');
-      click('בחירת תיבה אחרת');
-      click('tamar.c•••@' + provider + '.com');
       click('המשך להרשאות');
       http.expectNone(status(provider) + '/outcome');
       click('אישור וחיבור ' + providerName);

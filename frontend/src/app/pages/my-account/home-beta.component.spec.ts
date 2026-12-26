@@ -1116,6 +1116,25 @@ describe('Home beta', () => {
     }
     http.verify();
   });
+  it('offers each calendar year once and reloads the overview for the selected year', () => {
+    const { f, http, overview, view } = setup();
+    const page = f.componentInstance;
+    expect(page.period()).toEqual(periodFor(new Date()));
+    const years = [...new Set(page.periods.map(p => p.key.slice(0, 4)))];
+    const annual = page.periodItems.filter(item => item.type === 'action' && item.label.startsWith('שנתי '));
+    expect(annual.length).toBe(years.length);
+    const first = annual[0];
+    if (first.type !== 'action') throw new Error('Expected an annual action');
+    expect(first.label).toBe('שנתי ' + years[0]);
+    first.action!();
+    f.detectChanges();
+    expect(overview.cancelled).toBeTrue();
+    expect(page.period()).toEqual({ key: years[0], label: first.label,
+      startDate: years[0] + '-01-01', endDate: years[0] + '-12-31' });
+    http.expectOne(r => r.url.endsWith('/overview') && r.params.get('period') === years[0]).flush(view);
+    http.verify();
+  });
+
   it('clears stale details and cancels a late response on period change without enrolling', () => {
     const { f, http, overview, view } = setup();
     const page = f.componentInstance;

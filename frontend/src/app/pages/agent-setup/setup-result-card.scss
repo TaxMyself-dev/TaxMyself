@@ -108,10 +108,17 @@
   .body.results-step { padding-block-start: 4px; }
   .body.results-step h1 { font-size: 24px; line-height: 30px; }
   .body.results-step .lead { margin-block-end: 4px; }
-  .classification-card.classifying { margin-block-start: 4px; }
-  .ticket-window.expanded, .result-stage { min-height: 152px; }
-  .result-ticket { padding-block: 10px; }
-  .ticket-answer { margin-top: 4px; padding-top: 4px; min-height: 34px; }
+  .classification-card { margin-block-start: 4px; }
+  .classification-total { padding-block: 4px; }
+  .classification-total strong { font-size: 22px; margin-block: 0; }
+  .classification-total p { font-size: 12px; }
+  .classification-card app-setup-result-progress { margin-block: 4px; }
+  .ticket-window.expanded, .result-stage { min-height: 108px; }
+  .result-stage::before, .result-stage::after { height: 76px; transform: translateY(-13px) scale(.91); }
+  .result-stage::before { transform: translateY(-20px) scale(.82); }
+  .result-ticket { padding-block: 6px; }
+  .ticket-top { min-height: 40px; }
+  .ticket-answer { margin-top: 3px; padding-top: 3px; min-height: 28px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .result-wait i { animation: card-pulse 1.5s ease-in-out infinite alternate; }

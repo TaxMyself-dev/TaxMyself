@@ -123,6 +123,29 @@ describe("owner setup full page composition", () => {
     return {fixture, http, modal};
   }
 
+  it('starts both demo totals at zero and counts an expense as its card lands', async () => {
+    const {fixture, modal} = await openSetup();
+    const c = fixture.componentInstance;
+    c.state.update(state => ({...state!, syntheticConnections: true}));
+    c.welcome.set(false);
+    c.step.set(3);
+    c.classificationRequested.set(true);
+    c.results.set({pending: 2, rows: []});
+    fixture.detectChanges();
+    const amounts = () => Array.from(modal.querySelectorAll('.result-totals strong bdi'), el => el.textContent);
+    const ils = new Intl.NumberFormat('he-IL', {style:'currency', currency:'ILS', minimumFractionDigits:0});
+    expect(amounts()).toEqual([ils.format(0), ils.format(0)]);
+    c.results.set({pending: 1, rows: [{id: 1, merchantName:'ספק', amount:-120, currency:'ILS', taxPercent:50}]});
+    fixture.detectChanges();
+    fixture.detectChanges();
+    expect(amounts()).toEqual([ils.format(0), ils.format(0)]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(amounts()).toEqual([ils.format(120), ils.format(60)]);
+    expect(modal.textContent).not.toContain('ממתינים לתנועה הבאה');
+    fixture.destroy();
+  });
+
   it('groups business aliases once and keeps the original classifications in the breakdown', async () => {
     const {fixture} = await openSetup();
     const component = fixture.componentInstance;
@@ -222,7 +245,8 @@ describe("owner setup full page composition", () => {
     const view = fixture.componentInstance;
     view.state.set({...multi, syntheticConnections: true});
     fixture.detectChanges();
-    expect(mail.querySelectorAll('.choices button.black').length).toBe(2);
+    expect(mail.querySelectorAll('.choices button.black').length).toBe(1);
+    expect(mail.querySelector('.outlook-action')).toBeNull();
     view.step.set(3);
     view.state.set({...multi, businesses:[original.businesses[0], {...multi.businesses[1], type:'LICENSED'}]});
     const reading = view.readResults();
@@ -396,6 +420,13 @@ describe("owner setup full page composition", () => {
     expect(table.querySelector('[data-source-id="8"] .pi-times-circle')).not.toBeNull();
     expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);expect(table.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
     const selecting=spyOn(component,'setSourcePurpose');home.click();fixture.detectChanges();expect(selecting).toHaveBeenCalledWith(7,'home');
+    const initialPosition = home.getBoundingClientRect();
+    component.savingSourcePurpose.set(new Map([[7, 'home']]));
+    fixture.detectChanges();
+    expect(home.getAttribute('aria-pressed')).toBe('true');
+    expect(home.getBoundingClientRect().left).toBeCloseTo(initialPosition.left, 0);
+    expect(home.getBoundingClientRect().top).toBeCloseTo(initialPosition.top, 0);
+    component.savingSourcePurpose.set(new Map());
     const singleBusiness = component.state()!;
     component.state.set({
       ...singleBusiness,
@@ -688,7 +719,7 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('[data-result-progress]')?.textContent).toContain('0%');
     const initialTotals = modal.querySelector<HTMLElement>('.result-totals')!;
-    expect(initialTotals.querySelector('strong')?.textContent).toContain('—');
+    expect(Array.from(initialTotals.querySelectorAll('strong bdi'), el => el.textContent)).toEqual([ils.format(0), ils.format(0)]);
     expect(initialTotals.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       modal.querySelector('[data-result-progress]')!.getBoundingClientRect().top);
     expect(modal.querySelector('.classification-row')).toBeNull();

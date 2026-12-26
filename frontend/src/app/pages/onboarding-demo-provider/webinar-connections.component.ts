@@ -38,14 +38,12 @@ interface Review { documents: DocumentRow[]; generation: number }
         } @empty { <p>טרם חוברו מקורות.</p> }
         <app-p-button [buttonText]="sources().length ? 'חיבור מקור נוסף' : 'חיבור בנק וכרטיסים'" [disabled]="locked()" (onButtonClicked)="connect('bank')" />
       } @else {
-        <h3>חיבור תיבות מייל</h3>
-        @for (box of data.mailboxes; track box.id) {
-          <p><i class="pi pi-check-circle"></i> {{box.provider === 'gmail' ? 'Gmail' : 'Outlook'}} · {{box.mailboxKey === 'primary' ? 'תיבה ראשית' : 'תיבה נוספת'}} מחוברת</p>
-        } @empty { <p>טרם חוברו תיבות מייל.</p> }
-        <div class="actions">
+        <h3>חיבור Gmail</h3>
+        @if (data.mailboxes.length) {
+          <p><i class="pi pi-check-circle"></i> תיבת Gmail מחוברת</p>
+        } @else {
           <app-p-button buttonText="חיבור Gmail" [buttonColor]="color.BLACK" [disabled]="locked()" (onButtonClicked)="connect('gmail')" />
-          <app-p-button buttonText="חיבור Outlook" [buttonColor]="color.BLACK" [disabled]="locked()" (onButtonClicked)="connect('outlook')" />
-        </div>
+        }
       }
       @if (bank() ? sources().length : data.mailboxes.length) {
         <app-p-button [buttonText]="bank() ? 'איסוף תנועות' : 'איסוף מסמכים'" [buttonSize]="size.AUTO"

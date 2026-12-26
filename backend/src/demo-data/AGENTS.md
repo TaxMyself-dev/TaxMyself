@@ -125,6 +125,10 @@ Assistant QA cache consistency: the dedicated seed must project its final slim c
 
 ## Tamar and Amit webinar accounts
 
+Webinar connections offer only the primary Gmail mailbox for each owner.
+Existing secondary and Outlook records are excluded from the connected list.
+Reconnecting reuses the mailbox ID. All fixture documents use this one inbox.
+
 The choices API exposes includedWithAccount on Tamar's 9421 card. The demo
 provider includes it with 99420001 in the explicit selection. Both remain
 separate source records with separate purpose choices. Max offers 9423.
@@ -142,8 +146,13 @@ still use the original synthetic IDs and email addresses.
 
 Tamar's licensed fixture supplies the same gross-inclusive breakdown to the
 PDF and the extracted document. Use the shifted document year for the rate,
-zero VAT for the bank fee, and leave unknown years unestimated. The mixed Max
-card 9423 has seven answerable clarifications and one separate manual purchase.
+zero VAT for the bank fee, and leave unknown years unestimated. Tamar has nine answerable
+questions on mixed bank account 99420002. With both Hapoalim accounts and
+card 9421 the split is 39 business, 9 private and 9 waiting. Adding Max
+9423 keeps the same nine questions. Its two Kravitz purchases are automatic
+with only one candidate receipt, so the second still lacks a document.
+Bank import pages lock the source assignment while reading its bill and
+inserting cache rows so a concurrent reassignment cannot leave a stale bill.
 
 Admin profile labels and registered user names are `תמר כהן` (licensed) and
 `עמית ברמן` (exempt), without onboarding or business-type text in the labels.

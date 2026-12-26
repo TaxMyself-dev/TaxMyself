@@ -7,6 +7,8 @@ import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from '..
 import { ExpenseReportScope } from '../enum';
 
 export function homePeriod(key: string) {
+  if (typeof key === 'string' && /^20\d{2}$/.test(key))
+    return { from: key + '-01-01', until: (Number(key) + 1) + '-01-01' };
   if (typeof key !== 'string' || !/^20\d{2}-(01|03|05|07|09|11)$/.test(key))
     throw new BadRequestException('תקופה לא תקינה');
   const [year, month] = key.split('-').map(Number);
@@ -75,6 +77,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
     const attachedIds = attachments.get(s?.id) ?? [];
     const rejected = documentId && doc.status === ExtractedDocStatus.REJECTED;
     const noDocumentRequired = kind === 'income' ||
+      (kind === 'private' && s?.privateOverride && c.subCategory === 'שונות') ||
       (kind === 'business' && (cardFxFee || ['61100', '61110', '61120'].includes(c.sub?.account?.code)));
     const evidence = attachedIds.length || (documentId && !rejected)
       ? 'linked' : rejected ? 'rejected' : noDocumentRequired ? 'not-required' : 'missing';

@@ -1,3 +1,10 @@
+// The CDK renders this menu outside the dashboard host.
+::ng-deep .menu-popup.home-period-menu {
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 :host {
   display: block;
   width: 100%;

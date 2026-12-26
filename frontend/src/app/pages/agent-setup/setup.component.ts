@@ -604,8 +604,13 @@ export class SetupComponent implements OnDestroy {
       const summary = businesses.length > 1
         ? this.summarize(result, !!result?.analysis)
         : this.resultSummary();
-      return { ...business, summary, chart: this.chart(this.displayGroups(summary.groups)),
-        deduction: this.deduction(business.type, result, summary.recognizedRows) };
+      const pending = this.state()?.syntheticConnections ? this.awaitingLanding() : null;
+      const rows = pending?.size ? summary.recognizedRows.filter(row => !pending.has(row.id)) : summary.recognizedRows;
+      const totals = rows.length === summary.count ? summary : {
+        ...summary, count: rows.length, total: formatTotals(rows) || formatAmount(0, 'ILS'),
+      };
+      return { ...business, summary: totals, chart: this.chart(this.displayGroups(summary.groups)),
+        deduction: this.deduction(business.type, result, rows) };
     });
   });
   private summarize(result: any, analysis: boolean) {

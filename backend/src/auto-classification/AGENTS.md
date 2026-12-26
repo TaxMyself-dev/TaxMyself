@@ -12,7 +12,13 @@ behavior, schema gates, API/UI and load limits.
 - Owner-only, user-wide consent. Never infer it from chat, a delegate scope or
   the banking return URL. Unknown/skipped onboarding fields block the business.
 - Reuse TransactionProcessingService's accounting and rule matching. Background
-  legacy rule calls pass permanent mode only, no override and no unbounded backfill. Approved-onboarding batches use the explicit oneTime automatic option below.
+  legacy rule calls use permanent mode with no unbounded backfill. Explicit
+  dismissal replies use oneTime mode in both individual and batch processing.
+- clarification-reply.ts recognizes standalone dismissals (לא רלוונטי,
+  לא מעניין, לא קשור לעסק). Resolve the unique active approved שונות entry
+  in the owner's catalog and save a private override without merchant rules.
+  Uncertainty (לא יודע, לא זוכר) or an unavailable dismissal target leaves
+  the question open. Other answers follow normal classification.
 - Do not hold DB locks across model calls. Revalidate state under the existing
   owner/cache/slim transaction boundary; an outcome must roll back with writes.
 - The MySQL advisory lock uses a dedicated connection until release. Never
@@ -133,8 +139,18 @@ webinarMonth. Leave the ordinary owner calendar and provider flow unchanged.
 Only the decision is simulated. Resolve one current authorized catalog entry,
 revalidate at write time, persist via the normal one-time SYSTEM transaction and
 do not infer a recurring rule from fixture rows. Unknown or ambiguous answers,
-missing catalog entries and the scripted manual purchase go to manual review.
+missing catalog entries and Amit's scripted manual purchase go to manual review.
+Tamar's nine questions use fixture wording on her mixed bank account, so
+her optional Max card adds no clarification items. Explicit standalone
+webinar dismissals such as לא מעניין or לא רלוונטי use the authorized שונות
+entry with private purpose and a one-time private override. Keep ambiguous
+replies unresolved and leave other purchases by the merchant unchanged.
 Keep document links, manual choices, confirmation/lock checks and read state.
 The worker retires manually classified questions on the next scan. A bell
 answer wakes the worker after commit. Classification-only reset remains a DEV
 diagnostic. Full webinar reset is owned by the admin demo module.
+
+Explicit webinar starts queue the importing server's worker even if it is
+already busy. Reserve three minutes before background recovery so another
+server with a different fixture revision does not classify a partial import.
+Requested webinar jobs wait up to 120 seconds for the shared advisory lock.
