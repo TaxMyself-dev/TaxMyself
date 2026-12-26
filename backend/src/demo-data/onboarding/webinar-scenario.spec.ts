@@ -22,6 +22,13 @@ describe('webinar date and input boundaries', () => {
       } as any;
       const f = webinar(root);
       const { transactions, documents } = scenarios[fixture_key === 'licensed' ? 1 : 0];
+      const fractional = transactions.filter(t => !Number.isInteger(t.amount));
+      expect(fractional.length).toBeGreaterThan(transactions.length / 2);
+      expect(fractional.length).toBeLessThan(transactions.length);
+      for (const t of fractional) {
+        expect(Number(t.amount.toFixed(2))).toBe(t.amount);
+        expect(t.amount.toString()).toMatch(/\.\d{2}$/);
+      }
       expect(new Set(documents.map(d => d.id)).size).toBe(documents.length);
       for (const t of transactions) {
         const attached = documents.filter(d => d.target === t.id);

@@ -13,5 +13,11 @@ labels. Approval adds both source IDs to the selection. Replacing the account
 selection removes its bundled card while preserving separate Max selections.
 Only independent cards appear under Max. Return after server verification.
 
+Gmail and Outlook share a centered, scrollable panel with black action buttons.
+The app shell gives the mail flow the available height below navigation.
+No simulated failure menu is exposed during mailbox selection or consent.
+Masked mailbox labels are display-only. The API receives the original mailbox
+key. The bank flow prompts for the displayed code and needs no personal ID.
+
 ## Related topics
 See [setup](../agent-setup/AGENTS.md) and [demo data](../../../../../backend/src/demo-data/AGENTS.md).

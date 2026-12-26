@@ -220,6 +220,9 @@ describe("owner setup full page composition", () => {
     expect(Math.abs(groupCenter - screenCenter)).toBeLessThan(10);
     expect(modal.querySelector('.mail-step')!.scrollWidth).toBeLessThanOrEqual(modal.querySelector('.mail-step')!.clientWidth + 1);
     const view = fixture.componentInstance;
+    view.state.set({...multi, syntheticConnections: true});
+    fixture.detectChanges();
+    expect(mail.querySelectorAll('.choices button.black').length).toBe(2);
     view.step.set(3);
     view.state.set({...multi, businesses:[original.businesses[0], {...multi.businesses[1], type:'LICENSED'}]});
     const reading = view.readResults();
@@ -504,8 +507,9 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(refreshedTable.textContent).toContain('בנק הפועלים');
     expect(refreshedTable.querySelector('img')?.getAttribute('src')).toBe('assets/banks/12.png');
-    component.results.set({pending:0,rows:[]});
+    component.results.set({pending:0,rows:[],canReset:true});
     component.step.set(3);fixture.detectChanges();
+    expect(modal.textContent).not.toContain('איפוס הסיווגים');
     const emptyResults = component.results();
     const fullCount = {pending:245, rows:[], importedOutgoingCount:253, classificationOutgoingCount:245,
       respondedOutgoingCount:245, analysis:{runId:'previous', status:'running', saving:false}};

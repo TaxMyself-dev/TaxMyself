@@ -1,8 +1,17 @@
+:host:has(.mail-demo) {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem;
+}
+
 .mail-demo {
   --mail-accent: #184c8d;
   --mail-soft: #edf3fb;
   max-width: 61rem;
-  margin: clamp(.75rem, 4vw, 3rem) auto;
+  width: 100%;
+  margin: auto;
   padding: 0;
   overflow: hidden;
   border: 1px solid #d8e2ee;
@@ -58,11 +67,10 @@
 
 .mail-demo-options {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
   min-inline-size: 0;
-  border-block: 1px solid #dce4ef;
 }
-
-.mail-demo-options app-p-button + app-p-button { border-block-start: 1px solid #dce4ef; }
 
 .mail-demo-address {
   display: inline-flex;

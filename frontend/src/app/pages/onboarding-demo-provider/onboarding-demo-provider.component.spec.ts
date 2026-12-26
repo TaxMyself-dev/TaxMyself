@@ -153,7 +153,7 @@ describe('OnboardingDemoProviderComponent',()=>{
       tick(850);
       fixture.detectChanges();
       expect(root.querySelector('.finance-demo')?.getAttribute('data-destination')).toBe(destination);
-      const input = root.querySelector<HTMLInputElement>('[aria-label="תעודת זהות לדוגמה"]')!;
+      const input = root.querySelector<HTMLInputElement>('[aria-label="קוד אימות"]')!;
       const confirm = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'אישור זהות והמשך')!;
       expect(confirm.disabled).toBeTrue();
       input.value = '123456789';
@@ -166,8 +166,8 @@ describe('OnboardingDemoProviderComponent',()=>{
     };
 
     verifyProvider('בנק הפועלים', 'bank');
-    click('חשבון לדוגמה · •••• 0001 + כרטיס בנקאי •••• 9421');
-    click('חשבון לדוגמה · •••• 0002');
+    click('חשבון · •••• 0001 + כרטיס בנקאי •••• 9421');
+    click('חשבון · •••• 0002');
     click('סקירת ההרשאה');
     click('חזרה');
     expect(demo.providerSelection).toEqual(['99420001', '99420002']);
@@ -179,7 +179,7 @@ describe('OnboardingDemoProviderComponent',()=>{
     expect(demo.selection).toEqual(['99420001', '9421', '99420002']);
     click('שיתוף מידע ממקור נוסף');
     verifyProvider('מקס', 'card');
-    click('כרטיס לדוגמה · •••• 9423');
+    click('כרטיס · •••• 9423');
     click('סקירת ההרשאה');
     click('אישור וחזרה לפיזבק');
     tick(850);
@@ -198,7 +198,7 @@ describe('OnboardingDemoProviderComponent',()=>{
       fixture.componentRef.setInput('ownerUid', 'demo-owner');
       fixture.detectChanges();
       fixture.componentInstance.state = { provider, authorization: 'started' };
-      fixture.componentInstance.choices = { mailboxes: [{ key: 'primary', email: 'demo@example.invalid' }] };
+      fixture.componentInstance.choices = { mailboxes: [{ key: 'primary', email: 'licensed-primary@' + provider + '.example.invalid' }] };
       fixture.detectChanges();
       const demo = fixture.componentInstance;
       demo.attemptId = provider;
@@ -209,12 +209,18 @@ describe('OnboardingDemoProviderComponent',()=>{
       const click = (label: string) => {
         fixture.detectChanges();
         const root: HTMLElement = fixture.nativeElement;
+        expect(root.textContent).not.toMatch(/הדגמ|לדוגמה|הדמו|example\.invalid/);
+        expect(root.textContent).not.toContain('אפשרויות בדיקה');
+        expect(root.textContent).not.toContain('הדגם תקלה');
+        for (const action of Array.from(root.querySelectorAll('.mail-demo button'))) {
+          expect(action.classList.contains('black')).withContext(label).toBeTrue();
+        }
         const button = Array.from(root.querySelectorAll('button')).find(el => el.textContent?.trim() === label);
         expect(button).withContext(label).toBeDefined();
         button!.click();
       };
       click('המשך לבחירת תיבה');
-      click('demo@example.invalid');
+      click('tamar.c•••@' + provider + '.com');
       http.expectNone(status(provider) + '/outcome');
       click('המשך להרשאות');
       fixture.detectChanges();
@@ -224,18 +230,24 @@ describe('OnboardingDemoProviderComponent',()=>{
       html.classList.add('hydrated');
       try {
         const panel = root.querySelector<HTMLElement>('.mail-demo')!;
+        root.style.height = '880px';
         for (const width of [940, 360]) {
           root.style.width = width + 'px';
+          const host = root.getBoundingClientRect();
+          const card = panel.getBoundingClientRect();
+          expect(Math.abs(card.top - host.top - (host.height - card.height) / 2)).toBeLessThan(1);
+          expect(Math.abs(card.left - host.left - (host.width - card.width) / 2)).toBeLessThan(1);
           expect(panel.clientWidth).toBeGreaterThan(0);
           expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
         }
       } finally {
         root.style.width = '';
+        root.style.height = '';
         if (!wasHydrated) html.classList.remove('hydrated');
       }
       click('חזרה');
       click('בחירת תיבה אחרת');
-      click('demo@example.invalid');
+      click('tamar.c•••@' + provider + '.com');
       click('המשך להרשאות');
       http.expectNone(status(provider) + '/outcome');
       click('אישור וחיבור ' + providerName);

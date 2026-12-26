@@ -100,6 +100,15 @@
   .ticket-top bdi, .ticket-merchant strong { font-size: 17px; }
   .ticket-answer { font-size: 13px; gap: 6px; }
 }
+@media (max-height: 500px) {
+  .body.results-step { padding-block-start: 4px; }
+  .body.results-step h1 { font-size: 24px; line-height: 30px; }
+  .body.results-step .lead { margin-block-end: 4px; }
+  .classification-card.classifying { margin-block-start: 4px; }
+  .result-stage { min-height: 152px; }
+  .result-ticket { padding-block: 10px; }
+  .ticket-answer { margin-top: 4px; padding-top: 4px; min-height: 34px; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .result-wait i { animation: card-pulse 1.5s ease-in-out infinite alternate; }
   .result-ticket:not(.result-wait) { animation: reveal-ticket var(--card-cycle) ease-out both; }
