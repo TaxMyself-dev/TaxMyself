@@ -1232,7 +1232,13 @@ export class AutoClassificationService {
     const state = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
     if (state?.fullProcessStatus === 'running') return 'waiting';
     if (state?.lastConsentInitiatedAt &&
-        (!state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt)) return 'waiting';
+        (!state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt)) {
+      // Give the data-ready webhook time to claim the pull after source discovery.
+      const refreshedAt = state.lastSourcesRefreshAt;
+      const canRetry = refreshedAt && refreshedAt >= state.lastConsentInitiatedAt &&
+        !state.sourcesRefreshFailureReason && Date.now() - refreshedAt.getTime() >= 60_000;
+      return canRetry ? 'failed' : 'waiting';
+    }
     if (!state || state.fullProcessStatus === 'empty' || state.fullProcessStatus === 'failed' ||
         state.fullSkipReason || !state.fullRunId) return 'failed';
 

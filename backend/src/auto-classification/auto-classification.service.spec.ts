@@ -570,6 +570,33 @@ describe('standing-consent classifier', () => {
       false,
     );
   });
+  it('offers a bank retry when verified sources were refreshed but no pull started', async () => {
+    const f = setup();
+    const now = Date.now();
+    const stage = {
+      lastConsentInitiatedAt: new Date(now - 180_000),
+      lastSourcesRefreshAt: new Date(now - 190_000),
+      sourcesRefreshFailureReason: null as string | null,
+      fullStartedAt: new Date(now - 200_000),
+      fullProcessStatus: 'completed',
+    };
+    const repository = f.db.getRepository.getMockImplementation();
+    f.db.getRepository.mockImplementation((entity: any) =>
+      entity === UserSyncState ? { findOne: async () => stage } : repository(entity),
+    );
+    const readiness = () => f.service.onboardingBankReadiness(autoIdentity('owner'));
+    await expect(readiness()).resolves.toEqual({ status: 'waiting' });
+    stage.lastSourcesRefreshAt = new Date(now - 10_000);
+    await expect(readiness()).resolves.toEqual({ status: 'waiting' });
+    stage.lastSourcesRefreshAt = new Date(now - 90_000);
+    stage.sourcesRefreshFailureReason = 'partial_source_discovery';
+    await expect(readiness()).resolves.toEqual({ status: 'waiting' });
+    stage.sourcesRefreshFailureReason = null;
+    await expect(readiness()).resolves.toEqual({ status: 'failed' });
+    stage.fullProcessStatus = 'running';
+    await expect(readiness()).resolves.toEqual({ status: 'waiting' });
+  });
+
   it('blocks onboarding until the pull is terminal and admits a partial pull with persisted transactions', async () => {
     const f = setup(), owner = 'prefetch-dispatch-owner';
     const window = onboardingWindow();
