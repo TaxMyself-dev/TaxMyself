@@ -177,7 +177,9 @@ export class HomeBetaComponent {
     const { events } = this.activity.current();
     if (!events.some(e => e.business === business)) return null;
     const mail = this.data()?.expenses && this.mailImportStatus();
-    return this.activity.notice(business, mail?.busy ? this.activity.mail() || mail.message : '');
+    const notice = this.activity.notice(business, mail?.busy ? mail.message : '');
+    // A dismissed floating notice must not suppress Home's own mailbox status.
+    return notice && notice.key !== this.activity.dismissed() ? notice : null;
   });
   private readonly requestedQuestions = toSignal(this.route.queryParamMap.pipe(map(p => p.get('activityQuestions'))));
   private base = environment.apiUrl + 'home-beta/';
@@ -262,6 +264,7 @@ export class HomeBetaComponent {
     if (this.webinar()) void this.router.navigate(['/settings'], {queryParams:{section:'permissions'}});
   }
   readonly mailImportStatus = computed(() => {
+    if (this.agent.onboardingContext() !== this.owner()) return null;
     if (!this.showMailOutcome() && !this.mailImportActive()) return null;
     if (this.webinar()) {
       const job = this.demoMail();
@@ -276,6 +279,8 @@ export class HomeBetaComponent {
     }
 
     const jobs = this.mailJobs();
+    if (this.collection.awaitingMailRun() && !jobs.some(job => job.runId && ['running','pending'].includes(job.state)))
+      return { message: 'בודקים את מצב המשיכה מהמייל', busy: true };
     if (this.mailImportActive() || jobs.some(job =>
       job.mailActivity && ['ACTIVE', 'WAITING', 'DELAYED', 'STOPPING'].includes(job.mailActivity.phase)
     )) {
@@ -292,7 +297,11 @@ export class HomeBetaComponent {
       return { message: 'החיפוש נעצר. נא לפנות לתמיכה.', busy: false };
     }
     if (this.mailRun() || jobs.some(job => job.state === 'success' || job.state === 'partial')) {
-      if (this.mailRunIds().length && !this.mailRun()) return null;
+      if (jobs.some(job => job.state === 'partial'))
+        return { message: 'החיפוש הסתיים חלקית. כדאי לבדוק את מצב המשיכה בהגדרות המייל.', busy: false };
+      // A completed job is authoritative even before Overview catches up.
+      if (this.mailRunIds().length && !this.mailRun() && jobs.some(job => job.state === 'success'))
+        return { message: 'החיפוש במייל הסתיים בהצלחה.', busy: false };
       return { message: 'החיפוש הסתיים בהצלחה. ניתן לצפות במסמכים בארכיון.', busy: false };
     }
     return null;
@@ -526,7 +535,13 @@ export class HomeBetaComponent {
       this.transactionFilters()?.nativeElement.scrollIntoView({ block: 'start' });
     }, { injector: this.injector });
   }
-  readonly periodItems: MenuButtonItem[] = this.periods.map((p) => ({
+  private readonly annualPeriods = [...new Set(this.periods.map(p => p.key.slice(0, 4)))].map(year => ({
+    key: year,
+    label: 'שנתי ' + year,
+    startDate: year + '-01-01',
+    endDate: year + '-12-31',
+  }));
+  readonly periodItems: MenuButtonItem[] = [...this.annualPeriods, ...this.periods].map((p) => ({
     type: 'action',
     label: p.label,
     action: () => this.period.set(p),

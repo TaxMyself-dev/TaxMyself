@@ -1,6 +1,6 @@
 :host:has(.mail-demo) {
   display: flex;
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: 1rem;
@@ -9,10 +9,11 @@
 .mail-demo {
   --mail-accent: #184c8d;
   --mail-soft: #edf3fb;
-  max-width: 61rem;
+  max-width: 43rem;
   width: 100%;
   margin: auto;
   padding: 0;
+  flex: none;
   overflow: hidden;
   border: 1px solid #d8e2ee;
   border-radius: 1.5rem;
@@ -65,12 +66,14 @@
 
 .mail-demo p { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
 
-.mail-demo-options {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: .75rem;
-  min-inline-size: 0;
-}
+.mail-demo-header.google-header { justify-content: start; padding-inline: 1rem; font-weight: 500; }
+.mail-demo[data-step="account"] .mail-demo-body { display: block; min-height: 0; }
+.google-account { text-align: left; color: #1f1f1f; }
+.google-account h2 { font-size: clamp(1.6rem, 6cqi, 2.75rem); font-weight: 400; margin-block: 1em .65em; }
+.composio-mark, .google-identity span { display: grid; place-items: center; color: white; }
+.composio-mark { width: 3.75rem; aspect-ratio: 1; background: #111; font-size: 1.6rem; }
+.google-identity { display: flex; align-items: center; gap: .65rem; overflow-wrap: anywhere; }
+.google-identity span { flex: none; width: 1.9rem; aspect-ratio: 1; border-radius: 50%; background: #7b1fa2; }
 
 .mail-demo-address {
   display: inline-flex;
@@ -99,7 +102,7 @@
 .mail-demo-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: end;
+  justify-content: center;
   gap: .6rem;
   padding: 1rem clamp(1rem, 4vw, 2.2rem);
   border-block-start: 1px solid #e2e8f0;
@@ -147,17 +150,6 @@
 .mail-demo-marks img { width: 2rem; height: 2rem; object-fit: contain; }
 .mail-demo-marks .pi-check-circle { color: #117449; font-size: 1.35rem; }
 
-:host ::ng-deep .mail-demo-options .p-button {
-  justify-content: start;
-  inline-size: 100%;
-  min-height: 3rem;
-  border-radius: .5rem;
-  text-align: start;
-}
-
-:host ::ng-deep .mail-demo-options .p-button-label { overflow-wrap: anywhere; direction: ltr; }
-
 @container (max-width: 38rem) {
   .mail-demo-body { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 1rem; }
-  .mail-demo-actions { justify-content: start; }
 }

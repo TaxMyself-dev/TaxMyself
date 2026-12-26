@@ -3409,9 +3409,11 @@
         "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "99420002",
-        "document": null
+        "document": null,
+        "question": "האם הקו משמש לשיחות עם לקוחות או לשיחות פרטיות?",
+        "answer": "קו פרטי"
       },
       {
         "id": "TA2-38",
@@ -3539,9 +3541,11 @@
         "account": "מעורב",
         "category": "ספורט",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "99420002",
-        "document": null
+        "document": null,
+        "question": "האם התשלום למועדון היה עבור מנוי אישי או עבור פעילות עסקית?",
+        "answer": "מנוי אישי"
       },
       {
         "id": "TA2-51",
@@ -3604,9 +3608,11 @@
         "account": "מעורב",
         "category": "פנאי",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "99420002",
-        "document": null
+        "document": null,
+        "question": "המנוי למוזיקה משמש את הסטודיו או להאזנה פרטית?",
+        "answer": "האזנה פרטית"
       },
       {
         "id": "TA2-41",
@@ -3890,9 +3896,11 @@
         "account": "מעורב",
         "category": "דיור",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "99420002",
-        "document": null
+        "document": null,
+        "question": "האם שכר הדירה שולם עבור בית המגורים או עבור משרד?",
+        "answer": "שכר דירה לבית"
       },
       {
         "id": "TA3-52",
@@ -4007,9 +4015,8 @@
         "account": "מעורב",
         "category": "בריאות",
         "recurring": "",
-        "classification": "שאלת הבהרה",
+        "classification": "אוטומטי",
         "source": "9423",
-        "answer": "קנייה לבית",
         "document": null
       },
       {
@@ -4086,9 +4093,8 @@
         "account": "מעורב",
         "category": "קניות",
         "recurring": "",
-        "classification": "שאלת הבהרה",
+        "classification": "אוטומטי",
         "source": "9423",
-        "answer": "מנורה לבית",
         "document": null
       },
       {
@@ -4139,9 +4145,8 @@
         "account": "מעורב",
         "category": "בית",
         "recurring": "",
-        "classification": "שאלת הבהרה",
+        "classification": "אוטומטי",
         "source": "9423",
-        "answer": "פרחים למשפחה",
         "document": null
       },
       {
@@ -4166,9 +4171,11 @@
         "account": "מעורב",
         "category": "חשבונות",
         "recurring": "חודשי משתנה",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "99420002",
-        "document": null
+        "document": null,
+        "question": "האם חשבון המים שייך לסטודיו או לבית?",
+        "answer": "מים לבית"
       },
       {
         "id": "TA3-35",
@@ -4205,9 +4212,8 @@
         "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
-        "classification": "שאלת הבהרה",
+        "classification": "אוטומטי",
         "source": "9423",
-        "answer": "קפה עם חברה, שימוש פרטי",
         "document": null
       },
       {
@@ -4232,9 +4238,11 @@
         "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "99420002",
-        "document": null
+        "document": null,
+        "question": "האם החיוב האחרון בטלפון שייך לקו העסקי או לקו הפרטי?",
+        "answer": "טלפון פרטי"
       },
       {
         "id": "TA3-53",
@@ -4297,9 +4305,11 @@
         "account": "מעורב",
         "category": "בריאות",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "99420002",
-        "document": null
+        "document": null,
+        "question": "האם הביטוח מכסה פעילות מקצועית או בריאות אישית?",
+        "answer": "ביטוח בריאות אישי"
       },
       {
         "id": "TA3-43",
@@ -4349,9 +4359,11 @@
         "account": "מעורב",
         "category": "ספורט",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "99420002",
-        "document": null
+        "document": null,
+        "question": "החיוב במועדון הספורט היה עבור אימון אישי או אירוע ללקוחות?",
+        "answer": "אימון אישי"
       },
       {
         "id": "TA3-38",
@@ -4414,9 +4426,11 @@
         "account": "מעורב",
         "category": "פנאי",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "99420002",
-        "document": null
+        "document": null,
+        "question": "האם החיוב הזה הוא לרישיון מוזיקה לפרויקט או למנוי פרטי?",
+        "answer": "מנוי פרטי"
       },
       {
         "id": "TA3-28",
@@ -4466,9 +4480,8 @@
         "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
-        "classification": "שאלת הבהרה",
+        "classification": "אוטומטי",
         "source": "9423",
-        "answer": "חניה לביקור משפחתי",
         "document": null
       },
       {
@@ -4519,9 +4532,8 @@
         "account": "מעורב",
         "category": "ספרות וקריאה",
         "recurring": "",
-        "classification": "שאלת הבהרה",
+        "classification": "אוטומטי",
         "source": "9423",
-        "answer": "ספרים לילדים",
         "document": null
       },
       {
@@ -4533,9 +4545,8 @@
         "account": "מעורב",
         "category": "ציוד",
         "recurring": "",
-        "classification": "שאלת הבהרה",
+        "classification": "אוטומטי",
         "source": "9423",
-        "answer": "נייר להדפסת תוכניות ללקוח",
         "document": "TAD44"
       },
       {
@@ -4573,7 +4584,7 @@
         "account": "מעורב",
         "category": "ציוד",
         "recurring": "",
-        "classification": "ידני",
+        "classification": "אוטומטי",
         "source": "9423",
         "document": null
       },

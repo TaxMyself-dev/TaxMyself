@@ -1,6 +1,33 @@
-import { EmailIntakeStore } from './email-intake.store';
+import { EmailIntakeStore, MailboxBusyError } from './email-intake.store';
 import { EmailIntakeStorage } from './email-intake.storage';
 describe('durable intake persistence boundaries (offline)', () => {
+  it('rechecks the mailbox under lock before starting a planned onboarding range',async()=>{
+    const query=jest.fn().mockResolvedValueOnce([{id:7,status:'ACTIVE'}])
+      .mockResolvedValueOnce([{id:'concurrent',query_text:'old'}]).mockResolvedValueOnce([]);
+    const store=new EmailIntakeStore({transaction:async fn=>fn({query})} as any);
+    await expect(store.createRun({owner:'owner',integrationId:7,business:'biz',type:'NIGHTLY',query:'new',requireNew:true}))
+      .rejects.toBeInstanceOf(MailboxBusyError);
+    expect(query.mock.calls[0][0]).toContain('FOR UPDATE');
+    expect(query).toHaveBeenCalledTimes(3);
+  });
+  it('does not start an automatic gap after the owner stopped the previous scan',async()=>{
+    const query=jest.fn().mockResolvedValueOnce([{id:7,status:'ACTIVE'}])
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([{error_code:'USER_STOPPED'}]);
+    const store=new EmailIntakeStore({transaction:async fn=>fn({query})} as any);
+    await expect(store.createRun({owner:'owner',integrationId:7,business:'biz',type:'MANUAL',query:'gap',requireNew:true}))
+      .rejects.toThrow('נעצר');
+    expect(query).toHaveBeenCalledTimes(3);
+  });
+  it('only expands recent manual history for the requested onboarding mailbox',async()=>{
+    const query=jest.fn().mockResolvedValue([]);
+    const store=new EmailIntakeStore({query} as any);
+    await store.runs('owner',7);
+    await store.runs('owner');
+    expect(query.mock.calls[0][0]).toContain('AND r.integration_id=?');
+    expect(query.mock.calls[0][0]).toContain('INTERVAL 5 MINUTE');
+    expect(query.mock.calls[0][1]).toEqual(['owner',7]);
+    expect(query.mock.calls[1][0]).not.toContain('INTERVAL 5 MINUTE');
+  });
   it('deduplicates the original source after business transfer without crossing mailbox or tenant boundaries',async()=>{
     const query=jest.fn(async(sql:string)=>{
       if(sql.includes('SELECT * FROM email_import_runs'))return [{lease_token:'token'}];

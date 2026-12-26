@@ -29,6 +29,18 @@ function statements(raw){
  if(alterations.map(a=>a.table).join(',')!==Object.keys(COLUMNS).join(','))throw new Error('AUTO_SCHEMA_TABLE_ORDER');
  return {creates:result.slice(0,2),alterations};
 }
+async function checkStartColumn(conn,write){
+ const read=async()=> (await conn.query("SELECT DATA_TYPE,COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='agent_auto_preferences' AND column_name='classification_started'"))[0][0];
+ let column=await read();
+ if(!column && write){
+  const sql=readFileSync(join(__dirname,'migrations/2026-12-27_classification_started.sql'),'utf8').trim();
+  if(sql!=='ALTER TABLE agent_auto_preferences ADD COLUMN classification_started BOOLEAN NOT NULL DEFAULT FALSE;')throw new Error('AUTO_SCHEMA_START_NOT_ALLOWLISTED');
+  await conn.query(sql);
+  column=await read();
+  if(!column)throw new Error('AUTO_SCHEMA_VERIFICATION_FAILED');
+ }
+ if(column && (column.DATA_TYPE!=='tinyint' || column.COLUMN_TYPE!=='tinyint(1)' || column.IS_NULLABLE!=='NO' || String(column.COLUMN_DEFAULT)!=='0'))throw new Error('AUTO_SCHEMA_EXISTING_COLUMN_MISMATCH');
+}
 async function apply(conn,raw,database,write){
  const [identity]=await conn.query('SELECT DATABASE() AS selected_database');
  if(!['auto_classification_test','keepintax-dev'].includes(database) || identity[0].selected_database!==database)throw new Error('AUTO_SCHEMA_CONNECTED_DATABASE_MISMATCH');
@@ -37,6 +49,7 @@ async function apply(conn,raw,database,write){
  if(prerequisites.length!==4)throw new Error('AUTO_SCHEMA_PREREQUISITES_MISSING');
  if(write)for(const sql of plan.creates)await conn.query(sql);
  const missing=[];
+ await checkStartColumn(conn,write);
  for(const {table,columns} of plan.alterations)for(const column of columns){
   const [rows]=await conn.query('SELECT DATA_TYPE,CHARACTER_MAXIMUM_LENGTH,IS_NULLABLE FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name=?',[table,column]);
   if(!rows.length){if(write)await conn.query(`ALTER TABLE ${table} ADD COLUMN ${column} varchar(10) NULL`);else missing.push(table+'.'+column);}
@@ -60,5 +73,5 @@ async function main(){
  try {const result=await apply(conn,readFileSync(join(__dirname,'migrations/2026-11-19_auto_classification.sql'),'utf8'),database,mode==='--apply');console.log(JSON.stringify(result));if(result.missing.length)process.exitCode=2;}
  finally{await conn.end();}
 }
-module.exports={target,statements,apply};
+module.exports={checkStartColumn,target,statements,apply};
 if(require.main===module)main().catch(error=>{console.error(error.code || error.message || 'AUTO_SCHEMA_FAILED');process.exitCode=1;});

@@ -237,7 +237,7 @@
                             (click)="option.value === 'home' ? setSourcePurpose(source.id, 'home') : chooseSourceBusiness(source, option.value)">{{option.label}}</button>
                         }
                       </div>
-                      @if (savingSource(source.id)) { <small role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> שומרים שיוך…</small> }
+                      @if (savingSource(source.id)) { <small class="source-saving" role="status">שומרים שיוך…</small> }
                     } @else {
                       <app-p-button buttonText="נסה לחבר מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="reconnectSource(source.id)" />
                     }
@@ -265,12 +265,12 @@
         </section>
       }
       @case (2) {
-        <div class="mail-step-content">
-          <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{hasConnectedMail() ? 'התיבה מחוברת. אפשר לסיים את ההיכרות ולהתחיל לחפש מסמכים.' : 'כדי להשלים את ההיכרות צריך לחבר לפחות תיבת Gmail או Outlook אחת.'}}</p>
+        <div class="mail-step-content" [class.single-gmail]="data.syntheticConnections">
+          <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{hasConnectedMail() ? 'התיבה מחוברת. אפשר לסיים את ההיכרות ולהתחיל לחפש מסמכים.' : data.syntheticConnections ? 'כדי להשלים את ההיכרות צריך לחבר תיבת Gmail.' : 'כדי להשלים את ההיכרות צריך לחבר לפחות תיבת Gmail או Outlook אחת.'}}</p>
           @if (mailConnectionFeedback(); as feedback) {
             <p class="notice" role="status">{{ feedback }}</p>
           }
-          <div class="connection mailbox-connection"><div><h2>תיבות אימייל</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}
+          <div class="connection mailbox-connection"><div><h2>{{data.syntheticConnections ? 'תיבת Gmail' : 'תיבות אימייל'}}</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}
             @if (data.businesses.length > 1) {
               <div class="setup-business-choice">
                 <strong>לאיזה עסק לשייך את תיבת המייל?</strong>
@@ -279,8 +279,13 @@
                 <small>הבחירה תחול גם על העלאה ישירה ל־Drive.</small>
               </div>
             }
-            <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
-          <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
+            @if (!data.syntheticConnections || !hasConnectedMail()) {
+              <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" />
+                @if (!data.syntheticConnections) {<app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" />}
+              </div>
+            }
+          </div></div>
+          <p class="muted">איסוף המסמכים יתחיל בסיום ההגדרה.</p>
         </div>
         @if (state(); as setup) {
           <app-setup-document-channels [businessNumber]="mailBusiness() || ''" [businessName]="businessName(mailBusiness())" />
@@ -303,27 +308,26 @@
           </p>
         }
         <section class="classification-card" aria-label="תוצאות הסיווג">
-          @if (results()) {
-          @let waitingForFirst = active && !summary.classified.length;
+          @if (results() || active) {
           @for (business of businessResults(); track business.number) {
           <div class="result-totals">
             <div class="classification-total">
               <p>הוצאות שזיהינו כקשורות לעסק@if (multiple) { ״{{business.name}}״}</p>
-              <strong><bdi>{{waitingForFirst ? '—' : business.summary.total}}</bdi></strong>
-              <p>@if (waitingForFirst) {ממתינים לסיווג ראשון} @else { {{business.summary.count}} הוצאות · סיווג ראשוני }</p>
+              <strong><bdi>{{business.summary.total}}</bdi></strong>
+              <p>{{business.summary.count}} הוצאות · סיווג ראשוני</p>
             </div>
             @let deduction = business.deduction;
             <div class="classification-total savings-total">
               <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}@if (multiple) { לעסק ״{{business.name}}״}</p>
-              <strong><bdi>{{waitingForFirst ? '—' : deduction.total}}</bdi></strong>
+              <strong><bdi>{{deduction.total}}</bdi></strong>
               @if (!deduction.exempt) { <p>אומדן לפני בדיקת מסמכים</p> }
             </div>
           </div>
           }
           }
           @if (demoBank()?.state === 'failed') {
-            <app-p-button buttonText="ניסיון נוסף לאיסוף התנועות" [buttonSize]="S.AUTO" [buttonColor]="C.WHITE_BORDER"
-              [disabled]="processing()" (onButtonClicked)="collectAndClassify(true)" />
+            <app-p-button buttonText="התחל סיווג" [buttonSize]="S.AUTO" [buttonColor]="C.WHITE_BORDER"
+              [disabled]="processing()" (onButtonClicked)="collectAndClassify()" />
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
@@ -361,7 +365,7 @@
                 <bdi class="result-flight" aria-hidden="true">{{resultAmount(row)}}</bdi>
               }
             </div>
-          } @else if (active && summary.classified.length) {
+          } @else if (active && summary.classified.length && !data.syntheticConnections) {
             <div class="result-stage" aria-hidden="true">
               <div class="result-ticket result-wait"><i class="pi pi-sparkles"></i>ממתינים לתנועה הבאה…</div>
             </div>

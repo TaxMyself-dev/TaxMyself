@@ -75,9 +75,10 @@ describe('synthetic connection policy', () => {
     expect(() => assertGeneration(2, 2)).not.toThrow();
   });
   it('validates providers, origins and provider outcomes', () => {
-    for (const provider of ['bank', 'gmail', 'outlook'])
+    for (const provider of ['bank', 'gmail'])
       for (const origin of ['settings', 'onboarding'])
         expect(() => validateStart(provider, origin)).not.toThrow();
+    expect(() => validateStart('outlook', 'settings')).toThrow();
     expect(() => validateStart('real-provider', 'onboarding')).toThrow();
     expect(() => validateStart('bank', 'https://evil.invalid')).toThrow();
     expect(() => validateOutcome('pending', 'bank')).not.toThrow();

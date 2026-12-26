@@ -1,3 +1,4 @@
+import { MailboxBusyError } from '../../email-intake/email-intake.store';
 import { onboardingWindow } from '../../shared/onboarding-window';
 import { billingBoundary } from '../../billing/domain/billing-debt-periods';
 import { BillingService } from '../../billing/services/billing.service';
@@ -38,13 +39,21 @@ const ISRAEL_TIMEZONE = 'Asia/Jerusalem';
  */
 const STALE_RUNNING_SYNC_MS = 6 * 60 * 60 * 1000;
 
-/**
- * Overlap subtracted from the cursor on nightly syncs. Gmail's after: matches
- * on receive time; indexing lag, clock skew and the UTC-midnight cursor of the
- * initial import all create boundary slop — re-scanning a few extra hours is
- * free because re-imports dedup on content hash.
- */
-const NIGHTLY_SYNC_OVERLAP_MS = 3 * 60 * 60 * 1000;
+// Allow for delayed provider indexing. The mailbox and plan boundaries still apply.
+const SYNC_OVERLAP_MS = 24 * 60 * 60 * 1000;
+const REUSE_RECENT_MS = 5 * 60 * 1000;
+
+function incrementalAfter(cursor: Date, minimum: string) {
+  return Math.floor(Math.max(cursor.getTime() - SYNC_OVERLAP_MS, billingBoundary(minimum).getTime()) / 1000);
+}
+
+// Only unfiltered, bounded epoch queries prove coverage across both providers.
+function scanRange(query: string) {
+  const match = /^after:(\d+) before:(\d+)$/.exec(query);
+  if (!match) return null;
+  const start = Number(match[1]), end = Number(match[2]);
+  return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start < end ? {start, end} : null;
+}
 
 /**
  * Identity of one sync run, threaded through its START/FINISH/FAILED logs so
@@ -145,7 +154,94 @@ export class GmailSyncService {
       ' before:' + billingBoundary(this.dayAfter(end)).getTime() / 1000;
   }
 
-  /** Connection and onboarding scans always use the recent calendar window, including paid owners. */
+  /** Onboarding can follow the scan started by the mailbox connection. */
+  async startOnboardingImport(owner: string, integrationId: number) {
+    const account = await this.getConnectedIntegration(owner, integrationId);
+    if (!this.durableRuns?.enabled()) return this.startRecentImport(owner, integrationId);
+    const runs = await this.durableRuns.mailboxRuns(owner, integrationId);
+    const active = runs.find(run => ['RUNNING', 'RETRY'].includes(run.pull_state || ''));
+    const window = onboardingWindow();
+    const plan = await this.billing?.importWindow(owner);
+    const from = plan?.mailFrom && plan.mailFrom > window.from ? plan.mailFrom : window.from;
+    if (from > window.to) throw new BadRequestException('Mailbox range is unavailable');
+    const cursor = account.lastSuccessfulSyncAt;
+    const now = Date.now();
+    const incremental = account.initialImportCompletedAt && cursor && cursor.getTime() <= now &&
+      account.initialImportFromDate && account.initialImportFromDate <= from &&
+      account.initialImportToDate && cursor.getTime() >= billingBoundary(from).getTime();
+    const start = incremental ? incrementalAfter(cursor!, from) : billingBoundary(from).getTime() / 1000;
+    const end = billingBoundary(this.dayAfter(window.to)).getTime() / 1000;
+    const wait = {started:false, alreadyRunning:true, retryOnboarding:true};
+    const fullQuery = await this.ownerQuery(owner, from, window.to);
+    const covers = (query: string) => {
+      const range = scanRange(query);
+      return query === fullQuery || (range && range.start <= start && range.end >= end);
+    };
+    if (active) {
+      if (covers(active.query_text)) return {started:false, alreadyRunning:true, runId:active.id};
+      return wait;
+    }
+    if (this.hasLiveRunningSync(account)) return wait;
+
+    const latest = runs[0];
+    const recent = (run: typeof latest) => {
+      const finished = run?.pull_finished_at && new Date(run.pull_finished_at).getTime();
+      return run?.pull_state === 'COMPLETE' && !run.error_code && finished &&
+        finished <= now && now - finished <= REUSE_RECENT_MS;
+    };
+    if (recent(latest) && (
+      (latest.sync_type === 'MANUAL' && covers(latest.query_text)) ||
+      (incremental && ['INITIAL','NIGHTLY'].includes(latest.sync_type) &&
+        account.lastSyncStatus === IntegrationSyncStatus.SUCCESS &&
+        Math.abs(new Date(latest.started_at).getTime() - cursor!.getTime()) < 1000)
+    )) return {started:false, reused:true, runId:latest.id, completed:latest.processing_state === 'COMPLETE'};
+
+    // Subtract successful manual pulls from the required half-open interval.
+    // Never advance the nightly cursor for a fragment. Recheck between gaps.
+    let gaps = [{start, end}];
+    for (const run of runs) {
+      if (run.sync_type !== 'MANUAL' || !recent(run)) continue;
+      const range = scanRange(run.query_text);
+      if (!range || range.end <= start || range.start >= end) continue;
+      if (run.processing_state !== 'COMPLETE') {
+        if (run === latest) return {...wait, runId:run.id};
+        continue;
+      }
+      gaps = gaps.flatMap(gap => {
+        if (range.end <= gap.start || range.start >= gap.end) return [gap];
+        return [
+          ...(gap.start < range.start ? [{start:gap.start, end:range.start}] : []),
+          ...(range.end < gap.end ? [{start:range.end, end:gap.end}] : []),
+        ];
+      });
+      if (!gaps.length) return {started:false, reused:true, runId:run.id, completed:true};
+    }
+
+    try {
+      const gap = gaps[0];
+      if (gap.start !== start || gap.end !== end) {
+        const runId = await this.durableRuns.start(account, {
+          type:'MANUAL', query:'after:' + gap.start + ' before:' + gap.end, requireNew:true,
+        });
+        return {started:true, runId, retryOnboarding:gaps.length > 1};
+      }
+      if (!incremental) {
+        const runId = await this.durableRuns.start(account, {
+          type:'INITIAL', query:fullQuery, from, to:window.to, requireNew:true,
+        });
+        if (!account.initialImportCompletedAt) await this.userIntegrationsService.markSyncRunning(account.id);
+        this.durableRuns.requestWake();
+        return {started:true, runId};
+      }
+      const runId = await this.durableRuns.start(account, {type:'NIGHTLY', query:'after:' + start, requireNew:true});
+      return {started:true, runId};
+    } catch (error) {
+      if (error instanceof MailboxBusyError) return wait;
+      throw error;
+    }
+  }
+
+  /** Connection and settings scans always use the recent calendar window, including paid owners. */
   async startRecentImport(owner: string, integrationId: number) {
     const integration = await this.getConnectedIntegration(owner, integrationId);
     if (this.hasLiveRunningSync(integration)) return {started:false,alreadyRunning:true};
@@ -440,9 +536,8 @@ export class GmailSyncService {
     }
 
     const ownerMinimum = (await this.billing?.importWindow(integration.firebaseId))?.mailFrom;
-    const minimum = [ownerMinimum, onboardingWindow().from].filter(Boolean).sort().pop();
-    const after = Math.floor(Math.max(integration.lastSuccessfulSyncAt.getTime() - NIGHTLY_SYNC_OVERLAP_MS,
-      minimum ? billingBoundary(minimum).getTime() : 0) / 1000);
+    const {from} = onboardingWindow();
+    const after = incrementalAfter(integration.lastSuccessfulSyncAt, ownerMinimum && ownerMinimum > from ? ownerMinimum : from);
     if(this.durableRuns?.enabled()) {
       await this.durableRuns.start(integration,{type:'NIGHTLY',query:'after:'+after});
       return { outcome: 'queued', detail: 'Durable scan queued; completion tracked separately' };

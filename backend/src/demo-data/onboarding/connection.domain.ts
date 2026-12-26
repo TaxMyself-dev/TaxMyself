@@ -59,7 +59,7 @@ export function assertDemoIdentity(
 }
 export function validateStart(provider: unknown, origin: unknown) {
   if (
-    !['bank', 'gmail', 'outlook'].includes(provider as string) ||
+    !['bank', 'gmail'].includes(provider as string) ||
     !['onboarding', 'settings'].includes(origin as string)
   )
     throw new BadRequestException('INVALID_DEMO_START');

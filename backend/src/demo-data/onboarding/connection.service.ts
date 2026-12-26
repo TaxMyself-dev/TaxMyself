@@ -122,7 +122,9 @@ export class OnboardingDemoConnections {
         synthetic: true,
         businessNumber: root.business_number,
         attempts: rows.map((r) => this.view(r)),
-        mailboxes: mailboxes.map((r) => this.view(r)),
+        mailboxes: mailboxes
+          .map((r) => this.view(r))
+          .filter((box) => box.provider === 'gmail' && box.mailboxKey === 'primary'),
       };
     });
   }
@@ -217,7 +219,7 @@ export class OnboardingDemoConnections {
           selectedWebinarSources(root.fixture_key, body.selection);
           payload.selection = body.selection;
         } else {
-          if (!['primary', 'additional'].includes(body.mailboxKey))
+          if (payload.provider !== 'gmail' || body.mailboxKey !== 'primary')
             throw new BadRequestException('SELECT_SYNTHETIC_MAILBOX');
           payload.mailboxKey = body.mailboxKey;
         }
@@ -311,6 +313,8 @@ export class OnboardingDemoConnections {
       let source = await m.findOne(Source, {
         where: identity,
         relations: ['bill'],
+        // Read the current assignment and serialize this page with addSourceToBill.
+        lock: { mode: 'pessimistic_write' },
       });
       if (!source)
         source = await m.save(

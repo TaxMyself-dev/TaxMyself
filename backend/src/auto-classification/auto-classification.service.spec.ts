@@ -395,6 +395,20 @@ describe('standing-consent classifier', () => {
       ),
     ).toBe(true);
   });
+  it('keeps the verified webinar dispatch local until the current worker finishes', async () => {
+    const f = setup();
+    const owner = 'onboarding-demo-licensed-v1';
+    jest.spyOn(access, 'verifiedDemoOwner').mockResolvedValue({key:'licensed',generation:9});
+    f.db.query.mockResolvedValue({ affectedRows: 1 });
+    const tick = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
+    f.service['busy'] = true;
+    await f.service.start(autoIdentity(owner));
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('INTERVAL 3 MINUTE'), [owner]);
+    expect(tick).not.toHaveBeenCalled();
+    f.service['busy'] = false;
+    f.service['dispatchContinuation']();
+    expect(tick).toHaveBeenCalledWith(owner);
+  });
   it('dispatches an imported owner immediately and stops listening on shutdown', async () => {
     const f = setup();
     const tick = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
@@ -618,7 +632,7 @@ describe('standing-consent classifier', () => {
       return repository(entity);
     });
     const start = jest.spyOn(f.service, 'start').mockResolvedValue({ queued: true, message: '' });
-    const dispatch = () => f.service.startOnboarding(autoIdentity(owner), 'biz');
+    const dispatch = () => f.service.startOnboarding(autoIdentity(owner), 'biz', '00000000-0000-4000-8000-000000000001');
     await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
 
     stage.fullProcessStatus = 'completed';
@@ -654,7 +668,7 @@ describe('standing-consent classifier', () => {
     const f = setup();
     f.billing.hasModuleAccess.mockImplementation(async (_owner: string, module: string) => module !== 'OPEN_BANKING');
     const start = jest.spyOn(f.service, 'start');
-    await expect(f.service.startOnboarding(autoIdentity('owner'), 'biz')).rejects.toBeInstanceOf(ConflictException);
+    await expect(f.service.startOnboarding(autoIdentity('owner'), 'biz', '00000000-0000-4000-8000-000000000001')).rejects.toBeInstanceOf(ConflictException);
     expect(start).not.toHaveBeenCalled();
     const audits = f.db.query.mock.calls
       .filter(([sql]) => String(sql).includes('INSERT INTO agent_auto_audit_events'))
@@ -729,6 +743,59 @@ describe('standing-consent classifier', () => {
     const batch = jest.spyOn(f.service, 'processApprovedBatch');
     return { ...f, batch, release, lock };
   }
+  it('requires the durable click on scheduled, import and direct starts even after the attempt expires', async () => {
+    const f = dispatcher();
+    const user = autoIdentity('owner');
+    const receipt = 'classification_started=true';
+    f.db.query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT * FROM agent_auto_preferences')) {
+        expect(sql).toContain(receipt);
+        expect(sql).not.toContain('agent_auto_audit_events');
+        return [];
+      }
+      if (sql.startsWith('UPDATE agent_auto_preferences')) {
+        expect(sql).toContain(receipt);
+        return { affectedRows: 0 };
+      }
+      return [];
+    });
+    await expect(f.service.startOnboarding(user, 'biz')).rejects.toThrow('לחיצה');
+    await expect(f.service.start(user)).rejects.toThrow('התחל סיווג');
+    await f.service.tick();
+    await f.service.tick('owner');
+    expect(f.batch).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.db.query.mock.calls.filter(([sql]) => sql.startsWith('SELECT * FROM agent_auto_preferences'))).toHaveLength(2);
+  });
+
+  it('persists an owner click atomically before waking the worker and never dispatches on transaction failure', async () => {
+    const f = dispatcher();
+    const user = autoIdentity('owner');
+    const id = '00000000-0000-4000-8000-000000000001';
+    jest.spyOn(f.service as any, 'readOnboardingBankReadiness').mockResolvedValue({ status:'ready', window:onboardingWindow() });
+    const wake = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
+    let fail = true;
+    const receipts = [];
+    f.db.query.mockImplementation(async (sql, args) => {
+      if (sql.startsWith('UPDATE agent_auto_preferences')) {
+        expect(sql).toContain('SET scan_cursor=0,next_scan_at=NOW(3),classification_started=true WHERE');
+        return { affectedRows: 1 };
+      }
+      if (sql.includes('INSERT INTO agent_auto_audit_events') && args[3] === 'queued') {
+        if (fail) throw Error('audit unavailable');
+        receipts.push(args.slice(0, 6));
+      }
+      return [];
+    });
+    await expect(f.service.startOnboarding(user, 'biz', id)).rejects.toThrow('audit unavailable');
+    expect(wake).not.toHaveBeenCalled();
+    fail = false;
+    await f.service.startOnboarding(user, 'biz', id);
+    expect(receipts).toEqual([['owner', id, 'biz', 'queued', null, null]]);
+    expect(f.db.transaction).toHaveBeenCalledTimes(2);
+    expect(wake).toHaveBeenCalledWith('owner');
+  });
+
   it('continues approved batches without a timer gap and retains the advisory lock', async () => {
     const f = dispatcher();
     f.batch
@@ -1044,6 +1111,71 @@ describe('standing-consent classifier', () => {
     expect(bulkForAutomation).not.toHaveBeenCalled();
     expect(f.model.decide).not.toHaveBeenCalled();
     expect(f.processing.automaticRule).not.toHaveBeenCalled();
+  });
+
+  it('handles dismissals and deferrals independently in an ordinary continuation', async () => {
+    const f = progressive();
+    const template = (await f.catalogFor.getMockImplementation()())[0];
+    f.catalogFor.mockResolvedValue([{ ...template, name: 'שונות', category: { name: 'שונות' } }]);
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
+      ? ['לא מעניין', 'זה לא רלוונטי.', 'לא קשור לעסק', 'לא יודע'].map((answer, i) =>
+          ({ id: i + 1, state: 'pending', answer, question: 'מה נרכש?' })) : query(sql, args));
+    const bulkForAutomation = jest.fn();
+    (f.service as any).preview = { readForAutomation: async () => ({ rows: f.rows }), bulkForAutomation };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual(['tx-1', 'tx-2', 'tx-3']);
+    for (const row of f.caches.slice(0, 3)) expect(row).toMatchObject({ category: 'שונות', privateOverride: true });
+    expect(f.states.get('tx-4')).toBe('waiting');
+    expect(f.effects.find(e => e.args[0] === 'waiting').args[2]).toBe('מה נרכש?');
+    expect(f.savedRules()).toHaveLength(0);
+    expect(bulkForAutomation).not.toHaveBeenCalled();
+  });
+
+  it('uses a one-time private override for an individual dismissal without applying a merchant rule', async () => {
+    const f = setup();
+    f.item.answer = 'לא רלוונטי לעסק';
+    f.catalog.getMergedExpenseCatalog.mockResolvedValue([{ id: 5, category: { name: 'שונות' },
+      name: 'שונות', isPrivate: false, approvalStatus: 'APPROVED', account: { isActive: true, reportScope: 'pnl' } }]);
+    f.classification.prepare.mockResolvedValue({ proposal: JSON.stringify({ payload: JSON.stringify({
+      dto: { subCategoryId: 5, category: 'שונות', subCategory: 'שונות' },
+    }) }) });
+    await f.service.process('owner', 1, 1);
+    expect(f.write).toHaveBeenCalledWith(expect.objectContaining({ subCategory: 'שונות', privateOverride: true }),
+      true, { oneTime: true });
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.processing.automaticRule).not.toHaveBeenCalled();
+  });
+
+  it.each(['לא זוכרת', 'אני לא זוכר', 'לא יודע', 'לא רלוונטי'])('keeps uncertainty or unavailable miscellaneous open: %s', async answer => {
+    const f = setup();
+    f.item.answer = answer;
+    await f.service.process('owner', 1, 1);
+    expect(f.write).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("state='waiting'"), expect.anything());
+  });
+
+  it('saves a dismissed music question as a one-time private override on miscellaneous', async () => {
+    const f = progressive();
+    const owner = 'onboarding-demo-licensed-v1', business = '999410020';
+    jest.spyOn(access, 'verifiedDemoOwner').mockResolvedValue({ key: 'licensed', generation: 1, webinarMonth: '2026-12' });
+    const t = scenarios[1].transactions.find(row => row.id === 'TA3-26');
+    Object.assign(f.caches[0], { externalTransactionId: t.id, merchantName: t.merchant, amount: t.amount,
+      paymentIdentifier: t.source, transactionDate: new Date(t.date), currency: 'ILS',
+      businessNumber: business, userId: owner });
+    Object.assign(f.rows[0], { externalId: t.id, merchant: t.merchant, amount: t.amount, date: t.date });
+    f.states.set(t.id, 'pending');
+    const template = (await f.catalogFor.getMockImplementation()())[0];
+    f.catalogFor.mockResolvedValue([{ ...template, name: 'שונות', category: { name: 'שונות' } }]);
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
+      ? [{ id: 1, state: 'pending', answer: 'לא מעניין' }] : query(sql, args));
+    (f.service as any).preview = { readForAutomation: async () => ({ rows: [f.rows[0]] }) };
+    await f.service.processApprovedBatch(owner, business, 1);
+    expect(f.committed).toEqual([t.id]);
+    expect(f.caches[0].privateOverride).toBe(true);
+    expect(f.savedRules()).toHaveLength(0);
   });
 
   it('returns full charged amounts for qualifying saved results and separates pending examples', async () => {
