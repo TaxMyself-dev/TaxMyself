@@ -250,10 +250,9 @@
                           <div class="business-select-size">
                             @for (item of data.businesses; track item.number) {<span aria-hidden="true">{{item.name}}</span>}
                             <app-input-select [parentForm]="sourceBusinessForm" controlName="number" ariaLabel="לאיזה עסק לשייך?" placeholder="בחירת עסק"
-                              [items]="businessOptions()" [showClear]="false" [disabled]="busy()" />
+                              [items]="businessOptions()" [showClear]="false" [disabled]="busy()"
+                              (onChangeInputSelect)="assignSelectedSourceBusiness(source.id, $event)" />
                           </div>
-                          <app-p-button buttonText="אישור" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy() || !sourceBusinessForm.controls.number.value" (onButtonClicked)="assignSelectedSourceBusiness(source.id, sourceBusinessForm.controls.number.value)" />
-                          <app-p-button buttonText="ביטול" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choosingSourceBusiness.set(null)" />
                         </div>
                   </td></tr>
                 }

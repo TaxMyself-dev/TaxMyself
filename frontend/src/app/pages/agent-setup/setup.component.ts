@@ -2066,9 +2066,7 @@ export class SetupComponent implements OnDestroy {
       void this.setSourcePurpose(source.id, purpose);
       return;
     }
-    this.sourceBusinessForm.reset({
-      number: this.sourcePurpose(source) === 'home' ? '' : this.sourceBusinessNumber(source) ?? '',
-    }, { emitEvent: false });
+    this.sourceBusinessForm.reset({ number: '' }, { emitEvent: false });
     this.sourceBusinessPurpose.set(purpose);
     this.choosingSourceBusiness.set(source.id);
   }

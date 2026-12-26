@@ -397,6 +397,11 @@ describe("owner setup full page composition", () => {
     component.state.set({
       ...singleBusiness,
       businesses: [...singleBusiness.businesses, { number:'next', name:'עסק נוסף', type:'EXEMPT', introductionReady:true }],
+      bills: [...singleBusiness.bills,
+        { id: 10, name: 'מעורב', businessNumber: 'next', usageType: 'mixed' },
+        { id: 11, name: 'עסק נוסף', businessNumber: 'next', usageType: 'business' },
+        { id: 12, name: 'מעורב', businessNumber: 'biz', usageType: 'mixed' },
+      ],
     });
     fixture.detectChanges();
     const changeBusiness = Array.from(table.querySelectorAll('button'))
@@ -439,8 +444,41 @@ describe("owner setup full page composition", () => {
     mixed.click(); fixture.detectChanges();
     expect(mixed.getAttribute('aria-pressed')).toBe('true');
     expect(selecting).toHaveBeenCalledTimes(1);
-    picker.querySelectorAll('button')[1].click(); fixture.detectChanges();
-    expect(mixed.getAttribute('aria-pressed')).toBe('false');
+    expect(picker.querySelector('app-p-button')).toBeNull();
+    selecting.and.callThrough();
+    const selectBusiness = (name: string) => {
+      (table.querySelector('.payment-business-picker [role="combobox"]') as HTMLElement).click();
+      fixture.detectChanges();
+      const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+        .find(item => item.textContent?.trim() === name);
+      expect(option).toBeDefined();
+      option?.click();
+      fixture.detectChanges();
+    };
+    selectBusiness('עסק נוסף');
+    const mixedAssignment = http.expectOne(request => request.url.endsWith('/sources/7/assignment'));
+    expect(mixedAssignment.request.body).toEqual({ businessNumber: 'next', billId: 10 });
+    mixedAssignment.flush({});
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(table.querySelector('.payment-business-picker')).toBeNull();
+    expect(changeBusiness.textContent).toContain('עסק נוסף');
+
+    changeBusiness.click(); fixture.detectChanges();
+    selectBusiness(singleBusiness.businesses[0].name);
+    const editedAssignment = http.expectOne(request => request.url.endsWith('/sources/7/assignment'));
+    expect(editedAssignment.request.body).toEqual({ businessNumber: 'biz', billId: 12 });
+    editedAssignment.flush({});
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    business.click(); fixture.detectChanges();
+    selectBusiness('עסק נוסף');
+    const businessAssignment = http.expectOne(request => request.url.endsWith('/sources/7/assignment'));
+    expect(businessAssignment.request.body).toEqual({ businessNumber: 'next', billId: 11 });
+    businessAssignment.flush({});
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    fixture.detectChanges();
     component.choosingSourceBusiness.set(null);
     component.state.set(singleBusiness);
     fixture.detectChanges();
