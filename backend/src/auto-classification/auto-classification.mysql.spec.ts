@@ -17,6 +17,8 @@ import { ClassifiedTransactions } from '../transactions/classified-transactions.
 import { Source } from '../transactions/source.entity';
 import { Bill } from '../transactions/bill.entity';
 import { Expense } from '../expenses/expenses.entity';
+import { UserSyncState } from '../transactions/user-sync-state.entity';
+import { UserSyncStateService } from '../transactions/user-sync-state.service';
 import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
 import { UserTransactionCacheState } from '../transactions/user-transaction-cache-state.entity';
 import { TransactionProcessingService } from '../transactions/transaction-processing.service';
@@ -181,6 +183,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       Business,
       Bill,
       Source,
+      UserSyncState,
       UserSourceSyncState,
       FullTransactionCache,
       SlimTransaction,
@@ -307,6 +310,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       'classified_transactions',
       'full_transactions_cache',
       'expense',
+      'user_sync_state',
       'user_source_sync_state',
       'source',
       'bill',
@@ -497,6 +501,45 @@ suite('automatic classifier on disposable real MySQL', () => {
       gate.mockRestore();
     }
   }, 120000);
+  it('scopes 881 debits to 287 before pagination and retains history for ordinary automation', async () => {
+    await registerOwner('auto-qa-owner', '999410012');
+    const range = { from: '2026-10-01', to: '2026-12-26' };
+    const states = db.getRepository(UserSyncState);
+    const sync = new UserSyncStateService(states, db.getRepository(UserSourceSyncState), db.getRepository(Source));
+    const claim = await sync.markSyncRunning(owner, 'webhook', range);
+    expect(claim.acquired).toBe(true);
+    expect((await sync.markSyncRunning(owner, 'manual', { ...range, from: '2026-12-01' })).acquired).toBe(false);
+    await states.update({ userId: owner }, { fullProcessStatus: 'completed', fullResultStatus: 'partial_success' });
+    await db.getRepository(UserSourceSyncState).update({ userId: owner }, { resultRunId: claim.runId, status: 'success' });
+    await transaction('first', { transactionDate: new Date(range.from) });
+    const repo = db.getRepository(FullTransactionCache);
+    const { id, ...template } = await repo.findOneByOrFail({ userId: owner });
+    for (let offset = 1; offset < 881; offset += 100) {
+      await repo.insert(Array.from({ length: Math.min(100, 881 - offset) }, (_, i) => ({
+        ...template, externalTransactionId: 'row-' + (offset + i),
+        transactionDate: new Date(offset + i < 287 ? range.to : '2026-09-30'),
+      })));
+    }
+    const user = autoIdentity(owner);
+    expect(await service.onboardingBankReadiness(user)).toEqual({ status: 'partial' });
+    const result = await service.onboardingResult(user, business);
+    expect(result.window).toEqual(range);
+    expect(result.importedOutgoingCount).toBe(287);
+    expect(result.pending).toBe(287);
+    const preview = new ClassificationPreviewService(db, (service as any).domain, {} as any, { read: async () => [] } as any);
+    const rows = (await preview.readForAutomation(user, business, [], result.window)).rows;
+    expect(rows).toHaveLength(287);
+    expect(rows.some(row => row.id === id)).toBe(true);
+    expect(rows.every(row => row.date >= range.from && row.date <= range.to)).toBe(true);
+    expect((await preview.readForAutomation(user, business, rows.map(row => row.id), range)).rows).toHaveLength(0);
+    const ordinary = await preview.readForAutomation(user, business, rows.map(row => row.id));
+    expect(ordinary.rows).toHaveLength(300);
+    expect(ordinary.rows.every(row => row.date === '2026-09-30')).toBe(true);
+    await sync.markSyncRunning(owner, 'login');
+    expect((await states.findOneByOrFail({ userId: owner })).onboardingPull).toEqual({ ...range, runId: claim.runId });
+    expect((await service.onboardingResult(user, business)).window).toEqual(range);
+  }, 30000);
+
   it('home continuation persists private drafts, rolls back stale batches and accepts a double click once', async () => {
     const user = autoIdentity(owner);
     await db.query(
@@ -505,9 +548,12 @@ suite('automatic classifier on disposable real MySQL', () => {
        FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=?`,
       [randomUUID(), APPROVED_BUSINESS_PREFIX + 'test', randomUUID(), owner, business],
     );
+    await seed(UserSyncState, { userId: owner, onboardingPull: {
+      from: '2026-10-01', to: '2026-12-26', runId: 'previous-pull',
+    } });
     for (const id of ['a','b','c']) {
       await transaction(id, {
-        transactionDate: new Date(),
+        transactionDate: new Date('2025-11-01'),
         merchantName: id === 'c' ? 'ספק אחר' : 'ספק משותף',
       });
       await db.query(

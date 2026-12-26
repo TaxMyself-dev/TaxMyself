@@ -66,6 +66,10 @@ export class UserSyncState {
   @Column({ type: 'varchar', length: 36, nullable: true })
   fullRunId: string | null;
 
+  // Requested onboarding range survives partial completion and unrelated syncs.
+  @Column({ type: 'json', nullable: true })
+  onboardingPull: { runId: string; from: string; to: string } | null;
+
   @Column({ type: 'varchar', length: 36, nullable: true })
   fullCoverageRunId: string | null;
 

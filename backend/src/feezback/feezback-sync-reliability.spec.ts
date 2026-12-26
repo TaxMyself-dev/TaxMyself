@@ -143,6 +143,7 @@ describe('Open banking reliability regression', () => {
     service.onboardingPullWindow = new AsyncLocalStorage();
     service.userSyncStateService = {
       getSyncState: jest.fn().mockResolvedValue(null),
+      pinCoveredOnboarding: jest.fn().mockResolvedValue(true),
       getSourceResults: jest.fn().mockResolvedValue([{ consentId: 'verified', status: 'success', resultRunId: 'recent' }]),
     };
     const owner = 'prefetch-range-test';
@@ -163,6 +164,7 @@ describe('Open banking reliability regression', () => {
     });
     await service.prefetchOnboardingTransactions(owner);
     expect(service.triggerFullSync).toHaveBeenCalledTimes(1);
+    expect(service.userSyncStateService.pinCoveredOnboarding).toHaveBeenCalledWith(owner, 'recent', expected);
   });
 
   it('signals only after the import commits, skipping restored rows and failed commits', async () => {

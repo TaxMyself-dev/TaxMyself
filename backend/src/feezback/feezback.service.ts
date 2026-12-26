@@ -2793,7 +2793,8 @@ export class FeezbackService {
     if (state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
         !state.fullSkipReason && coverage && coverage.from <= window.from && coverage.to >= window.to &&
         (!state.lastConsentInitiatedAt || (state.fullStartedAt && state.fullStartedAt >= state.lastConsentInitiatedAt)) &&
-        (await this.hasOnboardingSourceCoverage(firebaseId, state.fullRunId))) return;
+        (await this.hasOnboardingSourceCoverage(firebaseId, state.fullRunId)) &&
+        await this.userSyncStateService.pinCoveredOnboarding(firebaseId, state.fullRunId, window)) return;
     return this.onboardingPullWindow.run(window, () => this.triggerFullSync(firebaseId, 'webhook'));
   }
 
@@ -2887,7 +2888,10 @@ export class FeezbackService {
             preSyncState = null;
           }
         }
-        return this.userSyncStateService.markSyncRunning(firebaseId, triggeredBy);
+        const range = this.onboardingPullWindow?.getStore();
+        return range
+          ? this.userSyncStateService.markSyncRunning(firebaseId, triggeredBy, range)
+          : this.userSyncStateService.markSyncRunning(firebaseId, triggeredBy);
       }, async () => ({ acquired: false }))
       .catch(err => {
         this.logger.error(
