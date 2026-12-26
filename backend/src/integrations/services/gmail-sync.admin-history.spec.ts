@@ -1,3 +1,4 @@
+import { MailboxBusyError } from '../../email-intake/email-intake.store';
 import { onboardingWindow } from '../../shared/onboarding-window';
 import { GmailSyncService } from './gmail-sync.service';
 
@@ -28,10 +29,45 @@ describe('Email history date and ownership boundaries', () => {
         type:'INITIAL', from:'2026-09-01', to:'2026-11-28'}));
     });
     it('attaches to the scoped running pull even before the integration marker changes', async () => {
-      durable.mailboxRuns.mockResolvedValue([{id:'active',pull_state:'RUNNING'}]);
+      durable.mailboxRuns.mockResolvedValue([{id:'active',pull_state:'RUNNING',sync_type:'MANUAL',query_text:await service.ownerQuery('client','2026-09-01','2026-11-28')}]);
       expect(await service.startOnboardingImport('client',7)).toEqual({started:false,alreadyRunning:true,runId:'active'});
       expect(durable.mailboxRuns).toHaveBeenCalledWith('client',7);
       expect(durable.start).not.toHaveBeenCalled();
+    });
+    it.each(['RUNNING','RETRY'])('defers unrelated %s history and requests the correct incremental interval afterwards',async pull_state=>{
+      const old = {id:'old-range',sync_type:'MANUAL',pull_state,query_text:'after:2020/01/01 before:2020/01/03'};
+      durable.mailboxRuns.mockResolvedValue([old]);
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:false,alreadyRunning:true,retryOnboarding:true});
+      expect(durable.start).not.toHaveBeenCalled();
+      durable.mailboxRuns.mockResolvedValue([{...old,pull_state:'COMPLETE',processing_state:'COMPLETE',pull_finished_at:new Date()}]);
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:true,runId:'run-1'});
+      expect(durable.start).toHaveBeenCalledWith(account,{type:'NIGHTLY',requireNew:true,query:'after:'+Date.parse('2026-11-26T09:00:00Z')/1000});
+    });
+    it('does not trust a filtered or unknown active query',async()=>{
+      durable.mailboxRuns.mockResolvedValue([{id:'other',sync_type:'MANUAL',pull_state:'RUNNING',query_text:'after:1 before:2000000000 from:someone'}]);
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:false,alreadyRunning:true,retryOnboarding:true});
+    });
+    it('rechecks coverage if a concurrent mailbox pull wins the lock',async()=>{
+      durable.start.mockRejectedValueOnce(new MailboxBusyError());
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:false,alreadyRunning:true,retryOnboarding:true});
+    });
+    it('reuses a wider active range and fills both sides of a partial range without advancing the cursor',async()=>{
+      const a=Date.parse('2026-11-26T09:00:00Z')/1000, b=Date.parse('2026-11-28T22:00:00Z')/1000;
+      const manual={id:'history',sync_type:'MANUAL',pull_state:'RUNNING',query_text:'after:1 before:'+b};
+      durable.mailboxRuns.mockResolvedValue([manual]);
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:false,alreadyRunning:true,runId:'history'});
+      const middle = {...manual,query_text:'after:'+(a+3600)+' before:'+(b-3600)};
+      durable.mailboxRuns.mockResolvedValue([middle]);
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:false,alreadyRunning:true,retryOnboarding:true});
+      const completed = {...middle,pull_state:'COMPLETE',processing_state:'COMPLETE',pull_finished_at:new Date()};
+      durable.mailboxRuns.mockResolvedValue([completed]);
+      const left = 'after:'+a+' before:'+(a+3600);
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:true,runId:'run-1',retryOnboarding:true});
+      expect(durable.start).toHaveBeenLastCalledWith(account,{type:'MANUAL',query:left,requireNew:true});
+      durable.mailboxRuns.mockResolvedValue([{...completed,id:'run-1',query_text:left},completed]);
+      durable.start.mockResolvedValue('right');
+      expect(await service.startOnboardingImport('client',7)).toEqual({started:true,runId:'right',retryOnboarding:false});
+      expect(durable.start).toHaveBeenLastCalledWith(account,{type:'MANUAL',query:'after:'+(b-3600)+' before:'+b,requireNew:true});
     });
     it.each(['COMPLETE','RUNNING'])('reuses a recent full scan with processing %s', async processing_state => {
       durable.mailboxRuns.mockResolvedValue([{id:'previous',sync_type:'INITIAL',pull_state:'COMPLETE',
@@ -51,7 +87,7 @@ describe('Email history date and ownership boundaries', () => {
     it.each(['PARTIAL','FAILED','COMPLETE'])('uses the last good cursor after %s with 24 hours of overlap',async pull_state=>{
       durable.mailboxRuns.mockResolvedValue([{sync_type:'NIGHTLY',pull_state,started_at:cursor,pull_finished_at:cursor}]);
       await service.startOnboardingImport('client',7);
-      expect(durable.start).toHaveBeenCalledWith(account,{type:'NIGHTLY',query:'after:'+Date.parse('2026-11-26T09:00:00Z')/1000});
+      expect(durable.start).toHaveBeenCalledWith(account,{type:'NIGHTLY',requireNew:true,query:'after:'+Date.parse('2026-11-26T09:00:00Z')/1000});
     });
     it('clamps both automatic paths to the plan boundary in Jerusalem and ignores manual recency',async()=>{
       service = new GmailSyncService(integrations,importer,undefined,durable,
@@ -60,8 +96,9 @@ describe('Email history date and ownership boundaries', () => {
       await service.startOnboardingImport('client',7);
       await service.runIncrementalSync(account as any);
       expect(durable.start).toHaveBeenCalledTimes(2);
-      for (const [,opts] of durable.start.mock.calls)
-        expect(opts).toEqual({type:'NIGHTLY',query:'after:'+Date.parse('2026-11-26T22:00:00Z')/1000});
+      const expected = {type:'NIGHTLY',query:'after:'+Date.parse('2026-11-26T22:00:00Z')/1000};
+      expect(durable.start.mock.calls[0][1]).toEqual({...expected,requireNew:true});
+      expect(durable.start.mock.calls[1][1]).toEqual(expected);
     });
     it.each([{lastSuccessfulSyncAt:null},{initialImportFromDate:'2026-10-01'}])('repairs missing coverage %j',async patch=>{
       integrations.findOwnedByIdOrThrow.mockResolvedValue({...account,...patch});

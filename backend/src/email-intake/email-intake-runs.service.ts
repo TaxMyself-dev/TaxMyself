@@ -53,6 +53,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       businessNumber?: string;
       query?: string;
       type?: string;
+      requireNew?: boolean;
       from?: string;
       to?: string;
     },
@@ -82,6 +83,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       mailboxBusiness,
     );
     const runId = await this.store.createRun({
+      ...(options.requireNew ? {requireNew: true} : {}),
       owner: integration.firebaseId,
       business,
       integrationId: integration.id,
@@ -121,7 +123,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     return { started: true, runIds };
   }
   async mailboxRuns(owner: string, integrationId: number) {
-    return (await this.store.runs(owner)).filter(run => run.integration_id === integrationId);
+    return this.store.runs(owner, integrationId);
   }
   async status(owner: string) {
     const runs = await this.store.runs(owner);

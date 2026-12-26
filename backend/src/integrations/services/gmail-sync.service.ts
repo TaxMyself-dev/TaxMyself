@@ -1,3 +1,4 @@
+import { MailboxBusyError } from '../../email-intake/email-intake.store';
 import { onboardingWindow } from '../../shared/onboarding-window';
 import { billingBoundary } from '../../billing/domain/billing-debt-periods';
 import { BillingService } from '../../billing/services/billing.service';
@@ -44,6 +45,14 @@ const REUSE_RECENT_MS = 5 * 60 * 1000;
 
 function incrementalAfter(cursor: Date, minimum: string) {
   return Math.floor(Math.max(cursor.getTime() - SYNC_OVERLAP_MS, billingBoundary(minimum).getTime()) / 1000);
+}
+
+// Only unfiltered, bounded epoch queries prove coverage across both providers.
+function scanRange(query: string) {
+  const match = /^after:(\d+) before:(\d+)$/.exec(query);
+  if (!match) return null;
+  const start = Number(match[1]), end = Number(match[2]);
+  return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start < end ? {start, end} : null;
 }
 
 /**
@@ -151,49 +160,85 @@ export class GmailSyncService {
     if (!this.durableRuns?.enabled()) return this.startRecentImport(owner, integrationId);
     const runs = await this.durableRuns.mailboxRuns(owner, integrationId);
     const active = runs.find(run => ['RUNNING', 'RETRY'].includes(run.pull_state || ''));
-    if (active || this.hasLiveRunningSync(account))
-      return { started: false, alreadyRunning: true, runId: active?.id };
-
     const window = onboardingWindow();
     const plan = await this.billing?.importWindow(owner);
     const from = plan?.mailFrom && plan.mailFrom > window.from ? plan.mailFrom : window.from;
     if (from > window.to) throw new BadRequestException('Mailbox range is unavailable');
-    if (!account.initialImportCompletedAt)
-      return this.startInitialImport(owner, integrationId, from, window.to);
+    const cursor = account.lastSuccessfulSyncAt;
+    const now = Date.now();
+    const incremental = account.initialImportCompletedAt && cursor && cursor.getTime() <= now &&
+      account.initialImportFromDate && account.initialImportFromDate <= from &&
+      account.initialImportToDate && cursor.getTime() >= billingBoundary(from).getTime();
+    const start = incremental ? incrementalAfter(cursor!, from) : billingBoundary(from).getTime() / 1000;
+    const end = billingBoundary(this.dayAfter(window.to)).getTime() / 1000;
+    const wait = {started:false, alreadyRunning:true, retryOnboarding:true};
+    const fullQuery = await this.ownerQuery(owner, from, window.to);
+    const covers = (query: string) => {
+      const range = scanRange(query);
+      return query === fullQuery || (range && range.start <= start && range.end >= end);
+    };
+    if (active) {
+      if (covers(active.query_text)) return {started:false, alreadyRunning:true, runId:active.id};
+      return wait;
+    }
+    if (this.hasLiveRunningSync(account)) return wait;
 
     const latest = runs[0];
-    const finished = latest?.pull_finished_at && new Date(latest.pull_finished_at).getTime();
-    const recent = latest?.pull_state === 'COMPLETE' && !latest.error_code &&
-      finished && finished <= Date.now() && Date.now() - finished <= REUSE_RECENT_MS;
-    const reuse = () => ({
-      started: false, reused: true, runId: latest.id, completed: latest.processing_state === 'COMPLETE',
-    });
-    // Reconnecting a previously initialized mailbox starts a full MANUAL scan.
-    // Only an exact range match can satisfy onboarding. Never move its cursor.
-    if (recent && latest.sync_type === 'MANUAL' &&
-        latest.query_text === await this.ownerQuery(owner, from, window.to)) return reuse();
+    const recent = (run: typeof latest) => {
+      const finished = run?.pull_finished_at && new Date(run.pull_finished_at).getTime();
+      return run?.pull_state === 'COMPLETE' && !run.error_code && finished &&
+        finished <= now && now - finished <= REUSE_RECENT_MS;
+    };
+    if (recent(latest) && (
+      (latest.sync_type === 'MANUAL' && covers(latest.query_text)) ||
+      (incremental && ['INITIAL','NIGHTLY'].includes(latest.sync_type) &&
+        account.lastSyncStatus === IntegrationSyncStatus.SUCCESS &&
+        Math.abs(new Date(latest.started_at).getTime() - cursor!.getTime()) < 1000)
+    )) return {started:false, reused:true, runId:latest.id, completed:latest.processing_state === 'COMPLETE'};
 
-    // A user-selected history range might start after the required window.
-    // A timestamp alone is not proof that the earlier days were scanned.
-    const cursor = account.lastSuccessfulSyncAt;
-    if (!cursor || !Number.isFinite(cursor.getTime()) || cursor.getTime() > Date.now() ||
-        !account.initialImportFromDate || account.initialImportFromDate > from ||
-        !account.initialImportToDate || cursor.getTime() < billingBoundary(from).getTime()) {
-      const query = await this.ownerQuery(owner, from, window.to);
-      const runId = await this.durableRuns.start(account, {type:'INITIAL', query, from, to:window.to});
-      this.durableRuns.requestWake();
-      return {started:true, runId};
+    // Subtract successful manual pulls from the required half-open interval.
+    // Never advance the nightly cursor for a fragment. Recheck between gaps.
+    let gaps = [{start, end}];
+    for (const run of runs) {
+      if (run.sync_type !== 'MANUAL' || !recent(run)) continue;
+      const range = scanRange(run.query_text);
+      if (!range || range.end <= start || range.start >= end) continue;
+      if (run.processing_state !== 'COMPLETE') {
+        if (run === latest) return {...wait, runId:run.id};
+        continue;
+      }
+      gaps = gaps.flatMap(gap => {
+        if (range.end <= gap.start || range.start >= gap.end) return [gap];
+        return [
+          ...(gap.start < range.start ? [{start:gap.start, end:range.start}] : []),
+          ...(range.end < gap.end ? [{start:range.end, end:gap.end}] : []),
+        ];
+      });
+      if (!gaps.length) return {started:false, reused:true, runId:run.id, completed:true};
     }
 
-    // MySQL stores the integration cursor at second precision.
-    if (recent && ['INITIAL','NIGHTLY'].includes(latest.sync_type) &&
-        account.lastSyncStatus === IntegrationSyncStatus.SUCCESS &&
-        Math.abs(new Date(latest.started_at).getTime() - cursor.getTime()) < 1000) return reuse();
-
-    // Use the automatic worker path so only a complete pull advances the cursor.
-    const query = 'after:' + incrementalAfter(cursor, from);
-    const runId = await this.durableRuns.start(account, {type:'NIGHTLY', query});
-    return {started:true, runId};
+    try {
+      const gap = gaps[0];
+      if (gap.start !== start || gap.end !== end) {
+        const runId = await this.durableRuns.start(account, {
+          type:'MANUAL', query:'after:' + gap.start + ' before:' + gap.end, requireNew:true,
+        });
+        return {started:true, runId, retryOnboarding:gaps.length > 1};
+      }
+      if (!incremental) {
+        const runId = await this.durableRuns.start(account, {
+          type:'INITIAL', query:fullQuery, from, to:window.to, requireNew:true,
+        });
+        if (!account.initialImportCompletedAt) await this.userIntegrationsService.markSyncRunning(account.id);
+        this.durableRuns.requestWake();
+        return {started:true, runId};
+      }
+      const runId = await this.durableRuns.start(account, {type:'NIGHTLY', query:'after:' + start, requireNew:true});
+      return {started:true, runId};
+    } catch (error) {
+      if (error instanceof MailboxBusyError) return wait;
+      throw error;
+    }
   }
 
   /** Connection and settings scans always use the recent calendar window, including paid owners. */

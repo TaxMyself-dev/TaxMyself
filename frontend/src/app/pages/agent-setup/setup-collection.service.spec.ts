@@ -140,6 +140,59 @@ describe('onboarding collection boundary',()=>{
     http.expectOne(r=>r.method==='POST' && r.urlWithParams.endsWith('/email/7/sync-recent')).flush({started:true});
     http.verify();
   });
+  it('waits for unrelated history, follows both gaps and reports success only after the final pull', async () => {
+    const accounts = [{id:7, connected:true, initialImportCompleted:true}];
+    const status = (id:string, pull_state:string) => mail.getGmailSyncStatus.and.returnValue(of({
+      accounts, runs:[{id, integrationId:7, scan_state:'DONE', pull_state, processing_state:'COMPLETE'}],
+    }));
+    status('history','RUNNING');
+    mail.startRecentMailboxImport.and.returnValues(
+      of({started:false, retryOnboarding:true}),
+      of({started:true, runId:'left', retryOnboarding:true}),
+      of({started:true, runId:'right'}));
+    await service.start('owner',false,false,true);
+    await service.check();
+    expect(service.jobs()[0].runId).toBeUndefined();
+    expect(mail.startRecentMailboxImport).toHaveBeenCalledTimes(1);
+    status('history','COMPLETE');
+    await service.check();
+    expect(service.jobs()[0]).toEqual(jasmine.objectContaining({runId:'left', state:'running'}));
+    status('left','COMPLETE');
+    await service.check();
+    expect(service.jobs()[0]).toEqual(jasmine.objectContaining({runId:'right', state:'running'}));
+    status('right','COMPLETE');
+    await service.check();
+    expect(service.jobs()[0].state).toBe('success');
+    expect(mail.startRecentMailboxImport.calls.allArgs()).toEqual([[7,true],[7,true],[7,true]]);
+  });
+
+  it('rechecks the range after reloading while the first request is outstanding', fakeAsync(() => {
+    const reply = new Subject<any>();
+    const accounts = [{id:7,connected:true}];
+    const history = {id:'history',integrationId:7,pull_state:'RUNNING',processing_state:'WAITING'};
+    mail.getGmailSyncStatus.and.returnValue(of({accounts,runs:[history]}));
+    mail.startRecentMailboxImport.and.returnValues(reply,of({started:true,runId:'correct'}));
+    void service.start('owner',false,false,true);
+    flushMicrotasks();
+    owner.set(null); TestBed.flushEffects();
+    mail.getGmailSyncStatus.and.returnValue(of({accounts,runs:[{...history,pull_state:'COMPLETE',processing_state:'COMPLETE'}]}));
+    owner.set('owner'); TestBed.flushEffects(); flushMicrotasks();
+    reply.next({started:false,runId:'history'}); flushMicrotasks();
+    expect(service.jobs()[0]).toEqual(jasmine.objectContaining({runId:'correct',state:'running'}));
+    expect(mail.startRecentMailboxImport).toHaveBeenCalledTimes(2);
+    service.resetForOwner('owner');
+  }));
+
+  it('does not request the next gap after a failed pull', async () => {
+    const accounts = [{id:7,connected:true}];
+    mail.getGmailSyncStatus.and.returnValue(of({accounts,runs:[{id:'left',integrationId:7,pull_state:'FAILED'}]}));
+    mail.startRecentMailboxImport.and.returnValue(of({started:true,runId:'left',retryOnboarding:true}));
+    await service.start('owner',false,false,true);
+    await service.check();
+    expect(service.jobs()[0].state).toBe('failed');
+    expect(mail.startRecentMailboxImport).toHaveBeenCalledTimes(1);
+  });
+
   it('retains a reused completed run and tracks a running mailbox independently', async () => {
     const accounts = [7,8].map(id=>({id,connected:true,initialImportCompleted:true}));
     const runs = [

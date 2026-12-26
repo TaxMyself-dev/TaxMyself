@@ -19,6 +19,8 @@ import {
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'crypto';
+export class MailboxBusyError extends ConflictException {}
+
 export interface EmailRun {
   id: string;
   firebase_id: string;
@@ -121,6 +123,7 @@ export class EmailIntakeStore implements OnModuleInit {
     return this.db.transaction(fn);
   }
   async createRun(input: {
+    requireNew?: boolean;
     owner: string;
     business: string;
     integrationId: number;
@@ -154,12 +157,14 @@ export class EmailIntakeStore implements OnModuleInit {
           throw new ConflictException(
             'Mailbox work belongs to another worker scope',
           );
+        // The onboarding coverage check ran before this transaction acquired the lock.
+        if (input.requireNew) throw new MailboxBusyError('Mailbox changed during onboarding');
         if (input.type === 'MANUAL' && active[0].query_text !== input.query) {
           throw new ConflictException('כבר מתבצעת משיכה מתיבה זו בטווח אחר. לאחר שתסתיים, אפשר לבקש שוב את הטווח שבחרתם.');
         }
         return active[0].id;
       }
-      if (['INITIAL','NIGHTLY'].includes(input.type)) {
+      if (input.requireNew || ['INITIAL','NIGHTLY'].includes(input.type)) {
         const previous = await this.query('SELECT error_code FROM email_import_runs WHERE integration_id=? AND firebase_id=? ORDER BY started_at DESC,id DESC LIMIT 1',[input.integrationId,input.owner],m);
         if (['WAIT_TIMEOUT','USER_STOPPED'].includes(previous?.[0]?.error_code))
           throw new ConflictException('הטיפול הקודם נעצר. אפשר לחדש אותו ידנית בהגדרות המייל.');
@@ -187,19 +192,24 @@ export class EmailIntakeStore implements OnModuleInit {
       return id;
     });
   }
-  async runs(owner?: string): Promise<EmailRun[]> {
+  async runs(owner?: string, onboardingMailbox?: number): Promise<EmailRun[]> {
     if (!this.enabled()) return [];
     const scope = owner ? emailRunScope(this.workerScope) : emailRunClaimScope(this.workerScope);
+    // A middle interval can leave two gaps. Include the earlier successful
+    // ranges when re-evaluating after the first gap, without changing status feeds.
+    const coverage = onboardingMailbox == null ? '' : `AND r.integration_id=?`;
+    const recent = onboardingMailbox == null ? '' :
+      "(r.sync_type='MANUAL' AND r.pull_state='COMPLETE' AND r.pull_finished_at >= UTC_TIMESTAMP(3) - INTERVAL 5 MINUTE) OR";
     return this.query(
       owner
-        ? `SELECT r.* FROM email_import_runs r WHERE r.pull_state NOT LIKE 'DIAGNOSTIC%' AND r.firebase_id=?${emailRunScope(this.workerScope,'r.worker_scope').sql} AND (
-          r.pull_state IN ('RUNNING','RETRY') OR r.processing_state='RUNNING' OR r.error_code='WAIT_TIMEOUT' OR
+        ? `SELECT r.* FROM email_import_runs r WHERE r.pull_state NOT LIKE 'DIAGNOSTIC%' AND r.firebase_id=?${emailRunScope(this.workerScope,'r.worker_scope').sql} ${coverage} AND (
+          ${recent} r.pull_state IN ('RUNNING','RETRY') OR r.processing_state='RUNNING' OR r.error_code='WAIT_TIMEOUT' OR
           r.id=(SELECT latest.id FROM email_import_runs latest
             WHERE latest.firebase_id=r.firebase_id AND latest.integration_id=r.integration_id${emailRunScope(this.workerScope,'latest.worker_scope').sql}
             ORDER BY latest.started_at DESC,latest.id DESC LIMIT 1)
         ) ORDER BY r.started_at DESC,r.id DESC`
         : "SELECT * FROM email_import_runs WHERE (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED')) AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" + scope.sql + ' ORDER BY started_at,id LIMIT ' + EMAIL_SCAN_RUN_LIMIT,
-      owner ? [owner,...scope.params,...scope.params] : scope.params,
+      owner ? [owner,...scope.params,...(onboardingMailbox == null ? [] : [onboardingMailbox]),...scope.params] : scope.params,
     );
   }
   async leaseRun(id: string) {
