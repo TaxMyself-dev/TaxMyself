@@ -187,3 +187,5 @@ The Home mail banner consumes persisted server activity from SetupCollectionServ
 A webinar owner refreshes the verified owner profile on dashboard entry. Do
 not start provider cache recovery. The mail banner reads persisted demo batch
 counts, links to settings for matching and keeps live-provider run IDs separate.
+Home strips the legacy (הדגמה) suffix from the two webinar owners' business
+labels at display time. The stored profile and regular business names stay intact.
