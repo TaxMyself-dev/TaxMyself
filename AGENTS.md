@@ -67,7 +67,9 @@
   failures and their prevention are in `docs/coordination/LESSONS.md`.
 - Read [the seven-worktree procedure](docs/coordination/WORKTREE_POOL.md)
   before dispatch or resuming work. Keep main, integration and five reusable
-  worker slots. Reserve an existing slot before editing. Queue when full.
+  worker slots, each permanently paired with a branch. Elazar uses W1–W5
+  on `eharel-branch-0` through `eharel-branch-4` in order. Reserve the pair
+  before editing. Queue when full. Never create a branch per task.
   Never create or remove a worktree for a routine task. Keep user branches
   protected and confirm the current assignment before committing.
 - A worker owns one task in one isolated worktree. Workers commit locally and

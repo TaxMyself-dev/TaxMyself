@@ -5,7 +5,10 @@
 Verified on origin/main at 31ed0d13f. Use [the allocation procedure](WORKTREE_POOL.md) before each dispatch.
 Elazar's clone has main, integration and W1–W5 mapped in the shared local
 Git directory. Read the live inventory and claims before assigning work.
-Protect both eharel branches. Directory labels are not reliable branch IDs.
+Elazar approved permanent W1–W5 branches eharel-branch-0 through
+eharel-branch-4. Use [worker-status.ps1](worker-status.ps1) and check live
+owners before assignment. Catalog work, the local PDF and the demo are held
+until explicitly released. Directory labels are not reliable branch IDs.
 Keep the demo available. No worker directory should be removed on closure.
 A stale checkout must receive the current main instructions before editing.
 
