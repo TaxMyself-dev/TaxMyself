@@ -1,5 +1,6 @@
 import { beginActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
+import { clarificationReply, dismissalReason, miscellaneousId } from './clarification-reply';
 import { webinarDecision } from './webinar-decisions';
 import { classificationDateSql, classificationWindow } from './classification-window';
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
@@ -937,24 +938,31 @@ export class AutoClassificationService {
       await askOrFinish('המידע דורש בדיקה לפני יצירת כלל קבוע', 'אפשר לבדוק ולסווג את התנועה בצ׳אט.');
       return 'skip';
     }
-    const rule = this.processing.automaticRule(cache, rules);
-    if (!rule && ruleOnly) return 'skip';
+    const reply = clarificationReply(item.answer);
+    const dismissed = reply === 'dismiss';
+    const otherId = dismissed ? miscellaneousId(catalog) : undefined;
+    if (reply === 'unsure' || (dismissed && !otherId)) {
+      await this.issue(item.id, 'נדרשת הבהרה נוספת', item.question || defaultQuestion, audit);
+      return 'skip';
+    }
+    const rule = dismissed ? undefined : this.processing.automaticRule(cache, rules);
+    if (!rule && !dismissed && ruleOnly) return 'skip';
     if (rule?.businessNumber && rule.businessNumber !== business) {
       await askOrFinish('קיים כלל המשייך את התנועה לעסק אחר', 'יש לבדוק את שיוך העסק בצ׳אט.');
       return 'skip';
     }
     let chosen =
-      rule?.subCategoryId ??
+      otherId ?? rule?.subCategoryId ??
       (rule
         ? catalog.find(
             (c) =>
               c.category.name === rule.category && c.name === rule.subCategory,
           )?.id
         : undefined);
-    let reason = rule ? 'הוחל כלל סיווג קיים בהתאם לתנאים שלו.' : '';
+    let reason = dismissed ? dismissalReason : rule ? 'הוחל כלל סיווג קיים בהתאם לתנאים שלו.' : '';
     let usedModel = false;
     try {
-      if (!rule) {
+      if (!rule && !dismissed) {
         usedModel = true;
         const history = await this.db.query(
           `SELECT s.category,s.subCategory,c.merchantName AS merchant,c.transactionDate AS date,s.classificationSource AS source
@@ -1030,7 +1038,7 @@ export class AutoClassificationService {
       // Prepare still uses a signed snapshot for eligibility/display, but this separate
       // standing-consent boundary does NOT pretend a chat card was approved.
       const dto = JSON.parse(JSON.parse(prepared.proposal).payload).dto;
-      if (rule?.privateOverride) dto.privateOverride = true;
+      if (dismissed || rule?.privateOverride) dto.privateOverride = true;
       await this.processing.classifyPendingForAgent(
         owner,
         cache.externalTransactionId,
@@ -1106,15 +1114,15 @@ export class AutoClassificationService {
               ...audit, outcome: 'classified', subCategoryId: target.id,
               decision: {
                 label: target.isPrivate || dto.privateOverride ? 'private' : 'business',
-                source: usedModel ? 'model' : 'rule', reason, question: null,
+                source: dismissed ? 'system' : usedModel ? 'model' : 'rule', reason, question: null,
                 ...(usedModel ? { modelReason: reason } : {}),
                 rule: appliedRule,
               },
             }),
           };
         },
-        false,
-        { existingRuleId: rule?.id },
+        dismissed,
+        dismissed ? { oneTime: true } : { existingRuleId: rule?.id },
       );
       onSaved?.();
       classificationTelemetry()?.count('classified');
@@ -1507,7 +1515,7 @@ export class AutoClassificationService {
     for (const row of snapshot.rows) analysis?.visited.add(row.id);
     const rowIds = snapshot.rows.map((r) => r.id);
     const seen = await this.db.query(
-      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.clarificationKind\')) AS clarificationKind,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId AND t.classificationType IS NOT NULL LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
+      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.question,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.clarificationKind\')) AS clarificationKind,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId AND t.classificationType IS NOT NULL LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
         ACTIVE_SETUP_SOURCE_SQL +
         ' AND c.id IN (' +
         rowIds.map(() => '?').join(',') +
@@ -1640,6 +1648,7 @@ export class AutoClassificationService {
     const policyEntries = [];
     const policyIds = new Set<number>();
     const byId = new Map(eligible.map(row => [row.id, row]));
+    const otherId = miscellaneousId(catalog);
     const feeTarget = catalog.find(category =>
       category.name === 'עמלות ודמי כרטיס' &&
       category.category.name === 'בנק, אשראי ותנועות' &&
@@ -1655,12 +1664,31 @@ export class AutoClassificationService {
     for (const request of requests) {
       const cache = caches.get(request.transactionId)!;
       const row = byId.get(request.transactionId)!;
+      const reply = clarificationReply(request.answer);
+      if (reply === 'unsure' || (reply === 'dismiss' && !otherId)) {
+        // Keep this question open instead of treating it as an exhausted model response.
+        continuationAnswers.delete(row.id);
+        policyIds.add(row.id);
+        policyEntries.push({ transactionId: row.id, status: 200, result: { decision: {
+          purpose: 'clarify', reason: 'נדרשת הבהרה נוספת',
+          question: seen.find(s => Number(s.id) === row.id)?.question || defaultQuestion,
+        } } });
+        continue;
+      }
       if (demo) {
         policyIds.add(row.id);
         policyEntries.push(webinarDecision(demo.key, cache, catalog, request.answer));
         continue;
       }
       // This import has no transaction-level link to the purchase underlying the fee.
+      if (reply === 'dismiss') {
+        policyIds.add(row.id);
+        policyEntries.push({ transactionId: row.id, status: 200, result: { decision: {
+          purpose: 'private', reason: dismissalReason,
+          classification: { status: 'selected', subCategoryId: otherId },
+        } } });
+        continue;
+      }
       if (feeTarget && !request.answer &&
           row.sourceType === 'CREDIT_CARD' && row.accountPurpose === 'business' &&
           cache.merchantName?.trim().replace(/["״]/g, '') === 'עמלת עסקאות מטח בחול') {

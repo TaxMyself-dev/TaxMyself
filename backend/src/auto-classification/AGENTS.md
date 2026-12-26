@@ -12,7 +12,13 @@ behavior, schema gates, API/UI and load limits.
 - Owner-only, user-wide consent. Never infer it from chat, a delegate scope or
   the banking return URL. Unknown/skipped onboarding fields block the business.
 - Reuse TransactionProcessingService's accounting and rule matching. Background
-  legacy rule calls pass permanent mode only, no override and no unbounded backfill. Approved-onboarding batches use the explicit oneTime automatic option below.
+  legacy rule calls use permanent mode with no unbounded backfill. Explicit
+  dismissal replies use oneTime mode in both individual and batch processing.
+- clarification-reply.ts recognizes standalone dismissals (לא רלוונטי,
+  לא מעניין, לא קשור לעסק). Resolve the unique active approved שונות entry
+  in the owner's catalog and save a private override without merchant rules.
+  Uncertainty (לא יודע, לא זוכר) or an unavailable dismissal target leaves
+  the question open. Other answers follow normal classification.
 - Do not hold DB locks across model calls. Revalidate state under the existing
   owner/cache/slim transaction boundary; an outcome must roll back with writes.
 - The MySQL advisory lock uses a dedicated connection until release. Never

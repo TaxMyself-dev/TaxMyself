@@ -1053,6 +1053,49 @@ describe('standing-consent classifier', () => {
     expect(f.processing.automaticRule).not.toHaveBeenCalled();
   });
 
+  it('handles dismissals and deferrals independently in an ordinary continuation', async () => {
+    const f = progressive();
+    const template = (await f.catalogFor.getMockImplementation()())[0];
+    f.catalogFor.mockResolvedValue([{ ...template, name: 'שונות', category: { name: 'שונות' } }]);
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
+      ? ['לא מעניין', 'זה לא רלוונטי.', 'לא קשור לעסק', 'לא יודע'].map((answer, i) =>
+          ({ id: i + 1, state: 'pending', answer, question: 'מה נרכש?' })) : query(sql, args));
+    const bulkForAutomation = jest.fn();
+    (f.service as any).preview = { readForAutomation: async () => ({ rows: f.rows }), bulkForAutomation };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual(['tx-1', 'tx-2', 'tx-3']);
+    for (const row of f.caches.slice(0, 3)) expect(row).toMatchObject({ category: 'שונות', privateOverride: true });
+    expect(f.states.get('tx-4')).toBe('waiting');
+    expect(f.effects.find(e => e.args[0] === 'waiting').args[2]).toBe('מה נרכש?');
+    expect(f.savedRules()).toHaveLength(0);
+    expect(bulkForAutomation).not.toHaveBeenCalled();
+  });
+
+  it('uses a one-time private override for an individual dismissal without applying a merchant rule', async () => {
+    const f = setup();
+    f.item.answer = 'לא רלוונטי לעסק';
+    f.catalog.getMergedExpenseCatalog.mockResolvedValue([{ id: 5, category: { name: 'שונות' },
+      name: 'שונות', isPrivate: false, approvalStatus: 'APPROVED', account: { isActive: true, reportScope: 'pnl' } }]);
+    f.classification.prepare.mockResolvedValue({ proposal: JSON.stringify({ payload: JSON.stringify({
+      dto: { subCategoryId: 5, category: 'שונות', subCategory: 'שונות' },
+    }) }) });
+    await f.service.process('owner', 1, 1);
+    expect(f.write).toHaveBeenCalledWith(expect.objectContaining({ subCategory: 'שונות', privateOverride: true }),
+      true, { oneTime: true });
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.processing.automaticRule).not.toHaveBeenCalled();
+  });
+
+  it.each(['לא זוכרת', 'אני לא זוכר', 'לא יודע', 'לא רלוונטי'])('keeps uncertainty or unavailable miscellaneous open: %s', async answer => {
+    const f = setup();
+    f.item.answer = answer;
+    await f.service.process('owner', 1, 1);
+    expect(f.write).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("state='waiting'"), expect.anything());
+  });
+
   it('saves a dismissed music question as a one-time private override on miscellaneous', async () => {
     const f = progressive();
     const owner = 'onboarding-demo-licensed-v1', business = '999410020';
@@ -1064,7 +1107,7 @@ describe('standing-consent classifier', () => {
     Object.assign(f.rows[0], { externalId: t.id, merchant: t.merchant, amount: t.amount, date: t.date });
     f.states.set(t.id, 'pending');
     const template = (await f.catalogFor.getMockImplementation()())[0];
-    f.catalogFor.mockResolvedValue([{ ...template, name: 'שונות' }]);
+    f.catalogFor.mockResolvedValue([{ ...template, name: 'שונות', category: { name: 'שונות' } }]);
     const query = f.db.query.getMockImplementation();
     f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
       ? [{ id: 1, state: 'pending', answer: 'לא מעניין' }] : query(sql, args));

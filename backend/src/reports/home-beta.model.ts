@@ -77,6 +77,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
     const attachedIds = attachments.get(s?.id) ?? [];
     const rejected = documentId && doc.status === ExtractedDocStatus.REJECTED;
     const noDocumentRequired = kind === 'income' ||
+      (kind === 'private' && s?.privateOverride && c.subCategory === 'שונות') ||
       (kind === 'business' && (cardFxFee || ['61100', '61110', '61120'].includes(c.sub?.account?.code)));
     const evidence = attachedIds.length || (documentId && !rejected)
       ? 'linked' : rejected ? 'rejected' : noDocumentRequired ? 'not-required' : 'missing';

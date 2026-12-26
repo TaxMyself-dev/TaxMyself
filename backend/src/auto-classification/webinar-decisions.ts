@@ -1,3 +1,4 @@
+import { clarificationReply } from './clarification-reply';
 import type { OnboardingDemoKey } from '../demo-data/onboarding/access';
 import scenarios = require('../demo-data/onboarding/webinar.json');
 import { ApprovalStatus, ExpenseReportScope } from '../enum';
@@ -61,7 +62,7 @@ export function webinarDecision(
         purpose: 'clarify', question, reason: 'יש לברר את מטרת התשלום באמצעי התשלום המעורב',
       } } };
     }
-    if (/^(?:זה\s+)?לא\s+(?:רל(?:וו?|ב)נטי(?:\s+לעסק)?|מעניין(?:\s+אותי)?)[.!…]*$/.test(answer.trim())) {
+    if (clarificationReply(answer) === 'dismiss') {
       // An explicit dismissal is private even though שונות is a mapped expense.
       purpose = 'private';
       name = 'שונות';

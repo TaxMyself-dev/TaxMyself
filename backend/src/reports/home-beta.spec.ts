@@ -200,6 +200,18 @@ describe('home beta', () => {
     expect(result.businessCount).toBe(0);
   });
 
+  it('requires no document for private miscellaneous while business miscellaneous still needs one', () => {
+    const misc = { amount: -22.99, category: 'שונות', subCategory: 'שונות', sub: { isPrivate: false } };
+    const overview = summarizeHome([
+      { ...misc, slim: { id: 1, privateOverride: true } },
+      { ...misc, slim: { id: 2, isRecognized: true } },
+    ] as any, []);
+    expect(overview.rows.map(row => [row.kind, row.evidence])).toEqual([
+      ['private', 'not-required'], ['business', 'missing'],
+    ]);
+    expect(overview).toMatchObject({ businessCount: 1, total: 22.99, missing: 1 });
+  });
+
   it('uses a saved private override for one payment without changing others in its category', () => {
     const sharedCategory = { category: 'דיור והוצאות הבית', subCategory: 'חשמל', sub: { id: 5, isPrivate: false } };
     const overview = summarizeHome([

@@ -89,6 +89,8 @@ calendar year (YYYY, January 1 through December 31) from cache and scoped eviden
 triggering inbox processing or posting. A separate opt-in registers the business.
 Manual matching passes an allowlist to MatchingService. Legacy report matching
 keeps its original open lower bound. Evidence upload reuses review linking.
+Private overrides on שונות need no document. Business payments under the
+same label keep their usual evidence requirements.
 The home projection is independent of approval and reports. calculateHome
 groups business payments by parent and subcategory. It uses posted expense snapshots and document evidence, including standalone
 documents. Pending invoices contribute VAT, receipts contribute income-tax
