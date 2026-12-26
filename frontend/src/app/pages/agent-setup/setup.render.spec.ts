@@ -823,6 +823,12 @@ describe("owner setup full page composition", () => {
     expect(stage.style.getPropertyValue("--card-cycle")).toBe("1000ms");
     const ticket = stage.querySelector<HTMLElement>('.result-ticket')!;
     const icon = ticket.querySelector<SVGPathElement>('app-setup-category-icon[data-icon=car] path');
+    const ticketIcon = ticket.querySelector<HTMLElement>('app-setup-category-icon')!;
+    const groupIcon = modal.querySelector<HTMLElement>('.card-target summary app-setup-category-icon')!;
+    expect(getComputedStyle(ticketIcon).color).toBe('rgb(35, 101, 196)');
+    expect(getComputedStyle(groupIcon).color).toBe(getComputedStyle(ticketIcon).color);
+    expect(getComputedStyle(groupIcon).backgroundColor).toBe(getComputedStyle(ticketIcon).backgroundColor);
+    expect(getComputedStyle(groupIcon).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
     expect(icon?.getTotalLength()).toBeGreaterThan(0);
     expect(icon?.getBoundingClientRect().width).toBeGreaterThan(0);
     expect(ticket.scrollWidth).toBeLessThanOrEqual(ticket.clientWidth + 1);

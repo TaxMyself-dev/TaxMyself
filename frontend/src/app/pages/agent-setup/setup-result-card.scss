@@ -50,7 +50,7 @@
 }
 .ticket-top, .ticket-answer { display: flex; align-items: center; gap: 10px; }
 .ticket-top { min-height: 54px; }
-.ticket-top app-setup-category-icon { flex: none; box-sizing: border-box; width: 40px; height: 40px; padding: 9px; color: #08755c; background: #e3f5ef; border-radius: 13px; }
+.ticket-top app-setup-category-icon { flex: none; box-sizing: border-box; width: 40px; height: 40px; padding: 9px; border-radius: 13px; }
 .ticket-merchant { flex: 1; min-width: 0; }
 .ticket-merchant strong, .ticket-merchant small, .ticket-answer strong {
   display: block;

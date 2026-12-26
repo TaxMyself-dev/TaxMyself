@@ -1,4 +1,4 @@
-import { SetupCategoryIconComponent, type CategoryIcon } from './setup-category-icon.component';
+import { SetupCategoryIconComponent } from './setup-category-icon.component';
 import { returnScreens, welcomeBenefits } from './setup-welcome';
 import { ONBOARDING_RESUME_NAV_SOURCE } from '../agent-onboarding/onboarding-navigation';
 import { SetupReminderService } from './setup-reminder.service';
@@ -102,6 +102,7 @@ interface SetupClassificationResult {
   paymentSource?: string;
   saving?: boolean;
   category?: string;
+  categoryId?: number;
   subCategory?: string;
 }
 const finalCardLimit = 5;
@@ -109,15 +110,6 @@ const feedIntervalMs = 1000;
 // Match the 70% exit and 90% fade-out in setup-result-card.scss.
 const flightStartMs = feedIntervalMs * 0.7;
 const flightDurationMs = feedIntervalMs * 0.2;
-const categoryIcons = new Map<string, CategoryIcon>(Object.entries({
-  'דיור והוצאות הבית': 'home', 'אוכל וצריכה שוטפת': 'restaurant',
-  'רכב ותחבורה': 'car', 'קניות': 'bag', 'ילדים ומשפחה': 'people',
-  'בריאות וביטוחים': 'heart', 'פנאי וחופשות': 'airplane', 'עסק': 'briefcase',
-  'בנק, אשראי ותנועות': 'card', 'החזרי מס ודוח שנתי': 'document-text',
-  'רכוש קבוע (פחת)': 'cube', 'חשמל': 'flash', 'מים': 'water', 'חשמל ומים': 'flash',
-  'פרטית': 'person', 'עסקית': 'briefcase', 'נדרשת הבהרה': 'help-circle',
-  'הוצאות פרטיות': 'person', 'לדוח השנתי בלבד': 'document-text', 'נבדוק בהמשך': 'help-circle',
-} as const));
 const amountFormatters = new Map<string, Intl.NumberFormat>();
 function formatAmount(amount: number, currency: string) {
   let formatter = amountFormatters.get(currency);
@@ -612,13 +604,13 @@ export class SetupComponent implements OnDestroy {
     }
 
     const groups = [...categories].map(([name, rows]) => ({
-      key: 'category:' + name, name, rows, total: formatTotals(rows),
+      key: 'category:' + name, name, rows, categoryId: rows[0]?.categoryId, total: formatTotals(rows),
     }));
     const additionalGroups: typeof groups = [];
     for (const [label, name] of [['private', 'הוצאות פרטיות'], ['annual', 'לדוח השנתי בלבד'], ['clarification', 'נבדוק בהמשך']] as const) {
       const rows = [...decisions.values()].filter(row => row.label === label && !row.saving && !recognized.has(row.id));
       if (rows.length) additionalGroups.push({
-        key: label, name, rows, total: label === 'private' ? formatTotals(rows) : '',
+        key: label, name, rows, categoryId: undefined, total: label === 'private' ? formatTotals(rows) : '',
       });
     }
     for (const group of [...groups, ...additionalGroups]) {
@@ -628,11 +620,6 @@ export class SetupComponent implements OnDestroy {
     const recognizedRows = [...recognized.values()];
     return { recognizedRows, classified: byId.filter(row => row.label && !row.saving)
       .sort((a, b) => (b.activityAt ?? '').localeCompare(a.activityAt ?? '') || b.id - a.id), groups, additionalGroups, count: recognizedRows.length, total: formatTotals(recognizedRows) || formatAmount(0, 'ILS') };
-  }
-
-  categoryIcon(category?: string, subCategory?: string) {
-    const name = subCategory === 'חשמל' || subCategory === 'מים' ? subCategory : category;
-    return categoryIcons.get(name ?? '') ?? 'tag';
   }
 
   readonly cardDuration = feedIntervalMs;
