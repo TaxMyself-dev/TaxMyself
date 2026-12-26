@@ -87,6 +87,12 @@ export interface WaitingPayment extends DemoTransactionTemplate {
   fixtureId: string;
 }
 export interface WaitingDocument {
+  breakdown?: {
+    amountBeforeVat: string;
+    vat: string;
+    vatTaxableBase: string;
+    vatExemptAmount: string;
+  } | null;
   fixtureId: string;
   paymentFixtureId: string;
   documentDate: string;
