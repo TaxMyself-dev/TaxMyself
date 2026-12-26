@@ -1,8 +1,3 @@
-.classification-card.classifying {
-  display: flex;
-  flex-direction: column;
-  .result-totals { order: 1; margin-block-start: 14px; }
-}
 .result-stage {
   position: relative;
   isolation: isolate;
@@ -99,6 +94,15 @@
   .ticket-top app-setup-category-icon { width: 32px; height: 32px; padding: 6px; }
   .ticket-top bdi, .ticket-merchant strong { font-size: 17px; }
   .ticket-answer { font-size: 13px; gap: 6px; }
+}
+@media (max-height: 500px) {
+  .body.results-step { padding-block-start: 4px; }
+  .body.results-step h1 { font-size: 24px; line-height: 30px; }
+  .body.results-step .lead { margin-block-end: 4px; }
+  .classification-card.classifying { margin-block-start: 4px; }
+  .result-stage { min-height: 152px; }
+  .result-ticket { padding-block: 10px; }
+  .ticket-answer { margin-top: 4px; padding-top: 4px; min-height: 34px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .result-wait i { animation: card-pulse 1.5s ease-in-out infinite alternate; }

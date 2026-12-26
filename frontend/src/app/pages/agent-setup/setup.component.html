@@ -280,7 +280,7 @@
                 <small>הבחירה תחול גם על העלאה ישירה ל־Drive.</small>
               </div>
             }
-            <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
+            <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
           <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
         </div>
         @if (state(); as setup) {
@@ -303,19 +303,20 @@
             }
           </p>
         }
-        <section class="classification-card" [class.classifying]="active" aria-label="תוצאות הסיווג">
-          @if (results() && (!active || summary.classified.length)) {
+        <section class="classification-card" aria-label="תוצאות הסיווג">
+          @if (results()) {
+          @let waitingForFirst = active && !summary.classified.length;
           @for (business of businessResults(); track business.number) {
           <div class="result-totals">
             <div class="classification-total">
               <p>הוצאות שזיהינו כקשורות לעסק@if (multiple) { ״{{business.name}}״}</p>
-              <strong><bdi>{{business.summary.total}}</bdi></strong>
-              <p>{{business.summary.count}} הוצאות · סיווג ראשוני</p>
+              <strong><bdi>{{waitingForFirst ? '—' : business.summary.total}}</bdi></strong>
+              <p>@if (waitingForFirst) {ממתינים לסיווג ראשון} @else { {{business.summary.count}} הוצאות · סיווג ראשוני }</p>
             </div>
             @let deduction = business.deduction;
             <div class="classification-total savings-total">
               <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}@if (multiple) { לעסק ״{{business.name}}״}</p>
-              <strong><bdi>{{deduction.total}}</bdi></strong>
+              <strong><bdi>{{waitingForFirst ? '—' : deduction.total}}</bdi></strong>
               @if (!deduction.exempt) { <p>אומדן לפני בדיקת מסמכים</p> }
             </div>
           </div>
@@ -445,11 +446,6 @@
           </div>
           <bdi class="classification-amount">{{resultAmount(row)}}</bdi>
         </ng-template>
-        @if(results()?.canReset) {
-          @if(!resetConfirm()) {<app-p-button buttonText="איפוס הסיווגים והתחלה מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive() || !!analysis()?.saving" (onButtonClicked)="resetConfirm.set(true)"/>}
-          @else {<div class="notice"><p>לאפס את סיווגי הדמו ואת שאלות הסוכן? ההיכרות, החיבורים והשיוכים יישמרו. הסיווג יתחיל מחדש רק לאחר שתפעיל אותו.</p><app-p-button buttonText="אישור איפוס הדמו" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive()" (onButtonClicked)="resetDemoClassification()"/><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="resetConfirm.set(false)"/></div>}
-        }
-
       }
     }
   } @else if (bankWaiting()) {

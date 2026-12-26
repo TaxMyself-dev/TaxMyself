@@ -1,4 +1,4 @@
-import { SetupCategoryIconComponent } from './setup-category-icon.component';
+import { categoryAppearance, SetupCategoryIconComponent } from './setup-category-icon.component';
 import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
 import { returnScreens, welcomeBenefits } from './setup-welcome';
 import { ONBOARDING_RESUME_NAV_SOURCE } from '../agent-onboarding/onboarding-navigation';
@@ -510,7 +510,6 @@ export class SetupComponent implements OnDestroy {
   private readonly transactionCache = inject(TransactionCacheService);
   private readonly transactions = inject(TransactionsService);
   private resultSignature: string | null = null;
-  readonly resetConfirm = signal(false);
   classificationActive() {
     if (this.results()?.otherActive) return true;
     const analysis = this.analysis();
@@ -749,7 +748,6 @@ export class SetupComponent implements OnDestroy {
   }
 
   private chart(categories: ReturnType<SetupComponent['displayGroups']>) {
-    const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9', '#df985a', '#7772b4', '#d57284'];
     const values = categories.map(group => group.rows.reduce((sum, row) => {
       if (row.ilsAmount == null && row.currency && row.currency !== 'ILS') return sum;
       const amount = Number(row.ilsAmount ?? row.amount);
@@ -761,7 +759,7 @@ export class SetupComponent implements OnDestroy {
       const percentage = total ? values[index] / total * 100 : 0;
       const start = offset;
       offset += percentage;
-      return { ...group, percentage, start, end: offset, color: colors[index % colors.length] };
+      return { ...group, percentage, start, end: offset, color: categoryAppearance(group.name, group.categoryId).color };
     });
     const stops = groups.filter(group => group.percentage > 0)
       .map(group => `${group.color} ${group.start}% ${group.end}%`);
@@ -1263,19 +1261,6 @@ export class SetupComponent implements OnDestroy {
     }
     return false;
   }
-  async resetDemoClassification() {
-    const state = this.state(), owner = this.owner, generation = this.generation;
-    if (!state || !owner || !this.results()?.canReset || !this.resetConfirm() || this.busy() || this.classificationActive() || this.analysis()?.saving) return;
-    this.busy.set(true); this.error.set('');
-    try {
-      await firstValueFrom(this.http.post(environment.apiUrl+'api/agent-automation/onboarding/reset-demo', {businessNumber:state.businessNumber}));
-      if (!this.valid(owner,generation)) return;
-      this.classificationRequested.set(false); this.bankCollectionStarted=false; this.mailCollectionStarted=false;
-      this.collection.resetForOwner(owner);
-      this.resetConfirm.set(false); await this.load(state.businessNumber); await this.readResults(); this.step.set(1);
-    } catch { if(this.valid(owner,generation)) this.error.set('האיפוס לא בוצע. ייתכן שהסיווג עדיין פעיל או שיש נתונים מוגנים.'); }
-    finally { if(this.valid(owner,generation)) this.busy.set(false); }
-  }
   private resultRead?: { key: string; promise: Promise<void> };
   private sendClassificationTiming(
     milestone: ClassificationTimingMilestone,
@@ -1617,7 +1602,6 @@ export class SetupComponent implements OnDestroy {
     this.results.set(null);
     this.resultLimits.set({});
     this.resultSignature = null;
-    this.resetConfirm.set(false);
     this.classificationRequested.set(false);
     this.processing.set(false);
     this.classificationTiming = undefined;
@@ -1968,7 +1952,6 @@ export class SetupComponent implements OnDestroy {
       this.requestedAnalysis.set(null);
       this.renderedAnalysis.set(null);
       this.resultSignature = null;
-      this.resetConfirm.set(false);
     }
     this.state.set(state);
     const period =
@@ -1995,11 +1978,12 @@ export class SetupComponent implements OnDestroy {
     return true;
   }
   businessName(number = this.state()?.businessNumber) {
-    return (
+    const name = (
       this.state()?.businesses.find(
         (b) => b.number === number
       )?.name || ""
     );
+    return this.state()?.syntheticConnections ? name.replace(/ \(הדגמה\)$/, "") : name;
   }
   businessType() {
     return (
@@ -2659,7 +2643,7 @@ export class SetupComponent implements OnDestroy {
       );
     } catch {
       if (this.valid(owner, generation))
-        this.error.set("לא ניתן לפתוח את חיבור הדמו. נסה שוב.");
+        this.error.set("לא ניתן להתחיל את החיבור. נסה שוב.");
     } finally {
       if (this.valid(owner, generation)) this.busy.set(false);
     }

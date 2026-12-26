@@ -43,7 +43,7 @@ export function webinar(root: DemoRecord, month = webinarMonth(root)) {
         documentDate: shift(d.date),
         amount: d.amount,
         currency: 'ILS' as const,
-        description: d.supplier + ' — ' + d.type + ' להדגמה בלבד',
+        description: d.supplier + ' — ' + d.type,
         contentIdentity: d.id + '-' + month,
         candidates: d.candidates,
         automatic: d.status === 'אוטומטי',

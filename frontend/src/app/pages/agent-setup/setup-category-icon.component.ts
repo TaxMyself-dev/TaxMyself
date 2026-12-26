@@ -24,16 +24,25 @@ const paths = {
 };
 type CategoryIcon = keyof typeof paths;
 
-// Fixed ink colours and matching translucent backgrounds from the onboarding mockup.
-const palette = ['#2365c4', '#7655c3', '#087b59', '#aa6206', '#087d97', '#b54466', '#5853b5', '#a14e28'];
-const tones: Record<CategoryIcon, number> = {
-  car: 0, desktop: 1, bank: 2, people: 5, home: 4, printer: 7, ledger: 6, office: 3,
-  cart: 2, heart: 5, airplane: 4, briefcase: 1, card: 2,
-  'document-text': 6, cube: 7, flash: 3, water: 4, person: 4, 'help-circle': 3, tag: 0,
+// Reuse the welcome screen, dashboard and cash-flow chart colours.
+// Light swatches carry the category colour behind a dark, readable glyph.
+const palette = {
+  sky: '#9bb3f8', mint: '#57bc97', pine: '#204f56', gold: '#ffd233',
+  lime: '#ebfd71', teal: '#267d78', denim: '#536483', aqua: '#37cbe0',
+  slate: '#467478',
+};
+type Tone = keyof typeof palette;
+const lightColors = new Set([palette.sky, palette.mint, palette.gold, palette.lime, palette.aqua]);
+const tagColors = Object.values(palette);
+const tones: Record<Exclude<CategoryIcon, 'tag'>, Tone> = {
+  car: 'sky', desktop: 'mint', bank: 'pine', people: 'teal', home: 'lime',
+  printer: 'aqua', ledger: 'denim', office: 'gold', cart: 'mint', heart: 'teal',
+  airplane: 'sky', briefcase: 'mint', card: 'pine', 'document-text': 'denim',
+  cube: 'aqua', flash: 'gold', water: 'aqua', person: 'teal', 'help-circle': 'gold',
 };
 const categories = new Map<string, CategoryIcon>(Object.entries({
   'תוכנות ומנויים': 'desktop', 'עמלות ודמי ניהול': 'bank',
-  'ספקים ויועצים חיצוניים': 'people', 'ציוד והוצאות משרד': 'printer',
+  'ספקים ויועצים חיצוניים': 'people', 'ציוד והוצאות משרד': 'printer', 'ציוד': 'printer',
   'הנהלת חשבונות ושירותים מקצועיים': 'ledger', 'שכירות ואחזקת משרד': 'office',
   'דיור והוצאות הבית': 'home', 'אוכל וצריכה שוטפת': 'cart',
   'רכב ותחבורה': 'car', 'קניות': 'cart', 'ילדים ומשפחה': 'people',
@@ -62,10 +71,10 @@ function normalize(value: string) {
 function match(name: string) {
   return categories.get(name) ?? matches.find(([, rule]) => rule.test(' ' + name + ' '))?.[0];
 }
-function tagTone(key: string) {
+function tagColor(key: string) {
   let hash = 0;
   for (const ch of key) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return hash % palette.length;
+  return tagColors[hash % tagColors.length];
 }
 export function categoryAppearance(category = '', categoryId?: number, subCategory = '') {
   const name = normalize(category);
@@ -74,8 +83,10 @@ export function categoryAppearance(category = '', categoryId?: number, subCatego
   const utility = sub === 'חשמל' || sub === 'מים';
   const detail = (utility && name === 'דיור והוצאות הבית') || name === 'עסק' || name === 'עסקית' || !name ? match(sub) : undefined;
   const icon = detail ?? match(name) ?? 'tag';
-  const tone = icon === 'tag' ? tagTone(String(categoryId ?? (name || category))) : tones[icon];
-  return { icon, color: palette[tone] };
+  if (name === 'הוצאות עסקיות אחרות' || name === 'הוצאות מוכרות')
+    return { icon, color: palette.slate };
+  const color = icon === 'tag' ? tagColor(String(categoryId ?? (name || category))) : palette[tones[icon]];
+  return { icon, color };
 }
 
 @Component({
@@ -85,9 +96,12 @@ export function categoryAppearance(category = '', categoryId?: number, subCatego
   host: {
     'aria-hidden': 'true', '[attr.data-icon]': 'appearance().icon',
     '[style.color]': 'appearance().color',
+    '[class.light-swatch]': 'lightSwatch()',
   },
   styles: [`
     :host { display: inline-block; border-radius: 6px; background: color-mix(in srgb, currentColor 12%, white); }
+    :host(.light-swatch) { background: currentColor; }
+    :host(.light-swatch) svg { color: #173f45; }
     svg { display: block; width: 100%; height: 100%; }
   `],
   template: `
@@ -103,5 +117,6 @@ export class SetupCategoryIconComponent {
   readonly subCategory = input<string>();
   protected readonly appearance = computed(() =>
     categoryAppearance(this.category(), this.categoryId(), this.subCategory()));
+  protected readonly lightSwatch = computed(() => lightColors.has(this.appearance().color));
   protected readonly paths = paths;
 }
