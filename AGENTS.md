@@ -27,6 +27,12 @@
 - Keep investigation bounded to affected code. Do not repeatedly reread instructions,
   rerun passed checks after documentation-only changes, or poll quiet tasks in a loop.
 
+## Angular frontend
+
+- Build new and changed UI with Angular and the existing Angular application components. Do not add Ionic modules, standalone imports, elements, controllers, Ionicons, or dependencies, including in new tests.
+- Use Angular bindings and local SVG for new icons. Replace Ionic when rewriting the affected control. Keep unrelated legacy screens working and scope their migration separately.
+- Check the diff for new Ionic usage. When changing app startup or shared UI imports, verify that existing administration tabs stay aligned and select the intended panel on a label click.
+
 ## Reuse application UI components (all frontend work)
 
 - Always use the existing application UI components for buttons, inputs, selects,

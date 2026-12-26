@@ -242,8 +242,8 @@ describe("owner setup full page composition", () => {
     expect(cards[2].textContent).toContain('118');
     expect(cards[3].textContent).toContain('קיזוז מע״מ');
     expect(cards[3].textContent).toContain('18');
-    expect(modal.querySelectorAll('.classified-scroll').length).toBe(1);
-    expect(modal.querySelectorAll('.classified-scroll article').length).toBe(4);
+    expect(modal.querySelector('.result-stage')).toBeNull();
+    expect(modal.querySelectorAll('.classification-group-rows article').length).toBe(4);
     expect(modal.querySelectorAll('.category-pie').length).toBe(2);
     expect(modal.querySelectorAll('.additional-group').length).toBe(1);
     expect(modal.querySelectorAll('.additional-group article').length).toBe(2);
@@ -541,9 +541,10 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.lead')?.textContent).toContain('253 תנועות');
     expect(modal.querySelector('.lead')?.textContent).toContain('8 כבר סווגו ידנית');
-    expect(modal.querySelector('[data-result-progress]')?.textContent).toContain('245 מתוך 245');
+    expect(modal.querySelector('[data-result-progress]')?.textContent).not.toContain('מתוך');
+    expect(modal.querySelector('[data-result-progress] [role=status]')?.textContent).toContain('הסיווג הושלם, מתבצעת שמירה');
     expect(modal.querySelector('[data-result-progress] bdi')?.textContent).toBe('100%');
-    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
+    expect(modal.querySelector('[data-result-progress] .pi-spin')).not.toBeNull();
     component.results.set(emptyResults);
     fixture.detectChanges();
     const emptyCards = modal.querySelectorAll('.result-totals > .classification-total');
@@ -646,11 +647,11 @@ describe("owner setup full page composition", () => {
     expect(modal.querySelector('[data-result-progress]')?.textContent).toContain('0%');
     expect(modal.querySelector('.result-totals')).toBeNull();
     expect(modal.querySelector('.classification-row')).toBeNull();
-    expect(modal.querySelector('.classified-scroll')).toBeNull();
+    expect(modal.querySelector('.result-stage')).toBeNull();
     component.results.set({...withPreviousResults, importedRows:[expense], decisions:[preview,question]});
     fixture.detectChanges();
     expect(modal.querySelector('.classification-card > .classification-row')).toBeNull();
-    expect(modal.querySelector('.classified-scroll')?.textContent).not.toContain(expense.merchantName);
+    expect(modal.querySelector('.result-stage')?.textContent).not.toContain(expense.merchantName);
     expect(modal.querySelector('.classification-total')?.textContent).toContain('12');
     expect(modal.querySelector('.classification-total')?.textContent).toContain('1 הוצאות');
     expect(modal.querySelector('[data-result-progress]')).not.toBeNull();
@@ -665,7 +666,13 @@ describe("owner setup full page composition", () => {
     }));
     component.results.set({pending:36,counts,rows:[{...expense,taxPercent:30,vatPercent:0,paymentSource:saved.paymentSource},second],
       decisions:[saved,savedQuestion],importedRows:imported,importedCount:73,importedOutgoingCount:65,respondedOutgoingCount:20,window:{from:'2026-10-01',to:'2026-12-20'},vatRatesByYear:{2026:0.18}});
-    fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+    fixture.detectChanges();
+    // Trigger the fixture's render pass on the second card before the queue drains.
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    fixture.detectChanges();
+    expect(modal.querySelector('[data-saved-expense="43"]')?.textContent).toContain(expense.merchantName);
+    await fixture.whenStable();
+    fixture.detectChanges();
     const progress=modal.querySelector('[data-result-progress]') as HTMLElement;
     expect(progress.textContent).toContain('30.7%');
     const bar = progress.querySelector('progress')!;
@@ -686,12 +693,13 @@ describe("owner setup full page composition", () => {
     expect(modal.querySelector('.classification-total')?.textContent).toContain('750');
     expect(modal.querySelector('.classification-total')?.textContent).toContain('2 הוצאות');
     expect(modal.querySelectorAll('.classification-card > .classification-row').length).toBe(0);
-    expect(modal.querySelector('.classified-scroll')?.textContent).toContain(expense.merchantName);
+    expect(modal.querySelector('.result-stage .ticket-merchant')).toBeNull();
     const details = modal.querySelector<HTMLDetailsElement>('.classification-details')!;
     const group = details.querySelector<HTMLDetailsElement>('.classification-group')!;
-    expect(details.open).toBeFalse();
+    expect(details.open).toBeTrue();
+    expect(group.querySelector('app-setup-category-icon[data-icon=desktop] path')?.getAttribute('d')).toBeTruthy();
     expect(details.querySelector(':scope > summary')?.textContent).toContain('הצג פירוט לפי קטגוריות');
-    details.open = true;
+
     expect(details.querySelector('.category-pie')).not.toBeNull();
     expect(Array.from(details.querySelectorAll('.category-list summary strong'), el => el.textContent?.trim()))
       .toEqual(['תוכנות ומנויים', 'ציוד']);
@@ -744,11 +752,11 @@ describe("owner setup full page composition", () => {
       .flush({...component.results(),pending:36,decisions:[savedQuestion],analysis:{runId,status:'complete',saving:true,lastRowId:45}});
     await settled;
     fixture.detectChanges();
-    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('תוצאות הסיווג שהתקבלו עד כה');
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו לבדוק את התנועות.');
     expect(modal.querySelector('.classification-total')?.textContent).toContain('750');
     expect(modal.querySelector('.classification-total')?.textContent).toContain('2 הוצאות');
-    expectTiming('first_model_label_rendered');
-    const last = {id:45,merchantName:'תוצאת המודל האחרונה',amount:-19,currency:'ILS',label:'private'};
+    expect(details.open).toBeTrue();
+    const last = {id:45,merchantName:'תוצאת המודל האחרונה',amount:-19,currency:'ILS',label:'private',saving:true};
     const liveExpense = {id:46, merchantName:'הוצאה מהסיווג החי', amount:-100, currency:'ILS', transactionDate:'2026-12-20',
       label:'business', recognized:true, saving:false, taxPercent:40, vatPercent:50};
     const arriving = component.readResults();
@@ -756,9 +764,13 @@ describe("owner setup full page composition", () => {
       .flush({...component.results(),analysis:{runId,status:'complete',saving:true,lastRowId:45},decisions:[saved,savedQuestion,last,liveExpense]});
     await arriving;
     fixture.detectChanges();
-    await fixture.whenStable();
     fixture.detectChanges();
     expect(modal.querySelector('[data-analysis-label="45"]')?.textContent).toContain('פרטית');
+    expect(progress.querySelector('bdi')?.textContent).toBe('100%');
+    expect(progress.textContent).toContain('הסיווג הושלם, מתבצעת שמירה');
+    expectTiming('first_model_label_rendered');
+    await fixture.whenStable();
+    fixture.detectChanges();
     expect(modal.querySelector('.classification-total')?.textContent).toContain('850');
     expect(component.classificationActive()).toBeTrue();
     expect(modal.querySelector('.classification-total')?.textContent).toContain('3 הוצאות');
@@ -775,18 +787,27 @@ describe("owner setup full page composition", () => {
     expect(savings.querySelector('bdi')?.textContent).toBe(ils.format(40));
     component.results.set(whileSaving);
     fixture.detectChanges();
-    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('תוצאות הסיווג שהתקבלו עד כה');
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו לבדוק את התנועות.');
     const completeBar = modal.querySelector<HTMLProgressElement>('[data-result-progress] progress')!;
-    expect(completeBar.position).toBe(20 / 65);
-    expect(progress.textContent).toContain('30.7%');
+    expect(completeBar.position).toBe(1);
+    expect(progress.textContent).toContain('100%');
+    expect(progress.textContent).toContain('הסיווג הושלם, מתבצעת שמירה');
+    expect(progress.querySelector('button')).toBeNull();
+    expect(modal.querySelector('details.classification-details[open] .additional-group')?.textContent).toContain('הוצאות פרטיות');
+    component.results.update(result => ({
+      ...result,
+      analysis: { ...result.analysis, saving: false },
+      decisions: [saved, savedQuestion, { ...last, saving: false }, liveExpense],
+    }));
+    fixture.detectChanges();
+    expect(progress.textContent).not.toContain('מתבצעת שמירה');
+    expect(progress.querySelector('.pi-spin')).toBeNull();
     const closeBar = modal.querySelector<HTMLButtonElement>('[data-result-progress] button[aria-label="סגירת פס ההתקדמות"]')!;
     expect(closeBar).not.toBeNull();
     closeBar.click();
     fixture.detectChanges();
     expect(modal.querySelector<HTMLElement>('[data-result-progress]')?.hidden).toBeTrue();
-    component.results.update(result => ({ ...result, analysis: { ...result.analysis, saving: false } }));
-    fixture.detectChanges();
-    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('תוצאות הסיווג שהתקבלו עד כה');
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו לבדוק את התנועות.');
     expectTiming('completed_rendered');
     const additionalBusiness = {id:71, merchantName:'ספק עסקי לבדיקה', amount:-9, currency:'ILS', label:'business'};
     component.results.set({ ...component.results(), analysis: null, decisions:[...component.results().decisions,additionalBusiness] });
@@ -795,13 +816,14 @@ describe("owner setup full page composition", () => {
       group => group.querySelector('summary')?.textContent?.includes('הוצאות פרטיות'),
     );
     expect(privateGroup?.textContent).toContain('תוצאת המודל האחרונה');
-    expect(privateGroup?.querySelector('summary')?.textContent).toContain('1 תנועות');
+    expect(privateGroup?.querySelector('summary')?.textContent).toContain('תנועה אחת');
     expect(privateGroup?.querySelector('.classification-label')?.textContent).toContain('פרטית');
     expect(privateGroup?.closest('.expense-breakdown')).toBeNull();
-    expect(modal.querySelector('.expense-breakdown')?.textContent).toContain('ספק עסקי לבדיקה');
+    expect(modal.querySelector('.result-ticket')?.textContent).toContain(additionalBusiness.merchantName);
     expect(Array.from(modal.querySelectorAll('.additional-group')).map(group => group.querySelector('strong')?.textContent?.trim())).toEqual(['הוצאות פרטיות','נבדוק בהמשך']);
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(modal.querySelector('.expense-breakdown')?.textContent).toContain(additionalBusiness.merchantName);
     const historic = {id:2, merchantName:'טעינה של הוצאה קיימת', amount:-1, currency:'ILS'};
     component.classificationRequested.set(false);
     const previousResults = component.results();
@@ -809,22 +831,69 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.result-totals')).toBeNull();
     expect(modal.querySelector('app-setup-result-progress')?.textContent).toContain('טוענים את תוצאות הסיווג');
-    component.results.set({...previousResults,pending:0,rows:[...(previousResults.rows ?? []),historic]});
+    const travel = Array.from({length:7}, (_,i) => ({
+      ...historic, id:100+i, merchantName:'קודמת', category:'רכב ותחבורה', subCategory:'דלק',
+    }));
+    const water = {...historic,activityAt:'2026-12-19',category:'דיור והוצאות הבית',subCategory:'מים'};
+    component.results.set({...previousResults,pending:0,rows:[...travel,water]});
     fixture.detectChanges();
-    expect(modal.querySelector('.classified-scroll')?.textContent).toContain(historic.merchantName);
-    expect(modal.querySelector('.classified-scroll .typing-result')).toBeNull();
+    expect(modal.querySelector('.result-stage')).toBeNull();
+    expect(modal.querySelector('app-setup-category-icon[data-icon=water] path')?.getAttribute('d')).toBeTruthy();
+    expect(modal.querySelector('app-setup-category-icon[data-icon=car] path')?.getAttribute('d')).toBeTruthy();
+    expect(modal.querySelectorAll('.classification-group-rows article').length).toBeGreaterThanOrEqual(8);
+    const breakdown = modal.querySelector<HTMLDetailsElement>('.classification-details')!;
+    breakdown.open = false;
+    component.renderedAnalysis.set(null);
+    component.results.update(result => ({...result,analysis:{runId,status:'complete',saving:false,lastRowId:100}}));
+    fixture.detectChanges();
+    fixture.detectChanges();
+    expect(component.renderedAnalysis()).toBe(runId);
+    expect(breakdown.open).toBeFalse();
     component.classificationRequested.set(true);
-    component.results.update(result => ({...result,pending:2}));
+    component.results.update(result => ({...result,analysis:null,pending:2}));
     fixture.detectChanges();
-    const firstArrival = {id:3, merchantName:'ראשונה בסבב החדש', amount:-1, currency:'ILS', activityAt:'2026-12-20T10:00:00Z'};
+    breakdown.open = true;
+    const firstArrival = {id:3, category:'רכב ותחבורה', subCategory:'דלק', merchantName:'ראשונה בסבב החדש', amount:-1, currency:'ILS', activityAt:'2026-12-20T10:00:00Z'};
     const lastArrival = {id:4, merchantName:'אחרונה בסבב החדש', amount:-1, currency:'ILS', activityAt:'2026-12-20T10:01:00Z'};
     component.results.update(result => ({...result, pending:0, rows:[...(result.rows ?? []),firstArrival,lastArrival]}));
     fixture.detectChanges();
-    expect(modal.querySelector('.classified-scroll .typing-result strong')?.textContent).toBe(firstArrival.merchantName);
-    expect(modal.querySelector('.classified-scroll')?.textContent).not.toContain(lastArrival.merchantName);
+    expect(modal.querySelector('.result-stage .ticket-merchant strong')?.textContent).toBe(firstArrival.merchantName);
+    expect(modal.querySelector('.result-stage')?.textContent).not.toContain(lastArrival.merchantName);
+    component.results.update(result => ({...result}));
+    fixture.detectChanges();
+    await new Promise(resolve => setTimeout(resolve, 600));
+    fixture.detectChanges();
+    expect(component.currentCard()?.id).toBe(firstArrival.id);
+    expect(modal.querySelectorAll('.result-ticket').length).toBe(1);
+    const stage = modal.querySelector<HTMLElement>('.result-stage')!;
+    expect(stage.style.getPropertyValue("--card-cycle")).toBe("1000ms");
+    const ticket = stage.querySelector<HTMLElement>('.result-ticket')!;
+    const icon = ticket.querySelector<SVGPathElement>('app-setup-category-icon[data-icon=car] path');
+    const ticketIcon = ticket.querySelector<HTMLElement>('app-setup-category-icon')!;
+    const groupIcon = modal.querySelector<HTMLElement>('.card-target summary app-setup-category-icon')!;
+    expect(getComputedStyle(ticketIcon).color).toBe('rgb(35, 101, 196)');
+    expect(getComputedStyle(groupIcon).color).toBe(getComputedStyle(ticketIcon).color);
+    expect(getComputedStyle(groupIcon).backgroundColor).toBe(getComputedStyle(ticketIcon).backgroundColor);
+    expect(getComputedStyle(groupIcon).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
+    expect(icon?.getTotalLength()).toBeGreaterThan(0);
+    expect(icon?.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(ticket.scrollWidth).toBeLessThanOrEqual(ticket.clientWidth + 1);
+    expect(ticket.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(stage.scrollWidth).toBeLessThanOrEqual(stage.clientWidth + 1);
+    expect(ticket.querySelector('.ticket-answer')?.textContent).toContain('רכב ותחבורה');
+    expect(modal.querySelector('.card-target summary')?.textContent).toContain('רכב ותחבורה');
+    expect(breakdown.textContent).not.toContain(firstArrival.merchantName);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    fixture.detectChanges();
+    expect(breakdown.textContent).toContain(firstArrival.merchantName);
+    expect(modal.querySelector('.result-ticket strong')?.textContent).toBe(lastArrival.merchantName);
+    breakdown.open = false;
+    expect(modal.querySelectorAll('.result-ticket').length).toBe(1);
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(modal.querySelector('.classified-scroll .classification-row strong')?.textContent).toBe(lastArrival.merchantName);
+    expect(modal.querySelector('.result-stage')).toBeNull();
+    expect(breakdown.textContent).toContain(lastArrival.merchantName);
+    expect(breakdown.open).toBeFalse();
     http.expectNone(r => r.url.endsWith('/api/agent-automation/onboarding/timing'));
     component.results.set({pending:18,rows:[],experiment:{run:{pullStatus:'failed'}}});
     expect(component.classificationActive()).toBeFalse();
@@ -833,5 +902,5 @@ describe("owner setup full page composition", () => {
     expect(fixture.nativeElement.querySelector('.setup-reminder')).toBeNull();
     expect(component.state()!.missing.length).toBeGreaterThan(0);
     http.verify();
-  });
+  }, 30000);
 });
