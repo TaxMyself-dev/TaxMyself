@@ -1017,7 +1017,7 @@ describe('standing-consent classifier', () => {
     let resultReads = 0;
     const account = { isActive: true, recognitionType: 'RECOGNIZED', reportScope: 'pnl' };
     f.catalogFor.mockResolvedValue([
-      { id: 1, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 30, vatPercent: 0 } },
+      { id: 1, categoryId: 72, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 30, vatPercent: 0 } },
       { id: 2, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 0, vatPercent: 18 } },
       { id: 3, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 0, vatPercent: 0 } },
       { id: 4, approvalStatus: 'APPROVED', account: { ...account, recognitionType: 'NOT_APPLICABLE', reportScope: 'technical' } },
@@ -1056,6 +1056,8 @@ describe('standing-consent classifier', () => {
     expect(resultReads).toBe(2);
     expect(result.rows.map(({amount}) => amount)).toEqual(['-1000.00', '-700.00']);
     expect(result.rows[0].paymentSource).toBe('Card 8742');
+    expect(result.rows[0].categoryId).toBe(72);
+    expect(result.decisions.find(row => row.id === 8)?.categoryId).toBe(72);
     expect(result.vatRatesByYear).toMatchObject({ 2024: 0.17, 2026: 0.18 });
     expect(result.importedRows).toEqual([{ id: 4, amount: '-50.00' }]);
     expect(result.importedCount).toBe(73);

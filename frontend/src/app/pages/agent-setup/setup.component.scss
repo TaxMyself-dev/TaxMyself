@@ -79,14 +79,17 @@ p {
   margin-block: 16px;
 }
 .classification-total p {
-  margin: 4px 0;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
   color: #516761;
 }
 .classification-total strong {
   display: block;
   line-height: 1.2;
   overflow-wrap: anywhere;
-  font-size: 35px;
+  margin-block: 4px;
+  font-size: 30px;
   font-weight: 900;
 }
 .classification-row {
@@ -201,12 +204,17 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   text-align: center;
 }
 
-@media (prefers-reduced-motion:no-preference) {
-  .typing-result .classification-merchant strong { animation:write-result 205ms steps(var(--typing-steps,12)) both; }
+.category-icon {
+  width: 1.2em;
+  height: 1.2em;
+  vertical-align: middle;
+  margin-inline-end: 5px;
 }
-@keyframes write-result { from { clip-path:inset(0 0 0 100%); } to { clip-path:inset(0); } }
-
-.classified-scroll { overflow:auto; max-block-size:156px; }
+.classification-group summary .category-icon {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 11px;
+}
 .question.invalid, .conditional.invalid {
   border-inline-start: 3px solid #b42318;
   padding-inline-start: 0.75rem;
@@ -226,12 +234,8 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .savings-total {
   grid-column: 2;
-  border: 1px solid #e2ebe8;
+  border-color: #e2ebe8;
   background: white;
-}
-@media (max-width: 480px) {
-  .result-totals { grid-template-columns: 1fr; }
-  .savings-total { grid-column: auto; }
 }
 
 /* Owner onboarding frames in Keep In Tax. */
@@ -330,12 +334,23 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .section-1 .question .choices { grid-column: 2; grid-row: 1; margin: 0; }
 .introduction-content ::ng-deep .p-button:not(.p-button-text) { border-color: #ebebeb; }
 .bank-connection { background:white; }
+.classification-total:not(.savings-total) { border-color: transparent; }
 .classification-total {
-  min-height: 136px;
-  padding: 14px 16px;
+  box-sizing: border-box;
+  padding: 10px 15px;
+  border-width: 1px;
+  border-style: solid;
+  overflow-wrap: anywhere;
   text-align: start;
   border-radius: 16px;
   background: #e8f4ee;
+}
+@media (max-width: 520px) {
+  .result-totals { gap: 8px; }
+  .classification-total { padding: 10px; border-radius: 13px; }
+  .classification-total p { font-size: 13px; }
+  .classification-total p:first-child { min-block-size: 2lh; }
+  .classification-total strong { font-size: clamp(20px, 6vw, 26px); }
 }
 .classification-group-rows { max-block-size:50dvh; overflow:auto; overscroll-behavior:contain; }
 .footer > app-p-button:last-child:not(.setup-back) ::ng-deep button { min-inline-size: min(240px, 34vw); min-block-size: 44px; font-weight: 700; }
@@ -383,17 +398,6 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   ul { list-style: none; padding: 0; }
 }
 .bank-connection p { margin: 0; line-height: 1.5; text-wrap: pretty; }
-.result-columns, .classified-scroll .classification-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(70px, 18%) minmax(60px, 16%);
-  column-gap: 12px;
-  align-items: center;
-  border-bottom: 1px solid #ebebeb;
-}
-.result-columns { padding: 6px 14px; color: #808080; font-size: 12px; font-weight: 700; }
-.classified-scroll .classification-row { margin: 0; border-radius: 0; min-height: 48px; padding: 8px 14px; }
-.classified-scroll .classification-amount { grid-area: 1 / 3; }
-.classified-scroll .classification-label { grid-area: 1 / 2; }
 .mail-account {
   display: flex;
   flex-wrap: wrap;
@@ -416,7 +420,6 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .bank-feedback { width: fit-content; padding: 3px 10px; background: #fff5e8; border-radius: 5px; }
 .bank-feedback.failed { background: #ffe7e7; }
-.bank-feedback.success { background: #eaf6f2; }
 .expense-breakdown { display: flex; align-items: start; gap: 18px; }
 .category-list { flex: 1; min-width: 0; }
 .category-pie { order: 2; flex: 0 0 92px; aspect-ratio: 1; border-radius: 50%; margin-top: 8px; }
@@ -474,7 +477,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 @media (max-width: 360px) {
   .footer ::ng-deep app-p-button button { padding-inline: 5px; font-size: 14px; }
 }
-.classification-card .classified-heading { margin-block-start:22px; }
+
 .classification-details { margin-block-start:8px; }
 .additional-groups-title { margin-block:14px 4px; }
 .classification-group.additional-group { border:1px solid #ebebeb; border-radius:10px; margin-block:4px; padding-inline:10px; }

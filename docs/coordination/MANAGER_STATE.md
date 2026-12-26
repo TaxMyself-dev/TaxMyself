@@ -1,11 +1,26 @@
 # Primary manager state
 
+## Angular classification icons and admin tabs — 2026-12-26
+
+Local integration of b945fe863 from 0bd802894. Four setup render and four admin layout executions passed on the identical frontend tree. See docs/tasks/active/angular-category-icons.md for commands and port checks. No push or deployment.
+
+## Onboarding classification card — 2026-12-25
+
+Local fast-forward from 62eb95fc4 to 8a6045c05. The four passing Angular render executions recorded in docs/tasks/active/classification-card.md cover the identical frontend tree. Verified local frontend 4200, backend 3000 and API http://localhost:3000/. No push or deployment.
+
+## Onboarding classification feed — 2026-12-25
+
+Local integration only. Applied e7cbcb4c5 as 3925a0189 on c8f947d79 without importing unrelated origin/main changes. Main defaults confirmed on frontend 4200, backend 3000 and http://localhost:3000/. The focused Angular render command recorded in docs/tasks/active/onboarding-feed.md passed all four executions on 3925a0189 with Node 20.20.2. No release build, push or deployment.
+
 ## Seven reusable worktrees — 2026-12-26
 
 Verified on origin/main at 31ed0d13f. Use [the allocation procedure](WORKTREE_POOL.md) before each dispatch.
 Elazar's clone has main, integration and W1–W5 mapped in the shared local
 Git directory. Read the live inventory and claims before assigning work.
-Protect both eharel branches. Directory labels are not reliable branch IDs.
+Elazar approved permanent W1–W5 branches eharel-branch-0 through
+eharel-branch-4. Use [worker-status.ps1](worker-status.ps1) and check live
+owners before assignment. Catalog work, the local PDF and the demo are held
+until explicitly released. Directory labels are not reliable branch IDs.
 Keep the demo available. No worker directory should be removed on closure.
 A stale checkout must receive the current main instructions before editing.
 

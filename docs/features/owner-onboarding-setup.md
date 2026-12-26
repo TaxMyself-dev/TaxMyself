@@ -335,7 +335,9 @@ transfers. Existing ILS normalization is used when available. Unconverted
 amounts are displayed separately by currency. The card presents preliminary
 classification and performs no deduction or VAT calculations.
 
-Detail starts collapsed. Business categories expand in place to five rows with
+The category breakdown opens initially and reopens when classification finishes.
+Card animations continue independently of the server progress indicator.
+Business categories expand in place to five rows with
 up to 20 additional rows per action. Saved private and clarification decisions
 appear in their own read-only groups when available. Clarification replies
 remain available in the agent settings. The mail step keeps its existing flow.

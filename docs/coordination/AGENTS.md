@@ -10,7 +10,8 @@ overwrites, stale-base integration, undocumented decisions, or unsafe pushes.
 
 - `WORKFLOW.md` — exact manager and worker procedure from intake through push.
 - [WORKTREE_POOL.md](WORKTREE_POOL.md) — exclusive reservations and reuse of
-  five worker slots alongside main and integration.
+  five fixed branch/worktree pairs alongside main and integration.
+- [worker-status.ps1](worker-status.ps1) — local read-only assignment report.
 - `AUTHORITY.md` — actions the manager may take automatically and approval gates.
 - `QUALITY_GATES.md` — required evidence before integration and push.
 - `PRODUCTION_POLICY.md` — production, schema, credential, and deployment rules.

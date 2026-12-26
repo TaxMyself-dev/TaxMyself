@@ -199,13 +199,11 @@
             <div class="bank-status"><ng-container [ngTemplateOutlet]="bankWaitingNotice" /></div>
           }
           @default {
-            <h1>{{bank === 'partial' ? 'חלק מהחיבורים הצליחו' : bank === 'failed' ? 'לא הצלחנו לחבר אמצעי תשלום' : 'מעולה, החיבור הצליח'}}</h1>
+            <h1 aria-live="polite">{{bank === 'partial' ? 'חלק מהחיבורים הצליחו' : bank === 'failed' ? 'לא הצלחנו לחבר אמצעי תשלום' : 'מעולה, החיבור הצליח!'}}</h1>
             <p class="lead">{{bank === 'connected' ? 'כדי לדייק בזיהוי הוצאות העסק, נשאר רק לסמן למה משמש כל אמצעי תשלום.' : bank === 'failed' ? 'לא חוברו חשבונות בנק או כרטיסי אשראי. אפשר לנסות שוב או לבחור גוף פיננסי אחר.' : 'אפשר לנסות שוב את החיבור שלא הצליח, או להמשיך עם מה שכבר חובר.'}}</p>
             @if (bank !== 'connected') {
               <p class="bank-feedback" [class.failed]="bank === 'failed'" role="status">{{bankMessage()}}</p>
               <div class="bank-retry"><strong>ניסיון החיבור האחרון</strong><app-p-button buttonText="בדיקת מצב החיבור" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="checkBankConnection()" /><app-p-button buttonText="ניסיון חוזר" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" (onButtonClicked)="requestBank()" /></div>
-            } @else {
-              <p class="bank-feedback success" role="status">✓ החיבור נעשה בהצלחה!</p>
             }
           }
         }
@@ -213,7 +211,7 @@
         @let visibleSources = bankVisibleSources(data.syntheticConnections ? data.sources : payments.visible(), bank);
         @if (bank !== 'waiting' && (bank === 'connected' || bank === 'partial' || visibleSources.length)) {
           @if (bank === 'connected' || bank === 'partial') {
-            <h2>למה משמש כל חשבון או כרטיס?</h2><p>בחרו אפשרות אחת לכל אמצעי תשלום כדי שנוכל לזהות טוב יותר הוצאות עסקיות.</p>
+            <h2>למה משמש כל חשבון או כרטיס?</h2>
           }
           @if (payments.loaded() && payments.notice(); as message) { <p class="bank-feedback" role="status">{{message}}</p> }
           @if (visibleSources.length) {
@@ -289,10 +287,10 @@
         }
       }
       @case (3) {
-        @let active = classificationInProgress();
+        @let active = classificationInProgress() || !!currentCard();
         @let summary = resultSummary();
         @let multiple = data.businesses.length > 1;
-        <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? (multiple ? 'מצאנו את ההוצאות של העסקים שלך' : 'מצאנו את ההוצאות של העסק') : 'תוצאות הסיווג')}}</h1>
+        <h1>{{active ? 'מסווגים את התנועות שלך' : (results() ? (multiple ? 'מצאנו את ההוצאות של העסקים שלך' : 'מצאנו את ההוצאות של העסק') : 'תוצאות הסיווג')}}</h1>
         @let outgoingCount = results()?.importedOutgoingCount;
         @if (outgoingCount != null) {
           <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
@@ -305,18 +303,19 @@
           </p>
         }
         <section class="classification-card" aria-label="תוצאות הסיווג">
-          @if (results() && (!active || summary.classified.length)) {
+          @if (results()) {
+          @let waitingForFirst = active && !summary.classified.length;
           @for (business of businessResults(); track business.number) {
           <div class="result-totals">
             <div class="classification-total">
               <p>הוצאות שזיהינו כקשורות לעסק@if (multiple) { ״{{business.name}}״}</p>
-              <strong><bdi>{{business.summary.total}}</bdi></strong>
-              <p>{{business.summary.count}} הוצאות · סיווג ראשוני</p>
+              <strong><bdi>{{waitingForFirst ? '—' : business.summary.total}}</bdi></strong>
+              <p>@if (waitingForFirst) {ממתינים לסיווג ראשון} @else { {{business.summary.count}} הוצאות · סיווג ראשוני }</p>
             </div>
             @let deduction = business.deduction;
             <div class="classification-total savings-total">
               <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}@if (multiple) { לעסק ״{{business.name}}״}</p>
-              <strong><bdi>{{deduction.total}}</bdi></strong>
+              <strong><bdi>{{waitingForFirst ? '—' : deduction.total}}</bdi></strong>
               @if (!deduction.exempt) { <p>אומדן לפני בדיקת מסמכים</p> }
             </div>
           </div>
@@ -328,29 +327,50 @@
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @let saving = classificationSaving() && !active;
+          @let saving = classificationSaving() && finishedProgress;
           @if (active || saving || finishedProgress || (!results() && !error())) {
             <app-setup-result-progress data-result-progress [saving]="saving" [progress]="progress" [finished]="finishedProgress"
               [loading]="!results() && !classificationRequested()" />
           }
-          @if (summary.classified.length) {
-            <h2 class="classified-heading">תנועות שכבר סווגו</h2>
-            <div class="result-columns" aria-hidden="true"><span>בית עסק</span><span>סיווג</span><span>סכום</span></div>
-            <div class="classified-scroll" role="region" tabindex="0" aria-label="תנועות שכבר סווגו">
-            @for (row of presentedResults(); track row.id) {
-              <article class="classification-row" [class.typing-result]="typingResultId() === row.id" [attr.data-saved-expense]="!analysis() && row.recognized && !row.saving ? row.id : null">
-                <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
-                @if (row.label) {
-                  <span class="classification-label" [attr.data-label]="row.label" [attr.data-analysis-label]="analysis() ? row.id : null">{{classificationLabels[row.label]}}</span>
-                }
-              </article>
-            }
+          @if (currentCard(); as card) {
+            <div class="result-stage" [style.--card-cycle]="cardDuration + 'ms'" role="region" aria-label="סיווג תנועה">
+              @for (row of [card]; track row.id) {
+                <article class="result-ticket" [attr.data-saved-expense]="!analysis() && row.recognized ? row.id : null">
+                  <div class="ticket-top">
+                    <app-setup-category-icon [category]="row.category || (row.label && classificationLabels[row.label])" [categoryId]="row.categoryId" [subCategory]="row.subCategory" />
+                    <div class="ticket-merchant">
+                      <strong>{{row.merchantName || 'תנועה'}}</strong>
+                      <small>
+                        @if (row.subCategory) { {{row.subCategory}} }
+                        @else if (row.transactionDate) { {{row.transactionDate | date:'dd.MM'}} }
+                        @if (row.paymentSource) {
+                          @if (row.subCategory || row.transactionDate) { · }
+                          {{row.paymentSource}}
+                        }
+                      </small>
+                    </div>
+                    <bdi>{{resultAmount(row)}}</bdi>
+                  </div>
+                  @if (row.label) {
+                    <div class="ticket-answer" [attr.data-analysis-label]="analysis() ? row.id : null">
+                      <span [attr.data-label]="row.label"><i [class]="row.label === 'clarification' ? 'pi pi-question-circle' : 'pi pi-check'" aria-hidden="true"></i> {{classificationLabels[row.label]}}</span>
+                      @if (row.category) {<strong>{{row.category}}</strong>}
+                    </div>
+                  }
+                </article>
+                <bdi class="result-flight" aria-hidden="true">{{resultAmount(row)}}</bdi>
+              }
             </div>
-          } @else if (results() && !active) {
+          } @else if (active && summary.classified.length) {
+            <div class="result-stage" aria-hidden="true">
+              <div class="result-ticket result-wait"><i class="pi pi-sparkles"></i>ממתינים לתנועה הבאה…</div>
+            </div>
+          } @else if (results() && !active && !summary.classified.length) {
             <p>עדיין אין תוצאות סיווג להצגה.</p>
           }
           @if (summary.groups.length || summary.additionalGroups.length) {
-            <details class="classification-details" [open]="finishedProgress">
+            <!-- Both attribute values open the details. Change the value once on completion to reopen after a manual collapse. -->
+            <details class="classification-details" [attr.open]="classificationRequested() && finishedProgress ? 'open' : ''">
               <summary><span class="show-details">הצג פירוט לפי קטגוריות</span><span class="hide-details">הסתר פירוט</span></summary>
               @for (business of businessResults(); track business.number) {
               @let chart = business.chart;
@@ -367,7 +387,7 @@
                 </div>
               }
               }
-              @let additional = summary.additionalGroups;
+              @let additional = additionalResults();
               @if (additional.length) {
                 <h2 class="additional-groups-title">קבוצות נוספות</h2>
                 @for (group of additional; track group.key) {
@@ -375,15 +395,15 @@
                 }
               }
               <ng-template #resultGroup let-group="group" let-category="category" let-showShare="showShare">
-                <details class="classification-group" [class.additional-group]="!category">
+                <details class="classification-group" [class.card-target]="group.target" [class.additional-group]="!category">
                   <summary>
-                    <strong>{{group.name}}</strong>
+                    <strong><app-setup-category-icon class="category-icon" [category]="group.name" [categoryId]="group.categoryId" />{{group.name}}</strong>
                     @if (category) {
                       @if (showShare) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
-                      <span>{{group.rows.length}} תנועות</span>
-                      @if (group.total) {<bdi>{{group.total}}</bdi>}
+                      <span>{{group.rows.length === 0 ? 'בסיווג…' : group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}}</span>
+                      @if (group.total) {<bdi class="group-amount">{{group.total}}</bdi>}
                     } @else {
-                      <span>{{group.rows.length}} תנועות <i class="pi pi-chevron-down" aria-hidden="true"></i></span>
+                      <span>{{group.rows.length === 0 ? 'בסיווג…' : group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}} <i class="pi pi-chevron-down" aria-hidden="true"></i></span>
                     }
                   </summary>
                   <div class="classification-group-rows" role="region" [attr.aria-label]="group.name" tabindex="0">
@@ -416,11 +436,11 @@
         </section>
         <ng-template #resultTransaction let-row>
           <div class="classification-merchant">
-            <strong [style.--typing-steps]="(row.merchantName || 'תנועה').length">{{row.merchantName || 'תנועה'}}</strong>
+            <strong>{{row.merchantName || 'תנועה'}}</strong>
             <small>
               @if (row.transactionDate) {<span>{{row.transactionDate | date:'dd.MM'}}</span>}
               @if (row.paymentSource) {<span>{{row.paymentSource}}</span>}
-              @if (row.subCategory) {<span>{{row.subCategory}}</span>}
+              @if (row.subCategory) {<span><app-setup-category-icon class="category-icon" [category]="row.category" [categoryId]="row.categoryId" [subCategory]="row.subCategory" />{{row.subCategory}}</span>}
             </small>
           </div>
           <bdi class="classification-amount">{{resultAmount(row)}}</bdi>

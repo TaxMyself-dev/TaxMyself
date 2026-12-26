@@ -82,6 +82,9 @@ Other entry points retain their existing step selection.
 
 ## Webinar collection
 
+The connected step uses a single success heading and lead. Each returned
+source, including a card bundled by the demo bank, retains its own purpose row.
+
 For Tamar and Amit the server confirms syntheticConnections. A reserved UID
 alone never authorizes a request. The setup host must not substitute an OAuth
 URL, banking enrollment, live recovery, or an identity lookup if this check
@@ -94,3 +97,7 @@ collection. The progress bar labels imported rows separately from classified
 expenses. Ordinary owner collection and provider polling remain independent.
 
 After explicit checkbox confirmation, setup passes current-owner banking acceptance through transient Router info alongside the existing onboarding attempt. Billing requests no duplicate terms confirmation for that navigation.
+
+## Classification icons
+
+The animated ticket, group heading and subcategory use SetupCategoryIconComponent with inline Angular SVG. Keep icons decorative and use the local tag fallback for unknown categories. Do not import Ionic or Ionicons here. Setup loads during application startup, so a component registration change can also affect admin navigation.

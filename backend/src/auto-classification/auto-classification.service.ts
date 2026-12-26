@@ -107,6 +107,7 @@ export interface OnboardingResultRow {
   saving: boolean;
   itemId?: string;
   category?: string;
+  categoryId?: number;
   subCategory?: string;
   question?: string;
   recognized?: boolean;
@@ -1311,6 +1312,7 @@ export class AutoClassificationService {
     );
     const catalog = rows.some(row => row.state === 'classified')
       ? await this.catalogFor(user.firebaseId, business) : [];
+    const parentIds = new Map(catalog.map(sub => [sub.id, sub.categoryId]));
     const privateCategories = new Set(catalog.filter(category => category.isPrivate).map(category => category.id));
     const allowed = new Set(catalog.filter(recognizedOnboardingCategory).map(category => category.id));
     const counts = await this.db.query(
@@ -1341,7 +1343,8 @@ export class AutoClassificationService {
     await this.check(user);
     const isPrivate = (row: (typeof rows)[number]) => row.state === 'classified' &&
       (row.modelLabel === 'private' || Number(row.privateOverride) === 1 || privateCategories.has(Number(row.subCategoryId)));
-    const recognized = rows.filter(row => row.state === 'classified' && !isPrivate(row) && allowed.has(Number(row.subCategoryId)));
+    const recognized = rows.filter(row => row.state === 'classified' && !isPrivate(row) && allowed.has(Number(row.subCategoryId)))
+      .map(row => ({ ...row, categoryId: parentIds.get(Number(row.subCategoryId)) }));
     const recognizedIds = new Set(recognized.map((row) => Number(row.id)));
     const results = new Map(this.pendingOnboardingResults.get(resultScope));
     for (const row of rows) {
@@ -1352,7 +1355,8 @@ export class AutoClassificationService {
         id, label, merchantName: row.merchantName, amount: row.amount, currency: row.currency,
         transactionDate: row.transactionDate, paymentSource: row.paymentSource, activityAt: row.activityAt,
         saving: false, itemId: row.itemId,
-        category: row.category, subCategory: row.subCategory, question: row.question,
+        category: row.category, categoryId: parentIds.get(Number(row.subCategoryId)),
+        subCategory: row.subCategory, question: row.question,
         recognized: recognizedIds.has(id),
       });
     }
@@ -2054,7 +2058,7 @@ export class AutoClassificationService {
             amount: row.amount, currency: row.currency, transactionDate: row.transactionDate,
             ilsAmount: row.ilsAmount,
             paymentSource: row.billName, activityAt: new Date(), saving: false,
-            category: category?.category?.name, subCategory: category?.name,
+            category: category?.category?.name, categoryId: category?.categoryId, subCategory: category?.name,
             recognized,
             ...(recognized ? {
               taxPercent: Number(category?.account?.taxPercent ?? 0),
