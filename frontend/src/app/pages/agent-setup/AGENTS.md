@@ -92,6 +92,9 @@ Start the webinar import on the explicit classification action once all
 assignments are saved. Returning from a provider or editing a row does not
 start it. Both totals start at zero for an empty run. During webinar playback
 the two amounts include each recognized expense when its card lands.
+At viewport heights up to 500px, the expanded ticket window and the stage
+share a 108px minimum height. Keep the compact totals and ticket spacing
+together so the card stays visible as the queue drains.
 
 For Tamar and Amit the server confirms syntheticConnections. A reserved UID
 alone never authorizes a request. The setup host must not substitute an OAuth

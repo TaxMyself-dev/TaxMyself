@@ -3630,3 +3630,6 @@ CREATE TABLE IF NOT EXISTS open_banking_terms_acceptance (
 -- Fresh installation uses docs/features/open-banking-terms.sql directly.
 -- Do not rerun the historical cutover merely for this rename.
 RENAME TABLE open_banking_terms_acceptance TO terms_acceptance;
+
+-- Onboarding classification range. Apply once before deploying the backend.
+ALTER TABLE user_sync_state ADD COLUMN onboardingPull JSON NULL;

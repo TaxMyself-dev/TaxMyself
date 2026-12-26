@@ -331,11 +331,11 @@
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @let saving = classificationSaving() && finishedProgress;
-          @if (active || saving || finishedProgress || (!results() && !error())) {
-            <app-setup-result-progress data-result-progress [saving]="saving" [progress]="progress" [finished]="finishedProgress"
+          @if (active || finishedProgress || (!results() && !error())) {
+            <app-setup-result-progress data-result-progress [progress]="progress" [finished]="finishedProgress"
               [loading]="!results() && !classificationRequested()" />
           }
+          <div class="ticket-window" [class.expanded]="!!currentCard() || (active && summary.classified.length > 0)">
           @if (currentCard(); as card) {
             <div class="result-stage" [style.--card-cycle]="cardDuration + 'ms'" role="region" aria-label="סיווג תנועה">
               @for (row of [card]; track row.id) {
@@ -369,7 +369,9 @@
             <div class="result-stage" aria-hidden="true">
               <div class="result-ticket result-wait"><i class="pi pi-sparkles"></i>ממתינים לתנועה הבאה…</div>
             </div>
-          } @else if (results() && !active && !summary.classified.length) {
+          }
+          </div>
+          @if (results() && !active && !summary.classified.length) {
             <p>עדיין אין תוצאות סיווג להצגה.</p>
           }
           @if (summary.groups.length || summary.additionalGroups.length) {
@@ -431,7 +433,7 @@
                   @if (analysis()?.incomplete || results()?.otherIncomplete || (progress && progress.percent < 100)) {
                     מוצגות תוצאות הסיווג שהתקבלו עד כה.
                   } @else {
-                    סיימנו לבדוק את התנועות.
+                    <span class="classification-success"><i class="pi pi-check-circle" aria-hidden="true"></i> סיימנו לסווג את ההוצאות שלך</span>
                   }
                 </span>
               }

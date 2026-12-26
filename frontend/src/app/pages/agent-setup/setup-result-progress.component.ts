@@ -3,21 +3,19 @@ import { Component, computed, effect, input, signal } from '@angular/core';
 @Component({
   selector: 'app-setup-result-progress',
   standalone: true,
-  host: {'[hidden]': 'finished() && !saving() && dismissed()'},
+  host: {'[hidden]': 'finished() && dismissed()'},
   template: `
     @let value = visibleProgress();
     <div class="progress-caption">
       <span class="progress-status" role="status">
-        @if (!finished() || saving()) { <i class="pi pi-spinner pi-spin" aria-hidden="true"></i> }
-        @if (saving()) {
-          <span>הסיווג הושלם, מתבצעת שמירה</span>
-        } @else if (!value && !finished()) {
+        @if (!finished()) { <i class="pi pi-spinner pi-spin" aria-hidden="true"></i> }
+        @if (!value && !finished()) {
           {{loading() ? 'טוענים את תוצאות הסיווג…' : 'בודקים את התנועות שלך…'}}
         }
       </span>
       <span class="progress-end">
         @if (value) { <bdi>{{value.percent}}%</bdi> }
-        @if (finished() && !saving()) {
+        @if (finished()) {
           <button type="button" aria-label="סגירת פס ההתקדמות" (click)="dismissed.set(true)">
             <i class="pi pi-times" aria-hidden="true"></i>
           </button>
@@ -46,7 +44,6 @@ import { Component, computed, effect, input, signal } from '@angular/core';
 })
 export class SetupResultProgressComponent {
   readonly loading = input(false);
-  readonly saving = input(false);
   readonly finished = input(false);
   readonly dismissed = signal(false);
   readonly progress = input<{ completed: number; total: number; percent: number } | null>(null);
@@ -57,7 +54,7 @@ export class SetupResultProgressComponent {
 
   constructor() {
     effect(() => {
-      if (!this.finished() || this.saving()) this.dismissed.set(false);
+      if (!this.finished()) this.dismissed.set(false);
     });
   }
 }

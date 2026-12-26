@@ -664,6 +664,8 @@ export class SetupComponent implements OnDestroy {
   private snapshotResultIds = new Set<number>();
   private resultFeedKey: string | null = null;
   private resultFeedLive = false;
+  private finishedFeedRun: string | null = null;
+  private feedDeadline = Infinity;
   private readonly cardQueue = signal<number[]>([]);
   private readonly landed = signal(false);
   private nextResultTimer?: ReturnType<typeof setTimeout>;
@@ -699,13 +701,23 @@ export class SetupComponent implements OnDestroy {
     // can already contain decisions on its first poll.
     const requested = this.requestedAnalysis();
     const currentRun = requested && this.analysis()?.runId === requested && this.renderedAnalysis() !== requested;
-    if (key && (live || currentRun || (!reset && (this.resultFeedLive || previous.length)))) {
+    // Only the transition to completion may contribute a final batch. Polls
+    // during persistence update the breakdown without refilling the queue.
+    const run = this.analysis()?.runId;
+    const frozen = !!run && this.finishedFeedRun === run;
+    const accepting = !frozen && (live || currentRun || (!reset && this.resultFeedLive));
+    if (key && accepting) {
       const arrivals = ids.filter(id => !this.snapshotResultIds.has(id)).reverse();
       queue.push(...arrivals);
     }
     this.snapshotResultIds = current;
     this.resultFeedKey = key;
-    this.resultFeedLive = !!key && live;
+    this.resultFeedLive = !!key && live && !frozen;
+    if (this.resultFeedLive) this.feedDeadline = Infinity;
+    if (key && !live && accepting) {
+      this.finishedFeedRun = run ?? null;
+      this.feedDeadline = Date.now() + finalCardLimit * feedIntervalMs;
+    }
     // Preserve the in-flight card and bound the tail after large final batches.
     if (!live && queue.length > finalCardLimit)
       queue.splice(queue[0] === previous[0] ? 1 : 0, queue.length - finalCardLimit);
@@ -727,7 +739,10 @@ export class SetupComponent implements OnDestroy {
     if (!queue.length) return;
     this.flightTimer = setTimeout(() => this.flyToGroup(), flightStartMs);
     this.landingTimer = setTimeout(() => this.landed.set(true), flightStartMs + flightDurationMs);
-    this.nextResultTimer = setTimeout(() => this.startCard(this.cardQueue().slice(1)), feedIntervalMs);
+    const remaining = this.feedDeadline - Date.now();
+    this.nextResultTimer = setTimeout(() => {
+      this.startCard(Date.now() >= this.feedDeadline ? [] : this.cardQueue().slice(1));
+    }, Math.min(feedIntervalMs, remaining));
   }
 
   private flyToGroup() {
@@ -1336,7 +1351,7 @@ export class SetupComponent implements OnDestroy {
         this.logClassificationTiming('first_expense_row_rendered');
       }
     }
-    if (timing.resultAfterDispatch && !timing.completedLogged && !this.classificationActive() &&
+    if (timing.resultAfterDispatch && !timing.completedLogged && this.resultProgressFinished() &&
         resultsVisible && shown('[data-analysis-complete]')) {
       timing.completedLogged = true;
       this.logClassificationTiming('completed_rendered');
@@ -1604,6 +1619,7 @@ export class SetupComponent implements OnDestroy {
     if (this.owner) { this.clearReturn(); clearSetupBankReturn(this.owner); }
     this.bankReturn.set(null); this.bankServerReady = false; this.checkingBank.set(false);
     this.owner = owner;
+    this.finishedFeedRun = null;
     this.results.set(null);
     this.resultLimits.set({});
     this.resultSignature = null;

@@ -2,7 +2,7 @@ import { beginActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { clarificationReply, dismissalReason, miscellaneousId } from './clarification-reply';
 import { webinarDecision } from './webinar-decisions';
-import { classificationDateSql, classificationWindow } from './classification-window';
+import { checkedRange, classificationWindow, OnboardingRange, rangeSql } from './classification-window';
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
 import { transactionImports } from '../feezback/transaction-imports';
 import { Subscription } from 'rxjs';
@@ -25,7 +25,6 @@ import {
   experimentWindow,
   experimentRun,
   changeExperiment,
-  experimentDateSql,
   experimentIncludes,
   experimentClassificationReady,
   experimentSample,
@@ -122,6 +121,7 @@ interface OnboardingRecurringRule {
 }
 
 interface DeferredOnboardingAnalysis {
+  window: OnboardingRange;
   runId: string;
   status: 'running' | 'complete' | 'failed';
   saving: boolean;
@@ -346,7 +346,7 @@ export class AutoClassificationService {
     );
     return { ok: true };
   }
-  async start(user: AgentHarnessUser, onboardingBusiness?: string, telemetry?: ClassificationTelemetry) {
+  async start(user: AgentHarnessUser, onboardingBusiness?: string, telemetry?: ClassificationTelemetry, window?: OnboardingRange) {
     await this.check(user);
     const webinar = onboardingDemoKey(user.firebaseId) && await verifiedDemoOwner(this.db, user.firebaseId, onboardingBusiness);
     const update = async (db: DataSource | EntityManager) => {
@@ -371,6 +371,7 @@ export class AutoClassificationService {
       const previous = this.initialOnboardingDispatches.get(user.firebaseId);
       const key = JSON.stringify([user.firebaseId, onboardingBusiness]);
       const analysis: DeferredOnboardingAnalysis = {
+        window: window ?? onboardingWindow(),
         runId: trace.runId, status: 'running', saving: false, rows: new Map(), visited: new Set(), writes: [],
       };
       this.onboardingAnalyses.delete(key);
@@ -865,6 +866,7 @@ export class AutoClassificationService {
     consentVersion: number,
     ruleOnly = false,
     onSaved?: () => void,
+    onboardingRange?: OnboardingRange,
   ): Promise<'model' | 'skip'> {
     if (onboardingDemoKey(owner)) return 'skip';
     const user = autoIdentity(owner);
@@ -875,6 +877,7 @@ export class AutoClassificationService {
     if (
       !cache?.businessNumber ||
       !cache.billId ||
+      (onboardingRange && !transactionWithinWindow(cache.transactionDate, onboardingRange)) ||
       !experimentClassificationReady(owner, cache.businessNumber) ||
       !experimentIncludes(owner, cache.transactionDate)
     )
@@ -1084,6 +1087,7 @@ export class AutoClassificationService {
             (linked.usageType || 'unknown') !==
               (source[0].usageType || 'unknown') ||
             fingerprint(current) !== fingerprint(cache) ||
+            (onboardingRange && !transactionWithinWindow(current.transactionDate, onboardingRange)) ||
             slim ||
             current.confirmed ||
             current.isLocked ||
@@ -1231,11 +1235,11 @@ export class AutoClassificationService {
         throw new ConflictException('נדרש חיבור פעיל לבנקאות פתוחה');
       }
       const readiness = await this.readOnboardingBankReadiness(owner);
-      if (readiness !== 'ready' && readiness !== 'partial')
+      if (!readiness.window)
         throw new ConflictException('משיכת תנועות הבנק טרם הושלמה או שאין תנועות זמינות לסיווג');
       releaseOnboardingClassification(owner);
-      const dispatch = await this.start(user, business, telemetry);
-      const completeImport = readiness === 'ready';
+      const dispatch = await this.start(user, business, telemetry, readiness.window);
+      const completeImport = readiness.status === 'ready';
       emitClassification({ event: 'onboarding_start_ack', runId: telemetry.runId, requestId, bankImportIncomplete: !completeImport });
       return { ...dispatch, bankImportIncomplete: !completeImport, classificationRunId: telemetry.runId };
     } catch (error) {
@@ -1251,32 +1255,45 @@ export class AutoClassificationService {
   async onboardingBankReadiness(user: AgentHarnessUser) {
     await this.check(user);
     if (!(await this.connected(user.firebaseId))) return { status: 'waiting' as const };
-    return { status: await this.readOnboardingBankReadiness(user.firebaseId) };
+    return { status: (await this.readOnboardingBankReadiness(user.firebaseId)).status };
   }
 
-  private async readOnboardingBankReadiness(owner: string): Promise<'waiting' | 'ready' | 'partial' | 'empty' | 'failed'> {
-    if (onboardingBankDataPending(owner)) return 'waiting';
+  private pullWindow(owner: string, state?: UserSyncState | null): OnboardingRange {
+    const experiment = experimentWindow(owner);
+    if (experiment) return checkedRange(experiment);
+    if (state?.onboardingPull) return checkedRange(state.onboardingPull);
+    // Pre-migration imports have no pin. Never widen to a paid history sync.
+    const range = onboardingWindow(state?.fullStartedAt ?? new Date());
+    const coverage = fullSyncCoverage(state);
+    if (coverage && coverage.from > range.from) range.from = coverage.from;
+    if (coverage && coverage.to < range.to) range.to = coverage.to;
+    return checkedRange(range);
+  }
+
+  private async readOnboardingBankReadiness(owner: string): Promise<{ status: 'waiting' | 'ready' | 'partial' | 'empty' | 'failed'; window?: OnboardingRange }> {
+    if (onboardingBankDataPending(owner)) return { status: 'waiting' };
     const state = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
-    if (state?.fullProcessStatus === 'running') return 'waiting';
+    if (state?.fullProcessStatus === 'running') return { status: 'waiting' };
     if (state?.lastConsentInitiatedAt &&
         (!state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt)) {
       // Give the data-ready webhook time to claim the pull after source discovery.
       const refreshedAt = state.lastSourcesRefreshAt;
       const canRetry = refreshedAt && refreshedAt >= state.lastConsentInitiatedAt &&
         !state.sourcesRefreshFailureReason && Date.now() - refreshedAt.getTime() >= 60_000;
-      return canRetry ? 'failed' : 'waiting';
+      return { status: canRetry ? 'failed' : 'waiting' };
     }
     if (!state || state.fullProcessStatus === 'empty' || state.fullProcessStatus === 'failed' ||
-        state.fullSkipReason || !state.fullRunId) return 'failed';
+        state.fullSkipReason || !state.fullRunId) return { status: 'failed' };
 
     const active = (await this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner } }))
       .filter(source => source.consentId?.trim());
-    if (!active.length || active.some(source => source.resultRunId !== state.fullRunId)) return 'failed';
-    const window = onboardingWindow();
+    if (!active.length || active.some(source => source.resultRunId !== state.fullRunId)) return { status: 'failed' };
+    const demo = await verifiedDemoOwner(this.db, owner);
+    const window = demo ? classificationWindow(demo) : this.pullWindow(owner, state);
     const coverage = fullSyncCoverage(state);
     const complete = state.fullResultStatus === 'success' && coverage &&
       active.every(source => source.status === 'success' || source.status === 'skipped_direct');
-    if (!complete && state.fullResultStatus !== 'partial_success') return 'failed';
+    if (!complete && state.fullResultStatus !== 'partial_success') return { status: 'failed' };
 
     const currentSources = active.map(source => source.sourceRecordId);
     const available = await this.db.query(
@@ -1285,12 +1302,14 @@ export class AutoClassificationService {
           AND c.transactionDate>=? AND c.transactionDate<DATE_ADD(?, INTERVAL 1 DAY) LIMIT 1`,
       [owner, currentSources, window.from, window.to],
     );
-    if (!available.length) return 'empty';
+    if (!available.length) return { status: 'empty' };
     // Source and cache reads can overlap a new pull or consent attempt.
     const latest = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
     if (!latest || latest.fullRunId !== state.fullRunId || latest.fullProcessStatus !== 'completed' ||
-        Number(latest.lastConsentInitiatedAt ?? 0) !== Number(state.lastConsentInitiatedAt ?? 0)) return 'waiting';
-    return complete ? 'ready' : 'partial';
+        latest.onboardingPull?.runId !== state.onboardingPull?.runId ||
+        latest.onboardingPull?.from !== state.onboardingPull?.from || latest.onboardingPull?.to !== state.onboardingPull?.to ||
+        Number(latest.lastConsentInitiatedAt ?? 0) !== Number(state.lastConsentInitiatedAt ?? 0)) return { status: 'waiting' };
+    return { status: complete ? 'ready' : 'partial', window };
   }
 
   async resetOnboardingDemo(user: AgentHarnessUser, business: string) {
@@ -1337,9 +1356,13 @@ export class AutoClassificationService {
     const demo = await verifiedDemoOwner(this.db, user.firebaseId, business);
     const resultScope = JSON.stringify([user.firebaseId, business]);
     const analysis = this.onboardingAnalyses.get(resultScope);
+    const activeWindow = analysis?.status === 'running' || analysis?.saving ? analysis.window : undefined;
+    const window = demo ? classificationWindow(demo) : activeWindow ??
+      this.pullWindow(user.firebaseId, await this.db.getRepository(UserSyncState).findOne({ where: { userId: user.firebaseId } }));
+    const dateFilter = rangeSql(window);
     const rows = await this.db.query(
       "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND " + visibleOutcome('i.') + " AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.classificationType IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
+        dateFilter +
         ' ORDER BY c.transactionDate DESC,c.id DESC',
       [user.firebaseId, business],
     );
@@ -1350,13 +1373,13 @@ export class AutoClassificationService {
     const allowed = new Set(catalog.filter(recognizedOnboardingCategory).map(category => category.id));
     const counts = await this.db.query(
       'SELECT i.state,COUNT(*) AS count FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id WHERE i.owner_uid=? AND i.business_number=? ' +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
+        dateFilter +
         " AND " + visibleOutcome('i.') + ' GROUP BY i.state',
       [user.firebaseId, business],
     );
     const [pending] = await this.db.query(
       "SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.classificationType IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))" +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)),
+        dateFilter,
       [user.firebaseId, business],
     );
     const importedRows = Number(pending.count) > 0 ? await this.db.query(
@@ -1369,7 +1392,7 @@ export class AutoClassificationService {
         WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false
           AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='')
           AND s.classificationType IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))` +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
+        dateFilter +
         ' ORDER BY c.id DESC LIMIT 5',
       [user.firebaseId, business],
     ) : [];
@@ -1380,6 +1403,8 @@ export class AutoClassificationService {
       .map(row => ({ ...row, categoryId: parentIds.get(Number(row.subCategoryId)) }));
     const recognizedIds = new Set(recognized.map((row) => Number(row.id)));
     const results = new Map(this.pendingOnboardingResults.get(resultScope));
+    for (const [id, row] of results)
+      if (!transactionWithinWindow(row.transactionDate, window)) results.delete(id);
     for (const row of rows) {
       const id = Number(row.id), label = isPrivate(row) ? 'private' : row.modelLabel;
       if (label !== 'business' && label !== 'private' && label !== 'annual' && label !== 'clarification') continue;
@@ -1398,7 +1423,7 @@ export class AutoClassificationService {
     const liveAnalysis = analysis?.status === 'running' || analysis?.saving === true;
     if (analysis && liveAnalysis) {
       for (const [id, row] of analysis.rows)
-        if (!results.has(id)) results.set(id, row);
+        if (!results.has(id) && transactionWithinWindow(row.transactionDate, window)) results.set(id, row);
     }
 
     // If all persisted outcomes are gone, a completed run no longer represents the current results.
@@ -1431,13 +1456,13 @@ export class AutoClassificationService {
         LEFT JOIN slim_transactions manual ON manual.userId=c.userId
           AND manual.externalTransactionId=c.externalTransactionId AND manual.businessNumber=c.businessNumber
         WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL` +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)),
+        dateFilter,
       [...respondedIds, user.firebaseId, business],
     );
     return {
       rows: recognized,
       vatRatesByYear: VAT_RATES,
-      window: experiment?.window ?? classificationWindow(demo),
+      window,
       importedRows,
       importedCount: Number(imports?.count ?? 0),
       importedOutgoingCount: Number(imports?.outgoingCount ?? 0),
@@ -1503,11 +1528,11 @@ export class AutoClassificationService {
     if (profile.missing.length) return;
     if (!experimentClassificationReady(owner, business)) return;
     const demo = await verifiedDemoOwner(this.db, owner, business);
-    const window = demo && classificationWindow(demo);
+    const window = demo ? classificationWindow(demo) : analysis?.window;
     const includes = (date: Date | string) => !window || transactionWithinWindow(date, window);
     const excluded = analysis && [...analysis.visited];
-    const snapshot = await timed('prepare.snapshot', () => excluded?.length
-      ? this.preview.readForAutomation(user, business, excluded)
+    const snapshot = await timed('prepare.snapshot', () => analysis
+      ? this.preview.readForAutomation(user, business, excluded, window)
       : this.preview.readForAutomation(user, business));
     if (analysis) analysis.more = snapshot.rows.length === 300;
     if (!snapshot.rows.length) return;
@@ -1579,13 +1604,13 @@ export class AutoClassificationService {
       const answer = item?.answer;
       if (answer) continuationAnswers.add(row.id);
       const cache = loadedById.get(row.id);
-      if (!cache || cache.userId !== owner) continue;
+      if (!cache || cache.userId !== owner || !includes(cache.transactionDate)) continue;
       const rules = preparedRules.get(windowRuleKey(cache));
       if (!rules) throw Error('MISSING_PREPARED_RULES');
       if (!demo && !continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
         if (analysis) {
-          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, activity.saved));
+          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, activity.saved, window));
         } else {
           await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true, activity.saved));
         }
@@ -1743,9 +1768,13 @@ export class AutoClassificationService {
             ruleSnapshots.set(transactionId, fingerprint(freshRules));
             return true;
           }
-          const apply = async () => { await this.process(owner, transactionId, consentVersion, true, activity.saved); };
-          if (analysis) analysis.writes.push(apply);
-          else existingRuleWrites.push(apply);
+          if (analysis) {
+            analysis.writes.push(() => this.process(owner, transactionId, consentVersion, true, activity.saved, window));
+          } else {
+            existingRuleWrites.push(async () => {
+              await this.process(owner, transactionId, consentVersion, true, activity.saved);
+            });
+          }
           return false;
         });
         if (!unmatched.length || claimed === 'waited') {
@@ -2223,6 +2252,7 @@ export class AutoClassificationService {
                 recurring.delete(group.key);
                 await claims.release(group.key);
               },
+              ...(analysis ? { onboardingRange: window } : {}),
               ...(excluded?.length ? { excludeTransactionIds: excluded } : {}),
               onGroup: (entries, validate) => {
                 const unique = entries.filter((entry) => {

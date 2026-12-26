@@ -1,5 +1,16 @@
 # Webinar classification and source selection
 
+## Local main merge, 2026-12-27
+
+Resolved the short-screen ticket layout between 0c382be74 and 6b48328f9.
+Both local launchers reported their effective defaults with --print-config.
+Angular serves development on 4200 with API http://localhost:3000/.
+Backend .env sets PORT=3000, with no shell port override. Both ports had
+active listeners. Development already has nullable JSON user_sync_state.onboardingPull.
+No schema changes were applied.
+
+## Original implementation
+
 Local work on main from 70655331c. Start webinar collection after source
 assignment on the explicit classification action. Read the current bill
 under a source lock during import. Prefer the importing server for the
