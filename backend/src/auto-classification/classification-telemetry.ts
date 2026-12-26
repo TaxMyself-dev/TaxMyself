@@ -54,10 +54,7 @@ function appendLocalLog(line: string, utcDate: string, privateLog = false) {
 
 export function classificationDiagnostic(owner: string | undefined, business: string | undefined) {
   if (!owner || !business || process.env.DB_DATABASE !== 'keepintax-dev' ||
-      process.env.K_SERVICE || process.env.NODE_ENV === 'production' ||
-      process.env.NODE_ENV === 'test' ||
-      owner !== process.env.CLASSIFICATION_DIAGNOSTIC_OWNER ||
-      business !== process.env.CLASSIFICATION_DIAGNOSTIC_BUSINESS) return undefined;
+      process.env.K_SERVICE || process.env.NODE_ENV !== 'development') return undefined;
 
   return (phase: string, data: () => Record<string, unknown>) => {
     try {

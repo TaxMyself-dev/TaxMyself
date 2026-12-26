@@ -203,10 +203,11 @@ then the bell; the existing optional PWA refresh action remains available.
 
 ## Private classification diagnostics in local development
 
-Set both `CLASSIFICATION_DIAGNOSTIC_OWNER` (Firebase UID) and
-`CLASSIFICATION_DIAGNOSTIC_BUSINESS` (business number) in the backend's ignored
-local environment before restarting the development backend. The diagnostic
-sink requires `DB_DATABASE=keepintax-dev` and a local non-production process.
+Local workers automatically record detailed diagnostics for every owner and
+business in explicit onboarding and background classification runs. This requires
+`NODE_ENV=development`, `DB_DATABASE=keepintax-dev`, and no `K_SERVICE`.
+The old `CLASSIFICATION_DIAGNOSTIC_OWNER` and `CLASSIFICATION_DIAGNOSTIC_BUSINESS`
+settings no longer filter output. Only the executing worker writes its local file.
 Use the normal authorized classification flow. Existing technical waiting
 items need the normal re-approval or retry path to yield new diagnostic events.
 
@@ -215,7 +216,9 @@ Read `Keepintax/logs/classification-private-dev/YYYY-MM-DD.jsonl` under
 `group`, and transaction IDs to correlate the provider request and response,
 recurring-group expansion, validation, and write results. The file may contain
 financial data, onboarding evidence and full model output. Keep it private and
-remove the two settings and local trace files when the investigation is done.
+delete local trace files when no longer needed. Dates are UTC. Logging is
+best effort: check for `ONBOARDING_CLASSIFICATION_LOCAL_LOG_UNAVAILABLE` if
+events are missing. Rows resolved without a model call have no model response.
 The existing routine logs stay separate.
 
 ## Activity on the expense card and across routes
