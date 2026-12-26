@@ -1,6 +1,6 @@
-import { CommonModule } from '@angular/common';
+import { CommonModule, formatDate } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, input, NgZone, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, inject, input, LOCALE_ID, NgZone, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
@@ -64,6 +64,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   readonly size = ButtonSize;
   readonly voice = new AgentVoice();
   private readonly zone = inject(NgZone);
+  private readonly locale = inject(LOCALE_ID);
   private readonly http = inject(HttpClient);
   private readonly agent = inject(MyAgentService);
   private readonly cache = inject(TransactionCacheService);
@@ -93,6 +94,47 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   get current() {
     return this.items[this.index];
   }
+  get payments() {
+    const question = this.current;
+    if (!question) return [];
+    const transactions = question.transactions?.length ? question.transactions : [question];
+    const rows = transactions.map((transaction) => {
+      const day = formatDate(transaction.date, 'dd.MM.yyyy', this.locale);
+      const account = transaction.account?.trim() || 'אמצעי תשלום לא ידוע';
+      const description = this.shortDescription(transaction.note, question.merchant);
+      const key = JSON.stringify([transaction.amount, transaction.currency, day, account]);
+      const { id, amount, currency, date } = transaction;
+      return { id, amount, currency, date, day, account, description, key };
+    });
+    const counts = new Map<string, number>();
+    for (const row of rows) counts.set(row.key, (counts.get(row.key) ?? 0) + 1);
+    const showDescriptions = new Set(rows.map((row) => row.description?.toLowerCase())).size > 1;
+    return rows.map((row) => ({
+      ...row,
+      description: showDescriptions ? row.description : undefined,
+      time: (counts.get(row.key) ?? 0) > 1 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(row.date)
+        ? formatDate(row.date, 'HH:mm', this.locale)
+        : undefined,
+    }));
+  }
+
+  private shortDescription(note: string | undefined, merchant: string) {
+    let description = note?.trim();
+    if (!description) return undefined;
+    if (description.startsWith('{')) {
+      try {
+        const details = JSON.parse(description);
+        description = typeof details.dealDescription === 'string' ? details.dealDescription : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    description = description?.replace(/\s+/g, ' ').trim();
+    if (!description || description.length > 100 || /[{}\[\]]|["”]\s*:/u.test(description)) return undefined;
+    if (description.toLowerCase() === merchant?.replace(/\s+/g, ' ').trim().toLowerCase()) return undefined;
+    return description;
+  }
+
   get answered() {
     return this.items.filter((q) => q.draft.trim()).length;
   }

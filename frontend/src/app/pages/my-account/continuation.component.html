@@ -86,14 +86,17 @@
       ><span>{{ saving() ? 'שומר טיוטה…' : answered === 1 ? 'ענית על שאלה אחת' : 'ענית על ' + answered + ' שאלות' }}</span>
     </div>
     <progress [value]="index + 1" [max]="items.length" aria-label="התקדמות בשאלות"></progress>
-    @let payments = q.transactions?.length ? q.transactions : [q];
+    @let payments = this.payments;
     <div class="payment">
       <strong>{{ q.merchant || 'תשלום' }}</strong>
       @for (transaction of expanded() ? payments : [payments[0]]; track transaction.id) {
       <div class="line">
         <div class="merchant">
-          <small>{{ transaction.date | date : 'dd.MM.yyyy' }} · {{ transaction.account }}</small>
-          @if (transaction.note) { <small>{{ transaction.note }}</small> }
+          <small>
+            <bdi>{{ transaction.day }}</bdi> · <bdi>{{ transaction.account }}</bdi>
+            @if (transaction.time) { · <bdi>{{ transaction.time }}</bdi> }
+          </small>
+          @if (transaction.description) { <small>{{ transaction.description }}</small> }
         </div>
         <bdi>{{ -transaction.amount | currency : transaction.currency }}</bdi>
       </div>
