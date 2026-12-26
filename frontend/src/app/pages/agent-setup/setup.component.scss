@@ -420,7 +420,6 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .bank-feedback { width: fit-content; padding: 3px 10px; background: #fff5e8; border-radius: 5px; }
 .bank-feedback.failed { background: #ffe7e7; }
-.bank-feedback.success { background: #eaf6f2; }
 .expense-breakdown { display: flex; align-items: start; gap: 18px; }
 .category-list { flex: 1; min-width: 0; }
 .category-pie { order: 2; flex: 0 0 92px; aspect-ratio: 1; border-radius: 50%; margin-top: 8px; }

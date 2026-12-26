@@ -7,7 +7,8 @@
 - Slot (W1–W5 or integration for governance) and reservation owner:
 - Worktree (local alias only, no credentials or token):
 - Local frontend / backend ports and API target if applicable:
-- Branch:
+- Fixed branch (must match slot inventory):
+- Task ID for commit messages and reviewed base-to-tip range:
 - Base commit:
 
 ## Business outcome
@@ -45,4 +46,5 @@ State the user-visible result, not the implementation.
 - `origin/main` verification:
 - User-visible run instructions:
 - Release evidence (delivered SHA or approved archive, clean status, holds):
+- Worker branch synchronized to verified origin/main SHA, or blocking reason:
 - Slot released by / date, or reason still held:

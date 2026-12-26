@@ -125,6 +125,10 @@ Assistant QA cache consistency: the dedicated seed must project its final slim c
 
 ## Tamar and Amit webinar accounts
 
+The choices API exposes includedWithAccount on Tamar's 9421 card. The demo
+provider includes it with 99420001 in the explicit selection. Both remain
+separate source records with separate purpose choices. Max offers 9423.
+
 The three-month fixture includes one monthly bank fee per owner and a monthly
 sound editor for Amit. Each new charge has a matching synthetic document.
 Amit has 132 transactions and 42 documents, Tamar 186 and 54. A fresh rehearsal

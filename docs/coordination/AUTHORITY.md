@@ -24,7 +24,8 @@ standard operation does not repeatedly interrupt Elazar.
 - Investigate code and run read-only diagnostics.
 - Turn an approved requirement into technical acceptance criteria.
 - Open, monitor, redirect or close tasks. The primary manager or a designated
-  task manager may reserve an existing worker slot for an approved task.
+  task manager may reserve an existing fixed pair for an approved task and
+  fast-forward a clean, released worker branch to the verified task base.
 - Choose implementation details that preserve the approved business behavior.
 - Add focused tests, builds, validation, and documentation.
 - Reject or return incomplete worker output for correction.

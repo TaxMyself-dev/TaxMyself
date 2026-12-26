@@ -1,7 +1,8 @@
 # Reusing the seven KeepInTax worktrees
 
 This is the binding allocation procedure for [WORKFLOW.md](WORKFLOW.md).
-Reuse a directory for each new task. Give each task its own branch and owner.
+Each worker slot keeps its directory and branch. Give each task a unique
+ID and owner. Include the ID in commits, the handoff and the archive.
 The primary integration manager coordinates the pool. A worker never allocates,
 switches, releases or removes a checkout.
 
@@ -12,6 +13,22 @@ switches, releases or removes a checkout.
 | main | 1 | Elazar's local review checkout. Keep development defaults 4200 / 3000. |
 | integration | 1 | Primary manager on `codex/integration`. Serialize integration and governance edits. |
 | W1–W5 | 5 | Up to five independent tasks. One reservation, one editing worker and one task per slot. |
+
+Elazar's five local pairs are permanent. The folder below is a location
+hint. Verify the full path and actual branch in Git and the local inventory.
+
+| Slot | Fixed branch | Current folder identifier |
+| --- | --- | --- |
+| W1 | `eharel-branch-0` | `catalog0` |
+| W2 | `eharel-branch-1` | `eharel-branch-1` |
+| W3 | `eharel-branch-2` | `10e1` |
+| W4 | `eharel-branch-3` | `eharel-branch-0` (folder name only) |
+| W5 | `eharel-branch-4` | `webinar-dev` |
+
+These are local worker branches. Only the primary integration manager
+publishes integration and main. Never publish or overwrite a worker branch
+as an automatic side effect. Retain previous branch names and history.
+A different developer uses an agreed personal prefix in their own clone.
 
 Seven is the limit for this shared Git repository. Never run `git worktree add`,
 `git worktree remove` or prune as part of dispatch or completion. Do not select
@@ -31,10 +48,11 @@ governance-only task directly on integration while it is idle.
    can differ from its branch. Do not infer ownership from either name alone.
 2. Inventory maps each role once to an existing path. It is local to this
    clone. Use a JSON array of seven records. Each has `role`, `path` (absolute
-   Git path with forward slashes) and `mode`. Use `fixed` for main/integration,
-   `candidate` for ordinary worker use, `held` for demos or unresolved files
-   and `protected` with a `branch` for owner-directed work. Add an optional
-   `note` explaining a hold. Create the pool and its `history` directory once.
+   Git path with forward slashes), `branch` and `mode`. Use `fixed` for main
+   and integration, `candidate` for workers and `held` with a `note` for any
+   unresolved work or demo. Only the primary manager changes holds after
+   verifying the owner's disposition. Create the pool and its `history`
+   directory once.
    Never commit absolute paths, locks, environment values or secrets.
    The primary manager sets it up once from existing worktrees and rechecks
    it on a mismatch. Missing or duplicate mappings are unavailable. A second
@@ -46,21 +64,34 @@ governance-only task directly on integration while it is idle.
    local reservations. Task records carry the durable assignment and evidence.
    No reservation file means **candidate**, never proof of availability.
    A user-held branch or demo, an active chat, an unknown owner or a conflicting
-   record makes the slot unavailable. Never repurpose `eharel-branch-0` or
-   `eharel-branch-1` for unrelated work. Honor a hold until its owner releases it.
+   record makes the slot unavailable. Honor holds until the owner releases them.
 4. Report each slot as available, assigned, held or blocked, with the task,
    branch and reason. Count queued tasks separately. If no slot qualifies,
    keep the task `APPROVED` with allocation `QUEUED`. Recheck the queue when
    a slot returns. Do not evict a task, even if Git is clean.
 
+## Status report
+
+When asked for a status report, run the following from the current main or
+integration checkout in PowerShell 7. Run `git fetch origin` first when online.
+[The report](worker-status.ps1) reads the last fetched origin/main, never
+switches branches and does not inspect secrets or query production.
+
+```powershell
+./docs/coordination/worker-status.ps1 | Format-Table Slot,Branch,State,Owner,Task,Ahead,Behind,Changes
+```
+
+Use `Format-List *` to include paths, actual branches and reasons. Reserved
+shows the owner and task from the claim. Held and Blocked require review.
+NeedsSync is behind with no unique commits. Candidate still requires the
+live checks below. Compare with task status for review/testing/queue stages.
+An absent owner is not proof that a developer has stopped working.
+
 ## Claim and dispatch
 
-The primary manager or one explicitly designated task manager reserves a
-candidate before switching branches. A protected slot permits only an
-explicit assignment to its existing branch by its owner. It cannot be
-converted to a general slot without permission. Use a single exclusive create on the
-shared filesystem. Two simultaneous claims must produce exactly one winner.
-Example for PowerShell 7, with the five values supplied from the assignment:
+The primary manager or a designated task manager claims the pair before
+any synchronization. Use one exclusive create. Only one manager can win.
+Supply `$slot`, `$task`, `$owner`, `$branch` and `$path` from the assignment:
 
 ```powershell
 $common = git rev-parse --path-format=absolute --git-common-dir
@@ -70,11 +101,11 @@ $inventory = Get-Content -LiteralPath (Join-Path $pool 'inventory.json') -Raw -E
 $entry = @($inventory | Where-Object { $_.role -ceq $slot })
 if ($entry.Count -ne 1 -or $entry[0].path -ne $path) { throw 'Wrong checkout' }
 if (!$task -or !$owner -or !$branch -or !$path) { throw 'Incomplete assignment' }
-if ($entry[0].mode -eq 'protected') {
-    if ($entry[0].branch -cne $branch) { throw 'Protected branch' }
-} elseif ($entry[0].mode -ne 'candidate') { throw 'Unavailable slot' }
+if ($entry[0].mode -ne 'candidate' -or $entry[0].branch -cne $branch) { throw 'Unavailable or wrong branch' }
 $actual = git -C $path rev-parse --show-toplevel
 if ($LASTEXITCODE -ne 0 -or $actual -ne $path) { throw 'Check actual path' }
+$current = git -C $path branch --show-current
+if ($LASTEXITCODE -ne 0 -or $current -cne $branch) { throw 'Branch mismatch' }
 $claim = Join-Path $pool "$slot.json"
 $record = @{ task=$task; owner=$owner; branch=$branch; path=$path; token=[guid]::NewGuid().ToString(); utc=[datetime]::UtcNow.ToString('o') }
 $stream = [IO.File]::Open($claim, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
@@ -98,12 +129,12 @@ in the local handoff, outside Git. Recheck the claim after acquiring it.
 - Verify the old tip is preserved and its task is released. A detached tip,
   unpublished commits, local edits or a pending decision require review.
   Do not silently import an old feature. Keep a failed claim blocked until
-  reviewed. Fetch origin, verify the approved base SHA, then use
-  `git -C <path> switch -c codex/<task-id> <base-sha>` in the same directory.
-  Never force a switch or reset an existing branch. Resume an existing branch
-  only for its own recorded task. For owner-directed work on a protected
-  branch, preserve the checkout, verify its current branch and use its
-  explicitly agreed SHA. Never silently merge it into main.
+  reviewed. Fetch origin and record the approved SHA. Check that HEAD is
+  an ancestor using `git -C <path> merge-base --is-ancestor HEAD <base-sha>`.
+  Only if it succeeds, use `git -C <path> merge --ff-only <base-sha>` and
+  verify HEAD equals that SHA. Do not create or switch branches. If the
+  branch has unique commits, hold it for review. Resume a prior task only
+  under its matching reservation and original base.
 - Confirm path, branch, HEAD and clean status again. Record slot, task, owner,
   branch, base, scope and any local ports in the task file. Pass the absolute
   path and claim token directly to the worker. Include these rules in dispatch
@@ -130,10 +161,17 @@ in the local handoff, outside Git. Recheck the claim after acquiring it.
    servers, and recheck status and ignored paths. Preserve local configuration,
    dependencies, the directory and the branch. A demo requested by Elazar
    stays held. Record the return checks before closing the task.
-4. Only the primary manager returns a slot. Compare the current token, owner,
+4. While still reserved, verify the delivered worker tip is an ancestor of
+   fetched `origin/main`. Fast-forward the clean fixed branch to that SHA and
+   verify zero ahead, zero behind and a clean status before release. If
+   a cherry-pick, squash or archive left local-only history, keep the slot
+   held. A matching patch is not ancestry. Never force-reset or merge old
+   work just to clear a slot. Record the blocker and obtain an explicit
+   preservation and realignment decision.
+5. Only the primary manager returns a slot. Compare the current token, owner,
    path and task with the original claim. Move that one matching claim into
    the pool's local `history/` as `<slot>-<token>.json` without overwrite.
    On mismatch or failure keep it blocked. Never move an unrelated claim.
    A released claim leaves the existing inventory mode intact. Mark the slot
    released in the task closure and check the next queued task.
-   The next assignment starts a new branch at its approved base.
+   The next assignment reuses this same branch.

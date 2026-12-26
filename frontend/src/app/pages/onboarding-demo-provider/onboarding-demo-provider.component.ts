@@ -16,6 +16,7 @@ type BankStep = 'intro' | 'sources' | 'identity' | 'permissions' | 'handoff' | '
 interface DemoBankSource {
   sourceName: string;
   sourceType: 'BANK_ACCOUNT' | 'CREDIT_CARD';
+  includedWithAccount?: string;
 }
 
 /** Embedded by the onboarding/settings host; no alternate onboarding or guard bypass. */
@@ -364,14 +365,20 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
     return this.bankProvider === 'bank' ? 'בנק הפועלים' : 'מקס';
   }
 
+  private get sources(): DemoBankSource[] {
+    return this.choices.sources ?? [];
+  }
+
   get providerSources(): DemoBankSource[] {
     const type = this.bankProvider === 'bank' ? 'BANK_ACCOUNT' : 'CREDIT_CARD';
-    return (this.choices.sources ?? []).filter((source: DemoBankSource) => source.sourceType === type);
+    return this.sources.filter(source => source.sourceType === type && !source.includedWithAccount);
   }
 
   sourceLabel(name: string): string {
     const label = this.bankProvider === 'bank' ? 'חשבון לדוגמה' : 'כרטיס לדוגמה';
-    return label + ' · •••• ' + name.slice(-4);
+    const cards = this.sources.filter(source => source.includedWithAccount === name)
+      .map(source => ' + כרטיס בנקאי •••• ' + source.sourceName.slice(-4));
+    return label + ' · •••• ' + name.slice(-4) + cards.join('');
   }
 
   startBankProvider(provider: BankProvider): void {
@@ -393,8 +400,14 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
 
   approveBankProvider(): void {
     if (!this.providerSelection.length) return;
+    // Rebuild this provider's selection so deselecting an account also removes its card.
     const providerNames = new Set(this.providerSources.map(source => source.sourceName));
-    this.selection = [...this.selection.filter(name => !providerNames.has(name)), ...this.providerSelection];
+    this.selection = this.sources.filter(source => {
+      const choice = source.includedWithAccount ?? source.sourceName;
+      return providerNames.has(choice)
+        ? this.providerSelection.includes(choice)
+        : this.selection.includes(source.sourceName);
+    }).map(source => source.sourceName);
     this.showBankTransition('returning', 'finish');
   }
 

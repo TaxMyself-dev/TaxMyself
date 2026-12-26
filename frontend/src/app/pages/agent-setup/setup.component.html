@@ -199,13 +199,11 @@
             <div class="bank-status"><ng-container [ngTemplateOutlet]="bankWaitingNotice" /></div>
           }
           @default {
-            <h1>{{bank === 'partial' ? 'חלק מהחיבורים הצליחו' : bank === 'failed' ? 'לא הצלחנו לחבר אמצעי תשלום' : 'מעולה, החיבור הצליח'}}</h1>
+            <h1 aria-live="polite">{{bank === 'partial' ? 'חלק מהחיבורים הצליחו' : bank === 'failed' ? 'לא הצלחנו לחבר אמצעי תשלום' : 'מעולה, החיבור הצליח!'}}</h1>
             <p class="lead">{{bank === 'connected' ? 'כדי לדייק בזיהוי הוצאות העסק, נשאר רק לסמן למה משמש כל אמצעי תשלום.' : bank === 'failed' ? 'לא חוברו חשבונות בנק או כרטיסי אשראי. אפשר לנסות שוב או לבחור גוף פיננסי אחר.' : 'אפשר לנסות שוב את החיבור שלא הצליח, או להמשיך עם מה שכבר חובר.'}}</p>
             @if (bank !== 'connected') {
               <p class="bank-feedback" [class.failed]="bank === 'failed'" role="status">{{bankMessage()}}</p>
               <div class="bank-retry"><strong>ניסיון החיבור האחרון</strong><app-p-button buttonText="בדיקת מצב החיבור" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="checkBankConnection()" /><app-p-button buttonText="ניסיון חוזר" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" (onButtonClicked)="requestBank()" /></div>
-            } @else {
-              <p class="bank-feedback success" role="status">✓ החיבור נעשה בהצלחה!</p>
             }
           }
         }
@@ -213,7 +211,7 @@
         @let visibleSources = bankVisibleSources(data.syntheticConnections ? data.sources : payments.visible(), bank);
         @if (bank !== 'waiting' && (bank === 'connected' || bank === 'partial' || visibleSources.length)) {
           @if (bank === 'connected' || bank === 'partial') {
-            <h2>למה משמש כל חשבון או כרטיס?</h2><p>בחרו אפשרות אחת לכל אמצעי תשלום כדי שנוכל לזהות טוב יותר הוצאות עסקיות.</p>
+            <h2>למה משמש כל חשבון או כרטיס?</h2>
           }
           @if (payments.loaded() && payments.notice(); as message) { <p class="bank-feedback" role="status">{{message}}</p> }
           @if (visibleSources.length) {

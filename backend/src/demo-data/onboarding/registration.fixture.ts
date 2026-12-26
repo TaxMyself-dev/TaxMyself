@@ -240,11 +240,14 @@ export function selectedBankFixture(
 
 // The earlier 20-payment development diagnostics have their own source roster.
 // A webinar account and its card share a bill. Both bank accounts belong to Tamar.
-export function webinarSources(key: OnboardingDemoKey): DemoStandaloneSource[] {
+export function webinarSources(key: OnboardingDemoKey): (DemoStandaloneSource & { includedWithAccount?: string })[] {
   const bank = (sourceName: string) => ({ sourceName, sourceType: SourceType.BANK_ACCOUNT });
   const card = (sourceName: string) => ({ sourceName, sourceType: SourceType.CREDIT_CARD, isDirect: false });
   if (key === 'exempt') return [bank('99410001'), card('9412')];
-  if (key === 'licensed') return [bank('99420001'), card('9421'), bank('99420002'), card('9423')];
+  if (key === 'licensed') return [
+    bank('99420001'), { ...card('9421'), includedWithAccount: '99420001' },
+    bank('99420002'), card('9423'),
+  ];
   throw new Error('UNKNOWN_ONBOARDING_DEMO');
 }
 

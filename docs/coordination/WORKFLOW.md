@@ -5,7 +5,8 @@ manager, and every delegated worker chat. `main` is the version Elazar runs.
 `codex/integration` is the primary integration manager's staging branch.
 The [seven-worktree procedure](WORKTREE_POOL.md) is mandatory for all
 managers and workers. Keep main and integration separate from W1–W5.
-Reuse existing directories for new task branches.
+Reuse the same directory and branch for every assignment of that slot.
+Identify each change by task ID, owner and exact base and result commits.
 
 ## Roles
 
@@ -83,7 +84,8 @@ forbidden. They are not a workaround for approval friction.
    current `origin/main` or on a reviewed integration commit explicitly named
    in the task file. Record the exact base commit there.
 5. Follow [claim and dispatch](WORKTREE_POOL.md#claim-and-dispatch). Reserve
-   one existing W1–W5 directory and create a task branch at that exact base.
+   one W1–W5 pair and fast-forward its fixed branch to that exact base.
+   A divergent or held branch stays blocked. Never repoint it to free space.
    Record ownership before dispatch. If full, leave the task queued. The
    primary manager handles dedicated governance edits on idle integration.
 6. Include the task ID, assigned slot, absolute path, branch, base SHA, local
@@ -147,7 +149,11 @@ Documentation updated:
 3. Before integration, bring `codex/integration` forward to current `main` with
    fast-forward when possible. If `main` advanced after dispatch, apply the
    worker commit onto the new base; never discard the newer main commits.
-4. Integrate one task commit at a time. After each commit, verify status and
+4. Review only the assigned base-to-tip range. Prefer a fast-forward or a
+   reviewed merge preserving the worker tip in main's ancestry. Serialize
+   integrations. Never include another task to make a branch reusable.
+   If cherry-picking is necessary, record equivalent SHAs and follow the
+   pool's divergence rule before reuse. After each commit, verify status and
    inspect the resulting diff. Resolve additive documentation conflicts by
    preserving both entries. A code conflict requires renewed semantic review.
 5. The primary integration manager adds the shared redesign worklog entry when

@@ -100,6 +100,8 @@ displayed command so the invocation can be corrected.
 A clean checkout can still contain a running demo, ignored local files or
 a detached commit. Repeated creation duplicated dependencies and caches.
 Directory names also drifted from the branches checked out inside them.
+A permanent branch may retain older work. Check its ancestry and the actual
+base-to-tip range before reuse. Never assume an empty diff means delivered.
 
 Prevention: follow [the pool procedure](WORKTREE_POOL.md). Match the path,
 branch, owner and reservation before work. Release the claim after verification,
