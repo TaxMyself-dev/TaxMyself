@@ -1085,13 +1085,15 @@ describe("owner setup state and tenant boundaries", () => {
     const mailStep = document.querySelector(".steps .step.active");
     expect(mailStep?.getAttribute("aria-current")).toBe("step");
     expect(mailStep?.previousElementSibling?.querySelector('img[src$="step-done.svg"]')).toBeTruthy();
-    const connecting = component.connectMail("MICROSOFT");
-    expect(component.mailConnecting()).toBe("MICROSOFT");
+    await component.connectMail("MICROSOFT");
+    expect(begin).not.toHaveBeenCalled();
+    const connecting = component.connectMail("GOOGLE");
+    expect(component.mailConnecting()).toBe("GOOGLE");
     await component.connectMail("GOOGLE");
     await connecting;
     expect(component.mailConnecting()).toBeNull();
     expect(begin).toHaveBeenCalledTimes(1);
-    expect(begin).toHaveBeenCalledWith("outlook", "onboarding", "biz");
+    expect(begin).toHaveBeenCalledWith("gmail", "onboarding", "biz");
     expect(navigate).toHaveBeenCalledWith(
       "/agent/demo-connection/mail-attempt"
     );
