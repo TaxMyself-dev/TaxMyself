@@ -2683,6 +2683,7 @@ export class SetupComponent implements OnDestroy {
     }
   }
   async connectMail(provider: "GOOGLE" | "MICROSOFT") {
+    if (this.state()?.syntheticConnections && provider !== "GOOGLE") return;
     if (this.busy() || !this.owner || !this.state()) return;
     const owner = this.owner,
       generation = this.generation,
@@ -2699,7 +2700,7 @@ export class SetupComponent implements OnDestroy {
         this.rememberReturn(undefined, business);
         if (this.error()) return;
         const attempt = await this.demo.begin(
-          provider === "GOOGLE" ? "gmail" : "outlook",
+          "gmail",
           "onboarding",
           business
         );

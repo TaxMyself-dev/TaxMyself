@@ -4,13 +4,13 @@ import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { CheckboxModule } from 'primeng/checkbox';
 import { RadioButtonModule } from 'primeng/radiobutton';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, forkJoin, map, timer } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { ButtonColor } from 'src/app/components/button/button.enum';
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { InputTextComponent } from 'src/app/components/input-text/input-text.component';
 
-type MailStep = 'handoff' | 'account' | 'permissions' | 'success';
+type MailStep = 'handoff' | 'account' | 'permissions' | 'connecting' | 'success';
 
 type BankProvider = 'bank' | 'card';
 type BankStep = 'intro' | 'sources' | 'identity' | 'permissions' | 'handoff' | 'verify' | 'items' | 'review' | 'returning' | 'finish';
@@ -191,23 +191,23 @@ interface DemoBankSource {
       </section>
     } @else if (isMailProvider && (state.authorization === 'started' || mailStep === 'success')) {
       <section class="mail-demo" dir="rtl" [attr.data-provider]="state.provider" [attr.data-step]="mailStep"
-        [class.mail-demo-bridge]="mailStep === 'handoff' || mailStep === 'success'" aria-labelledby="mail-demo-title">
+        [class.mail-demo-bridge]="mailBridge" aria-labelledby="mail-demo-title">
         @if (mailStep === 'account') {
           <header class="mail-demo-header google-header" dir="ltr" lang="en">
             <img src="assets/icons/google.svg" alt="" width="24" height="24" /> Sign in with Google
           </header>
         } @else {
         <header class="mail-demo-header">
-          <span>{{ mailStep === 'handoff' || mailStep === 'success' ? 'Composio' : mailProviderName }}</span>
+          <span>{{ mailBridge ? 'Composio' : mailProviderName }}</span>
           <span class="mail-demo-label">Keepintax</span>
         </header>
         }
         <div class="mail-demo-body">
           <div class="mail-demo-heading">
-            @if (mailStep === 'handoff' || mailStep === 'success') {
+            @if (mailBridge) {
               <div class="mail-demo-marks" aria-hidden="true">
                 <span><i class="pi pi-link"></i></span>
-                <i [class]="mailStep === 'success' ? 'pi pi-check-circle' : 'pi pi-arrow-left'"></i>
+                <i [class]="mailStep === 'connecting' ? 'pi pi-spinner pi-spin' : mailStep === 'success' ? 'pi pi-check-circle' : 'pi pi-arrow-left'"></i>
                 <span><img [src]="'assets/owner-onboarding/' + state.provider + '.svg'" alt="" /></span>
               </div>
             }
@@ -230,6 +230,10 @@ interface DemoBankSource {
               }
               @case ('permissions') {
                 <h2 id="mail-demo-title">אישור גישה לתיבת המייל</h2>
+              }
+              @case ('connecting') {
+                <h2 id="mail-demo-title" role="status">מחברים את תיבת Gmail…</h2>
+                <p>החיבור יושלם בעוד כמה שניות.</p>
               }
               @case ('success') {
                 <h2 id="mail-demo-title" role="status">{{ mailProviderName }} התחבר בהצלחה</h2>
@@ -268,7 +272,7 @@ interface DemoBankSource {
               <app-p-button [buttonColor]="C.BLACK" buttonText="חזרה ל־Keepintax" [disabled]="busy" (onButtonClicked)="returnToHost()" />
             }
           }
-          @if (mailStep !== 'success') {
+          @if (mailStep !== 'success' && mailStep !== 'connecting') {
             <app-p-button [buttonColor]="C.BLACK" buttonText="ביטול החיבור" [disabled]="busy" (onButtonClicked)="cancelMail()" />
           }
         </footer>
@@ -409,6 +413,10 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
     if (revision === this.revision && this.state?.authorization === 'verified') this.returnToHost();
   }
 
+  get mailBridge(): boolean {
+    return this.mailStep === 'handoff' || this.mailStep === 'connecting' || this.mailStep === 'success';
+  }
+
   get isMailProvider(): boolean {
     return this.state?.provider === 'gmail' || this.state?.provider === 'outlook';
   }
@@ -439,10 +447,15 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
   }
 
   async approveMail(): Promise<void> {
-    if (this.busy || !this.mailMailboxEmail) return;
-    const revision = this.revision;
-    await this.outcome('success');
-    if (revision === this.revision && this.state?.authorization === 'verified') this.mailStep = 'success';
+    if (this.busy || this.mailStep !== 'permissions' || !this.mailMailboxEmail) return;
+    this.mailStep = 'connecting';
+    await this.run(
+      () => firstValueFrom(forkJoin([this.postOutcome('success'), timer(4000)]).pipe(map(([state]) => state))),
+      state => {
+        this.state = state;
+        this.mailStep = state.authorization === 'verified' ? 'success' : 'permissions';
+      },
+    );
   }
 
   async cancelMail(): Promise<void> {
@@ -452,7 +465,10 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
     if (revision === this.revision && this.state?.authorization === 'canceled') this.returnToHost();
   }
 
-  async outcome(outcome:string) { await this.run(async()=>firstValueFrom(this.http.post(this.path('/outcome'),{outcome,selection:this.selection,mailboxKey:this.mailboxKey}))); }
+  private postOutcome(outcome: string) {
+    return this.http.post(this.path('/outcome'), { outcome, selection: this.selection, mailboxKey: this.mailboxKey });
+  }
+  async outcome(outcome: string) { await this.run(() => firstValueFrom(this.postOutcome(outcome))); }
   async complete(importFailure:boolean) { await this.run(async()=>firstValueFrom(this.http.post(this.path('/complete-verification'),{importFailure}))); }
   returnToHost() { if(['onboarding-connections','settings-connections'].includes(this.state?.returnTarget))this.returned.emit(this.state.returnTarget); }
   private async run(work:()=>Promise<any>, apply:(value:any)=>void=value=>{this.state=value;}) {
