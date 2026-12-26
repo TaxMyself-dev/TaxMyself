@@ -886,7 +886,9 @@ describe("owner setup full page composition", () => {
     const icon = ticket.querySelector<SVGPathElement>('app-setup-category-icon[data-icon=car] path');
     const ticketIcon = ticket.querySelector<HTMLElement>('app-setup-category-icon')!;
     const groupIcon = modal.querySelector<HTMLElement>('.card-target summary app-setup-category-icon')!;
-    expect(getComputedStyle(ticketIcon).color).toBe('rgb(35, 101, 196)');
+    expect(getComputedStyle(ticketIcon).color).toBe('rgb(155, 179, 248)');
+    expect(getComputedStyle(ticketIcon).backgroundColor).toBe(getComputedStyle(ticketIcon).color);
+    expect(getComputedStyle(icon!).stroke).toBe('rgb(23, 63, 69)');
     expect(getComputedStyle(groupIcon).color).toBe(getComputedStyle(ticketIcon).color);
     expect(getComputedStyle(groupIcon).backgroundColor).toBe(getComputedStyle(ticketIcon).backgroundColor);
     expect(getComputedStyle(groupIcon).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
