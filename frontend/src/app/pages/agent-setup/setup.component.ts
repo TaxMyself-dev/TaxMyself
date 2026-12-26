@@ -519,8 +519,8 @@ export class SetupComponent implements OnDestroy {
     return this.fallbackClassificationActive();
   }
   classificationInProgress() {
-    if (this.results()?.otherClassifying) return true;
     const analysis = this.analysis();
+    if (!analysis?.progress && this.results()?.otherClassifying) return true;
     if (analysis) return analysis.status === 'running';
     const result = this.results();
     return this.fallbackClassificationActive(result?.byBusiness?.get(this.state()?.businessNumber) ?? result);
@@ -552,8 +552,13 @@ export class SetupComponent implements OnDestroy {
       return {total, completed, percent: Math.floor(1000 * completed / total) / 10};
     }
     const data = this.results();
-    const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
     const analysis = this.analysis();
+    if (analysis?.progress) {
+      const { total, completed } = analysis.progress;
+      return total > 0 ? { total, completed, percent: Math.floor(1000 * completed / total) / 10, showCount: true } : null;
+    }
+    if (this.requestedAnalysis() && !analysis) return null;
+    const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
     if ((analysis?.status === 'complete' || (!analysis && this.classificationSaving())) &&
         !analysis?.incomplete && !data?.otherIncomplete && !this.classificationInProgress()) {
       const completedTotal = total || 1;
@@ -568,6 +573,7 @@ export class SetupComponent implements OnDestroy {
     const result = this.results();
     if (!result || this.classificationInProgress() || result.experiment?.run?.pullStatus === 'failed') return false;
     const analysis = this.analysis();
+    if (analysis?.progress) return analysis.status === 'complete' && !analysis.saving;
     const percent = this.resultProgress()?.percent;
     if (percent === 100 && (analysis?.incomplete || result.otherIncomplete)) return false;
     if (analysis) return analysis.status === 'complete';
@@ -576,7 +582,7 @@ export class SetupComponent implements OnDestroy {
   });
   private readonly requestedAnalysis = signal<string | null>(null);
   readonly renderedAnalysis = signal<string | null>(null);
-  readonly analysis = computed<{runId: string; status: 'running' | 'complete' | 'failed'; saving: boolean; lastRowId?: number; incomplete?: boolean} | null>(() => {
+  readonly analysis = computed<{runId: string; status: 'running' | 'complete' | 'failed'; saving: boolean; lastRowId?: number; incomplete?: boolean; progress?: { total: number; completed: number }} | null>(() => {
     const analysis = this.results()?.analysis;
     if (!analysis || (this.requestedAnalysis() && analysis.runId !== this.requestedAnalysis())) return null;
     return analysis;
@@ -1729,8 +1735,10 @@ export class SetupComponent implements OnDestroy {
       !part.decisions?.some((row: {saving?: boolean}) => row.saving) &&
       !part.counts?.some((row: {state: string; count: number}) =>
         ['pending','retry','failed','running'].includes(row.state) && Number(row.count) > 0) &&
-      part.classificationOutgoingCount != null &&
-      part.respondedOutgoingCount === part.classificationOutgoingCount);
+      (part.analysis?.progress
+        ? part.analysis.progress.completed === part.analysis.progress.total
+        : part.classificationOutgoingCount != null &&
+          part.respondedOutgoingCount === part.classificationOutgoingCount));
   }
 
   async maybeOpen() {

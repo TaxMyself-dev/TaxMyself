@@ -327,7 +327,7 @@
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @if (active || finishedProgress || (!results() && !error())) {
+          @if (active || finishedProgress || (analysis()?.progress && analysis()?.saving) || (!results() && !error())) {
             <app-setup-result-progress data-result-progress [progress]="progress" [finished]="finishedProgress"
               [loading]="!results() && !classificationRequested()" />
           }

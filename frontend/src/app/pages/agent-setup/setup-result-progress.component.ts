@@ -9,6 +9,9 @@ import { Component, computed, effect, input, signal } from '@angular/core';
     <div class="progress-caption">
       <span class="progress-status" role="status">
         @if (!finished()) { <i class="pi pi-spinner pi-spin" aria-hidden="true"></i> }
+        @if (value?.showCount) {
+          {{value.completed}} מתוך {{value.total}} תנועות טופלו
+        }
         @if (!value && !finished()) {
           {{loading() ? 'טוענים את תוצאות הסיווג…' : 'בודקים את התנועות שלך…'}}
         }
@@ -46,7 +49,7 @@ export class SetupResultProgressComponent {
   readonly loading = input(false);
   readonly finished = input(false);
   readonly dismissed = signal(false);
-  readonly progress = input<{ completed: number; total: number; percent: number } | null>(null);
+  readonly progress = input<{ completed: number; total: number; percent: number; showCount?: boolean } | null>(null);
   readonly visibleProgress = computed(() => {
     const value = this.progress();
     return value?.percent === 100 && !this.finished() ? null : value;

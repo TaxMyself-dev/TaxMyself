@@ -130,6 +130,7 @@ interface DeferredOnboardingAnalysis {
   more?: boolean;
   incomplete?: boolean;
   visited: Set<number>;
+  progress: { total: number; completed: number };
   recurring?: Map<string, OnboardingRecurringRule>;
   ruleClaims?: OnboardingRuleClaims;
   writes: (() => Promise<unknown>)[];
@@ -370,6 +371,7 @@ export class AutoClassificationService {
       const analysis: DeferredOnboardingAnalysis = {
         window: window ?? onboardingWindow(),
         runId: trace.runId, status: 'running', saving: false, rows: new Map(), visited: new Set(), writes: [],
+        progress: { total: 0, completed: 0 },
       };
       this.onboardingAnalyses.delete(key);
       this.onboardingAnalyses.set(key, analysis);
@@ -719,6 +721,7 @@ export class AutoClassificationService {
                       try { await write(); }
                       catch { classificationTelemetry()?.count('write_errors'); }
                     }
+                    analysis.incomplete ||= analysis.progress.completed < analysis.progress.total;
                   }
                 } catch (error) {
                   if (analysis) analysis.status = 'failed';
@@ -1433,14 +1436,10 @@ export class AutoClassificationService {
         if (!results.has(id) && transactionWithinWindow(row.transactionDate, window)) results.set(id, row);
     }
 
-    // If all persisted outcomes are gone, a completed run no longer represents the current results.
-    const emptyCompletedRun = analysis?.status === 'complete' && !liveAnalysis &&
-      !recognized.length && ![...results.values()].some(row => !row.saving);
-    if (emptyCompletedRun && this.onboardingAnalyses.get(resultScope) === analysis)
-      this.onboardingAnalyses.delete(resultScope);
     const lastRowId = analysis?.lastRowId;
-    const analysisResult = analysis && !emptyCompletedRun ? {
+    const analysisResult = analysis ? {
       runId: analysis.runId, status: analysis.status, saving: analysis.saving,
+      progress: { ...analysis.progress },
       lastRowId: lastRowId != null && (results.has(lastRowId) || recognizedIds.has(lastRowId))
         ? lastRowId : undefined,
       incomplete: analysis.incomplete ?? false,
@@ -1571,6 +1570,8 @@ export class AutoClassificationService {
       )
       .slice(0, 300);
     if (!eligible.length) return !!analysis && snapshot.rows.length === 300;
+    const progress = analysis?.progress;
+    if (progress) progress.total += eligible.length;
     await activity.start(eligible.length);
     trace?.count('eligible', eligible.length);
     if (trace) {
@@ -1617,7 +1618,10 @@ export class AutoClassificationService {
       if (!demo && !continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
         if (analysis) {
-          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, activity.saved, window));
+          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, () => {
+            if (progress) progress.completed++;
+            activity.saved();
+          }, window));
         } else {
           await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true, activity.saved));
         }
@@ -1954,6 +1958,7 @@ export class AutoClassificationService {
             true,
             { oneTime: true },
           );
+          if (progress && !exhausted && kind === 'question') progress.completed++;
           trace?.count(exhausted ? 'unclassified' : 'waiting');
           diagnostic?.(exhausted ? 'write.unclassified' : 'write.waiting', () => ({ transactionId: row.id, kind, reason, question }));
         };
@@ -2067,6 +2072,7 @@ export class AutoClassificationService {
               !shared,
               shared ? { existingRuleId: shared.ruleId } : { oneTime: true },
             );
+            if (progress) progress.completed++;
             activity.saved();
             if (createRule && shared) shared.ruleId = saved.ruleId;
             trace?.count('classified');

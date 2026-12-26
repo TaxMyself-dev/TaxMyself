@@ -1108,6 +1108,7 @@ describe('standing-consent classifier', () => {
     const key = JSON.stringify(['owner', 'biz']);
     const preview = { id: 2, transactionDate: '2026-11-01', label: 'business', amount: -100, merchantName: 'Temporary', currency: 'ILS', recognized: true };
     const analysis = { window: { from: '2026-10-01', to: '2026-12-26' }, runId: 'run', status: 'running',
+      progress: { total: 18, completed: 5 },
       saving: false, lastRowId: 2, rows: new Map([[2, preview], [3, { ...preview, id: 3, transactionDate: '2026-09-30' }]]) };
     const retained = (f.service as any).onboardingAnalyses;
     retained.set(key, analysis);
@@ -1135,8 +1136,7 @@ describe('standing-consent classifier', () => {
     const reset = await read();
     expect(reset.rows).toEqual([]);
     expect(reset.decisions).toEqual([]);
-    expect(reset.analysis).toBeUndefined();
-    expect(retained.has(key)).toBe(false);
+    expect(reset.analysis?.progress).toEqual({ total: 18, completed: 5 });
   });
 
   it('persists a donation under the annual label without a private override', async () => {
@@ -1396,7 +1396,7 @@ describe('standing-consent classifier', () => {
     }]);
     const analysis = {
       window: { from: '2026-10-01', to: '2026-12-26' }, runId: 'sample', status: 'running' as const, saving: false,
-      rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[],
+      rows: new Map(), visited: new Set<number>(), progress: { total: 0, completed: 0 }, writes: [] as (() => Promise<unknown>)[],
     };
     (f.service as any).preview = {
       readForAutomation: async () => ({ rows: f.rows }),
@@ -1416,11 +1416,48 @@ describe('standing-consent classifier', () => {
     for (const write of analysis.writes) await write();
     expect(f.committed).toEqual(['tx-1', 'tx-2']);
   });
+  it('counts only 18 open rows and advances after 5 existing rules and 13 model writes commit', async () => {
+    const f = progressive();
+    for (let id = 5; id <= 53; id++) {
+      f.rows.push({ ...f.rows[0], id, externalId: 'tx-' + id, snapshotId: 'snapshot-' + id, merchant: 'Merchant ' + id });
+      f.caches.push({ ...f.caches[0], id, externalTransactionId: 'tx-' + id, merchantName: 'Merchant ' + id });
+      f.states.set('tx-' + id, id <= 18 ? 'pending' : 'classified');
+    }
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, params) => sql.startsWith('SELECT c.id,t.id')
+      ? f.rows.map(row => ({ id: row.id, slimId: row.id > 18 ? row.id : null }))
+      : query(sql, params));
+    f.processing.automaticRule.mockImplementation(cache => cache.id <= 5 ? { id: 99 } : undefined);
+    const applyExistingRule = jest.spyOn(f.service as any, 'process').mockImplementation(
+      async (_owner, _id, _consent, _ruleOnly, onSaved: () => void) => onSaved(),
+    );
+    const bulkForAutomation = jest.fn(async (_user, body) => ({
+      results: body.requests.map(request => f.entry(request.transactionId)),
+    }));
+    (f.service as any).preview = { readForAutomation: async () => ({ rows: f.rows }), bulkForAutomation };
+    const analysis = {
+      window: { from: '2026-10-01', to: '2026-12-26' }, runId: 'example', status: 'running' as const,
+      saving: false, rows: new Map(), visited: new Set<number>(),
+      progress: { total: 0, completed: 0 }, writes: [] as (() => Promise<unknown>)[],
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
+    expect(analysis.progress).toEqual({ total: 18, completed: 0 });
+    expect(applyExistingRule).not.toHaveBeenCalled();
+    expect(bulkForAutomation.mock.calls.flatMap(([, body]) => body.requests.map(request => request.transactionId)))
+      .toEqual(Array.from({ length: 13 }, (_, index) => index + 6));
+
+    for (const write of analysis.writes.slice(0, 5)) await write();
+    expect(applyExistingRule.mock.calls.map(([, id]) => id)).toEqual([1, 2, 3, 4, 5]);
+    expect(analysis.progress).toEqual({ total: 18, completed: 5 });
+    for (const write of analysis.writes.slice(5)) await write();
+    expect(f.committed).toHaveLength(13);
+    expect(analysis.progress).toEqual({ total: 18, completed: 18 });
+  });
   it('excludes history and future rows before inference and rechecks dates at deferred writes', async () => {
     const f = progressive();
     const window = { from: '2026-10-01', to: '2026-12-26' };
     const analysis = { window, runId: 'pinned', status: 'running' as const, saving: false,
-      rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[] };
+      rows: new Map(), visited: new Set<number>(), progress: { total: 0, completed: 0 }, writes: [] as (() => Promise<unknown>)[] };
     ['2026-09-30', window.from, window.to, '2026-12-27'].forEach((date, i) => {
       f.rows[i].date = date;
       f.caches[i].transactionDate = new Date(date);
@@ -1463,7 +1500,7 @@ describe('standing-consent classifier', () => {
     const f = progressive();
     const analysis = {
       window: onboardingWindow(), runId: 'merchant-group', status: 'running' as const, saving: false,
-      rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[],
+      rows: new Map(), visited: new Set<number>(), progress: { total: 0, completed: 0 }, writes: [] as (() => Promise<unknown>)[],
     };
     const { from, to } = onboardingWindow();
     f.caches.forEach((cache, index) => Object.assign(cache, {
