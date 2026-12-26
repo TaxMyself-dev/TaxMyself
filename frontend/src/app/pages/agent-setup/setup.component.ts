@@ -1067,9 +1067,9 @@ export class SetupComponent implements OnDestroy {
         dispatch = !running && (result?.pending !== 0 || !result?.importedOutgoingCount);
       }
       if (dispatch && this.needsBankReadiness()) {
-        if (!(await this.collectAndClassify(true)) || !this.valid(owner, generation) ||
+        if (!(await this.collectAndClassify()) || !this.valid(owner, generation) ||
             !this.visible() || this.step() !== 1) return;
-      } else if (dispatch) void this.collectAndClassify(true);
+      } else if (dispatch) void this.collectAndClassify();
       await this.move(3);
       return;
     }
@@ -1185,7 +1185,7 @@ export class SetupComponent implements OnDestroy {
       )
     );
   }
-  async collectAndClassify(fromClick = false): Promise<boolean> {
+  async collectAndClassify(): Promise<boolean> {
     const owner = this.owner,
       generation = this.generation,
       s = this.state();
@@ -1197,26 +1197,24 @@ export class SetupComponent implements OnDestroy {
       this.processing()
     )
       return false;
-    if (fromClick) {
-      const rowsBefore = new Map<string, number>();
-      for (const row of this.results()?.rows ?? []) {
-        const key = JSON.stringify(row);
-        rowsBefore.set(key, (rowsBefore.get(key) ?? 0) + 1);
-      }
-      this.classificationTiming = {
-        id: crypto.randomUUID(),
-        business: s.businessNumber,
-        started: performance.now(),
-        baselineKnown: !!this.results(),
-        savedBefore: this.resultCount(['classified']),
-        rowsBefore,
-        savedLogged: false,
-        rowLogged: false,
-      };
-      if (!s.devExperiment && !s.syntheticConnections) this.requestedAnalysis.set(this.classificationTiming.id);
-      this.renderedAnalysis.set(null);
-      this.logClassificationTiming('clicked');
+    const rowsBefore = new Map<string, number>();
+    for (const row of this.results()?.rows ?? []) {
+      const key = JSON.stringify(row);
+      rowsBefore.set(key, (rowsBefore.get(key) ?? 0) + 1);
     }
+    this.classificationTiming = {
+      id: crypto.randomUUID(),
+      business: s.businessNumber,
+      started: performance.now(),
+      baselineKnown: !!this.results(),
+      savedBefore: this.resultCount(['classified']),
+      rowsBefore,
+      savedLogged: false,
+      rowLogged: false,
+    };
+    if (!s.devExperiment && !s.syntheticConnections) this.requestedAnalysis.set(this.classificationTiming.id);
+    this.renderedAnalysis.set(null);
+    this.logClassificationTiming('clicked');
     this.processing.set(true);
     this.error.set("");
     try {
@@ -1240,39 +1238,30 @@ export class SetupComponent implements OnDestroy {
           throw Error('DEMO_COLLECTION_FAILED');
         }
       }
-      if (this.valid(owner, generation)) {
-        if (ordinaryBanking) {
-          const timing = fromClick ? this.classificationTiming : undefined;
-          const dispatch = await firstValueFrom(this.http.post<{
-            bankImportIncomplete: boolean; classificationRunId?: string;
-          }>(
-            environment.apiUrl + 'api/agent-automation/onboarding/start',
-            { businessNumber: s.businessNumber, ...(timing ? { classificationRunId: timing.id } : {}) }));
-          if (!this.valid(owner, generation)) return false;
-          if (dispatch.classificationRunId) this.requestedAnalysis.set(dispatch.classificationRunId);
-          if (timing && timing === this.classificationTiming && dispatch.classificationRunId === timing.id) {
-            timing.dispatched = true;
-            this.sendClassificationTiming('clicked', 0);
-            for (const event of timing.beforeAck ?? [])
-              this.sendClassificationTiming(event.milestone, event.elapsedMs);
-            timing.beforeAck = undefined;
-          }
-          this.incompleteBankImportFor.set(dispatch.bankImportIncomplete ? s.businessNumber : null);
-        } else {
-          await this.agent.start();
-        }
-        if (this.valid(owner, generation)) {
-          if (ordinaryBanking && fromClick) return true;
-          await this.readResults();
-          return true;
-        }
+      if (!this.valid(owner, generation)) return false;
+      const timing = this.classificationTiming;
+      if (!timing) return false;
+      const dispatch = await firstValueFrom(this.http.post<{
+        bankImportIncomplete: boolean; classificationRunId?: string;
+      }>(
+        environment.apiUrl + 'api/agent-automation/onboarding/start',
+        { businessNumber: s.businessNumber, classificationRunId: timing.id }));
+      if (!this.valid(owner, generation)) return false;
+      if (ordinaryBanking && dispatch.classificationRunId) this.requestedAnalysis.set(dispatch.classificationRunId);
+      if (timing === this.classificationTiming && dispatch.classificationRunId === timing.id) {
+        timing.dispatched = true;
+        this.sendClassificationTiming('clicked', 0);
+        for (const event of timing.beforeAck ?? [])
+          this.sendClassificationTiming(event.milestone, event.elapsedMs);
+        timing.beforeAck = undefined;
       }
+      this.incompleteBankImportFor.set(dispatch.bankImportIncomplete ? s.businessNumber : null);
+      if (!ordinaryBanking) await this.readResults();
+      return true;
     } catch {
       if (this.valid(owner, generation)) {
-        if (fromClick) {
-          this.classificationTiming = undefined;
-          this.requestedAnalysis.set(null);
-        }
+        this.classificationTiming = undefined;
+        this.requestedAnalysis.set(null);
         this.classificationRequested.set(false);
         this.error.set("האיסוף או הפעלת הסיווג לא הושלמו. אפשר לנסות שוב.");
       }

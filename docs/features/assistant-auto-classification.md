@@ -5,6 +5,37 @@ Implemented on `codex/auto-classification`, based on completed onboarding
 separate explicit approval on 19 November 2026, the standalone schema was applied
 and verified on `keepintax-dev` only; worker flags and user consent remain unchanged.
 
+## First start prerequisite (27 December 2026)
+
+Bank verification still triggers transaction prefetch. Before the first accepted
+**התחל סיווג** action, imports retain existing decisions and cache new transactions
+without applying saved rules. This applies to all owners, including people with
+legacy rules and no access to the onboarding button. Manual classification and
+explicit manual rule edits remain available.
+
+The sole record of a first click is the owner-wide
+`agent_auto_preferences.classification_started BOOLEAN NOT NULL DEFAULT FALSE`.
+Only the authenticated owner's accepted onboarding/start request with a
+`classificationRunId` (UUID v4) sets it true, transactionally with queueing.
+Settings, agent requests, retries, bank callbacks and scheduled scans cannot
+set it. Standing consent and the existing eligibility checks remain required
+for the worker. No audit lookup, timestamp, local cache or elapsed banking
+attempt grants permission.
+
+Setting this flag back to false blocks further automatic classification across
+all businesses and instances until another Start click. The worker checks it
+again under lock before writes. Import rechecks under lock before applying
+matched rules and saves unclassified rows if the permission was reset.
+An already submitted model request can finish, but its result cannot be saved
+while the flag is false. Existing saved decisions remain intact.
+
+For existing installations apply
+`backend/scripts/migrations/2026-12-27_classification_started.sql` once before
+deploying the backend, under the usual database approval process. New installations
+using the updated base schema already have the column. The schema checker verifies
+the type, nullability and default. No automatic backfill. Existing owners must
+press the button once after rollout. Drain old workers before relying on the gate.
+
 ## Behavior
 
 Current access: assistant chat, onboarding chat, automatic classification and

@@ -36,6 +36,7 @@ export interface SetupCollectionJob {
   sawRunning?: boolean;
   mailStartFailure?: MailStartFailure;
   runId?: string;
+  retryOnboarding?: boolean;
   mailPhase?: "queued" | "searching" | "processing" | "retrying" | "delayed" | "stopping";
   mailActivity?:MailActivity;
   mailError?: string;
@@ -338,6 +339,8 @@ export class SetupCollectionService {
                   label: account.accountEmail || "תיבת מייל",
                   state: "running",
                   mailPhase: "queued",
+                  // A reload before the POST resolves must recheck coverage too.
+                  retryOnboarding: true,
                   integrationId: account.id,
                   knownRunIds: (status.runs || []).filter(r=>r.integrationId!==account.id ||
                     (r.pull_state==='COMPLETE' && r.processing_state==='COMPLETE') ||
@@ -347,12 +350,7 @@ export class SetupCollectionService {
                 },
               ]);
               this.save();
-              try {
-                const result=await firstValueFrom(this.mail.startRecentMailboxImport(account.id));
-                if(this.valid(owner) && result.runId)this.update(key,{runId:result.runId});
-              } catch (error) {
-                if (this.valid(owner)) this.update(key, { state: "failed", mailStartFailure: mailStartFailure(error) });
-              }
+              await this.requestMailbox(owner, revision, key, account.id);
             }
           } catch (error) {
             if (this.valid(owner)) {
@@ -506,6 +504,24 @@ export class SetupCollectionService {
       catch { if (live()) this.update(jobs[0].key, {state:'failed'}); }
     }
   }
+  private async requestMailbox(owner: string, revision: number, key: string, id: number) {
+    if (!this.valid(owner) || revision !== this.revision) return;
+    try {
+      const result = await firstValueFrom(this.mail.startRecentMailboxImport(id, true));
+      if (!this.valid(owner) || revision !== this.revision) return;
+      this.update(key, {
+        runId: result.runId,
+        retryOnboarding: result.retryOnboarding,
+        state: result.reused && result.completed ? 'success' : 'running',
+        mailPhase: 'queued',
+        mailActivity: undefined,
+      });
+    } catch (error) {
+      if (this.valid(owner) && revision === this.revision)
+        this.update(key, { state: 'failed', mailStartFailure: mailStartFailure(error) });
+    }
+  }
+
   private poll() {
     if (this.timer) clearInterval(this.timer);
     this.ticks = 0;
@@ -537,6 +553,7 @@ export class SetupCollectionService {
     const owner = this.owner;
     if (!owner || this.checking || !this.valid(owner)) return;
     this.checking = true;
+    const revision = this.revision;
     try {
       const bank = this.jobs().find(
         (j) => j.kind === "bank" && ["running", "pending"].includes(j.state)
@@ -576,7 +593,7 @@ export class SetupCollectionService {
         )
       ) {
         const status = await firstValueFrom(this.mail.getGmailSyncStatus()).catch(() => null);
-        if (!this.valid(owner)) return;
+        if (!this.valid(owner) || revision !== this.revision) return;
         if (!status) {
           for (const job of this.jobs().filter(job => this.mailInProgress(job))) {
             this.update(job.key, { state: "pending" });
@@ -589,6 +606,18 @@ export class SetupCollectionService {
           const account = status.accounts.find(
             (a) => a.id === job.integrationId
           );
+          // An unrelated pull must never satisfy this job, even if it just completed.
+          if (job.retryOnboarding && !job.runId) {
+            if (this.startingMail()) continue;
+            if (!account?.connected) {
+              this.update(job.key, {state: 'failed', mailError: 'EMAIL_RECONNECT_REQUIRED'});
+            } else if (!status.runs?.some(run => run.integrationId === job.integrationId &&
+                (run.pull_state === 'RUNNING' || run.pull_state === 'RETRY'))) {
+              await this.requestMailbox(owner, revision, job.key, job.integrationId!);
+              if (!this.valid(owner) || revision !== this.revision) return;
+            }
+            continue;
+          }
           const freshRun = status.runs?.find(run => run.integrationId === job.integrationId &&
             (job.runId ? run.id === job.runId : !job.knownRunIds?.includes(run.id)));
           if (freshRun) {
@@ -614,7 +643,10 @@ export class SetupCollectionService {
             } else if (pull === "PARTIAL" || processing === "ATTENTION") {
               this.update(job.key, { state: "partial" });
             } else if (pull === "COMPLETE" && processing === "COMPLETE") {
-              this.update(job.key, { state: "success" });
+              if (job.retryOnboarding) {
+                await this.requestMailbox(owner, revision, job.key, job.integrationId!);
+                if (!this.valid(owner) || revision !== this.revision) return;
+              } else this.update(job.key, { state: "success" });
             }
             continue;
           }

@@ -326,8 +326,8 @@
           }
           }
           @if (demoBank()?.state === 'failed') {
-            <app-p-button buttonText="ניסיון נוסף לאיסוף התנועות" [buttonSize]="S.AUTO" [buttonColor]="C.WHITE_BORDER"
-              [disabled]="processing()" (onButtonClicked)="collectAndClassify(true)" />
+            <app-p-button buttonText="התחל סיווג" [buttonSize]="S.AUTO" [buttonColor]="C.WHITE_BORDER"
+              [disabled]="processing()" (onButtonClicked)="collectAndClassify()" />
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();

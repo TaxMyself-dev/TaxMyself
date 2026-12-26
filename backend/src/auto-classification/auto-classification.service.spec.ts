@@ -632,7 +632,7 @@ describe('standing-consent classifier', () => {
       return repository(entity);
     });
     const start = jest.spyOn(f.service, 'start').mockResolvedValue({ queued: true, message: '' });
-    const dispatch = () => f.service.startOnboarding(autoIdentity(owner), 'biz');
+    const dispatch = () => f.service.startOnboarding(autoIdentity(owner), 'biz', '00000000-0000-4000-8000-000000000001');
     await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
 
     stage.fullProcessStatus = 'completed';
@@ -668,7 +668,7 @@ describe('standing-consent classifier', () => {
     const f = setup();
     f.billing.hasModuleAccess.mockImplementation(async (_owner: string, module: string) => module !== 'OPEN_BANKING');
     const start = jest.spyOn(f.service, 'start');
-    await expect(f.service.startOnboarding(autoIdentity('owner'), 'biz')).rejects.toBeInstanceOf(ConflictException);
+    await expect(f.service.startOnboarding(autoIdentity('owner'), 'biz', '00000000-0000-4000-8000-000000000001')).rejects.toBeInstanceOf(ConflictException);
     expect(start).not.toHaveBeenCalled();
     const audits = f.db.query.mock.calls
       .filter(([sql]) => String(sql).includes('INSERT INTO agent_auto_audit_events'))
@@ -743,6 +743,59 @@ describe('standing-consent classifier', () => {
     const batch = jest.spyOn(f.service, 'processApprovedBatch');
     return { ...f, batch, release, lock };
   }
+  it('requires the durable click on scheduled, import and direct starts even after the attempt expires', async () => {
+    const f = dispatcher();
+    const user = autoIdentity('owner');
+    const receipt = 'classification_started=true';
+    f.db.query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT * FROM agent_auto_preferences')) {
+        expect(sql).toContain(receipt);
+        expect(sql).not.toContain('agent_auto_audit_events');
+        return [];
+      }
+      if (sql.startsWith('UPDATE agent_auto_preferences')) {
+        expect(sql).toContain(receipt);
+        return { affectedRows: 0 };
+      }
+      return [];
+    });
+    await expect(f.service.startOnboarding(user, 'biz')).rejects.toThrow('לחיצה');
+    await expect(f.service.start(user)).rejects.toThrow('התחל סיווג');
+    await f.service.tick();
+    await f.service.tick('owner');
+    expect(f.batch).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.db.query.mock.calls.filter(([sql]) => sql.startsWith('SELECT * FROM agent_auto_preferences'))).toHaveLength(2);
+  });
+
+  it('persists an owner click atomically before waking the worker and never dispatches on transaction failure', async () => {
+    const f = dispatcher();
+    const user = autoIdentity('owner');
+    const id = '00000000-0000-4000-8000-000000000001';
+    jest.spyOn(f.service as any, 'readOnboardingBankReadiness').mockResolvedValue({ status:'ready', window:onboardingWindow() });
+    const wake = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
+    let fail = true;
+    const receipts = [];
+    f.db.query.mockImplementation(async (sql, args) => {
+      if (sql.startsWith('UPDATE agent_auto_preferences')) {
+        expect(sql).toContain('SET scan_cursor=0,next_scan_at=NOW(3),classification_started=true WHERE');
+        return { affectedRows: 1 };
+      }
+      if (sql.includes('INSERT INTO agent_auto_audit_events') && args[3] === 'queued') {
+        if (fail) throw Error('audit unavailable');
+        receipts.push(args.slice(0, 6));
+      }
+      return [];
+    });
+    await expect(f.service.startOnboarding(user, 'biz', id)).rejects.toThrow('audit unavailable');
+    expect(wake).not.toHaveBeenCalled();
+    fail = false;
+    await f.service.startOnboarding(user, 'biz', id);
+    expect(receipts).toEqual([['owner', id, 'biz', 'queued', null, null]]);
+    expect(f.db.transaction).toHaveBeenCalledTimes(2);
+    expect(wake).toHaveBeenCalledWith('owner');
+  });
+
   it('continues approved batches without a timer gap and retains the advisory lock', async () => {
     const f = dispatcher();
     f.batch

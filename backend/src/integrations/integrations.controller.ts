@@ -340,8 +340,12 @@ export class IntegrationsController {
 
   @Post('email/:id/sync-recent')
   @UseGuards(FirebaseAuthGuard)
-  recentMailboxImport(@Req() request: AuthenticatedRequest, @Param('id',ParseIntPipe) id: number) {
-    return this.gmailSyncService.startRecentImport(this.ownerId(request),id);
+  recentMailboxImport(@Req() request: AuthenticatedRequest, @Param('id',ParseIntPipe) id: number,
+    @Query('source') source?: string) {
+    const owner = this.ownerId(request);
+    return source === 'onboarding'
+      ? this.gmailSyncService.startOnboardingImport(owner, id)
+      : this.gmailSyncService.startRecentImport(owner, id);
   }
 
   /**

@@ -3633,3 +3633,6 @@ RENAME TABLE open_banking_terms_acceptance TO terms_acceptance;
 
 -- Onboarding classification range. Apply once before deploying the backend.
 ALTER TABLE user_sync_state ADD COLUMN onboardingPull JSON NULL;
+
+-- First explicit owner classification start. Existing owners default to false.
+ALTER TABLE agent_auto_preferences ADD COLUMN classification_started BOOLEAN NOT NULL DEFAULT FALSE;

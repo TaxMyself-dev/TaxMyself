@@ -182,7 +182,7 @@ Home classification keeps the selected expense category on a private draft. Hide
 
 ## Trial-history UI integration
 
-The Home mail banner consumes persisted server activity from SetupCollectionService. Waiting/delayed/stopping/stopped states do not claim active analysis. Stopped work links to settings for retry/cancel. Retained run IDs remain bound to the owner and are restored through read-only status; a settings action updates tracking in this tab. Keep the upstream file-preview/list layout and final overview refresh.
+The Home mail banner consumes persisted server activity from SetupCollectionService. Show owner-scoped progress while Overview loads or the banking card is absent. A completed job can report completion before Overview returns its matching IDs. Ignore stale Overview IDs and retain mail feedback if an activity notice was dismissed. Waiting/delayed/stopping/stopped states do not claim active analysis. Stopped work links to settings for retry/cancel. Retained run IDs remain bound to the owner and are restored through read-only status; a settings action updates tracking in this tab. Keep the upstream file-preview/list layout and final overview refresh.
 
 ## Webinar home
 

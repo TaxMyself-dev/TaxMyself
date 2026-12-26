@@ -2,6 +2,7 @@
 -- Do not run the historic cumulative cutover script. No schema is applied on boot.
 CREATE TABLE IF NOT EXISTS agent_auto_preferences (
  owner_uid varchar(128) PRIMARY KEY, enabled boolean NOT NULL DEFAULT false,
+ classification_started BOOLEAN NOT NULL DEFAULT FALSE,
  version int NOT NULL DEFAULT 0, consent_version int NOT NULL DEFAULT 1,
  changed_at datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
  scan_cursor bigint NOT NULL DEFAULT 0, next_scan_at datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),

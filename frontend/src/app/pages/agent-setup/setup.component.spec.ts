@@ -767,7 +767,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(fixture.nativeElement.querySelector('.bank-pull-warning').textContent).toContain('משיכה חלקית');
     start.click();
     await Promise.resolve();
-    expect(dispatch).toHaveBeenCalledOnceWith(true);
+    expect(dispatch).toHaveBeenCalledTimes(1);
     expect(move).toHaveBeenCalledOnceWith(3);
   });
   for (const account of [null, {provider:"GOOGLE",connected:false}, {provider:"MICROSOFT",connected:true,remoteDisconnectPending:true},
@@ -1991,7 +1991,7 @@ describe("owner setup state and tenant boundaries", () => {
       await Promise.resolve();
       await Promise.resolve();
       const request = http.expectOne(environment.apiUrl + 'api/agent-automation/onboarding/start');
-      expect(request.request.body).toEqual({businessNumber:'biz'});
+      expect(request.request.body).toEqual({businessNumber:'biz',classificationRunId:jasmine.any(String)});
       request.flush({queued:true, bankImportIncomplete:incomplete});
       await Promise.all([pending, duplicate]);
       fixture.detectChanges();
