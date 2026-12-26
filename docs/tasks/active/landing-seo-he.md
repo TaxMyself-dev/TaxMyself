@@ -1,6 +1,6 @@
 # Hebrew SEO for six public landing pages
 
-- Status: INTEGRATED
+- Status: PUSHED
 - Task manager: primary integration manager
 - Worker and reservation owner: webinar chat 01a2843f-b382-7001-a24a-5f69b0b3572a
 - Allocation: RESERVED W2, eharel-branch-1
@@ -40,3 +40,9 @@
 - Main preflight before integration: frontend start-local.js defaults 4200, no .local-ai-dev/ports.json or conflicting Angular serve options, environment.ts http://localhost:3000/, backend .env PORT=3000, no conflicting shell or process overrides. Listeners confirmed on 4200 and 3000.
 - Candidate 0b7f227b0 combines fetched origin/main 0b55cd1ab with W2 d3b4a29fd and task documentation. Local-only demo 9aa5572cf excluded. Preserve its work and reconcile local main before delivery.
 - Integration landing/dist built via npm.cmd run build (six pages, sitemap). node tests/pricing.mjs, node tests/search-meta.mjs and node tests/webinar-boundary.mjs passed on this output. Git diff --check passed. Landing tree de66413020c47e90dd919ad01565a3f02c61829d. No hosting changes.
+
+## Git delivery
+
+- VERIFIED → PUSHED. Refreshed base 471c547a1 already contained demo 9aa5572cf. Main ports rechecked at 4200 and 3000 with API http://localhost:3000/. Merged the remote history without rewriting. Only landing and task/manager documentation changed against that base.
+- The landing tree and webinar test input were identical to the integrated build above. Reused its passing checks. git diff --check passed. Verified c25d93b45d7a265af488cb74c8e7d93b81f07b6c on local main, origin/main and both integration refs after normal atomic push. No divergence.
+- W2 held for webinar chat handoff through separate Hosting review. No deployment or Google indexing action by the integration manager.

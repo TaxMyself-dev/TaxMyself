@@ -2,7 +2,7 @@
 
 ## Landing SEO and regular prices
 
-See [landing-seo-he](../tasks/active/landing-seo-he.md). W2 d3b4a29fd integrated and verified locally on origin/main 0b55cd1ab. Delivery must exclude the separate local demo commit 9aa5572cf.
+See [landing-seo-he](../tasks/active/landing-seo-he.md). W2 d3b4a29fd delivered and verified on main at c25d93b45. The updated remote base already included demo 9aa5572cf. W2 held for separate Hosting handoff.
 
 
 ## Angular classification icons and admin tabs — 2026-12-26
