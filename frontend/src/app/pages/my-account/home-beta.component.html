@@ -66,15 +66,31 @@
       <p role="status">מחוץ ל־ZIP נשארו {{d.excludedFiles}} קבצים שמכילים גם מסמכים אחרים. יש לבדוק אותם בנפרד לפני המסירה.</p>
     }
     @if (d.banking) {
+      <ng-template #syncTimestamp>
+        <div class="last-sync">
+          @if (d.expenses && canConnect()) {
+            <app-p-button class="rematch" buttonText="בדיקה חוזרת של התאמות" icon="pi pi-sync"
+              [iconOnly]="true" [buttonColor]="color.TRANSPARET" [buttonSize]="size.AUTO"
+              [disabled]="loading() || busy()" (onButtonClicked)="rematch()" />
+          }
+          @if (d.lastSync) {
+            <small>סנכרון אחרון ב־<time [attr.datetime]="d.lastSync" dir="ltr">{{d.lastSync | date:'dd.MM.yyyy HH:mm'}}</time></small>
+          } @else {
+            <small>טרם נרשם זמן סנכרון</small>
+          }
+        </div>
+      </ng-template>
       @if (!mobile()) {
         <div class="metrics">
           <b class="done"><i class="pi pi-sparkles" aria-hidden="true"></i> מה עשינו עבורך</b>
           <span>משכנו <b>{{d.rows.length}}</b> תנועות</span>
           <span>זיהינו <b>{{d.businessCount}}</b> הוצאות עסקיות</span>
           @if (d.expenses) { <span>קלטנו <b>{{d.documents.length}}</b> מסמכים</span> }
-          @if (d.lastSync && d.syncStatus==='success') { <small>סנכרון אחרון {{d.lastSync | date:'dd.MM HH:mm'}}</small> }
+          <ng-container *ngTemplateOutlet="syncTimestamp" />
         </div>
         @if (d.syncStatus==='failed'||d.syncStatus==='partial_success') { <p role="status">הסנכרון לא הושלם. ייתכן שחלק מהתנועות חסרות.</p> }
+      } @else {
+        <ng-container *ngTemplateOutlet="syncTimestamp" />
       }
       <div class="hero" [class.single]="!d.calculation" [class.exempt]="d.calculation?.showVat === false">
         <article class="blue">
@@ -90,8 +106,9 @@
                   (onButtonClicked)="showMissing()" />
               </div>
             }
+            @if (d.expenses && d.notRequired; as count) { <small>{{count}} לא נדרש מסמך</small> }
             @if (d.rejected) { <small>{{d.rejected}} נדחו</small> }
-            @if (d.expenses && d.businessCount - d.linked - (d.rejected || 0) - d.missing; as rest) {
+            @if (d.expenses && d.businessCount - d.linked - (d.rejected || 0) - d.missing - (d.notRequired || 0); as rest) {
               <small>{{rest}} לבדיקה</small>
             }
           } @else {
@@ -106,7 +123,8 @@
               </div>
               <div class="legend">
                 <span>{{d.linked}} עם מסמך</span><span [hidden]="!d.rejected">{{d.rejected}} נדחו</span><span>{{d.missing}} חסר מסמך</span>
-                @if (d.businessCount-d.linked-(d.rejected || 0)-d.missing; as rest) { <span>{{rest}} לבדיקה</span> }
+                @if (d.notRequired; as count) { <span>{{count}} לא נדרש מסמך</span> }
+                @if (d.businessCount-d.linked-(d.rejected || 0)-d.missing-(d.notRequired || 0); as rest) { <span>{{rest}} לבדיקה</span> }
               </div>
             } @else { <p>{{d.businessCount ? 'הצגת המסמכים אינה זמינה במינוי הנוכחי' : 'עדיין לא זוהו הוצאות עסקיות בתקופה הזו'}}</p> }
             <div class="gross"><span>סך ההוצאות העסקיות</span>
@@ -202,14 +220,16 @@
           @if (mobile()) {
             <div>
               <b>{{row.name}}</b>
-              <small>{{row.date | date:'dd.MM'}} · @if (d.expenses && row.kind === 'business' && row.evidence === 'missing') {ללא מסמך} @else { {{row.subCategory || row.category || (row.annual ? 'דוח שנתי' : row.kind === 'income' ? 'הכנסה' : 'טרם סווגה')}} }</small>
+              <small>{{row.date | date:'dd.MM'}} · @if (d.expenses && row.kind === 'business' && row.evidence === 'missing') {ללא מסמך} @else if (d.expenses && row.evidence === 'not-required') {לא נדרש מסמך} @else { {{row.subCategory || row.category || (row.annual ? 'דוח שנתי' : row.kind === 'income' ? 'הכנסה' : 'טרם סווגה')}} }</small>
             </div>
           } @else {
             <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
             <span>{{row.subCategory || row.category || (row.annual ? 'דוח שנתי' : 'טרם סווגה')}}</span>
             @let hasDocument = !!(row.documentIds?.length || row.documentId);
-            <span [class.missing]="d.expenses && !hasDocument" [class.linked]="d.expenses && hasDocument">
-              {{d.expenses ? (hasDocument ? 'יש מסמך' : 'חסר מסמך') : '—'}}
+            @let notRequired = row.evidence === 'not-required';
+            <span [class.missing]="d.expenses && !hasDocument && !notRequired" [class.linked]="d.expenses && hasDocument"
+              [class.not-required]="d.expenses && !hasDocument && notRequired">
+              {{d.expenses ? (hasDocument ? 'יש מסמך' : notRequired ? 'לא נדרש מסמך' : 'חסר מסמך') : '—'}}
             </span>
           }
           <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" />

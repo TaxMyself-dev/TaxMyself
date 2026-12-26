@@ -17,6 +17,7 @@ $script:remoteAvailable = $true
 $script:failCommand = ''
 $script:calls = [System.Collections.Generic.List[object]]::new()
 $digest = 'sha256:' + ('a' * 64)
+$script:artifactDigest = $digest
 $image = "me-west1-docker.pkg.dev/test/cloud-run-source-deploy/backend@$digest"
 function Invoke-NativeCapture {
   param($Command, $Arguments)
@@ -42,7 +43,7 @@ function Invoke-NativeCapture {
   }
   if ($Arguments[0] -eq 'artifacts') {
     if (!$script:remoteAvailable) { throw 'Image deleted or access denied' }
-    return $digest
+    return $script:artifactDigest
   }
   if ($Arguments[0] -eq 'run' -and $Arguments[2] -eq 'describe') {
     return (@{
@@ -249,7 +250,32 @@ try {
   $script:ReleaseDirectory = $tempRoot
   $script:calls.Clear()
   & (Get-BuildStage 'Deploy backend candidate with zero traffic')
-  Assert-CacheTest (@($script:calls[0] | Where-Object { $_ -like '--source=*' }).Count -eq 1) 'Unavailable image must use clean source deployment'
+  $build = $script:calls[0]
+  $deployment = $script:calls[1]
+  Assert-CacheTest ($build[0] -eq 'builds' -and $build[1] -eq 'submit') 'New source must build via Cloud Build'
+  Assert-CacheTest ($build -contains (Join-Path $tempRoot 'backend-source')) 'Cloud Build must use the clean source snapshot'
+  Assert-CacheTest (@($build | Where-Object { $_ -like '*_CACHE=me-west1-docker.pkg.dev/test/cloud-run-source-deploy/backend-buildkit-cache:linux-amd64-v1,_USE_CACHE=true' }).Count -eq 1) 'Normal builds must import the scoped registry cache'
+  Assert-CacheTest ($deployment -contains "--image=$image" -and $deployment -contains '--no-traffic') 'Fresh image must deploy by digest without traffic'
+  Assert-CacheTest (!@($deployment | Where-Object { $_ -like '--source=*' }).Count) 'Cloud Run must never rebuild the verified image'
+
+  $Rebuild = $true
+  $script:calls.Clear()
+  & (Get-BuildStage 'Deploy backend candidate with zero traffic')
+  Assert-CacheTest (@($script:calls[0] | Where-Object { $_ -like '*_USE_CACHE=false' }).Count -eq 1) 'Rebuild must bypass BuildKit cache import'
+  $Rebuild = $false
+
+  $script:artifactDigest = 'missing-digest'
+  $script:calls.Clear()
+  $failed = $false
+  try { & (Get-BuildStage 'Deploy backend candidate with zero traffic') } catch { $failed = $_.Exception.Message -like '*sha256 digest*' }
+  Assert-CacheTest ($failed -and $script:calls.Count -eq 1) 'An unresolved Cloud Build digest must stop before deployment'
+  $script:artifactDigest = $digest
+
+  $script:failCommand = 'builds'
+  $script:calls.Clear()
+  $failed = $false
+  try { & (Get-BuildStage 'Deploy backend candidate with zero traffic') } catch { $failed = $true }
+  Assert-CacheTest ($failed -and $script:calls.Count -eq 1) 'A failed cloud build must stop before deployment'
   # A failed new build cannot leave a reusable build or image success record.
   $script:failCommand = 'scripts/check-agent-build-context.cjs'
   $SkipLocalTests = $true

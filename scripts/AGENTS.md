@@ -103,8 +103,12 @@ and promotion, live compatibility smoke, and frontend rollback.
 - Keep the full commit/environment key as the in-flight mutation guard, even when
   component content is unchanged. Component cache reuse never relaxes main/origin,
   readiness, exact-image, smoke or rollback protections.
+- When a backend image must be rebuilt, Cloud Build publishes the image and
+  reuses intermediate BuildKit layers from a separate Artifact Registry cache
+  under the service's source-deploy repository. The first build warms the cache.
+  `-Rebuild` skips cache import and refreshes the cache on success.
 - Every retry rechecks clean main and cloud access, deploys a fresh zero-traffic
-  revision (using `--image` for a verified cached digest), and reruns readiness,
+  revision by a verified immutable image digest, and reruns readiness,
   private-job setup, browser/live smoke and rollback protection. Never resume
   promotion from a remembered stage number or skip production checks.
 - Every stage reports START and COMPLETE, or FAILED with its stage and reason.

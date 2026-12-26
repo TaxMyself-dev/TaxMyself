@@ -5,7 +5,7 @@ import { A11yModule } from '@angular/cdk/a11y';
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { OPEN_BANKING_TERMS_VERSION, OpenBankingTermsAcceptance } from 'src/app/services/open-banking-terms';
+import { BankingConsentNavigation, OPEN_BANKING_TERMS_VERSION, OpenBankingTermsAcceptance } from 'src/app/services/open-banking-terms';
 import { CheckboxModule } from 'primeng/checkbox';
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
@@ -33,6 +33,8 @@ export class OpenBankingPage implements OnInit {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute, { optional: true });
   private readonly auth = inject(AuthService, { optional: true });
+  private entryConsent?: BankingConsentNavigation;
+  readonly acceptedBeforeEntry = signal(false);
   private setupAttempt?: string;
   readonly options = signal<OpenBankingEnrollmentOptions | null>(null);
   readonly busy = signal(false);
@@ -60,6 +62,12 @@ export class OpenBankingPage implements OnInit {
     const resumingCard = this.route?.snapshot.queryParamMap.get('resumeCard') === '1';
     this.setupAttempt = this.route?.snapshot.queryParamMap.get('onboardingAttempt') ??
       (resumingCard ? pendingSetupBankAttempt(this.auth?.getCurrentAuthUser()?.uid) : undefined);
+    const navigation = this.router.getCurrentNavigation?.() ?? this.router.lastSuccessfulNavigation;
+    const info = navigation?.extras?.info;
+    if (!resumingCard && info instanceof BankingConsentNavigation &&
+        info.version === OPEN_BANKING_TERMS_VERSION && info.ownerId === this.auth?.getCurrentAuthUser()?.uid) {
+      this.entryConsent = info;
+    }
     this.navigation.begin(resumingCard);
     await this.load();
     if (this.connectsDirectly()) {
@@ -175,6 +183,7 @@ export class OpenBankingPage implements OnInit {
   }
   private async connect() {
     const ownerId = this.auth?.getCurrentAuthUser()?.uid;
+    this.acceptedBeforeEntry.set(false);
     this.identityDialog.set(false);
     this.termsChecked.set(false);
     this.consentOwnerId = null;
@@ -188,8 +197,14 @@ export class OpenBankingPage implements OnInit {
     this.consentOwnerId = ownerId;
     this.offerSpouse.set(options.offerSpouse);
     this.spouseConnection.set(false);
-    // Every entry (including direct navigation and hosted-card return) must
-    // receive an explicit choice here before a provider link is requested.
+    if (this.entryConsent?.ownerId === ownerId) {
+      this.acceptedBeforeEntry.set(true);
+      this.termsChecked.set(true);
+      if (!options.offerSpouse) {
+        await this.redirectToFeezback(false);
+        return;
+      }
+    }
     this.identityDialog.set(true);
   }
   async confirmIdentity() {
@@ -208,6 +223,7 @@ export class OpenBankingPage implements OnInit {
     this.identityDialog.set(false);
     this.termsChecked.set(false);
     this.consentOwnerId = null;
+    this.entryConsent = undefined;
     await this.navigation.returnToOrigin();
   }
   private async redirectToFeezback(spouse: boolean) {

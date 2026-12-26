@@ -9,7 +9,7 @@ const byId = new Map(scenarios.flatMap(profile => profile.transactions.map(row =
 // Resolve names against the same current, authorized catalog as ordinary classifications.
 // Never reuse a decision for another purchase by the same merchant.
 const names: Record<string, string> = {
-  שכירות: 'שכירות משרד', מנויים: 'תוכנות', תקשורת: 'אינטרנט', שירותים: 'הנהלת חשבונות',
+  עמלות: 'עמלות ודמי כרטיס', שכירות: 'שכירות משרד', מנויים: 'תוכנות', תקשורת: 'אינטרנט', שירותים: 'הנהלת חשבונות',
   חשמל: 'חשמל', הפקה: 'ספקים', ציוד: 'הוצאות משרד', תשתיות: 'תוכנות',
   'קבלני משנה': 'ספקים', נסיעות: 'תחבורה ציבורית', משלוח: 'שליחויות',
   דיור: 'שכירות', חשבונות: 'מים', בריאות: 'פארם', ספורט: 'ספורט', פנאי: 'בילויים',
@@ -25,7 +25,7 @@ function subCategory(row: Fixture) {
   }
 }
 interface CatalogItem {
-  id: number; name: string; isPrivate: boolean; approvalStatus: string;
+  id: number; name: string; category?: { name: string }; isPrivate: boolean; approvalStatus: string;
   account?: { isActive: boolean; reportScope: string };
 }
 
@@ -68,7 +68,8 @@ export function webinarDecision(
     if (home && row.kind !== 'פרטי') name = 'כללי';
     if (work && row.kind === 'פרטי') name = 'הוצאות משרד';
   }
-  const matches = catalog.filter(c => c.name === name && (
+  const matches = catalog.filter(c => c.name === name &&
+    (row.category !== 'עמלות' || c.category?.name === 'בנק, אשראי ותנועות') && (
     c.isPrivate ? purpose === 'private' :
       c.approvalStatus === ApprovalStatus.APPROVED && c.account?.isActive && c.account.reportScope === ExpenseReportScope.PNL
   ));

@@ -1,6 +1,6 @@
 ## Purpose
 
-The disconnected-owner banking notice links תנאי השימוש to the shared local /assets/legal/open-banking-terms-v1.html document in a separate tab without accepting the checkbox. Billing enrollment remains the final consent boundary. Elazar approved the revised publication wording; backend activation requires the separately approved/applied acceptance SQL described in docs/features/open-banking-terms.md.
+The disconnected-owner banking notice links תנאי השימוש to the shared local /assets/legal/open-banking-terms-v1.html document in a separate tab without accepting the checkbox. Billing enrollment receives explicit current-owner acceptance through transient Router info. Elazar approved the revised publication wording; backend activation requires the separately approved/applied acceptance SQL described in docs/features/open-banking-terms.md.
 Main transactions ledger: lists income and expense bank/card transactions, lets the user classify/reclassify them into categories, associate unlinked accounts to bills, and tracks background bank/card sync status.
 
 ## Key entities/files

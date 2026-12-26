@@ -4,3 +4,9 @@ export interface OpenBankingTermsAcceptance {
   accepted: true;
   version: string;
 }
+
+/** Transient Router extras.info only. Never persist acceptance in history or storage. */
+export class BankingConsentNavigation {
+  readonly version = OPEN_BANKING_TERMS_VERSION;
+  constructor(readonly ownerId: string) {}
+}

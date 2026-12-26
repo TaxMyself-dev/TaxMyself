@@ -125,6 +125,11 @@ Assistant QA cache consistency: the dedicated seed must project its final slim c
 
 ## Tamar and Amit webinar accounts
 
+The three-month fixture includes one monthly bank fee per owner and a monthly
+sound editor for Amit. Each new charge has a matching synthetic document.
+Amit has 132 transactions and 42 documents, Tamar 186 and 54. A fresh rehearsal
+imports all rows. Do not replace an existing rehearsal without an explicit reset.
+
 Admin profile labels and registered user names are `תמר כהן` (licensed) and
 `עמית ברמן` (exempt), without onboarding or business-type text in the labels.
 Reset reapplies both first and last names; existing stored users are not renamed

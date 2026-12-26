@@ -10,9 +10,11 @@ Legacy dashboard, transactions and admin notices no longer claim that financial
 data is never stored or only used for display. Their copy discloses temporary
 processing storage, separate accounting records and automated classification.
 
-The final /billing/open-banking dialog always requires fresh explicit consent,
-including direct entry, first connection, reconnect and hosted-card resume.
-Existing earlier notice dialogs remain, so those paths currently ask twice.
+Setup, dashboard, transactions and admin pass explicit acceptance to
+/billing/open-banking through transient Router extras.info for the current
+owner and terms version. The page goes straight to the provider link after
+enrollment unless a spouse choice is offered. Direct entry, reload and
+hosted-card resume still require a fresh checkbox.
 Spouse selection is offered only by the existing server condition and remains
 separate from terms acceptance. Owner changes invalidate pending choices/links.
 

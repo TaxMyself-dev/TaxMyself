@@ -297,6 +297,85 @@ describe('Home beta', () => {
     return { f, http, overview, view, files, collection };
   }
 
+  it('reruns matching through the icon beside the last sync time and refreshes the overview in place', () => {
+    const { f, http, overview, view } = setup();
+    const lastSync = '2026-12-25T08:15:00Z';
+    overview.flush({ ...view, lastSync, syncStatus: 'partial_success' });
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const button = root.querySelector<HTMLButtonElement>('.rematch button')!;
+    const metrics = root.querySelector<HTMLElement>('.metrics')!;
+    expect(button.getAttribute('aria-label')).toBe('בדיקה חוזרת של התאמות');
+    const time = root.querySelector<HTMLTimeElement>('.last-sync time')!;
+    const icon = button.querySelector<HTMLElement>('.pi-sync')!;
+    expect(getComputedStyle(icon).fontSize).toBe('13px');
+    expect(time.dateTime).toBe(lastSync);
+    expect(time.textContent).toMatch(/25\.12\.2026 \d{2}:\d{2}/);
+    expect(root.textContent).toContain('הסנכרון לא הושלם');
+    for (const width of [320, 1000]) {
+      metrics.style.width = width + 'px';
+      const bounds = button.getBoundingClientRect();
+      expect(bounds.width).toBe(20);
+      expect(bounds.height).toBe(20);
+      expect(getComputedStyle(button).borderTopWidth).toBe('0px');
+      expect(bounds.left).toBeGreaterThanOrEqual(time.getBoundingClientRect().right);
+      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+    }
+
+    button.click();
+    f.detectChanges();
+    expect(button.disabled).toBeTrue();
+    button.click();
+    const request = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/rematch'));
+    expect(request.request.body).toEqual({ business: '123' });
+    request.flush({ paired: 2 });
+    http.expectOne(r => r.url.endsWith('/overview')).flush({ ...view, linked: 2 });
+    f.detectChanges();
+    expect(root.textContent).toContain('נמצאו 2 התאמות חדשות.');
+    expect(button.disabled).toBeFalse();
+    http.verify();
+  });
+
+  it('reports matching errors and allows retry by the account owner', () => {
+    const { f, http, overview, view } = setup();
+    overview.flush(view);
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const button = root.querySelector<HTMLButtonElement>('.rematch button')!;
+    expect(root.querySelector('.last-sync small')?.textContent).toContain('טרם נרשם זמן סנכרון');
+    button.click();
+    http.expectOne(r => r.url.endsWith('/rematch')).flush(null, { status: 500, statusText: 'Failed' });
+    f.detectChanges();
+    expect(root.textContent).toContain('בדיקת ההתאמות לא הושלמה');
+    expect(button.disabled).toBeFalse();
+
+    button.click();
+    http.expectOne(r => r.url.endsWith('/rematch')).flush({ paired: 0 });
+    http.expectOne(r => r.url.endsWith('/overview')).flush(view);
+    f.detectChanges();
+    expect(root.textContent).toContain('לא נמצאו התאמות חדשות.');
+
+    f.componentRef.setInput('canConnect', false);
+    f.detectChanges();
+    expect(root.querySelector('.rematch')).toBeNull();
+    f.componentInstance.rematch();
+    http.expectNone(r => r.url.endsWith('/rematch'));
+    http.verify();
+  });
+
+  it('renders the no-document-required badge for income and fees', () => {
+    const { f, http, overview, view } = setup();
+    overview.flush({ ...view, missing: 0, notRequired: 1, rows: [
+      { ...view.rows[0], evidence: 'not-required' },
+      { ...view.rows[0], id: 'income', kind: 'income', amount: 334, evidence: 'not-required' },
+    ] });
+    f.detectChanges();
+    const badges = (f.nativeElement as HTMLElement).querySelectorAll('.payment .not-required');
+    expect(badges.length).toBe(2);
+    expect(badges[0].textContent).toContain('לא נדרש מסמך');
+    http.verify();
+  });
+
   it('shows disabled fields and evidence actions for a reported payment', () => {
     const { f, http, overview, view } = setup();
     const row = { ...view.rows[0], transactionId: 17, billId: 4, editable: false, evidence: 'linked',

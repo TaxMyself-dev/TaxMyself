@@ -1,3 +1,5 @@
+import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
+import { AuthService } from 'src/app/services/auth.service';
 import { Component, OnInit, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, EMPTY, finalize } from 'rxjs';
@@ -31,18 +33,24 @@ export class TransManagementComponent  implements OnInit {
     private syncStatusService: SyncStatusService,
     private messageService: MessageService,
     private router: Router,
+    private authService: AuthService,
   ) {}
 
   ngOnInit() {}
 
+  private consentOwner?: string;
+
   connectToOpenBanking(): void {
+    this.consentOwner = this.authService.getCurrentAuthUser()?.uid;
     this.consentChecked.set(false);
     this.consentDialogVisible.set(true);
   }
 
   confirmConsentAndConnect(): void {
+    const owner = this.consentOwner;
+    if (!this.consentDialogVisible() || !this.consentChecked() || !owner || owner !== this.authService.getCurrentAuthUser()?.uid) return;
     this.consentDialogVisible.set(false);
-    this.router.navigate(['/billing/open-banking']);
+    this.router.navigate(['/billing/open-banking'], { info: new BankingConsentNavigation(owner) });
   }
 
   private doConnectToOpenBanking(): void {

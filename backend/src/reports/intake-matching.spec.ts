@@ -63,6 +63,22 @@ describe('automatic intake matching', () => {
     expect(slims.update).toHaveBeenCalledWith(20, { matchedDocumentId: 10 });
   });
 
+  it('preserves existing links on either side when matching is rerun', async () => {
+    const { matcher, docs, slims } = fixture();
+    slims.findOne.mockResolvedValueOnce({ id: 20, matchedDocumentId: 9 });
+
+    await expect(matcher.matchPendingDocuments('owner')).resolves.toBe(1);
+    expect(slims.update).toHaveBeenCalledTimes(1);
+    expect(slims.update).toHaveBeenCalledWith(30, { matchedDocumentId: 10 });
+    expect(docs.update).toHaveBeenCalledWith(10, { matchedTransactionId: 30, matchStatus: 'matched' });
+
+    const document = await docs.findOne();
+    docs.findOne.mockResolvedValue({ ...document, matchedTransactionId: 30 });
+    await expect(matcher.matchPendingDocuments('owner')).resolves.toBe(0);
+    expect(docs.update).toHaveBeenCalledTimes(1);
+    expect(slims.update).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves pending documents alone with an empty cache', async () => {
     const { matcher, docs, cache } = fixture();
     cache.find.mockResolvedValue([]);

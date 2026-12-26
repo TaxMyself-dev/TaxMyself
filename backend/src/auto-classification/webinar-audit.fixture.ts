@@ -10,9 +10,9 @@ export function rehearsal(key: OnboardingDemoKey) {
     activity: tamar ? 'אדריכלות ותכנון מבנים' : 'עריכת וידאו והפקת סרטונים',
     workplace: tamar ? 'both' : 'home', paidPremises: tamar ? 'yes' : 'no', vehicle: 'yes', vehicleUse: 'mixed',
     materials: 'yes', materialDetails: tamar ? 'נייר לתוכניות, ציוד שרטוט ולוחות' : 'כבלים ואביזרים לעמדת העריכה',
-    employees: 'no', subcontractors: tamar ? 'yes' : 'no', businessTravelAbroad: 'no', imports: 'no', deductedExpenses: 'no',
+    employees: 'no', subcontractors: 'yes', businessTravelAbroad: 'no', imports: 'no', deductedExpenses: 'no',
     businessStory: tamar ? 'אני שוכרת משרד לחלק מהשבוע ועובדת גם בבית. נעזרת במהנדסים, מודדים ויועצים.' :
-      'אני עובד מהבית בלבד וגם שכיר בחצי משרה. המשכורת והתקבולים נכנסים לאותו חשבון.',
+      'אני עובד מהבית בלבד וגם שכיר בחצי משרה. המשכורת והתקבולים נכנסים לאותו חשבון. אני נעזר בעורך סאונד חיצוני מדי חודש.',
   });
 }
 
@@ -25,7 +25,7 @@ export const businessPurchases: Record<string, string[]> = {
   'שכירות משרד': ['משרד משותף בנמל'],
   תוכנות: ['Adobe Premiere Pro','After Effects','Artlist','גיבוי ענן','AutoCAD','SketchUp','Adobe Acrobat','חוות רינדור'],
   אינטרנט: ['סיב ביתי'], 'הנהלת חשבונות': ['הנהלת חשבונות'],
-  חשמל: ['חשמל בבית'], ספקים: ['אופק מדידות','לב הנדסה','יועצי נגישות כרמל'],
+  חשמל: ['חשמל בבית'], 'עמלות ודמי כרטיס': ['עמלת ניהול חשבון'], ספקים: ['גל סאונד – עריכת קול','אופק מדידות','לב הנדסה','יועצי נגישות כרמל'],
   'הוצאות משרד': ['קרביץ','אביזרי וידאו','ציוד שרטוט','KSP'],
   דלק: ['פז'], שליחויות: ['שליח מהיר'], 'תחבורה ציבורית': ['מוניות העיר'],
 };

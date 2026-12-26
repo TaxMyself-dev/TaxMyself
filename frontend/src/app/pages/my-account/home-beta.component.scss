@@ -40,10 +40,47 @@ p {
 .metrics {
   font-size: 18px;
   gap: 8px 18px;
-  .done { color: #166753; padding-inline-end: 14px; border-inline-end: 1px solid #c8d9d5; }
+  .done {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: #166753;
+    padding-inline-end: 14px;
+    border-inline-end: 1px solid #c8d9d5;
+  }
 }
-.metrics small {
+.last-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   margin-inline-start: auto;
+
+  small {
+    margin: 0;
+  }
+
+  .rematch ::ng-deep .p-button {
+    inline-size: 20px;
+    min-inline-size: 0;
+    block-size: 20px;
+    padding: 0;
+    border: 0;
+    color: inherit;
+
+    &:hover,
+    &:focus {
+      color: inherit;
+    }
+
+    &:focus-visible {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
+    }
+
+    .pi-sync {
+      font-size: 13px;
+    }
+  }
 }
 small {
   display: block;
@@ -239,8 +276,9 @@ article i + h2 {
   margin-top: -18px;
   padding-block: 12px;
   cursor: pointer;
-  .linked, .missing { justify-self: start; border-radius: 18px; padding: 4px 10px; font-size: 16px; }
+  .linked, .missing, .not-required { justify-self: start; border-radius: 18px; padding: 4px 10px; font-size: 16px; }
   .linked { background: #e2f6ef; }
+  .not-required { background: #e1efff; color: #244a78; }
   .missing { background: #fff0df; }
 }
 

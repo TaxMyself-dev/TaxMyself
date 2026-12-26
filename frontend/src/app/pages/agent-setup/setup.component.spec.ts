@@ -582,7 +582,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(bank).not.toHaveBeenCalled();
     component.bankConsentChecked.set(true);
     component.confirmBank();
-    expect(bank).toHaveBeenCalled();
+    expect(bank).toHaveBeenCalledWith(jasmine.objectContaining({ ownerId: 'owner' }));
   });
   it("retries a failed direct entry and leaves for home on explicit deferral", async () => {
     await load();

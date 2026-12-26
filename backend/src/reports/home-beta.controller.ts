@@ -421,6 +421,17 @@ export class HomeBetaController {
     return this.db.transaction(manager => linkHomeDocuments(manager, ctx.uid, ctx.owner.index, body.business, row, ids));
   }
 
+  @Post('rematch')
+  async rematch(@Req() req: AuthenticatedRequest, @Body('business') business: string) {
+    if (req.isDelegatedAccess || req.isAdminImpersonation ||
+        req.user.actorFirebaseId !== req.user.firebaseId) throw new ForbiddenException();
+    const { uid, banking, expenses } = await this.scope(req, business);
+    if (!banking || !expenses) throw new ForbiddenException();
+
+    // The selected business authorizes dashboard access. Matching spans the owner's existing data.
+    return { paired: await this.matching.matchPendingDocuments(uid) };
+  }
+
   @Post('match')
   async match(@Req() req: AuthenticatedRequest, @Body() body: { business: string; period: string }) {
     const { ctx, result, eligible } = await this.read(req, body.business, body.period);
