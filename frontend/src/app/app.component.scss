@@ -149,7 +149,8 @@ ion-item.selected {
 }
 
 /* p-confirmdialog is always in the DOM but should never take flex space */
-.app-content > p-confirmdialog {
+.app-content > p-confirmdialog,
+.app-content:has(app-onboarding-demo-provider .mail-demo) > app-upgrade-required-dialog {
   flex: 0 0 auto;
   min-height: 0;
 }

@@ -1,6 +1,7 @@
 ---
 import '../../calculators/presentation.css';
 import { catalog } from '../../calculators/catalog';
+import SearchMeta from '../../components/SearchMeta.astro';
 import Insurance from '../../calculators/Insurance.astro';
 import Study from '../../calculators/Study.astro';
 import Pension from '../../calculators/Pension.astro';
@@ -15,11 +16,11 @@ const Widget = { expense: Expense, 'national-insurance': Insurance, 'study-fund'
 ---
 
 <html lang="he" dir="rtl">
-  <head
-    ><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
-      {item.name} | מחשבונים לעצמאים 2026 | KeepInTax
-    </title><meta name="description" content={item.description} /></head
-  >
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <SearchMeta title={item.seoTitle + ' | קיפאינטקס – KeepInTax'} description={item.seoDescription} />
+  </head>
   <body>
     <header class="top">
       <a href="/calculators/">→ כל המחשבונים</a><span class="top-tag">שנת המס 2026</span><a href="/"

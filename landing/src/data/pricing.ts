@@ -1,86 +1,66 @@
-export interface PricingFeature {
-  label: string;
-  included: boolean;
-}
-
-/** One displayed row: amount + ₪ (U+20AA) + suffix on the same line */
-export interface PricingPriceLine {
-  amount: string;
-  suffix: string;
-}
-
-export interface PricingPlan {
-  id: string;
+interface PricingPlan {
   name: string;
-  subtitle: string;
-  priceLines: PricingPriceLine[];
+  monthlyPrice: number;
   featured: boolean;
-  featuredLabel?: string;
-  features: PricingFeature[];
-  /** Small caption shown above the VAT disclaimer (used for asterisk explanations). */
-  footnote?: string;
+  connections: number | null;
+  includesSmart: boolean;
+  businesses: number;
+  documents: number;
+  invoices: number;
+  features: string[];
 }
 
-// Array order = RTL visual order: first item → rightmost column on desktop
 export const pricingPlans: PricingPlan[] = [
   {
-    id: 'lite',
-    name: 'בקטנה',
-    subtitle: 'תוכנית בסיסית למתחילים',
-    priceLines: [{ amount: '21', suffix: '/לחודש' }],
+    name: 'Start',
+    monthlyPrice: 69,
     featured: false,
-    features: [
-      { label: 'הפקת מסמכים', included: true },
-      { label: 'ניהול הוצאות', included: false },
-      { label: 'סנכרון לחשבונות הבנק', included: false },
-      { label: 'צ׳אט תמיכה לשאלות מקצועיות', included: false },
-    ],
+    connections: 1,
+    includesSmart: false,
+    businesses: 1,
+    documents: 0,
+    invoices: 100,
+    features: ['בנקאות פתוחה לחשבון בנק אחד', 'חיבור כרטיס אשראי אחד', 'ניהול הכנסות והוצאות'],
   },
   {
-    id: 'basic',
-    name: 'עסקי',
-    subtitle: 'תכנית מתקדמת לניהול העסק',
-    priceLines: [{ amount: '35', suffix: '/לחודש' }],
-    featured: false,
-    features: [
-      { label: 'הפקת מסמכים', included: true },
-      { label: 'ניהול הוצאות', included: true },
-      { label: 'סנכרון לחשבונות הבנק', included: false },
-      { label: 'צ׳אט תמיכה לשאלות מקצועיות', included: false },
-    ],
-  },
-  {
-    id: 'pro',
-    name: 'עצמאי בעצמי',
-    subtitle: 'תוכנית לניהול עצמי',
-    priceLines: [
-      { amount: '49', suffix: '/לחודש לעוסק פטור' },
-      { amount: '159', suffix: '/לחודש לעוסק מורשה' },
-    ],
+    name: 'Smart',
+    monthlyPrice: 109,
     featured: true,
-    featuredLabel: 'מומלץ!',
+    connections: null,
+    includesSmart: true,
+    businesses: 2,
+    documents: 100,
+    invoices: 300,
     features: [
-      { label: 'הפקת מסמכים', included: true },
-      { label: 'ניהול הוצאות', included: true },
-      { label: 'סנכרון לחשבונות הבנק', included: true },
-      { label: 'צ׳אט תמיכה לשאלות מקצועיות', included: true },
+      'חיבור בנקים וכרטיסי אשראי ללא הגבלה',
+      'איסוף חשבוניות אוטומטי מהמייל',
+      'התאמת חשבוניות לתנועות בעזרת AI',
     ],
-    footnote: '*הגשת דוח שנתי דרכנו בעלות של 500 ש״ח, לעסק ללא מורכבויות נוספות',
   },
   {
-    id: 'full-service',
-    name: 'ליווי מלא',
-    subtitle: 'תוכנית לעסקים מקצועיים',
-    priceLines: [
-      { amount: '179', suffix: '/לחודש לעוסק פטור' },
-      { amount: '480', suffix: '/לחודש לעוסק מורשה' },
-    ],
+    name: 'Pro',
+    monthlyPrice: 169,
     featured: false,
-    features: [
-      { label: 'הפקת מסמכים', included: true },
-      { label: 'ניהול הוצאות', included: true },
-      { label: 'סנכרון לחשבונות הבנק', included: true },
-      { label: 'ייצוג על ידי רואה חשבון', included: true },
-    ],
+    connections: null,
+    includesSmart: true,
+    businesses: 4,
+    documents: 500,
+    invoices: 800,
+    features: ['כל מה שכלול ב־Smart', 'חיבור בנקים וכרטיסי אשראי ללא הגבלה', 'מכסות מוגדלות להפקה ולפענוח'],
   },
+];
+
+export const comparison = [
+  { label: 'עסקים', value: (p: PricingPlan) => p.businesses },
+  { label: 'מסמכים להפקה בחודש', value: (p: PricingPlan) => p.documents || '—' },
+  { label: 'חשבוניות לפענוח בחודש', value: (p: PricingPlan) => p.invoices },
+  { label: 'חשבונות בנק בבנקאות פתוחה', value: (p: PricingPlan) => p.connections ?? 'ללא הגבלה' },
+  { label: 'כרטיסי אשראי', value: (p: PricingPlan) => p.connections ?? 'ללא הגבלה' },
+  { label: 'הפקת חשבוניות וקבלות', value: (p: PricingPlan) => p.documents ? 'כן' : 'לא' },
+  { label: 'ניהול הכנסות והוצאות', value: () => 'כן' },
+  { label: 'העלאה ידנית ופענוח חשבוניות', value: () => 'כן' },
+  { label: 'איסוף חשבוניות מהמייל', value: (p: PricingPlan) => p.includesSmart ? 'כן' : '—' },
+  { label: 'התאמות אוטומטיות ו־AI', value: (p: PricingPlan) => p.includesSmart ? 'כן' : '—' },
+  { label: 'הכנת דוחות מע״מ והגשה עצמאית לעוסק מורשה', value: (p: PricingPlan) => p.includesSmart ? 'כן' : '—' },
+  { label: 'מענה מקצועי לשאלות שוטפות', value: (p: PricingPlan) => p.includesSmart ? 'כן' : '—' },
 ];

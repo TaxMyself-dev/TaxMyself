@@ -279,7 +279,7 @@
                 <small>הבחירה תחול גם על העלאה ישירה ל־Drive.</small>
               </div>
             }
-            <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
+            <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
           <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
         </div>
         @if (state(); as setup) {
@@ -445,11 +445,6 @@
           </div>
           <bdi class="classification-amount">{{resultAmount(row)}}</bdi>
         </ng-template>
-        @if(results()?.canReset) {
-          @if(!resetConfirm()) {<app-p-button buttonText="איפוס הסיווגים והתחלה מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive() || !!analysis()?.saving" (onButtonClicked)="resetConfirm.set(true)"/>}
-          @else {<div class="notice"><p>לאפס את סיווגי הדמו ואת שאלות הסוכן? ההיכרות, החיבורים והשיוכים יישמרו. הסיווג יתחיל מחדש רק לאחר שתפעיל אותו.</p><app-p-button buttonText="אישור איפוס הדמו" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive()" (onButtonClicked)="resetDemoClassification()"/><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="resetConfirm.set(false)"/></div>}
-        }
-
       }
     }
   } @else if (bankWaiting()) {

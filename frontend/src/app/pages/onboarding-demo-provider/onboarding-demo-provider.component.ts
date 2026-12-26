@@ -6,6 +6,7 @@ import { CheckboxModule } from 'primeng/checkbox';
 import { RadioButtonModule } from 'primeng/radiobutton';
 import { firstValueFrom } from 'rxjs';
 import { environment } from 'src/environments/environment';
+import { ButtonColor } from 'src/app/components/button/button.enum';
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { InputTextComponent } from 'src/app/components/input-text/input-text.component';
 
@@ -29,7 +30,7 @@ interface DemoBankSource {
         [attr.data-step]="state.authorization === 'started' ? bankStep : null" aria-labelledby="bank-demo-title">
         <header class="finance-header">
           <strong>{{ bankDestination === 'feezback' ? 'פיזבק' : bankProviderName }}</strong>
-          <span>הדגמת Keepintax · נתוני תרגול</span>
+          <span>Keepintax</span>
         </header>
         @if (state.authorization === 'started') {
           <div class="finance-content">
@@ -69,8 +70,8 @@ interface DemoBankSource {
                   }
                 </fieldset>
                 <h3>אמצעי זיהוי</h3>
-                <div class="finance-field"><span>אמצעי זיהוי</span>תעודת זהות</div>
-                <div class="finance-field"><span>מספר תעודת זהות לדוגמה</span><bdi>{{ demoIdentity }}</bdi></div>
+                <div class="finance-field"><span>אמצעי זיהוי</span>קוד אימות</div>
+                <div class="finance-field"><span>קוד אימות</span><bdi>{{ demoIdentity }}</bdi></div>
                 <div class="finance-actions">
                   <app-p-button buttonText="המשך להרשאות" (onButtonClicked)="bankStep = 'permissions'" />
                   <app-p-button buttonText="חזרה" variant="text" (onButtonClicked)="bankStep = 'sources'" />
@@ -93,7 +94,7 @@ interface DemoBankSource {
                 </div>
                 <div class="finance-consent">
                   <p-checkbox inputId="finance-sharing-consent" [binary]="true" [(ngModel)]="bankConsent" [disabled]="busy" />
-                  <label for="finance-sharing-consent">אני מאשר/ת את שיתוף המידע בהדגמה</label>
+                  <label for="finance-sharing-consent">אני מאשר/ת את שיתוף המידע</label>
                 </div>
                 <div class="finance-actions">
                   <app-p-button [buttonText]="'אישור ומעבר אל ' + bankProviderName" [disabled]="busy || !bankConsent" (onButtonClicked)="showBankTransition('handoff', 'verify')" />
@@ -106,8 +107,8 @@ interface DemoBankSource {
               @case ('verify') {
                 <div class="finance-identify">
                   <h2 id="bank-demo-title">הזדהות ב{{ bankProviderName }}</h2>
-                  <p>הקלידו את מספר תעודת הזהות לדוגמה <bdi><strong>{{ demoIdentity }}</strong></bdi>.</p>
-                  <app-input-text class="finance-demo-id" labelText="תעודת זהות לדוגמה" ariaLabel="תעודת זהות לדוגמה" placeholder="הקלידו מספר לדוגמה"
+                  <p>הקלידו את הקוד הבא <bdi><strong>{{ demoIdentity }}</strong></bdi>.</p>
+                  <app-input-text class="finance-demo-id" labelText="קוד אימות" ariaLabel="קוד אימות" placeholder="הקלידו את הקוד המוצג"
                     (onInputText)="bankDemoIdValid = $event === demoIdentity" />
                   <div class="finance-actions">
                     <app-p-button buttonText="אישור זהות והמשך" [disabled]="!bankDemoIdValid || busy" (onButtonClicked)="bankStep = 'items'" />
@@ -126,7 +127,7 @@ interface DemoBankSource {
                         variant="outlined" [disabled]="busy" (onButtonClicked)="toggleProviderSource(source.sourceName)" />
                     </article>
                   } @empty {
-                    <p>אין מקורות מסוג זה בחשבון הדמו.</p>
+                    <p>אין מקורות מסוג זה בחשבון.</p>
                   }
                 </div>
                 <div class="finance-actions">
@@ -193,7 +194,7 @@ interface DemoBankSource {
         [class.mail-demo-bridge]="mailStep === 'handoff' || mailStep === 'success'" aria-labelledby="mail-demo-title">
         <header class="mail-demo-header">
           <span>{{ mailStep === 'handoff' || mailStep === 'success' ? 'Composio' : mailProviderName }}</span>
-          <span class="mail-demo-label">הדגמת Keepintax</span>
+          <span class="mail-demo-label">Keepintax</span>
         </header>
         <div class="mail-demo-body">
           <div class="mail-demo-heading">
@@ -207,17 +208,17 @@ interface DemoBankSource {
             @switch (mailStep) {
               @case ('handoff') {
                 <h2 id="mail-demo-title">חיבור {{ mailProviderName }} דרך Composio</h2>
-                <p>בשלב הבא בוחרים תיבת {{ mailProviderName }} לדוגמה.</p>
+                <p>בשלב הבא בוחרים תיבת {{ mailProviderName }}.</p>
               }
               @case ('account') {
-                <h2 id="mail-demo-title">בחירת תיבת {{ mailProviderName }} לדוגמה</h2>
+                <h2 id="mail-demo-title">בחירת תיבת {{ mailProviderName }}</h2>
                 <p>בחרו תיבה כדי להמשיך ל־Composio.</p>
               }
               @case ('confirm') {
                 <h2 id="mail-demo-title">המשך ל־Composio עם התיבה שנבחרה</h2>
               }
               @case ('permissions') {
-                <h2 id="mail-demo-title">אישור גישה לתיבת הדמו</h2>
+                <h2 id="mail-demo-title">אישור גישה לתיבת המייל</h2>
               }
               @case ('success') {
                 <h2 id="mail-demo-title" role="status">{{ mailProviderName }} התחבר בהצלחה</h2>
@@ -225,17 +226,17 @@ interface DemoBankSource {
               }
             }
             @if ((mailStep === 'confirm' || mailStep === 'permissions') && mailMailboxEmail) {
-              <div class="mail-demo-address"><i class="pi pi-user" aria-hidden="true"></i><bdi>{{ mailMailboxEmail }}</bdi></div>
+              <div class="mail-demo-address"><i class="pi pi-user" aria-hidden="true"></i><bdi>{{ mailboxLabel(mailMailboxEmail) }}</bdi></div>
             }
           </div>
           @switch (mailStep) {
             @case ('account') {
-              <div class="mail-demo-options" aria-label="תיבות לדוגמה">
+              <div class="mail-demo-options" aria-label="תיבות מייל">
                 @for (mailbox of choices.mailboxes; track mailbox.key) {
-                  <app-p-button [buttonText]="mailbox.email" icon="pi pi-envelope" iconPosition="right" variant="text"
+                  <app-p-button [buttonColor]="C.BLACK" [buttonText]="mailboxLabel(mailbox.email)" icon="pi pi-envelope" iconPosition="right"
                     [disabled]="busy" (onButtonClicked)="chooseMailMailbox(mailbox.key)" />
                 } @empty {
-                  <p>אין תיבות זמינות להדגמה.</p>
+                  <p>אין תיבות זמינות.</p>
                 }
               </div>
             }
@@ -248,7 +249,7 @@ interface DemoBankSource {
               <div class="mail-demo-review">
                 <div class="mail-demo-permission">
                   <i class="pi pi-file" aria-hidden="true"></i>
-                  <div><strong>איסוף מסמכים מתיבת הדוגמה</strong><p>Keepintax תוכל להציג מסמכים שנאספו במהלך ההדגמה.</p></div>
+                  <div><strong>איסוף מסמכים מתיבת המייל</strong><p>Keepintax תוכל לאתר חשבוניות וקבלות בתיבה שנבחרה.</p></div>
                 </div>
               </div>
             }
@@ -257,38 +258,32 @@ interface DemoBankSource {
         <footer class="mail-demo-actions">
           @switch (mailStep) {
             @case ('handoff') {
-              <app-p-button buttonText="המשך לבחירת תיבה" [disabled]="busy" (onButtonClicked)="mailStep = 'account'" />
+              <app-p-button [buttonColor]="C.BLACK" buttonText="המשך לבחירת תיבה" [disabled]="busy" (onButtonClicked)="mailStep = 'account'" />
             }
             @case ('confirm') {
-              <app-p-button buttonText="המשך להרשאות" [disabled]="busy" (onButtonClicked)="mailStep = 'permissions'" />
-              <app-p-button buttonText="בחירת תיבה אחרת" variant="outlined" [disabled]="busy" (onButtonClicked)="mailStep = 'account'" />
+              <app-p-button [buttonColor]="C.BLACK" buttonText="המשך להרשאות" [disabled]="busy" (onButtonClicked)="mailStep = 'permissions'" />
+              <app-p-button [buttonColor]="C.BLACK" buttonText="בחירת תיבה אחרת" [disabled]="busy" (onButtonClicked)="mailStep = 'account'" />
             }
             @case ('permissions') {
-              <app-p-button [buttonText]="'אישור וחיבור ' + mailProviderName" [isLoading]="busy"
+              <app-p-button [buttonColor]="C.BLACK" [buttonText]="'אישור וחיבור ' + mailProviderName" [isLoading]="busy"
                 [disabled]="busy || !mailMailboxEmail" (onButtonClicked)="approveMail()" />
-              <app-p-button buttonText="חזרה" variant="outlined" [disabled]="busy" (onButtonClicked)="mailStep = 'confirm'" />
+              <app-p-button [buttonColor]="C.BLACK" buttonText="חזרה" [disabled]="busy" (onButtonClicked)="mailStep = 'confirm'" />
             }
             @case ('success') {
-              <app-p-button buttonText="חזרה ל־Keepintax" [disabled]="busy" (onButtonClicked)="returnToHost()" />
+              <app-p-button [buttonColor]="C.BLACK" buttonText="חזרה ל־Keepintax" [disabled]="busy" (onButtonClicked)="returnToHost()" />
             }
           }
           @if (mailStep !== 'success') {
-            <app-p-button buttonText="ביטול החיבור" variant="text" [disabled]="busy" (onButtonClicked)="cancelMail()" />
-            <details>
-              <summary>אפשרויות בדיקה</summary>
-              <app-p-button buttonText="הדגם תקלה" variant="text" [disabled]="busy" (onButtonClicked)="outcome('failure')" />
-            </details>
+            <app-p-button [buttonColor]="C.BLACK" buttonText="ביטול החיבור" [disabled]="busy" (onButtonClicked)="cancelMail()" />
           }
         </footer>
       </section>
     } @else {
     <section dir="rtl" aria-labelledby="demo-provider-title">
-      <h2 id="demo-provider-title">חיבור הדגמה</h2>
-      <p>אין כאן גישה לבנק, לכרטיס אשראי או למייל אמיתי. אימות וייבוא מוצגים כמצבים נפרדים.</p>
+      <h2 id="demo-provider-title">החיבור לא הושלם</h2>
       <p role="alert" *ngIf="error">{{ error }}</p>
-      <p aria-live="polite" *ngIf="state">אימות: {{state.authorization}} · זמינות: {{state.availability}} · איסוף: {{state.imported}}</p>
       <div class="actions">
-        <app-p-button buttonText="בדוק מצב מהשרת" [disabled]="busy" (onButtonClicked)="refresh()" />
+        <app-p-button buttonText="רענון מצב החיבור" [disabled]="busy" (onButtonClicked)="refresh()" />
         <app-p-button buttonText="חזור למסך שממנו יצאתי" [disabled]="busy || !state" (onButtonClicked)="returnToHost()" />
       </div>
     </section>
@@ -298,6 +293,7 @@ interface DemoBankSource {
   styles: [`section{max-width:52rem;margin:1.5rem auto;padding:1.5rem;border:1px solid #ddd;border-radius:1rem}.actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-block:1rem}`],
 })
 export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
+  readonly C = ButtonColor;
   @Input() attemptId = '';
   @Input({required:true}) ownerUid = '';
   @Input() apiRoot = environment.apiUrl;
@@ -375,7 +371,7 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
   }
 
   sourceLabel(name: string): string {
-    const label = this.bankProvider === 'bank' ? 'חשבון לדוגמה' : 'כרטיס לדוגמה';
+    const label = this.bankProvider === 'bank' ? 'חשבון' : 'כרטיס';
     const cards = this.sources.filter(source => source.includedWithAccount === name)
       .map(source => ' + כרטיס בנקאי •••• ' + source.sourceName.slice(-4));
     return label + ' · •••• ' + name.slice(-4) + cards.join('');
@@ -424,6 +420,13 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
 
   get mailProviderName(): string {
     return this.state?.provider === 'outlook' ? 'Outlook' : 'Gmail';
+  }
+
+  mailboxLabel(email: string): string {
+    const match = /^(licensed|exempt)-(primary|additional)@(gmail|outlook)\.example\.invalid$/.exec(email);
+    if (!match) return email;
+    const owner = match[1] === 'licensed' ? 'tamar.c' : 'amit.b';
+    return owner + (match[2] === 'additional' ? '.office' : '') + '•••@' + match[3] + '.com';
   }
 
   get mailMailboxEmail(): string | undefined {

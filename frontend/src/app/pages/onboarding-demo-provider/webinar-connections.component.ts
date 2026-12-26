@@ -28,7 +28,7 @@ interface Review { documents: DocumentRow[]; generation: number }
   template: `
     @if (error()) {
       <p role="alert">{{error()}}</p>
-      <app-p-button buttonText="בדיקה חוזרת" [disabled]="busy()" (onButtonClicked)="reload()" />
+      <app-p-button buttonText="ניסיון חוזר" [buttonColor]="color.BLACK" [disabled]="busy()" (onButtonClicked)="reload()" />
     }
     @if (connections(); as data) {
       @if (bank()) {
@@ -43,13 +43,13 @@ interface Review { documents: DocumentRow[]; generation: number }
           <p><i class="pi pi-check-circle"></i> {{box.provider === 'gmail' ? 'Gmail' : 'Outlook'}} · {{box.mailboxKey === 'primary' ? 'תיבה ראשית' : 'תיבה נוספת'}} מחוברת</p>
         } @empty { <p>טרם חוברו תיבות מייל.</p> }
         <div class="actions">
-          <app-p-button buttonText="חיבור Gmail" [disabled]="locked()" (onButtonClicked)="connect('gmail')" />
-          <app-p-button buttonText="חיבור Outlook" [disabled]="locked()" (onButtonClicked)="connect('outlook')" />
+          <app-p-button buttonText="חיבור Gmail" [buttonColor]="color.BLACK" [disabled]="locked()" (onButtonClicked)="connect('gmail')" />
+          <app-p-button buttonText="חיבור Outlook" [buttonColor]="color.BLACK" [disabled]="locked()" (onButtonClicked)="connect('outlook')" />
         </div>
       }
       @if (bank() ? sources().length : data.mailboxes.length) {
         <app-p-button [buttonText]="bank() ? 'איסוף תנועות' : 'איסוף מסמכים'" [buttonSize]="size.AUTO"
-          [buttonColor]="color.WHITE_BORDER" [disabled]="locked()" (onButtonClicked)="collect()" />
+          [buttonColor]="color.BLACK" [disabled]="locked()" (onButtonClicked)="collect()" />
       }
       @for (job of jobs(); track job.key) {
         <div role="status">
@@ -68,11 +68,11 @@ interface Review { documents: DocumentRow[]; generation: number }
             <div><strong>{{row.supplier}}</strong> · {{row.date | date:'dd.MM.yyyy'}} · <bdi>{{row.amount | currency:'ILS':'symbol':'1.0-2'}}</bdi></div>
             <div>{{labels[row.status]}}</div>
             <div class="actions">
-              <app-p-button buttonText="לצפייה במסמך" variant="text" [buttonSize]="size.AUTO" [disabled]="busy()" (onButtonClicked)="preview(row)" />
+              <app-p-button buttonText="לצפייה במסמך" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" [disabled]="busy()" (onButtonClicked)="preview(row)" />
               @if (row.status === 'review') {
                 @for (candidate of row.candidates; track candidate.id) {
                   <app-p-button [buttonText]="'שיוך לתנועה מ־' + (candidate.date | date:'dd.MM.yyyy') + ' · ' + candidate.merchant"
-                    [buttonSize]="size.AUTO" [buttonColor]="color.WHITE_BORDER" [disabled]="locked()"
+                    [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" [disabled]="locked()"
                     (onButtonClicked)="match(row, candidate.id)" />
                 }
               }
@@ -152,7 +152,7 @@ export class WebinarConnectionsComponent {
       if (owner === this.agent.context() && serial === this.serial) {
         this.connections.set(null);
         this.review.set(null);
-        this.error.set('לא ניתן לקרוא את נתוני הדמו. לאחר איפוס יש להיכנס מחדש דרך פאנל הניהול.');
+        this.error.set('לא ניתן לטעון את החיבורים. נסו להיכנס מחדש.');
       }
     }
   }
