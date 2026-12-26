@@ -73,6 +73,24 @@ describe('webinar synthetic decisions', () => {
     expect(decisions.filter(d => d?.purpose === 'business')).toHaveLength(includeMax ? 54 : 39);
   });
 
+  it('classifies only explicitly dismissed webinar questions as private miscellaneous', () => {
+    const music = scenarios[1].transactions.filter(t => t.merchant === 'מוזיקה');
+    const other = catalog.find(c => c.name === 'שונות');
+    const asked = music.filter(t => t.classification === 'שאלת הבהרה');
+    expect(asked).toHaveLength(2);
+    for (const row of asked) {
+      for (const answer of ['לא מעניין', 'זה לא רלוונטי.', 'לא רלבנטי לעסק', 'לא רלוונטי לעסק!']) {
+        expect(webinarDecision('licensed', cache(row), catalog, answer).result?.decision)
+          .toMatchObject({ purpose: 'private', classification: { subCategoryId: other.id } });
+      }
+      expect(webinarDecision('licensed', cache(row), catalog, 'לא רלוונטי לבית, זה לעסק').needsClarification).toBe(true);
+      expect(webinarDecision('licensed', cache(row), [], 'לא מעניין').needsClarification).toBe(true);
+    }
+    const september = music.find(t => t.id === 'TA1-26');
+    expect(webinarDecision('licensed', cache(september), catalog).result?.decision.classification.subCategoryId)
+      .toBe(catalog.find(c => c.name === 'שירותי סטרימינג').id);
+  });
+
   it('routes missing catalog, other owner, unknown row or changed purchase to clarification', () => {
     const row = cache(scenarios[0].transactions[0]);
     expect(webinarDecision('exempt', row, []).needsClarification).toBe(true);

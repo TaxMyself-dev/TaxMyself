@@ -61,12 +61,18 @@ export function webinarDecision(
         purpose: 'clarify', question, reason: 'יש לברר את מטרת התשלום באמצעי התשלום המעורב',
       } } };
     }
-    const home = /פרטי|לבית|משפח|אישי|לילד/.test(answer);
-    const work = /עסק|למשרד|לעבודה|עריכה|אדריכלות|שרטוט|תוכניות|תכניות|סטודיו|לקוח|תחנת עגינה/.test(answer);
-    if (home === work || /(^|\s)(לא|אולי|ספק|איני|גם|מעורב|חלק|אין)(\s|$)/.test(answer)) return unresolved;
-    purpose = home ? 'private' : 'business';
-    if (home && row.kind !== 'פרטי') name = 'כללי';
-    if (work && row.kind === 'פרטי') name = 'הוצאות משרד';
+    if (/^(?:זה\s+)?לא\s+(?:רל(?:וו?|ב)נטי(?:\s+לעסק)?|מעניין(?:\s+אותי)?)[.!…]*$/.test(answer.trim())) {
+      // An explicit dismissal is private even though שונות is a mapped expense.
+      purpose = 'private';
+      name = 'שונות';
+    } else {
+      const home = /פרטי|לבית|משפח|אישי|לילד/.test(answer);
+      const work = /עסק|למשרד|לעבודה|עריכה|אדריכלות|שרטוט|תוכניות|תכניות|סטודיו|לקוח|תחנת עגינה/.test(answer);
+      if (home === work || /(^|\s)(לא|אולי|ספק|איני|גם|מעורב|חלק|אין)(\s|$)/.test(answer)) return unresolved;
+      purpose = home ? 'private' : 'business';
+      if (home && row.kind !== 'פרטי') name = 'כללי';
+      if (work && row.kind === 'פרטי') name = 'הוצאות משרד';
+    }
   }
   const matches = catalog.filter(c => c.name === name &&
     (row.category !== 'עמלות' || c.category?.name === 'בנק, אשראי ותנועות') && (

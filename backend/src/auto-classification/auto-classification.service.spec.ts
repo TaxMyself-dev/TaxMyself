@@ -1053,6 +1053,28 @@ describe('standing-consent classifier', () => {
     expect(f.processing.automaticRule).not.toHaveBeenCalled();
   });
 
+  it('saves a dismissed music question as a one-time private override on miscellaneous', async () => {
+    const f = progressive();
+    const owner = 'onboarding-demo-licensed-v1', business = '999410020';
+    jest.spyOn(access, 'verifiedDemoOwner').mockResolvedValue({ key: 'licensed', generation: 1, webinarMonth: '2026-12' });
+    const t = scenarios[1].transactions.find(row => row.id === 'TA3-26');
+    Object.assign(f.caches[0], { externalTransactionId: t.id, merchantName: t.merchant, amount: t.amount,
+      paymentIdentifier: t.source, transactionDate: new Date(t.date), currency: 'ILS',
+      businessNumber: business, userId: owner });
+    Object.assign(f.rows[0], { externalId: t.id, merchant: t.merchant, amount: t.amount, date: t.date });
+    f.states.set(t.id, 'pending');
+    const template = (await f.catalogFor.getMockImplementation()())[0];
+    f.catalogFor.mockResolvedValue([{ ...template, name: 'שונות' }]);
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
+      ? [{ id: 1, state: 'pending', answer: 'לא מעניין' }] : query(sql, args));
+    (f.service as any).preview = { readForAutomation: async () => ({ rows: [f.rows[0]] }) };
+    await f.service.processApprovedBatch(owner, business, 1);
+    expect(f.committed).toEqual([t.id]);
+    expect(f.caches[0].privateOverride).toBe(true);
+    expect(f.savedRules()).toHaveLength(0);
+  });
+
   it('returns full charged amounts for qualifying saved results and separates pending examples', async () => {
     const f = progressive();
     let resultReads = 0;

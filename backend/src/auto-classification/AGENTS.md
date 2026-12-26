@@ -135,7 +135,10 @@ revalidate at write time, persist via the normal one-time SYSTEM transaction and
 do not infer a recurring rule from fixture rows. Unknown or ambiguous answers,
 missing catalog entries and Amit's scripted manual purchase go to manual review.
 Tamar's nine questions use fixture wording on her mixed bank account, so
-her optional Max card adds no clarification items.
+her optional Max card adds no clarification items. Explicit standalone
+webinar dismissals such as לא מעניין or לא רלוונטי use the authorized שונות
+entry with private purpose and a one-time private override. Keep ambiguous
+replies unresolved and leave other purchases by the merchant unchanged.
 Keep document links, manual choices, confirmation/lock checks and read state.
 The worker retires manually classified questions on the next scan. A bell
 answer wakes the worker after commit. Classification-only reset remains a DEV
