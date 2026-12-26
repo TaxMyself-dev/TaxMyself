@@ -490,6 +490,11 @@ describe("owner setup full page composition", () => {
     http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
     fixture.detectChanges();
     expect(modal.textContent).toContain('חלק מפרטי הזיהוי לא התקבלו');
+    expect(modal.textContent).toContain('מעולה, החיבור הצליח!');
+    expect(modal.textContent).toContain('כדי לדייק בזיהוי הוצאות העסק');
+    expect(modal.textContent).toContain('למה משמש כל חשבון או כרטיס?');
+    expect(modal.textContent).not.toContain('החיבור נעשה בהצלחה');
+    expect(modal.textContent).not.toContain('בחרו אפשרות אחת לכל אמצעי תשלום');
     const refreshedTable = modal.querySelector('.payment-purpose-table') as HTMLTableElement;
     expect(refreshedTable.textContent).toContain('1234');
     expect(refreshedTable.textContent).not.toContain('בנק הפועלים');

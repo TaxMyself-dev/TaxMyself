@@ -40,6 +40,31 @@ describe('OnboardingDemoProviderComponent',()=>{
     oldStatus.flush({authorization:'verified',selection:['private-first-owner']});oldChoices.flush({sources:[{sourceName:'private-first-owner'}]});
     await old;await Promise.resolve();expect(component.state).toBeNull();expect(component.selection).toEqual([]);
     });
+  const tamarSources = [
+    { sourceName: '99420001', sourceType: 'BANK_ACCOUNT' },
+    { sourceName: '9421', sourceType: 'CREDIT_CARD', includedWithAccount: '99420001' },
+    { sourceName: '99420002', sourceType: 'BANK_ACCOUNT' },
+    { sourceName: '9423', sourceType: 'CREDIT_CARD' },
+  ];
+  it('shares only the independent card in a separate Max attempt and removes a deselected bank card', fakeAsync(() => {
+    component.choices = {sources: tamarSources};
+    component.startBankProvider('card');
+    expect(component.providerSources.map(s => s.sourceName)).toEqual(['9423']);
+    component.toggleProviderSource('9423');
+    component.approveBankProvider();
+    expect(component.selection).toEqual(['9423']);
+    component.startBankProvider('bank');
+    component.toggleProviderSource('99420001');
+    component.approveBankProvider();
+    expect(component.selection).toEqual(['99420001', '9421', '9423']);
+    component.startBankProvider('bank');
+    component.toggleProviderSource('99420001');
+    component.toggleProviderSource('99420002');
+    component.approveBankProvider();
+    expect(component.selection).toEqual(['99420002', '9423']);
+    tick(850);
+  }));
+
   it('connects both synthetic providers in one attempt and returns to onboarding', fakeAsync(() => {
     const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
     const demo = fixture.componentInstance;
@@ -58,11 +83,7 @@ describe('OnboardingDemoProviderComponent',()=>{
     demo.attemptId = 'bank';
     void demo.refresh();
     http.expectOne(status('bank')).flush({ provider: 'bank', authorization: 'started' });
-    http.expectOne(status('bank') + '/choices').flush({ sources: [
-      { sourceName: '99000001', sourceType: 'BANK_ACCOUNT' },
-      { sourceName: '99000002', sourceType: 'BANK_ACCOUNT' },
-      { sourceName: '3401', sourceType: 'CREDIT_CARD' },
-    ] });
+    http.expectOne(status('bank') + '/choices').flush({ sources: tamarSources });
     flushMicrotasks();
     const root: HTMLElement = fixture.nativeElement;
     fixture.detectChanges();
@@ -145,24 +166,26 @@ describe('OnboardingDemoProviderComponent',()=>{
     };
 
     verifyProvider('בנק הפועלים', 'bank');
-    click('חשבון לדוגמה · •••• 0001');
+    click('חשבון לדוגמה · •••• 0001 + כרטיס בנקאי •••• 9421');
+    click('חשבון לדוגמה · •••• 0002');
     click('סקירת ההרשאה');
     click('חזרה');
-    expect(demo.providerSelection).toEqual(['99000001']);
+    expect(demo.providerSelection).toEqual(['99420001', '99420002']);
     click('סקירת ההרשאה');
     click('אישור וחזרה לפיזבק');
     fixture.detectChanges();
     expect(root.querySelector('[role=status]')?.textContent).toContain('מעבירים את האישור לפיזבק');
     tick(850);
+    expect(demo.selection).toEqual(['99420001', '9421', '99420002']);
     click('שיתוף מידע ממקור נוסף');
     verifyProvider('מקס', 'card');
-    click('כרטיס לדוגמה · •••• 3401');
+    click('כרטיס לדוגמה · •••• 9423');
     click('סקירת ההרשאה');
     click('אישור וחזרה לפיזבק');
     tick(850);
     click('סיום וחזרה ל־Keepintax');
     const request = http.expectOne(status('bank') + '/outcome');
-    expect(request.request.body).toEqual({ outcome: 'success', selection: ['99000001', '3401'], mailboxKey: '' });
+    expect(request.request.body).toEqual({ outcome: 'success', selection: ['99420001', '9421', '99420002', '9423'], mailboxKey: '' });
     expect(returnSpy).not.toHaveBeenCalled();
     request.flush({ authorization: 'verified', returnTarget: 'onboarding-connections' });
     flushMicrotasks();

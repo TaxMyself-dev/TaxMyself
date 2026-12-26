@@ -82,6 +82,9 @@ Other entry points retain their existing step selection.
 
 ## Webinar collection
 
+The connected step uses a single success heading and lead. Each returned
+source, including a card bundled by the demo bank, retains its own purpose row.
+
 For Tamar and Amit the server confirms syntheticConnections. A reserved UID
 alone never authorizes a request. The setup host must not substitute an OAuth
 URL, banking enrollment, live recovery, or an identity lookup if this check

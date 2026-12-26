@@ -2,6 +2,16 @@ import scenarios = require('./webinar.json');
 import { webinar, webinarMonth, batch } from './webinar-scenario';
 import { webinarSources } from './registration.fixture';
 describe('webinar date and input boundaries', () => {
+  it('bundles only Tamar’s business card with its bank account', () => {
+    const sources = webinarSources('licensed');
+    expect(sources.filter(s => s.includedWithAccount)).toEqual([
+      expect.objectContaining({sourceName: '9421', sourceType: 'CREDIT_CARD', includedWithAccount: '99420001'}),
+    ]);
+    expect(sources.filter(s => s.sourceType === 'CREDIT_CARD' && !s.includedWithAccount)
+      .map(s => s.sourceName)).toEqual(['9423']);
+    expect(webinarSources('exempt').some(s => s.includedWithAccount)).toBe(false);
+  });
+
   it.each(['licensed', 'exempt'] as const)(
     'projects only raw purchases for %s',
     (fixture_key) => {
