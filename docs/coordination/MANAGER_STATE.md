@@ -2,7 +2,7 @@
 
 ## Seven reusable worktrees — 2026-12-26
 
-Use [the allocation procedure](WORKTREE_POOL.md) before each dispatch.
+Verified on origin/main at 31ed0d13f. Use [the allocation procedure](WORKTREE_POOL.md) before each dispatch.
 Elazar's clone has main, integration and W1–W5 mapped in the shared local
 Git directory. Read the live inventory and claims before assigning work.
 Protect both eharel branches. Directory labels are not reliable branch IDs.
