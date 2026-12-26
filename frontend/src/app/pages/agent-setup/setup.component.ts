@@ -1,4 +1,4 @@
-import { SetupCategoryIconComponent } from './setup-category-icon.component';
+import { categoryAppearance, SetupCategoryIconComponent } from './setup-category-icon.component';
 import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
 import { returnScreens, welcomeBenefits } from './setup-welcome';
 import { ONBOARDING_RESUME_NAV_SOURCE } from '../agent-onboarding/onboarding-navigation';
@@ -748,7 +748,6 @@ export class SetupComponent implements OnDestroy {
   }
 
   private chart(categories: ReturnType<SetupComponent['displayGroups']>) {
-    const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9', '#df985a', '#7772b4', '#d57284'];
     const values = categories.map(group => group.rows.reduce((sum, row) => {
       if (row.ilsAmount == null && row.currency && row.currency !== 'ILS') return sum;
       const amount = Number(row.ilsAmount ?? row.amount);
@@ -760,7 +759,7 @@ export class SetupComponent implements OnDestroy {
       const percentage = total ? values[index] / total * 100 : 0;
       const start = offset;
       offset += percentage;
-      return { ...group, percentage, start, end: offset, color: colors[index % colors.length] };
+      return { ...group, percentage, start, end: offset, color: categoryAppearance(group.name, group.categoryId).color };
     });
     const stops = groups.filter(group => group.percentage > 0)
       .map(group => `${group.color} ${group.start}% ${group.end}%`);

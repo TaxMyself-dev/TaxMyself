@@ -649,7 +649,10 @@ describe("owner setup full page composition", () => {
     component.results.set({...withPreviousResults, rows:[], importedRows:[expense], respondedOutgoingCount:0});
     fixture.detectChanges();
     expect(modal.querySelector('[data-result-progress]')?.textContent).toContain('0%');
-    expect(modal.querySelector('.result-totals')).toBeNull();
+    const initialTotals = modal.querySelector<HTMLElement>('.result-totals')!;
+    expect(initialTotals.querySelector('strong')?.textContent).toContain('—');
+    expect(initialTotals.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      modal.querySelector('[data-result-progress]')!.getBoundingClientRect().top);
     expect(modal.querySelector('.classification-row')).toBeNull();
     expect(modal.querySelector('.result-stage')).toBeNull();
     component.results.set({...withPreviousResults, importedRows:[expense], decisions:[preview,question]});
@@ -704,7 +707,15 @@ describe("owner setup full page composition", () => {
     expect(group.querySelector('app-setup-category-icon[data-icon=desktop] path')?.getAttribute('d')).toBeTruthy();
     expect(details.querySelector(':scope > summary')?.textContent).toContain('הצג פירוט לפי קטגוריות');
 
-    expect(details.querySelector('.category-pie')).not.toBeNull();
+    const pie = details.querySelector<HTMLElement>('.category-pie')!;
+    const gradient = getComputedStyle(pie).backgroundImage;
+    const colors = Array.from(details.querySelectorAll('.category-list summary'), line => {
+      const color = getComputedStyle(line.querySelector('app-setup-category-icon')!).color;
+      expect(getComputedStyle(line.querySelector('.category-percentage i')!).backgroundColor).toBe(color);
+      expect(gradient).toContain(color);
+      return color;
+    });
+    expect(new Set(colors).size).toBe(2);
     expect(Array.from(details.querySelectorAll('.category-list summary strong'), el => el.textContent?.trim()))
       .toEqual(['תוכנות ומנויים', 'ציוד']);
     expect(group.querySelector('.category-percentage')?.textContent).toContain('6.7%');
@@ -870,12 +881,23 @@ describe("owner setup full page composition", () => {
     expect(component.currentCard()?.id).toBe(firstArrival.id);
     expect(modal.querySelectorAll('.result-ticket').length).toBe(1);
     const stage = modal.querySelector<HTMLElement>('.result-stage')!;
+    const totals = modal.querySelector<HTMLElement>('.result-totals')!;
+    const boxes = totals.querySelectorAll<HTMLElement>('.classification-total');
+    expect(boxes[0].getBoundingClientRect().top).toBeCloseTo(boxes[1].getBoundingClientRect().top, 0);
+    expect(boxes[0].querySelector('strong')!.getBoundingClientRect().top).toBeCloseTo(
+      boxes[1].querySelector('strong')!.getBoundingClientRect().top, 0);
+    expect(totals.getBoundingClientRect().height).toBeLessThan(136);
+    expect(totals.scrollWidth).toBeLessThanOrEqual(totals.clientWidth);
+    expect(totals.getBoundingClientRect().bottom).toBeLessThanOrEqual(stage.getBoundingClientRect().top);
+    expect(stage.getBoundingClientRect().bottom).toBeLessThanOrEqual(breakdown.getBoundingClientRect().top);
     expect(stage.style.getPropertyValue("--card-cycle")).toBe("1000ms");
     const ticket = stage.querySelector<HTMLElement>('.result-ticket')!;
     const icon = ticket.querySelector<SVGPathElement>('app-setup-category-icon[data-icon=car] path');
     const ticketIcon = ticket.querySelector<HTMLElement>('app-setup-category-icon')!;
     const groupIcon = modal.querySelector<HTMLElement>('.card-target summary app-setup-category-icon')!;
-    expect(getComputedStyle(ticketIcon).color).toBe('rgb(35, 101, 196)');
+    expect(getComputedStyle(ticketIcon).color).toBe('rgb(155, 179, 248)');
+    expect(getComputedStyle(ticketIcon).backgroundColor).toBe(getComputedStyle(ticketIcon).color);
+    expect(getComputedStyle(icon!).stroke).toBe('rgb(23, 63, 69)');
     expect(getComputedStyle(groupIcon).color).toBe(getComputedStyle(ticketIcon).color);
     expect(getComputedStyle(groupIcon).backgroundColor).toBe(getComputedStyle(ticketIcon).backgroundColor);
     expect(getComputedStyle(groupIcon).backgroundColor).not.toBe('rgba(0, 0, 0, 0)');
@@ -897,6 +919,8 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.result-stage')).toBeNull();
     expect(breakdown.textContent).toContain(lastArrival.merchantName);
+    expect(modal.querySelector('.result-totals')).toBe(totals);
+    expect(totals.getBoundingClientRect().bottom).toBeLessThanOrEqual(breakdown.getBoundingClientRect().top);
     expect(breakdown.open).toBeFalse();
     http.expectNone(r => r.url.endsWith('/api/agent-automation/onboarding/timing'));
     component.results.set({pending:18,rows:[],experiment:{run:{pullStatus:'failed'}}});
