@@ -1,5 +1,8 @@
 # Owner setup
 
+Webinar onboarding centers the Gmail step and hides the connect action after
+verification. Regular owners retain multiple Gmail and Outlook connections.
+
 The results chart and its expandable list share display groups for ordinary and
 webinar owners. Keep the category for vehicle, household and other groups. For
 עסק, use the subcategory with the aliases in businessDisplayNames. Both catalog

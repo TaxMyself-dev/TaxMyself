@@ -462,6 +462,8 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   text-align: center;
   padding-block-end: 16px;
 }
+.mail-step-content.single-gmail { margin-block: auto; }
+.mail-step-content.single-gmail + app-setup-document-channels { margin-block-start: 0; }
 .mail-step > app-setup-document-channels { flex: none; margin-block-start: auto; }
 .mail-account-identity { display: grid; gap: 3px; text-align: start; overflow-wrap: anywhere; }
 .mail-account-identity strong { font-size: 18px; color: #363636; }

@@ -245,7 +245,8 @@ describe("owner setup full page composition", () => {
     const view = fixture.componentInstance;
     view.state.set({...multi, syntheticConnections: true});
     fixture.detectChanges();
-    expect(mail.querySelectorAll('.choices button.black').length).toBe(2);
+    expect(mail.querySelectorAll('.choices button.black').length).toBe(1);
+    expect(mail.querySelector('.outlook-action')).toBeNull();
     view.step.set(3);
     view.state.set({...multi, businesses:[original.businesses[0], {...multi.businesses[1], type:'LICENSED'}]});
     const reading = view.readResults();

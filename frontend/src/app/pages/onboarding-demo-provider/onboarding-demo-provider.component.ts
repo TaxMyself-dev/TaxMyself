@@ -10,7 +10,7 @@ import { ButtonColor } from 'src/app/components/button/button.enum';
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { InputTextComponent } from 'src/app/components/input-text/input-text.component';
 
-type MailStep = 'handoff' | 'account' | 'confirm' | 'permissions' | 'success';
+type MailStep = 'handoff' | 'account' | 'permissions' | 'success';
 
 type BankProvider = 'bank' | 'card';
 type BankStep = 'intro' | 'sources' | 'identity' | 'permissions' | 'handoff' | 'verify' | 'items' | 'review' | 'returning' | 'finish';
@@ -192,10 +192,16 @@ interface DemoBankSource {
     } @else if (isMailProvider && (state.authorization === 'started' || mailStep === 'success')) {
       <section class="mail-demo" dir="rtl" [attr.data-provider]="state.provider" [attr.data-step]="mailStep"
         [class.mail-demo-bridge]="mailStep === 'handoff' || mailStep === 'success'" aria-labelledby="mail-demo-title">
+        @if (mailStep === 'account') {
+          <header class="mail-demo-header google-header" dir="ltr" lang="en">
+            <img src="assets/icons/google.svg" alt="" width="24" height="24" /> Sign in with Google
+          </header>
+        } @else {
         <header class="mail-demo-header">
           <span>{{ mailStep === 'handoff' || mailStep === 'success' ? 'Composio' : mailProviderName }}</span>
           <span class="mail-demo-label">Keepintax</span>
         </header>
+        }
         <div class="mail-demo-body">
           <div class="mail-demo-heading">
             @if (mailStep === 'handoff' || mailStep === 'success') {
@@ -211,11 +217,16 @@ interface DemoBankSource {
                 <p>בשלב הבא בוחרים תיבת {{ mailProviderName }}.</p>
               }
               @case ('account') {
-                <h2 id="mail-demo-title">בחירת תיבת {{ mailProviderName }}</h2>
-                <p>בחרו תיבה כדי להמשיך ל־Composio.</p>
-              }
-              @case ('confirm') {
-                <h2 id="mail-demo-title">המשך ל־Composio עם התיבה שנבחרה</h2>
+                <div class="google-account" dir="ltr">
+                  <span class="composio-mark" aria-hidden="true"><i class="pi pi-link"></i></span>
+                  <h2 id="mail-demo-title" lang="en">Composio wants access to your Google Account</h2>
+                  @if (primaryMailbox; as box) {
+                    <div class="google-identity">
+                      <span aria-hidden="true">{{ mailboxLabel(box.email).charAt(0).toUpperCase() }}</span>
+                      <bdi>{{ mailboxLabel(box.email) }}</bdi>
+                    </div>
+                  } @else { <p dir="rtl">אין תיבות זמינות.</p> }
+                </div>
               }
               @case ('permissions') {
                 <h2 id="mail-demo-title">אישור גישה לתיבת המייל</h2>
@@ -225,26 +236,11 @@ interface DemoBankSource {
                 <p>אפשר לחזור ל־Keepintax ולהמשיך בתהליך.</p>
               }
             }
-            @if ((mailStep === 'confirm' || mailStep === 'permissions') && mailMailboxEmail) {
+            @if (mailStep === 'permissions' && mailMailboxEmail) {
               <div class="mail-demo-address"><i class="pi pi-user" aria-hidden="true"></i><bdi>{{ mailboxLabel(mailMailboxEmail) }}</bdi></div>
             }
           </div>
           @switch (mailStep) {
-            @case ('account') {
-              <div class="mail-demo-options" aria-label="תיבות מייל">
-                @for (mailbox of choices.mailboxes; track mailbox.key) {
-                  <app-p-button [buttonColor]="C.BLACK" [buttonText]="mailboxLabel(mailbox.email)" icon="pi pi-envelope" iconPosition="right"
-                    [disabled]="busy" (onButtonClicked)="chooseMailMailbox(mailbox.key)" />
-                } @empty {
-                  <p>אין תיבות זמינות.</p>
-                }
-              </div>
-            }
-            @case ('confirm') {
-              <div class="mail-demo-review">
-                <p>בדקו שזו התיבה שרציתם לחבר לפני שתמשיכו לאישור ההרשאות.</p>
-              </div>
-            }
             @case ('permissions') {
               <div class="mail-demo-review">
                 <div class="mail-demo-permission">
@@ -260,14 +256,13 @@ interface DemoBankSource {
             @case ('handoff') {
               <app-p-button [buttonColor]="C.BLACK" buttonText="המשך לבחירת תיבה" [disabled]="busy" (onButtonClicked)="mailStep = 'account'" />
             }
-            @case ('confirm') {
-              <app-p-button [buttonColor]="C.BLACK" buttonText="המשך להרשאות" [disabled]="busy" (onButtonClicked)="mailStep = 'permissions'" />
-              <app-p-button [buttonColor]="C.BLACK" buttonText="בחירת תיבה אחרת" [disabled]="busy" (onButtonClicked)="mailStep = 'account'" />
+            @case ('account') {
+              <app-p-button [buttonColor]="C.BLACK" buttonText="המשך להרשאות" [disabled]="busy || !primaryMailbox" (onButtonClicked)="chooseMailMailbox()" />
             }
             @case ('permissions') {
               <app-p-button [buttonColor]="C.BLACK" [buttonText]="'אישור וחיבור ' + mailProviderName" [isLoading]="busy"
                 [disabled]="busy || !mailMailboxEmail" (onButtonClicked)="approveMail()" />
-              <app-p-button [buttonColor]="C.BLACK" buttonText="חזרה" [disabled]="busy" (onButtonClicked)="mailStep = 'confirm'" />
+              <app-p-button [buttonColor]="C.BLACK" buttonText="חזרה" [disabled]="busy" (onButtonClicked)="mailStep = 'account'" />
             }
             @case ('success') {
               <app-p-button [buttonColor]="C.BLACK" buttonText="חזרה ל־Keepintax" [disabled]="busy" (onButtonClicked)="returnToHost()" />
@@ -429,15 +424,18 @@ export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
     return owner + (match[2] === 'additional' ? '.office' : '') + '•••@' + match[3] + '.com';
   }
 
-  get mailMailboxEmail(): string | undefined {
-    return this.choices.mailboxes?.find((mailbox: { key: string; email: string }) =>
-      mailbox.key === this.mailboxKey
-    )?.email;
+  get primaryMailbox(): {key: string; email: string} | undefined {
+    return this.choices.mailboxes?.find((box: {key: string}) => box.key === 'primary');
   }
 
-  chooseMailMailbox(key: string): void {
-    this.mailboxKey = key;
-    this.mailStep = 'confirm';
+  get mailMailboxEmail(): string | undefined {
+    return this.mailboxKey === 'primary' ? this.primaryMailbox?.email : undefined;
+  }
+
+  chooseMailMailbox(): void {
+    if (!this.primaryMailbox || this.busy) return;
+    this.mailboxKey = this.primaryMailbox.key;
+    this.mailStep = 'permissions';
   }
 
   async approveMail(): Promise<void> {

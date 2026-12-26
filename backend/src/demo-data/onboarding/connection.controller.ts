@@ -54,10 +54,10 @@ export class OnboardingDemoController {
           }
         : {
             synthetic: true,
-            mailboxes: ['primary', 'additional'].map((key) => ({
-              key,
-              email: `${root.fixture_key}-${key}@${payload.provider}.example.invalid`,
-            })),
+            mailboxes: [{
+              key: 'primary',
+              email: `${root.fixture_key}-primary@gmail.example.invalid`,
+            }],
           };
     });
   }

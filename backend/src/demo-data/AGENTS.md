@@ -125,6 +125,10 @@ Assistant QA cache consistency: the dedicated seed must project its final slim c
 
 ## Tamar and Amit webinar accounts
 
+Webinar connections offer only the primary Gmail mailbox for each owner.
+Existing secondary and Outlook records are excluded from the connected list.
+Reconnecting reuses the mailbox ID. All fixture documents use this one inbox.
+
 The choices API exposes includedWithAccount on Tamar's 9421 card. The demo
 provider includes it with 99420001 in the explicit selection. Both remain
 separate source records with separate purpose choices. Max offers 9423.

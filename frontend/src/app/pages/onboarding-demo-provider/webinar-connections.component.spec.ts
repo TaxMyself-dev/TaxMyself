@@ -14,7 +14,7 @@ describe('Webinar connection settings', () => {
   const current = { synthetic:true, businessNumber:'fixture', attempts:[
     {provider:'bank',authorization:'verified',selection:['9423']},
     {provider:'bank',authorization:'canceled',selection:['9412']},
-  ], mailboxes:[{provider:'outlook',mailboxKey:'primary',id:'box'}] };
+  ], mailboxes:[{provider:'gmail',mailboxKey:'primary',id:'box'}] };
   const row = { id:'AD44', supplier:'KSP', date:'2026-11-23', amount:349, status:'review', candidates:[
     {id:'a', date:'2026-11-23', amount:-349, merchant:'KSP'},
     {id:'b', date:'2026-11-24', amount:-349, merchant:'KSP'},
@@ -49,7 +49,8 @@ describe('Webinar connection settings', () => {
     const f=TestBed.createComponent(WebinarConnectionsComponent);f.detectChanges();
     request('connections').flush(current);flushMicrotasks();
     request('documents').flush({generation:7,documents:[row]});flushMicrotasks();f.detectChanges();
-    expect(f.nativeElement.textContent).toContain('Outlook');
+    expect(f.nativeElement.textContent).toContain('תיבת Gmail מחוברת');
+    expect(f.nativeElement.textContent).not.toContain('Outlook');
     const buttons = Array.from<HTMLButtonElement>(f.nativeElement.querySelectorAll('button'));
     const pick = buttons.find(b=>b.textContent.includes('23.11.2026'));
     expect(pick).toBeDefined();pick!.click();

@@ -5,6 +5,7 @@ import { MyAgentService } from '../../components/my-agent/my-agent.service';
 
 @Component({
   standalone: true,
+  styles: [':host { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }'],
   imports: [OnboardingDemoProviderComponent],
   template: `@if (agent.context(); as owner) {<app-onboarding-demo-provider #provider [attemptId]="attempt" [ownerUid]="owner" (returned)="returned($event, provider.state?.provider)" />}`,
 })

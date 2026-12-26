@@ -220,7 +220,7 @@ suite('webinar on isolated, socket-only MySQL', () => {
         const canceled = await connect('bank');
         await bank.outcome(req, canceled.id, { outcome: 'cancel' });
         await expect(bank.collectBank(req, canceled.id)).rejects.toThrow();
-        const inbox = await connect(a ? 'outlook' : 'gmail');
+        const inbox = await connect('gmail');
         await expect(mail.collect(req, inbox.id, {})).rejects.toThrow();
         await bank.outcome(req, inbox.id, {
           outcome: 'success',
@@ -301,11 +301,14 @@ suite('webinar on isolated, socket-only MySQL', () => {
           ).paymentFixtureId;
           await mail.match(req, d.id, { externalId, generation });
         }
-        const second = await connect(a ? 'gmail' : 'outlook');
+        const second = await connect('gmail');
+        await expect(bank.outcome(req, second.id, {
+          outcome: 'success', mailboxKey: 'additional',
+        })).rejects.toThrow('SELECT_SYNTHETIC_MAILBOX');
         await bank.outcome(req, second.id, {
-          outcome: 'success',
-          mailboxKey: 'additional',
+          outcome: 'success', mailboxKey: 'primary',
         });
+        expect((await bank.list(req)).mailboxes).toHaveLength(1);
         for (let i = 0; i < 16; i++)
           if ((await mail.collect(req, second.id, {})).imported === 'completed')
             break;
