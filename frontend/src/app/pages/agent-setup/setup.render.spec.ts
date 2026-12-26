@@ -627,7 +627,7 @@ describe("owner setup full page composition", () => {
     readiness[0].flush({status:'failed'});
     fixture.detectChanges();
     const retry = modal.querySelector<HTMLButtonElement>('.retry-bank-pull button')!;
-    expect(retry.textContent).toContain('משיכה חוזרת');
+    expect(retry.textContent).toContain('נסה שוב');
     expect(component.canEnable()).toBeFalse();
     retry.click();
     void component.retryBankPull();

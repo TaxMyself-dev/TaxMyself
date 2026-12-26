@@ -91,11 +91,7 @@ export class AutoClassificationController {
   @Post('onboarding/bank-retry')
   async retryOnboardingBank(@Req() r: AuthenticatedRequest) {
     const user = identity(r);
-    // Same owner, access and connection checks as polling. Never take a target from the body.
-    const { status } = await this.service.onboardingBankReadiness(user);
-    if (status !== 'failed' && status !== 'empty') return { status };
-    await this.banking.retryOnboardingTransactions(user.firebaseId);
-    return this.service.onboardingBankReadiness(user);
+    return this.service.retryOnboardingBank(user, this.banking);
   }
 
   @UseGuards(OnboardingAiGuard)

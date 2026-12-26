@@ -5,6 +5,7 @@ import { checkedRange, classificationWindow, OnboardingRange, rangeSql } from '.
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
 import { transactionImports } from '../feezback/transaction-imports';
 import { Subscription } from 'rxjs';
+import type { FeezbackService } from '../feezback/feezback.service';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankDataPending, onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
@@ -1231,6 +1232,39 @@ export class AutoClassificationService {
     return { status: (await this.readOnboardingBankReadiness(user.firebaseId)).status };
   }
 
+  async retryOnboardingBank(user: AgentHarnessUser, banking: FeezbackService) {
+    await this.check(user);
+    const owner = user.firebaseId;
+    if (!(await this.connected(owner))) return { status: 'waiting' as const };
+    const repository = this.db.getRepository(UserSyncState);
+    const before = await repository.findOne({ where: { userId: owner } });
+    if (before?.fullProcessStatus === 'running') return { status: 'waiting' as const };
+    const previous = await this.readOnboardingBankReadiness(owner);
+    if (previous.status === 'ready' || previous.status === 'partial') return { status: previous.status };
+
+    const verified = await banking.refreshUserSources(owner, 'permissions-refresh');
+    if (!verified.complete || !verified.hasOpenBanking) return { status: 'failed' as const };
+    const after = await repository.findOne({ where: { userId: owner } });
+    if (after?.fullProcessStatus === 'running' ||
+        Number(after?.lastConsentInitiatedAt ?? 0) !== Number(before?.lastConsentInitiatedAt ?? 0)) {
+      return { status: 'waiting' as const };
+    }
+    const consent = before?.lastConsentInitiatedAt;
+    if (consent) {
+      // This retry verified the current sources. Retire only the consent marker
+      // it observed and preserve the existing run and its pinned range.
+      const cleared = await repository.update(
+        { userId: owner, lastConsentInitiatedAt: consent },
+        { lastConsentInitiatedAt: null },
+      );
+      if (!cleared.affected) return { status: 'waiting' as const };
+    }
+    const current = await this.readOnboardingBankReadiness(owner);
+    if (current.status !== 'failed' && current.status !== 'empty') return { status: current.status };
+    await banking.retryOnboardingTransactions(owner, after?.fullRunId ?? null);
+    return this.onboardingBankReadiness(user);
+  }
+
   private pullWindow(owner: string, state?: UserSyncState | null): OnboardingRange {
     const experiment = experimentWindow(owner);
     if (experiment) return checkedRange(experiment);
@@ -1244,8 +1278,8 @@ export class AutoClassificationService {
   }
 
   private async readOnboardingBankReadiness(owner: string): Promise<{ status: 'waiting' | 'ready' | 'partial' | 'empty' | 'failed'; window?: OnboardingRange }> {
-    if (onboardingBankDataPending(owner)) return { status: 'waiting' };
     const state = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
+    if (state?.lastConsentInitiatedAt && onboardingBankDataPending(owner)) return { status: 'waiting' };
     if (state?.fullProcessStatus === 'running') return { status: 'waiting' };
     if (state?.lastConsentInitiatedAt &&
         (!state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt)) {

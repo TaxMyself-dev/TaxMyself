@@ -826,7 +826,16 @@ export class SetupComponent implements OnDestroy {
     const state = this.state();
     return !!state && !state.syntheticConnections && !state.devExperiment;
   });
-  readonly bankPullStatus = computed(() => this.bankReadiness());
+  private readonly bankReadinessStalled = signal(false);
+  private readonly bankReadinessError = signal(false);
+  private readonly retriedBankAttempt = signal<string | undefined>(undefined);
+  readonly bankPullStatus = computed(() => {
+    const status = this.bankReadiness();
+    if (status !== 'waiting') return status;
+    const bank = this.bankReturn();
+    if (this.bankReadinessError() || (bank?.phase === 'failed' && bank.attempt !== this.retriedBankAttempt())) return 'failed';
+    return this.bankReadinessStalled() ? 'stalled' : status;
+  });
   private readonly retryingBankPull = signal(false);
 
   async retryBankPull() {
@@ -834,17 +843,21 @@ export class SetupComponent implements OnDestroy {
     if (!owner || !this.valid(owner, generation) || !this.visible() || this.step() !== 1 ||
         !this.needsBankReadiness() || !this.status()?.connected || this.bankWaiting() ||
         this.busy() || this.processing() || this.retryingBankPull() ||
-        !['failed', 'empty'].includes(this.bankPullStatus())) return;
+        !['failed', 'empty', 'stalled'].includes(this.bankPullStatus())) return;
     this.retryingBankPull.set(true);
+    this.retriedBankAttempt.set(this.bankReturn()?.attempt);
+    this.bankReadinessError.set(false);
+    this.bankReadinessStalled.set(false);
     this.bankReadiness.set('waiting');
     try {
-      // The POST only claims a job. Only fresh server polling can unlock classification.
-      await firstValueFrom(this.http.post(
+      // Only fresh server polling can unlock classification.
+      const result = await firstValueFrom(this.http.post<{ status: ReturnType<typeof this.bankReadiness> }>(
         environment.apiUrl + 'api/agent-automation/onboarding/bank-retry', {},
       ).pipe(timeout(30000)));
+      if (this.valid(owner, generation) && result?.status === 'failed') this.bankReadinessError.set(true);
     } catch {
       // A timed-out claim may still have succeeded. Reconcile via the same poll.
-      if (this.valid(owner, generation)) this.bankReadiness.set('failed');
+      if (this.valid(owner, generation)) this.bankReadinessError.set(true);
     } finally {
       if (this.valid(owner, generation)) this.retryingBankPull.set(false);
     }
@@ -1580,13 +1593,25 @@ export class SetupComponent implements OnDestroy {
       const attempt = this.bankReturn()?.attempt;
       const generation = this.generation;
       this.bankReadiness.set('waiting');
+      this.bankReadinessStalled.set(false);
+      let waitingSince = Date.now();
       const poll = this.zone.runOutsideAngular(() => timer(0, 500).pipe(
-        exhaustMap(() => this.http.get<{ status: ReturnType<typeof this.bankPullStatus> }>(
+        exhaustMap(() => this.http.get<{ status: ReturnType<typeof this.bankReadiness> }>(
           environment.apiUrl + 'api/agent-automation/onboarding/bank-readiness',
-        ).pipe(timeout(10000), catchError(() => of({ status: 'waiting' as const })))),
-      ).subscribe(({ status }) => {
+        ).pipe(timeout(10000), catchError(() => of({ status: 'waiting' as const, error: true })))),
+      ).subscribe(result => {
+        const { status } = result;
         if (!this.retryingBankPull() && this.valid(owner, generation) && this.visible() && this.step() === 1 &&
-            this.bankReturn()?.attempt === attempt) this.zone.run(() => this.bankReadiness.set(status));
+            this.bankReturn()?.attempt === attempt) this.zone.run(() => {
+          if (status !== 'waiting') {
+            waitingSince = Date.now();
+            this.bankReadinessError.set(false);
+          } else if ('error' in result) {
+            this.bankReadinessError.set(true);
+          }
+          this.bankReadinessStalled.set(status === 'waiting' && Date.now() - waitingSince >= 60_000);
+          this.bankReadiness.set(status);
+        });
       }));
       onCleanup(() => poll.unsubscribe());
     });
@@ -1613,6 +1638,8 @@ export class SetupComponent implements OnDestroy {
     this.understandingBusy.set(false);
     if (this.owner) { this.clearReturn(); clearSetupBankReturn(this.owner); }
     this.bankReturn.set(null); this.bankServerReady = false; this.checkingBank.set(false);
+    this.bankReadinessError.set(false);
+    this.retriedBankAttempt.set(undefined);
     this.owner = owner;
     this.finishedFeedRun = null;
     this.results.set(null);

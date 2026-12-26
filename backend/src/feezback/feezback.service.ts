@@ -2800,13 +2800,13 @@ export class FeezbackService {
 
   /** Explicit recovery uses the same bounded import, even for an empty covered run.
    * Wait for the database claim, then let the existing readiness poll report completion. */
-  async retryOnboardingTransactions(owner: string): Promise<void> {
+  async retryOnboardingTransactions(owner: string, expectedRunId?: string | null): Promise<void> {
     if (devExperimentEnabled()) return;
     const user = await this.userRepository.findOne({ where: { firebaseId: owner }, select: ['hasOpenBanking', 'email'] });
     if (!user?.hasOpenBanking || usesSyntheticOpenBanking(user.email)) return;
     const window = await this.onboardingImportWindow(owner);
     if (!window) return;
-    const job = await this.onboardingPullWindow.run(window, () => this.startFullSync(owner, 'manual'));
+    const job = await this.onboardingPullWindow.run(window, () => this.startFullSync(owner, 'manual', false, expectedRunId));
     void job?.completion.catch(() => this.logger.error('[Onboarding] Bank retry failed'));
   }
 
@@ -2849,7 +2849,7 @@ export class FeezbackService {
   }
 
   private async startFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual',
-    restoreOnly = false): Promise<{ completion: Promise<void> } | undefined> {
+    restoreOnly = false, expectedRunId?: string | null): Promise<{ completion: Promise<void> } | undefined> {
     // The browser may sign in again on its way back from the provider. Keep
     // that login from starting a yearly pull or overwriting the bounded run.
     if (triggeredBy === 'login' && onboardingBankingBlocksClassification(firebaseId)) return;
@@ -2879,6 +2879,9 @@ export class FeezbackService {
     const lockResult = await this.withConnectedUserLock<{acquired:boolean;runId?:string}>(firebaseId,
       async () => {
         preSyncState = await this.userSyncStateService.getSyncState(firebaseId);
+        if (expectedRunId !== undefined && (preSyncState?.fullRunId ?? null) !== expectedRunId) {
+          return { acquired: false };
+        }
         if (triggeredBy === 'login') {
           const populated = await this.processingService.hasTransactionCache(firebaseId);
           if (populated && restoreOnly) return { acquired: false };

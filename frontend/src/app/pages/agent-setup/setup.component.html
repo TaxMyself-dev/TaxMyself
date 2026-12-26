@@ -476,10 +476,11 @@
                   @case ('waiting') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מושכים את התנועות מהבנק. זה עשוי לקחת כמה שניות. }
                   @case ('partial') { משיכה חלקית. חלק מהתנועות לא התקבלו. אפשר להמשיך לסיווג. }
                   @case ('empty') { המשיכה הסתיימה בלי תנועות זמינות לסיווג. }
+                  @case ('stalled') { משיכת התנועות עדיין לא הושלמה. }
                   @case ('failed') { משיכת התנועות לא הושלמה. }
                 }
-                @if ((pull === 'failed' || pull === 'empty') && status()?.connected && !bankWaiting()) {
-                  <app-p-button class="retry-bank-pull" buttonText="משיכה חוזרת" variant="text"
+                @if ((pull === 'failed' || pull === 'empty' || pull === 'stalled') && status()?.connected && !bankWaiting()) {
+                  <app-p-button class="retry-bank-pull" buttonText="נסה שוב" variant="text"
                     [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO"
                     [disabled]="busy() || processing()" (onButtonClicked)="retryBankPull()" />
                 }
