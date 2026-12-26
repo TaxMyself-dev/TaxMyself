@@ -11,8 +11,8 @@ pre-authorized for that task. The manager must execute the workflow continuously
 and must not pause to ask Elazar again for each command or phase. This includes
 worker creation, isolated dependency installation, tests, builds, staging,
 local commits, fetches, non-destructive integration, fast-forwarding, normal
-pushes, documentation updates, task-state updates, and cleanup of a verified
-clean worker worktree.
+pushes, documentation updates, task-state updates, and verified slot reuse
+under [WORKTREE_POOL.md](WORKTREE_POOL.md).
 
 If the Codex host displays an operating-system or sandbox permission dialog,
 that is a technical platform boundary rather than a new product approval. The
@@ -23,7 +23,8 @@ standard operation does not repeatedly interrupt Elazar.
 
 - Investigate code and run read-only diagnostics.
 - Turn an approved requirement into technical acceptance criteria.
-- Open, monitor, redirect, or close worker tasks and isolated worktrees.
+- Open, monitor, redirect or close tasks. The primary manager or a designated
+  task manager may reserve an existing worker slot for an approved task.
 - Choose implementation details that preserve the approved business behavior.
 - Add focused tests, builds, validation, and documentation.
 - Reject or return incomplete worker output for correction.
@@ -32,8 +33,8 @@ standard operation does not repeatedly interrupt Elazar.
 - The primary integration manager may fast-forward and push
   `codex/integration` and `main` after all workflow gates pass, then update the
   clean local `main` checkout for Elazar's visual test.
-- The primary integration manager may remove a clean worker worktree after its
-  commits are verified on `origin/main`.
+- Only the primary integration manager releases a verified slot. Retain the
+  worktree, branch and local configuration. Workers cannot change allocations.
 
 ## Explicit approval is required before
 
@@ -43,8 +44,9 @@ standard operation does not repeatedly interrupt Elazar.
   beyond an already approved and precisely defined requirement.
 - Adding or changing database schema, migrations, cutover SQL, or production
   data.
-- Destructive or hard-to-recover data/file operations outside verified worker
-  cleanup.
+- Creating, removing or replacing a worktree, changing the seven-slot layout,
+  or repurposing an owner-held branch or demo for an unrelated task.
+- Destructive or hard-to-recover data or file operations.
 - Changing authentication, authorization, delegation scopes, or security policy
   beyond the exact approved fix.
 - Changing an external API contract, paid service, credential, or live webhook.

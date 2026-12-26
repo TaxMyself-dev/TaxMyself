@@ -9,6 +9,8 @@ overwrites, stale-base integration, undocumented decisions, or unsafe pushes.
 ## Key files
 
 - `WORKFLOW.md` — exact manager and worker procedure from intake through push.
+- [WORKTREE_POOL.md](WORKTREE_POOL.md) — exclusive reservations and reuse of
+  five worker slots alongside main and integration.
 - `AUTHORITY.md` — actions the manager may take automatically and approval gates.
 - `QUALITY_GATES.md` — required evidence before integration and push.
 - `PRODUCTION_POLICY.md` — production, schema, credential, and deployment rules.
@@ -18,13 +20,14 @@ overwrites, stale-base integration, undocumented decisions, or unsafe pushes.
 
 ## Main flow
 
-The task manager records an approved task, synchronizes its base, opens one
-isolated worktree, and supplies acceptance criteria. The worker implements,
+The task manager records the task, base and acceptance criteria. The manager
+obtains an exclusive reservation for an existing slot or queues the task.
+The worker verifies the assignment, implements,
 tests, documents locally, and returns commit hashes without pushing. The task
 manager reviews the result. The primary integration manager integrates reviewed
 commits one at a time, runs combined checks, fast-forwards clean `main`, pushes,
-verifies remote refs, updates the task file and `MANAGER_STATE.md`, and removes
-the completed worktree only after the commit is reachable from `origin/main`.
+verifies remote refs, updates the task file and `MANAGER_STATE.md`, and releases
+the reservation after verifying delivery and the local handoff.
 Routine commands run in the current worktree without pre-emptive escalation.
 When the platform genuinely requires permission, use a stable, narrow command
 prefix rather than a full PowerShell command containing changing paths, hashes,

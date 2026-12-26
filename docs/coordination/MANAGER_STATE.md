@@ -1,5 +1,14 @@
 # Primary manager state
 
+## Seven reusable worktrees — 2026-12-26
+
+Use [the allocation procedure](WORKTREE_POOL.md) before each dispatch.
+Elazar's clone has main, integration and W1–W5 mapped in the shared local
+Git directory. Read the live inventory and claims before assigning work.
+Protect both eharel branches. Directory labels are not reliable branch IDs.
+Keep the demo available. No worker directory should be removed on closure.
+A stale checkout must receive the current main instructions before editing.
+
 ## AI assistant owner access — 2026-12-25
 
 Applied b47a620a as 989095c0 on local 66ff28d0 without importing unrelated remote history. Desktop and mobile chat and warmup require an AI-entitled TRIAL or ACTIVE owner. Setup rollout, server authorization, billing, schema, accounting and external contracts are unchanged. Local integration only.

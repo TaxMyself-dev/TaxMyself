@@ -65,6 +65,11 @@
   decision authority is defined in `docs/coordination/AUTHORITY.md`; quality
   gates are defined in `docs/coordination/QUALITY_GATES.md`; known process
   failures and their prevention are in `docs/coordination/LESSONS.md`.
+- Read [the seven-worktree procedure](docs/coordination/WORKTREE_POOL.md)
+  before dispatch or resuming work. Keep main, integration and five reusable
+  worker slots. Reserve an existing slot before editing. Queue when full.
+  Never create or remove a worktree for a routine task. Keep user branches
+  protected and confirm the current assignment before committing.
 - A worker owns one task in one isolated worktree. Workers commit locally and
   report the commit hash, changed files, tests, risks, and documentation. They
   never merge, push, deploy, or modify another worktree.

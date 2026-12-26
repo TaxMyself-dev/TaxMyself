@@ -3,8 +3,9 @@
 This is the binding runbook for every task manager, the primary integration
 manager, and every delegated worker chat. `main` is the version Elazar runs.
 `codex/integration` is the primary integration manager's staging branch.
-Workers operate in isolated Codex worktrees, normally at
-`C:\Users\harel\.codex\worktrees\<id>\taxmyself-dev`.
+The [seven-worktree procedure](WORKTREE_POOL.md) is mandatory for all
+managers and workers. Keep main and integration separate from W1–W5.
+Reuse existing directories for new task branches.
 
 ## Roles
 
@@ -22,7 +23,7 @@ manager. It does not push or update shared governance files.
 ### Primary integration manager
 
 The primary integration manager owns cross-task conflict resolution, combined
-testing, shared documentation, integration, pushing, cleanup, and the final
+testing, shared documentation, integration, pushing, slot release, and the final
 user status report. It is the only role allowed to update the user's `main`
 checkout or push `main`.
 
@@ -52,7 +53,7 @@ product approvals. Managers and workers must minimize them as follows:
 4. Workers never request push, merge, cross-worktree, or cleanup permission;
    those operations belong to the manager. Workers install, test, build, and
    commit only inside their own worktree.
-5. When Git reports dubious ownership for a newly created Codex worktree, the
+5. When Git reports dubious ownership for an existing pool worktree, the
    manager registers that exact existing path as `safe.directory` during
    worktree setup. Never disable the Git ownership check globally. Workers then
    use direct `git add` and `git commit` commands without per-task shell wrappers.
@@ -81,13 +82,19 @@ forbidden. They are not a workaround for approval friction.
 4. Refresh remote state when network access is available. Base the worker on
    current `origin/main` or on a reviewed integration commit explicitly named
    in the task file. Record the exact base commit there.
-5. Create a fresh Codex worktree from that exact integration base. Never assign
-   a new task to a worktree containing changes or an unfinished prior task.
-6. The worker prompt must include scope, acceptance criteria, required tests,
-   documentation, forbidden actions, and this mandatory final handoff format:
+5. Follow [claim and dispatch](WORKTREE_POOL.md#claim-and-dispatch). Reserve
+   one existing W1–W5 directory and create a task branch at that exact base.
+   Record ownership before dispatch. If full, leave the task queued. The
+   primary manager handles dedicated governance edits on idle integration.
+6. Include the task ID, assigned slot, absolute path, branch, base SHA, local
+   reservation token and owner in the private worker prompt. Include the
+   current pool rules, scope, acceptance criteria, required tests,
+   documentation, forbidden actions and this mandatory final handoff format:
 
 ```text
 Result: complete | blocked
+Task ID, slot, branch and owner:
+Local ports, running processes and remaining changes:
 Base commit:
 Commit hash(es):
 Changed files:
@@ -102,7 +109,9 @@ Documentation updated:
 1. Read root and nearest topic `AGENTS.md` files before editing. Read the full
    redesign master plan before touching categories, booking accounts, journal
    entries, or reports.
-2. Verify the worktree is clean and still based on the recorded commit.
+2. Verify the local reservation token, task ID, actual root, branch and owner.
+   On first use require clean status and the recorded base commit. On resume
+   confirm all changes belong to this assignment. Stop on any mismatch.
 3. Investigate first. If reality conflicts with an approved decision or the
    requested behavior is ambiguous, stop and report the exact question.
 4. Change only files required for the acceptance criteria. Preserve unrelated
@@ -172,8 +181,9 @@ When every gate in `QUALITY_GATES.md` passes and the action is within
    intended commit.
 6. Mark the task `PUSHED`, update `MANAGER_STATE.md`, report what Elazar can run,
    and state clearly that a Git push is not a production deployment.
-7. Only after the commit is reachable from `origin/main`, archive the worker and
-   remove its clean worktree. Never recursively delete an unresolved path.
+7. Follow [return without deletion](WORKTREE_POOL.md#return-without-deletion).
+   Record delivery, verify the handoff and release the reservation. Retain the
+   directory and branch. Archive the task record and check the queue.
 
 ## Stop conditions
 
