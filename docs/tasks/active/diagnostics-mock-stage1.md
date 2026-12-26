@@ -1,6 +1,6 @@
 # diagnostics-mock-stage1 - Local diagnostics service with synthetic logs
 
-- Status: APPROVED
+- Status: IN_PROGRESS
 - Task manager: primary integration manager
 - Worker and owner: KeepInTax Debug 01a2acd0-8ac5-7663-b636-e4ab20ca5a26
 - Allocation: RESERVED W2, eharel-branch-1
@@ -24,7 +24,7 @@ Read AGENTS.md and coordination workflow, pool, authority, production policy and
 
 ## Handoff
 
-Pending worker result, commit range, files, focused test outcomes, demo steps, limitations, residual changes and running processes.
+Dispatched to the existing Debug chat. Worker acknowledged the scope and started W2 preflight. Pending worker result, commit range, files, focused test outcomes, demo steps, limitations, residual changes and running processes.
 
 ## Integration
 
