@@ -138,3 +138,8 @@ Keep document links, manual choices, confirmation/lock checks and read state.
 The worker retires manually classified questions on the next scan. A bell
 answer wakes the worker after commit. Classification-only reset remains a DEV
 diagnostic. Full webinar reset is owned by the admin demo module.
+
+Explicit webinar starts queue the importing server's worker even if it is
+already busy. Reserve three minutes before background recovery so another
+server with a different fixture revision does not classify a partial import.
+Requested webinar jobs wait up to 120 seconds for the shared advisory lock.

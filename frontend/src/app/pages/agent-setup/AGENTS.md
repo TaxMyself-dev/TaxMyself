@@ -84,6 +84,11 @@ Other entry points retain their existing step selection.
 
 The connected step uses a single success heading and lead. Each returned
 source, including a card bundled by the demo bank, retains its own purpose row.
+Selection is optimistic and its saving announcement stays out of layout.
+Start the webinar import on the explicit classification action once all
+assignments are saved. Returning from a provider or editing a row does not
+start it. Both totals start at zero for an empty run. During webinar playback
+the two amounts include each recognized expense when its card lands.
 
 For Tamar and Amit the server confirms syntheticConnections. A reserved UID
 alone never authorizes a request. The setup host must not substitute an OAuth

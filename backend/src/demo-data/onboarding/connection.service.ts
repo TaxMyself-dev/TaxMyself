@@ -311,6 +311,8 @@ export class OnboardingDemoConnections {
       let source = await m.findOne(Source, {
         where: identity,
         relations: ['bill'],
+        // Read the current assignment and serialize this page with addSourceToBill.
+        lock: { mode: 'pessimistic_write' },
       });
       if (!source)
         source = await m.save(

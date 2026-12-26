@@ -347,9 +347,12 @@ export class AutoClassificationService {
   }
   async start(user: AgentHarnessUser, onboardingBusiness?: string, telemetry?: ClassificationTelemetry) {
     await this.check(user);
+    const webinar = onboardingDemoKey(user.firebaseId) && await verifiedDemoOwner(this.db, user.firebaseId, onboardingBusiness);
     const update = async (db: DataSource | EntityManager) => {
       const result = await db.query(
-        'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=NOW(3) WHERE owner_uid=? AND enabled=true',
+        webinar
+          ? 'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=DATE_ADD(NOW(3),INTERVAL 3 MINUTE) WHERE owner_uid=? AND enabled=true'
+          : 'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=NOW(3) WHERE owner_uid=? AND enabled=true',
         [user.firebaseId],
       );
       if (!result.affectedRows)
@@ -383,7 +386,12 @@ export class AutoClassificationService {
       }
     }
     // Start the requested owner now; the interval remains restart/retry recovery.
-    void this.tick(user.firebaseId).catch(() =>
+    if (webinar) {
+      // The importing server owns the matching fixture revision. Keep its wakeup
+      // even when another local run is still draining.
+      this.continuationWakeups.add(user.firebaseId);
+      this.dispatchContinuation();
+    } else void this.tick(user.firebaseId).catch(() =>
       this.logger.warn('AUTO_CLASSIFICATION_DISPATCH_FAILED'),
     );
     return {
@@ -615,7 +623,9 @@ export class AutoClassificationService {
       locked =
         Number(
           (
-            await runner.query('SELECT GET_LOCK(?,0) AS acquired', [lockName])
+            await runner.query(onboardingDemoKey(requestedOwner)
+              ? 'SELECT GET_LOCK(?,120) AS acquired'
+              : 'SELECT GET_LOCK(?,0) AS acquired', [lockName])
           )[0]?.acquired,
         ) === 1;
       if (!locked) return;
@@ -1188,6 +1198,15 @@ export class AutoClassificationService {
         'INSERT INTO agent_auto_preferences(owner_uid,enabled,version,notice_seen) VALUES (?,true,1,true) ON DUPLICATE KEY UPDATE version=IF(enabled,version,version+1),enabled=true,notice_seen=true,scan_cursor=0,next_scan_at=NOW(3),last_error=NULL',
         [user.firebaseId],
       );
+      // A demo imports multiple pages after consent. Reserve the first pass
+      // for the explicit dispatch after all selected sources have arrived.
+      if (onboardingDemoKey(user.firebaseId)) {
+        await verifiedDemoOwner(manager, user.firebaseId, business);
+        await manager.query(
+          'UPDATE agent_auto_preferences SET next_scan_at=DATE_ADD(NOW(3),INTERVAL 3 MINUTE) WHERE owner_uid=? AND enabled=true',
+          [user.firebaseId],
+        );
+      }
     });
     return { authorized: true };
   }

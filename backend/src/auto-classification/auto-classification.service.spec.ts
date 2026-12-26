@@ -395,6 +395,20 @@ describe('standing-consent classifier', () => {
       ),
     ).toBe(true);
   });
+  it('keeps the verified webinar dispatch local until the current worker finishes', async () => {
+    const f = setup();
+    const owner = 'onboarding-demo-licensed-v1';
+    jest.spyOn(access, 'verifiedDemoOwner').mockResolvedValue({key:'licensed',generation:9});
+    f.db.query.mockResolvedValue({ affectedRows: 1 });
+    const tick = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
+    f.service['busy'] = true;
+    await f.service.start(autoIdentity(owner));
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('INTERVAL 3 MINUTE'), [owner]);
+    expect(tick).not.toHaveBeenCalled();
+    f.service['busy'] = false;
+    f.service['dispatchContinuation']();
+    expect(tick).toHaveBeenCalledWith(owner);
+  });
   it('dispatches an imported owner immediately and stops listening on shutdown', async () => {
     const f = setup();
     const tick = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);

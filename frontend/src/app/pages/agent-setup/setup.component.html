@@ -237,7 +237,7 @@
                             (click)="option.value === 'home' ? setSourcePurpose(source.id, 'home') : chooseSourceBusiness(source, option.value)">{{option.label}}</button>
                         }
                       </div>
-                      @if (savingSource(source.id)) { <small role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> שומרים שיוך…</small> }
+                      @if (savingSource(source.id)) { <small class="source-saving" role="status">שומרים שיוך…</small> }
                     } @else {
                       <app-p-button buttonText="נסה לחבר מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="reconnectSource(source.id)" />
                     }
@@ -303,19 +303,18 @@
           </p>
         }
         <section class="classification-card" aria-label="תוצאות הסיווג">
-          @if (results()) {
-          @let waitingForFirst = active && !summary.classified.length;
+          @if (results() || active) {
           @for (business of businessResults(); track business.number) {
           <div class="result-totals">
             <div class="classification-total">
               <p>הוצאות שזיהינו כקשורות לעסק@if (multiple) { ״{{business.name}}״}</p>
-              <strong><bdi>{{waitingForFirst ? '—' : business.summary.total}}</bdi></strong>
-              <p>@if (waitingForFirst) {ממתינים לסיווג ראשון} @else { {{business.summary.count}} הוצאות · סיווג ראשוני }</p>
+              <strong><bdi>{{business.summary.total}}</bdi></strong>
+              <p>{{business.summary.count}} הוצאות · סיווג ראשוני</p>
             </div>
             @let deduction = business.deduction;
             <div class="classification-total savings-total">
               <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}@if (multiple) { לעסק ״{{business.name}}״}</p>
-              <strong><bdi>{{waitingForFirst ? '—' : deduction.total}}</bdi></strong>
+              <strong><bdi>{{deduction.total}}</bdi></strong>
               @if (!deduction.exempt) { <p>אומדן לפני בדיקת מסמכים</p> }
             </div>
           </div>
@@ -361,7 +360,7 @@
                 <bdi class="result-flight" aria-hidden="true">{{resultAmount(row)}}</bdi>
               }
             </div>
-          } @else if (active && summary.classified.length) {
+          } @else if (active && summary.classified.length && !data.syntheticConnections) {
             <div class="result-stage" aria-hidden="true">
               <div class="result-ticket result-wait"><i class="pi pi-sparkles"></i>ממתינים לתנועה הבאה…</div>
             </div>

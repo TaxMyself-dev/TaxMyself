@@ -144,6 +144,8 @@ Tamar's licensed fixture supplies the same gross-inclusive breakdown to the
 PDF and the extracted document. Use the shifted document year for the rate,
 zero VAT for the bank fee, and leave unknown years unestimated. The mixed Max
 card 9423 has seven answerable clarifications and one separate manual purchase.
+Bank import pages lock the source assignment while reading its bill and
+inserting cache rows so a concurrent reassignment cannot leave a stale bill.
 
 Admin profile labels and registered user names are `תמר כהן` (licensed) and
 `עמית ברמן` (exempt), without onboarding or business-type text in the labels.

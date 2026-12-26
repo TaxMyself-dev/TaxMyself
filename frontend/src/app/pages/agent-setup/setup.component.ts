@@ -604,8 +604,13 @@ export class SetupComponent implements OnDestroy {
       const summary = businesses.length > 1
         ? this.summarize(result, !!result?.analysis)
         : this.resultSummary();
-      return { ...business, summary, chart: this.chart(this.displayGroups(summary.groups)),
-        deduction: this.deduction(business.type, result, summary.recognizedRows) };
+      const pending = this.state()?.syntheticConnections ? this.awaitingLanding() : null;
+      const rows = pending?.size ? summary.recognizedRows.filter(row => !pending.has(row.id)) : summary.recognizedRows;
+      const totals = rows.length === summary.count ? summary : {
+        ...summary, count: rows.length, total: formatTotals(rows) || formatAmount(0, 'ILS'),
+      };
+      return { ...business, summary: totals, chart: this.chart(this.displayGroups(summary.groups)),
+        deduction: this.deduction(business.type, result, rows) };
     });
   });
   private summarize(result: any, analysis: boolean) {
@@ -1814,13 +1819,6 @@ export class SetupComponent implements OnDestroy {
         this.connectionFeedback.set(this.status()?.connected
           ? "החיבור אומת. אמצעי התשלום המחוברים מעודכנים ברשימה."
           : "חזרת מתהליך החיבור. ממתינים לאימות ולעדכון אמצעי התשלום מהבנק.");
-      if (
-        this.awaitingBankReturn &&
-        this.state()?.businessUnderstood &&
-        this.status()?.enabled &&
-        this.canEnable()
-      )
-        void this.collectAndClassify();
     } catch {
       if (this.valid(owner, generation) && manual) {
         this.error.set("לא הצלחנו לטעון את ההגדרה. נסה שוב.");
@@ -2161,7 +2159,6 @@ export class SetupComponent implements OnDestroy {
             remaining.delete(id);
             return remaining;
           });
-          if (state.syntheticConnections && !this.error() && this.status()?.enabled && this.canEnable()) void this.collectAndClassify();
         }
       }
     };
@@ -2518,7 +2515,6 @@ export class SetupComponent implements OnDestroy {
     } finally {
       if (this.valid(owner, generation)) {
         this.busy.set(false);
-        if (this.state()?.syntheticConnections && this.status()?.enabled) void this.collectAndClassify();
       }
     }
   }
