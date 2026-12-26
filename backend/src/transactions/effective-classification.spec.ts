@@ -178,6 +178,7 @@ describe('effective transaction classification and approval boundary', () => {
           subCategoryId: bn === 'personal' ? 91 : 1, vatPercent: input.privateOverride ? 0 : bn === 'personal' ? 100 : 66 })) },
       buildBillMap: jest.fn().mockResolvedValue(new Map()), loadSlimMap: jest.fn().mockResolvedValue(new Map()),
       loadSlimByCompositeKey: jest.fn().mockResolvedValue(new Map()),
+      dataSource: { query: jest.fn().mockResolvedValue([{1: 1}]) },
       rulesRepo: { find: jest.fn().mockResolvedValue([old]) }, matchRule: jest.fn(tx => tx.externalTransactionId === 'private' ? { ...old, privateOverride: true } : old),
       slimRepo: { createQueryBuilder: () => builder },
       cacheRepo: { createQueryBuilder: () => builder, metadata: { findColumnWithPropertyName: k => ({ databaseName: k }) } },
@@ -198,6 +199,17 @@ describe('effective transaction classification and approval boundary', () => {
     }
     expect(service.expensesService.effectiveTransactionClassification).toHaveBeenCalledTimes(3);
     expect(old.vatPercent).toBe(66);
+    expect(service.dataSource.query).toHaveBeenCalledTimes(1);
+    expect(service.dataSource.query).toHaveBeenCalledWith(expect.stringContaining("a.outcome='owner_start'"), ['owner','owner']);
+    service.dataSource.query.mockResolvedValue([]);
+    service.matchRule.mockClear();
+    const imported = await service.process('owner', [{ ...tx, externalTransactionId: 'before-click' }]);
+    expect(imported).toMatchObject({ savedToCacheOnly: 1, savedToSlim: 0, ruleMatched: 0 });
+    expect(service.matchRule).not.toHaveBeenCalled();
+    service.logger = { warn: jest.fn() };
+    service.dataSource.query.mockRejectedValue(new Error('unavailable'));
+    expect(await service.process('owner', [{ ...tx, externalTransactionId: 'offline' }]))
+      .toMatchObject({ savedToCacheOnly: 1, savedToSlim: 0, ruleMatched: 0 });
   });
 
 });

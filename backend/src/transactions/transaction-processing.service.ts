@@ -1,3 +1,4 @@
+import { ownerStarted } from '../auto-classification/owner-start';
 import { overview as questionOverview, readItems } from '../auto-classification/continuation';
 import { recordImport, clearOldActivity, recentActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
@@ -464,6 +465,9 @@ export class TransactionProcessingService {
       reference: ReturnType<TransactionProcessingService['slimSourceReference']>;
     }> = [];
 
+    // Import immediately even if the receipt store is unavailable. Check once
+    // per batch, only for new rows that could actually match a saved rule.
+    let canApplyRules: boolean | undefined;
     for (const tx of enriched) {
       const fxStamp = fxStampByExternalId.get(tx.externalTransactionId) ?? null;
 
@@ -507,7 +511,19 @@ export class TransactionProcessingService {
       }
 
       // STEP 2 – no slim → deterministic rule matching.
-      let matchedRule = this.matchRule(tx, userRules);
+      if (userRules.length && canApplyRules === undefined) {
+        try {
+          const rows = await this.dataSource.query(
+            'SELECT 1 FROM agent_auto_preferences WHERE owner_uid=? AND BINARY owner_uid=BINARY ? AND ' + ownerStarted,
+            [userId, userId],
+          );
+          canApplyRules = rows.length > 0;
+        } catch {
+          this.logger.warn('CLASSIFICATION_START_UNAVAILABLE');
+          canApplyRules = false;
+        }
+      }
+      let matchedRule = canApplyRules ? this.matchRule(tx, userRules) : null;
       if (matchedRule) {
         matchedRule = { ...matchedRule, ...await effectiveLaw(matchedRule.businessNumber ?? tx.businessNumber ?? null, matchedRule) };
         const classification: Partial<SlimTransaction> = {

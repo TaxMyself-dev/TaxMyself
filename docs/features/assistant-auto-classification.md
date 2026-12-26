@@ -5,6 +5,29 @@ Implemented on `codex/auto-classification`, based on completed onboarding
 separate explicit approval on 19 November 2026, the standalone schema was applied
 and verified on `keepintax-dev` only; worker flags and user consent remain unchanged.
 
+## First start prerequisite (27 December 2026)
+
+Bank verification still triggers transaction prefetch. Before the first accepted
+**התחל סיווג** action, imports retain existing decisions and cache new transactions
+without applying saved rules. This applies to all owners, including people with
+legacy rules and no access to the onboarding button. Manual classification and
+explicit manual rule edits remain available.
+
+Only the authenticated owner's onboarding/start request with a click UUID can
+queue the first run. The server records the existing queued audit event with
+outcome `owner_start` in the same database transaction as the queue update.
+Preserve these rows when archiving audit history. The receipt covers the owner
+across businesses and server instances without a time limit. The 30-minute
+banking attempt can delay work but its expiry grants no permission. Settings,
+agent requests, retries, imports, demo callbacks and scheduled scans cannot
+create the receipt. Status reports automation enabled only with both standing
+consent and the receipt. Other eligibility and revocation checks still apply.
+
+No DDL or automatic backfill. Old queued events lack the explicit marker, so
+existing owners must press the button once after rollout. Deploy the updated
+workers together and drain old versions before relying on this guarantee.
+A client must send `classificationRunId` (UUID v4) with onboarding/start.
+
 ## Behavior
 
 Current access: assistant chat, onboarding chat, automatic classification and
