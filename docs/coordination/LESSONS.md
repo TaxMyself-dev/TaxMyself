@@ -90,7 +90,17 @@ Prevention: do not escalate routine work in the current writable worktree.
 When escalation is required, invoke one direct command and request a narrow,
 stable command-prefix rule. Workers never request push or cross-worktree
 permission; the manager batches those operations using canonical command
-shapes. The manager registers each new Codex worktree's exact path with Git when
+shapes. The manager registers the exact assigned worktree path with Git when
 ownership differs; the global ownership check is never disabled. Repeated
 dialogs are reported with the source task, expanded screenshot, and full
 displayed command so the invocation can be corrected.
+
+## 9. One checkout per task accumulated 46 worktrees
+
+A clean checkout can still contain a running demo, ignored local files or
+a detached commit. Repeated creation duplicated dependencies and caches.
+Directory names also drifted from the branches checked out inside them.
+
+Prevention: follow [the pool procedure](WORKTREE_POOL.md). Match the path,
+branch, owner and reservation before work. Release the claim after verification,
+keep the directory and preserve the branch. Queue when all five slots are busy.

@@ -45,7 +45,7 @@ describe('Admin action layout', () => {
         providers:[provideRouter([]), provideHttpClient(), provideHttpClientTesting(), MessageService, DialogService,
           providePrimeNG({theme:{preset:Aura}}),
           {provide:GenericService,useValue:{isMobile:signal(width<=768),businesses:signal([]),businessSelectItems:signal([])}},
-          {provide:AuthService,useValue:{getUserDataFromLocalStorage:()=>null,isViewingAsClient:()=>false}}],
+          {provide:AuthService,useValue:{getCurrentAuthUser:()=>({uid:"owner"}),getUserDataFromLocalStorage:()=>null,isViewingAsClient:()=>false}}],
       });
       const fixture = TestBed.createComponent(AdminPanelPage);
       const page = fixture.componentInstance;

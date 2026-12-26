@@ -1,3 +1,4 @@
+import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
 import { returnScreens, welcomeBenefits } from './setup-welcome';
 import { ONBOARDING_RESUME_NAV_SOURCE } from '../agent-onboarding/onboarding-navigation';
 import { SetupReminderService } from './setup-reminder.service';
@@ -103,6 +104,25 @@ interface SetupClassificationResult {
   category?: string;
   subCategory?: string;
 }
+const businessDisplayNames = new Map([
+  ['תוכנות', 'תוכנות ומנויים'],
+  ['ספקים', 'ספקים ויועצים חיצוניים'],
+  ['ייעוץ מקצועי', 'ספקים ויועצים חיצוניים'],
+  ['הנהלת חשבונות', 'הנהלת חשבונות וראיית חשבון'],
+  ['רואה חשבון', 'הנהלת חשבונות וראיית חשבון'],
+  ['עמלות ודמי כרטיס', 'עמלות ודמי ניהול'],
+  ['שליחויות', 'הוצאות משרד'],
+]);
+
+function expenseGroupName(row: SetupClassificationResult) {
+  const category = row.category?.trim();
+  const subCategory = row.subCategory?.trim();
+  if (!subCategory) return category;
+  const bankFee = category === 'בנק, אשראי ותנועות' && subCategory === 'עמלות ודמי כרטיס';
+  if (category !== 'עסק' && !bankFee) return category;
+  return businessDisplayNames.get(subCategory) ?? subCategory;
+}
+
 const amountFormatters = new Map<string, Intl.NumberFormat>();
 function formatAmount(amount: number, currency: string) {
   let formatter = amountFormatters.get(currency);
@@ -336,7 +356,7 @@ export class SetupComponent implements OnDestroy {
     this.bankConsentVisible.set(true);
   }
   async confirmBank() {
-    if (!this.bankConsentChecked() || this.bankConnecting() || this.busy()) return;
+    if (!this.owner || !this.bankConsentVisible() || !this.bankConsentChecked() || this.bankConnecting() || this.busy()) return;
     if (this.pendingIntroduction()) {
       this.bankConsentVisible.set(false);
       await this.move(1);
@@ -349,7 +369,7 @@ export class SetupComponent implements OnDestroy {
     try {
       if (this.state()?.businessUnderstood) await this.authorizeAutomation();
       if (!this.valid(owner, generation)) return;
-      await this.bank();
+      await this.bank(new BankingConsentNavigation(owner));
       if (this.valid(owner, generation)) {
         if (this.error()) this.bankConsentError.set(this.error());
         else this.bankConsentVisible.set(false);
@@ -603,7 +623,7 @@ export class SetupComponent implements OnDestroy {
     for (const row of recognized.values()) decisions.set(row.id, row);
     for (const row of decisions.values()) {
       if (row.label !== 'business' || !showDecision(row)) continue;
-      const name = row.category || (recognized.has(row.id) ? 'הוצאות מוכרות' : 'הוצאות עסקיות אחרות');
+      const name = expenseGroupName(row) || (recognized.has(row.id) ? 'הוצאות מוכרות' : 'הוצאות עסקיות אחרות');
       if (!categories.has(name)) categories.set(name, []);
       categories.get(name)!.push(row);
     }
@@ -679,7 +699,7 @@ export class SetupComponent implements OnDestroy {
   }
 
   private chart(categories: ReturnType<SetupComponent['summarize']>['groups']) {
-    const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9'];
+    const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9', '#df985a', '#7772b4', '#d57284'];
     const values = categories.map(group => group.rows.reduce((sum, row) => {
       if (row.ilsAmount == null && row.currency && row.currency !== 'ILS') return sum;
       const amount = Number(row.ilsAmount ?? row.amount);
@@ -2523,7 +2543,7 @@ export class SetupComponent implements OnDestroy {
       sessionStorage.removeItem(RETURN_KEY);
     } catch {}
   }
-  async bank() {
+  async bank(consent?: BankingConsentNavigation) {
     const owner = this.owner,
       generation = this.generation;
     if (!owner || this.busy() || this.pendingIntroduction()) return;
@@ -2558,7 +2578,9 @@ export class SetupComponent implements OnDestroy {
         return;
       }
       this.visible.set(false);
-      await this.router.navigateByUrl("/billing/open-banking?onboardingAttempt="+encodeURIComponent(attempt!));
+      const url = "/billing/open-banking?onboardingAttempt=" + encodeURIComponent(attempt!);
+      if (consent) await this.router.navigateByUrl(url, { info: consent });
+      else await this.router.navigateByUrl(url);
     } catch {
       if (this.valid(owner, generation))
         this.error.set("לא ניתן להתחיל את החיבור. נסה שוב.");

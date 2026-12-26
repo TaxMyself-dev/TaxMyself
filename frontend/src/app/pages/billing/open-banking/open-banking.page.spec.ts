@@ -6,7 +6,7 @@ import { BillingStateService } from 'src/app/services/billing-state.service';
 import { FeezbackService } from 'src/app/services/feezback.service';
 import { OpenBankingEnrollmentService } from 'src/app/services/open-banking-enrollment.service';
 import { OpenBankingPage } from './open-banking.page';
-import { OPEN_BANKING_TERMS_VERSION } from 'src/app/services/open-banking-terms';
+import { BankingConsentNavigation, OPEN_BANKING_TERMS_VERSION } from 'src/app/services/open-banking-terms';
 
 describe('OpenBankingPage', () => {
   let page: OpenBankingPage, enrollment: any, billing: any, feezback: any, router: any;
@@ -37,6 +37,31 @@ describe('OpenBankingPage', () => {
     ] });
     page = TestBed.runInInjectionContext(() => new OpenBankingPage());
     await page.ngOnInit();
+  });
+  for (const offerSpouse of [false, true]) {
+    it('uses the current owner confirmation once, spouse offered: ' + offerSpouse, async () => {
+      router.getCurrentNavigation = () => ({ extras: { info: new BankingConsentNavigation(ownerId) } });
+      enrollment.options.and.resolveTo({ ...options(), status: 'ACTIVE' });
+      feezback.connectionOptions.and.returnValue(of({ offerSpouse }));
+      const redirect = spyOn<any>(page, 'redirectToFeezback').and.resolveTo();
+      await page.ngOnInit();
+      expect(page.identityDialog()).toBe(offerSpouse);
+      expect(page.acceptedBeforeEntry()).toBeTrue();
+      if (offerSpouse) {
+        expect(redirect).not.toHaveBeenCalled();
+        page.spouseConnection.set(true);
+        await page.confirmIdentity();
+      }
+      expect(redirect).toHaveBeenCalledOnceWith(offerSpouse);
+    });
+  }
+  it('rejects confirmation from a different owner', async () => {
+    router.getCurrentNavigation = () => ({ extras: { info: new BankingConsentNavigation('other') } });
+    enrollment.options.and.resolveTo({ ...options(), status: 'ACTIVE' });
+    await page.ngOnInit();
+    expect(page.identityDialog()).toBeTrue();
+    expect(page.termsChecked()).toBeFalse();
+    expect(feezback.createConsentLink).not.toHaveBeenCalled();
   });
   for (const eligible of [
     { status: 'TRIAL', skipTrialEnrollment: true, plans: [] },

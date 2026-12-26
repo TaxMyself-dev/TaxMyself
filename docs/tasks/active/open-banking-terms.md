@@ -212,3 +212,14 @@ left untouched. Elazar subsequently requested checking and completing main deliv
   completed. Requested SHOW CREATE TABLE terms_acceptance to verify the actual
   definition; application-user INSERT has not been independently verified. No
   production readiness/deployment claim is made from creation alone.
+
+## Single consent follow-up (2026-12-25)
+
+Elazar approved integration and push to main. Reviewed 073b580ba on
+fce253916, matching fetched origin/main. The current owner's explicit
+confirmation travels with the enrollment navigation. Direct entry and
+hosted-card resume still require confirmation. The spouse option is preserved.
+39 focused Chrome tests passed with a temporary scoped TypeScript configuration.
+Before integration, reviewed Angular serve, start scripts, backend .env PORT
+and process overrides. Both launchers' --print-config confirmed frontend 4200,
+backend 3000 and API http://localhost:3000/ with no worktree overrides.

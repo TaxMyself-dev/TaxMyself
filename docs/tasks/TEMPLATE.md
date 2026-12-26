@@ -3,7 +3,10 @@
 - Status: `APPROVED`
 - Task manager:
 - Worker:
-- Worktree:
+- Allocation: QUEUED / RESERVED / HELD / BLOCKED / RELEASED / manager-only
+- Slot (W1–W5 or integration for governance) and reservation owner:
+- Worktree (local alias only, no credentials or token):
+- Local frontend / backend ports and API target if applicable:
 - Branch:
 - Base commit:
 
@@ -32,6 +35,7 @@ State the user-visible result, not the implementation.
 - Schema / production / security / accounting / external impact:
 - Risks and manual checks:
 - Documentation updated:
+- Worker stopped editing, remaining changes and task-owned processes:
 
 ## Integration
 
@@ -40,3 +44,5 @@ State the user-visible result, not the implementation.
 - Combined verification:
 - `origin/main` verification:
 - User-visible run instructions:
+- Release evidence (delivered SHA or approved archive, clean status, holds):
+- Slot released by / date, or reason still held:

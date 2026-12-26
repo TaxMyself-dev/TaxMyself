@@ -73,7 +73,7 @@ describe('transactions disconnected banking state', () => {
   it('requires owner access and explicit consent before the existing enrollment route', () => {
     page.connectToOpenBanking(); expect(page.consentDialogVisible()).toBeTrue();
     page.confirmConsentAndConnect(); expect(router.navigate).not.toHaveBeenCalled();
-    page.consentChecked.set(true); page.confirmConsentAndConnect(); expect(router.navigate).toHaveBeenCalledWith(['/billing/open-banking']);
+    page.consentChecked.set(true); page.confirmConsentAndConnect(); expect(router.navigate).toHaveBeenCalledWith(['/billing/open-banking'], { info: jasmine.objectContaining({ ownerId: 'owner' }) });
     router.navigate.calls.reset(); gate.handleFeatureAccess.and.returnValue({ allowed: false });
     page.confirmConsentAndConnect(); expect(router.navigate).not.toHaveBeenCalled();
   });

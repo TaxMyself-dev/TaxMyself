@@ -6,11 +6,15 @@ mutable dashboard.
 
 ## Rules
 
-- Create active tasks from `TEMPLATE.md`.
+- Create active tasks from `TEMPLATE.md`. Follow the
+  [worktree pool](../coordination/WORKTREE_POOL.md). Record the slot and owner
+  in that task alone. Store live reservations in the shared local Git directory.
+  Allocation is separate from task status. A queued task has no worker slot.
 - The assigned task manager is the only routine editor of that task file.
 - Workers report through the handoff format and do not edit task records.
-- After the primary integration manager verifies the commit on `origin/main`,
-  move the durable summary to the annual archive and remove the active file.
+- After the primary integration manager verifies delivery or the approved
+  archive disposition, record release or a continuing hold. Preserve the
+  worktree and branch. Move closed task summaries into the annual archive.
 - Keep transient command output and chat transcripts out of the repository.
 
 ## Status vocabulary

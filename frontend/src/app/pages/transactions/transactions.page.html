@@ -28,7 +28,7 @@
         <p>המידע משמש להצגת תנועות, להנהלת חשבונות, למעקב אחר התזרים ולהתאמה ולסיווג, לרבות באמצעות בינה מלאכותית.</p>
         <label><input type="checkbox" [checked]="consentChecked()" (change)="consentChecked.set($any($event.target).checked)" /> הבנתי ואני מאשר/ת את החיבור לבנקאות הפתוחה, ומסכים/ה ל<a href="/assets/legal/open-banking-terms-v1.html" target="_blank" rel="noopener" style="text-decoration: underline">תנאי השימוש</a></label>
         <div class="banking-consent-actions">
-          <app-p-button buttonText="המשך" [disabled]="!consentChecked()" [buttonColor]="buttonColor.BLACK" (onButtonClicked)="confirmConsentAndConnect()"></app-p-button>
+          <app-p-button buttonText="המשך לחיבור" [disabled]="!consentChecked()" [buttonColor]="buttonColor.BLACK" (onButtonClicked)="confirmConsentAndConnect()"></app-p-button>
           <app-p-button buttonText="ביטול" [buttonColor]="buttonColor.WHITE" (onButtonClicked)="consentDialogVisible.set(false)"></app-p-button>
         </div>
       </div>
