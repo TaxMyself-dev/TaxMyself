@@ -454,6 +454,65 @@ describe('Home beta', () => {
       f.destroy();
     });
   }
+  it('distinguishes checking for existing work from starting a new pull', () => {
+    const {f,collection}=fixture();
+    collection.awaitingMailRun.set(true);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.mail-import-status')?.textContent).toContain('בודקים את מצב המשיכה מהמייל');
+    expect(f.nativeElement.textContent).not.toContain('מחפשים מסמכים במייל');
+    f.destroy();
+  });
+  it('keeps mail progress visible when a concurrent activity notice was dismissed', () => {
+    const {f,http,overview,view,collection}=setup();
+    overview.flush(view);
+    const activity=TestBed.inject(AutomationActivityService);
+    const stop=activity.connect('demo');
+    http.expectOne(r=>r.url.endsWith('/automation-activity')).flush({events:[
+      {id:3,business:'123',kind:'match',state:'running',total:3,completed:0}
+    ],questions:[]});
+    collection.mailActive.set(true);
+    f.detectChanges();
+    const root:HTMLElement=f.nativeElement;
+    expect(root.querySelector('app-work-activity')?.textContent).toContain('מחפשים מסמכים במייל');
+    activity.dismissed.set(f.componentInstance.activityNotice()!.key);
+    f.detectChanges();
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('מחפשים מסמכים במייל');
+    stop();
+    f.destroy();
+  });
+  it('shows a fast import before the overview loads and never drops the result on stale IDs', () => {
+    const {f,http,overview,view,collection}=setup();
+    const job: SetupCollectionJob = {kind:'mail',key:'mail:7',label:'Gmail',state:'running',
+      startedAt:'2026-12-25T09:00:00Z',runId:'new'};
+    collection.jobs.set([job]);
+    collection.mailActive.set(true);
+    f.detectChanges();
+    const root:HTMLElement=f.nativeElement;
+    expect(root.querySelector('.mail-spinner')).not.toBeNull();
+    expect(overview.cancelled).toBeTrue();
+    const next=http.expectOne(r=>r.params.get('mailRuns')==='new');
+    collection.jobs.set([{...job,state:'success'}]);
+    collection.mailActive.set(false);
+    f.detectChanges();
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('הסתיים בהצלחה');
+    expect(root.querySelector('.mail-spinner')).toBeNull();
+    next.flush({...view,mailRun:{ids:['old'],active:true,documents:[]}});
+    f.detectChanges();
+    expect(root.querySelectorAll('.mail-import-status').length).toBe(1);
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('הסתיים בהצלחה');
+    f.destroy();
+  });
+  it('keeps an owner mail status visible without the banking card and clears it on owner switch', () => {
+    const {f,collection}=fixture(false);
+    collection.jobs.set([{kind:'mail',key:'mail:7',label:'Gmail',state:'running',startedAt:'2026-12-25T09:00:00Z'}]);
+    collection.mailActive.set(true);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.mail-spinner')).not.toBeNull();
+    f.componentRef.setInput('owner','other');
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.mail-import')).toBeNull();
+    f.destroy();
+  });
   it('shows documents as mail arrives and refreshes the first match without clearing the filter', fakeAsync(() => {
     const { f, http, overview, view, collection } = setup();
     const root: HTMLElement = f.nativeElement;

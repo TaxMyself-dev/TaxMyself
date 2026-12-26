@@ -75,6 +75,14 @@ describe('GmailSyncService — incremental sync targets the specific integration
     );
   });
 
+  it('overlaps nightly scans by exactly 24 hours when within the permitted range', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-24T12:00:00Z'));
+    durableRuns.enabled.mockReturnValue(true);
+    const account = {id:55,lastSuccessfulSyncAt:new Date('2026-12-23T12:00:00Z')} as UserIntegration;
+    await service.runIncrementalSync(account);
+    expect(durableRuns.start).toHaveBeenCalledWith(account, {type:'NIGHTLY',query:'after:'+Date.parse('2026-12-22T12:00:00Z')/1000});
+  });
+
   it('reports a durable nightly scan as queued without advancing the cursor', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-12-24T12:00:00Z'));
     durableRuns.enabled.mockReturnValue(true);
