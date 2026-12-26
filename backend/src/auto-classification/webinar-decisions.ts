@@ -56,9 +56,9 @@ export function webinarDecision(
   let name = subCategory(row);
   if (row.classification === 'שאלת הבהרה') {
     if (!answer?.trim()) {
-      const question = 'הרכישה אצל ' + row.merchant + ' הייתה לצורכי העסק או לשימוש פרטי? מה נרכש?';
+      const question = row.question ?? 'הרכישה אצל ' + row.merchant + ' הייתה לצורכי העסק או לשימוש פרטי? מה נרכש?';
       return { transactionId, status: 200, result: { decision: {
-        purpose: 'clarify', question, reason: 'יש לברר את מטרת הקנייה בכרטיס המעורב',
+        purpose: 'clarify', question, reason: 'יש לברר את מטרת התשלום באמצעי התשלום המעורב',
       } } };
     }
     const home = /פרטי|לבית|משפח|אישי|לילד/.test(answer);

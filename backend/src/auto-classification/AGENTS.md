@@ -133,7 +133,9 @@ webinarMonth. Leave the ordinary owner calendar and provider flow unchanged.
 Only the decision is simulated. Resolve one current authorized catalog entry,
 revalidate at write time, persist via the normal one-time SYSTEM transaction and
 do not infer a recurring rule from fixture rows. Unknown or ambiguous answers,
-missing catalog entries and the scripted manual purchase go to manual review.
+missing catalog entries and Amit's scripted manual purchase go to manual review.
+Tamar's nine questions use fixture wording on her mixed bank account, so
+her optional Max card adds no clarification items.
 Keep document links, manual choices, confirmation/lock checks and read state.
 The worker retires manually classified questions on the next scan. A bell
 answer wakes the worker after commit. Classification-only reset remains a DEV

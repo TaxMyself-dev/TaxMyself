@@ -60,7 +60,17 @@ describe('webinar synthetic decisions', () => {
     }
     expect(counts).toEqual(key === 'exempt'
       ? { manual: 1, question: 2, automatic: 117 }
-      : { manual: 1, question: 7, automatic: 163 });
+      : { manual: 0, question: 9, automatic: 162 });
+  });
+
+  it.each([false, true])('gives Tamar nine answerable bank questions with Max=%s', includeMax => {
+    const rows = scenarios[1].transactions.filter(row => row.amount < 0 && (includeMax || row.source !== '9423'));
+    expect(rows).toHaveLength(includeMax ? 171 : 57);
+    const decisions = rows.map(row => webinarDecision('licensed', cache(row), catalog).result?.decision);
+    const questions = decisions.filter(d => d?.purpose === 'clarify');
+    expect(questions).toHaveLength(9);
+    expect(new Set(questions.map(d => d.question?.trim()).filter(Boolean)).size).toBe(9);
+    expect(decisions.filter(d => d?.purpose === 'business')).toHaveLength(includeMax ? 54 : 39);
   });
 
   it('routes missing catalog, other owner, unknown row or changed purchase to clarification', () => {

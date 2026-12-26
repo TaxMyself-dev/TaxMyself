@@ -40,7 +40,7 @@ export function webinar(root: DemoRecord, month = webinarMonth(root)) {
     )
       .toISOString()
       .slice(0, 10);
-  const payments: WaitingPayment[] = sample.transactions.map((t) => ({
+  const payments: WaitingPayment[] = sample.transactions.map((t): WaitingPayment => ({
     fixtureId: t.id,
     businessNumberRef: root.business_number,
     paymentIdentifier: t.source,
