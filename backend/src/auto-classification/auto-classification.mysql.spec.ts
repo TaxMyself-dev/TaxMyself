@@ -440,10 +440,10 @@ suite('automatic classifier on disposable real MySQL', () => {
       expect(initial.importedCount).toBe(rows.length);
       expect(initial.pending).toBe(0);
       expect(initial.respondedOutgoingCount).toBe(rows.filter(row => row.amount < 0).length);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 117 : 168);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 117 : 163);
       expect((await db.getRepository(SlimTransaction).findOneBy({userId: uid, externalTransactionId: linked.id})).matchedDocumentId).toBe(43);
       const waiting = await db.query("SELECT id, external_id FROM agent_auto_items WHERE owner_uid=? AND state='waiting'", [uid]);
-      expect(waiting).toHaveLength(3);
+      expect(waiting).toHaveLength(key === 'exempt' ? 3 : 8);
       for (const item of waiting) {
         const row = rows.find(t => t.id === item.external_id);
         if (row.answer) await service.reply(user, item.id, row.answer);

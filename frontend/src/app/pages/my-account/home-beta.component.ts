@@ -194,7 +194,13 @@ export class HomeBetaComponent {
   readonly mobileWarning = output<void>();
   readonly color = ButtonColor;
   readonly size = ButtonSize;
-  readonly businesses = this.generic.businesses;
+  readonly businesses = computed(() => {
+    const businesses = this.generic.businesses();
+    if (!isWebinarOwner(this.owner())) return businesses;
+    return businesses.map(b => ({
+      ...b, businessName: b.businessName?.replace(/\s*\(הדגמה\)$/, ''),
+    }));
+  });
   readonly selected = signal('');
   readonly business = computed(
     () => this.businesses().find((b) => b.businessNumber ===

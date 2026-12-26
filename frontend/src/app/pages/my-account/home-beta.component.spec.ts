@@ -417,7 +417,10 @@ describe('Home beta', () => {
   it('renders mail batch counts and links the owner to the settings review', () => {
     const {f, http, overview, view, collection} = setup();
     overview.flush(view);
-    const uid='onboarding-demo-exempt-v1';
+    spyOn(TestBed.inject(GenericService), 'businesses').and.returnValue([
+      {businessName:'תמר — אדריכלות (הדגמה)', businessNumber:'123'} as any,
+    ]);
+    const uid='onboarding-demo-licensed-v1';
     spyOn(TestBed.inject(MyAgentService), 'onboardingContext').and.returnValue(uid);
     f.componentRef.setInput('owner',uid);
     collection.jobs.set([{key:'mail:m',kind:'mail',demoAttemptId:'m',state:'running',label:'Gmail',startedAt:'now',
@@ -427,6 +430,8 @@ describe('Home beta', () => {
     http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
     f.detectChanges();
     expect(f.nativeElement.querySelector('.mail-import-status').textContent).toContain('12 מתוך 30');
+    expect(f.nativeElement.textContent).toContain('תמר — אדריכלות');
+    expect(f.nativeElement.textContent).not.toContain('(הדגמה)');
     const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);
     f.nativeElement.querySelector('.mail-import button').click();
     expect(navigate).toHaveBeenCalledWith(['/settings'],{queryParams:{section:'permissions'}});

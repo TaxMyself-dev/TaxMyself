@@ -4086,8 +4086,9 @@
         "account": "מעורב",
         "category": "קניות",
         "recurring": "",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9423",
+        "answer": "מנורה לבית",
         "document": null
       },
       {
@@ -4138,8 +4139,9 @@
         "account": "מעורב",
         "category": "בית",
         "recurring": "",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9423",
+        "answer": "פרחים למשפחה",
         "document": null
       },
       {
@@ -4203,8 +4205,9 @@
         "account": "מעורב",
         "category": "מסעדות",
         "recurring": "",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9423",
+        "answer": "קפה עם חברה, שימוש פרטי",
         "document": null
       },
       {
@@ -4463,8 +4466,9 @@
         "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9423",
+        "answer": "חניה לביקור משפחתי",
         "document": null
       },
       {
@@ -4515,8 +4519,9 @@
         "account": "מעורב",
         "category": "ספרות וקריאה",
         "recurring": "",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9423",
+        "answer": "ספרים לילדים",
         "document": null
       },
       {

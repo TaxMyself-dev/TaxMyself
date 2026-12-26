@@ -49,7 +49,12 @@ export async function syntheticReceiptPdf(
         document.paymentFixtureId ? 'Paid total' : 'Amount due'
       }: ${document.amount.toFixed(2)} ${document.currency}`,
     );
-    pdf.text('VAT breakdown: unknown; manual review required.');
+    if (document.breakdown) {
+      pdf.text(`Before VAT: ${document.breakdown.amountBeforeVat} ILS`);
+      pdf.text(`VAT: ${document.breakdown.vat} ILS`);
+    } else {
+      pdf.text('VAT breakdown: unknown; manual review required.');
+    }
     pdf
       .moveDown()
       .text(
