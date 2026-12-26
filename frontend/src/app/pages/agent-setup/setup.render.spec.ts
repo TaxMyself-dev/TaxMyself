@@ -637,7 +637,7 @@ describe("owner setup full page composition", () => {
       decisions:[saved,savedQuestion],importedRows:imported,importedCount:73,importedOutgoingCount:65,respondedOutgoingCount:20,window:{from:'2026-10-01',to:'2026-12-20'},vatRatesByYear:{2026:0.18}});
     fixture.detectChanges();
     // Trigger the fixture's render pass on the second card before the queue drains.
-    await new Promise(resolve => setTimeout(resolve, 1650));
+    await new Promise(resolve => setTimeout(resolve, 1200));
     fixture.detectChanges();
     expect(modal.querySelector('[data-saved-expense="43"]')?.textContent).toContain(expense.merchantName);
     await fixture.whenStable();
@@ -815,11 +815,12 @@ describe("owner setup full page composition", () => {
     expect(modal.querySelector('.result-stage')?.textContent).not.toContain(lastArrival.merchantName);
     component.results.update(result => ({...result}));
     fixture.detectChanges();
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await new Promise(resolve => setTimeout(resolve, 600));
     fixture.detectChanges();
     expect(component.currentCard()?.id).toBe(firstArrival.id);
     expect(modal.querySelectorAll('.result-ticket').length).toBe(1);
     const stage = modal.querySelector<HTMLElement>('.result-stage')!;
+    expect(stage.style.getPropertyValue("--card-cycle")).toBe("1000ms");
     const ticket = stage.querySelector<HTMLElement>('.result-ticket')!;
     expect(ticket.scrollWidth).toBeLessThanOrEqual(ticket.clientWidth + 1);
     expect(ticket.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
@@ -827,7 +828,7 @@ describe("owner setup full page composition", () => {
     expect(ticket.querySelector('.ticket-answer')?.textContent).toContain('רכב ותחבורה');
     expect(modal.querySelector('.card-target summary')?.textContent).toContain('רכב ותחבורה');
     expect(breakdown.textContent).not.toContain(firstArrival.merchantName);
-    await new Promise(resolve => setTimeout(resolve, 650));
+    await new Promise(resolve => setTimeout(resolve, 600));
     fixture.detectChanges();
     expect(breakdown.textContent).toContain(firstArrival.merchantName);
     expect(modal.querySelector('.result-ticket strong')?.textContent).toBe(lastArrival.merchantName);

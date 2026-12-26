@@ -105,9 +105,10 @@ interface SetupClassificationResult {
   subCategory?: string;
 }
 const finalCardLimit = 5;
-const feedIntervalMs = 1500;
-const flightStartMs = 1050;
-const flightDurationMs = 300;
+const feedIntervalMs = 1000;
+// Match the 70% exit and 90% fade-out in setup-result-card.scss.
+const flightStartMs = feedIntervalMs * 0.7;
+const flightDurationMs = feedIntervalMs * 0.2;
 const categoryIcons = new Map(Object.entries({
   'דיור והוצאות הבית': 'home', 'אוכל וצריכה שוטפת': 'restaurant',
   'רכב ותחבורה': 'car', 'קניות': 'bag', 'ילדים ומשפחה': 'people',
