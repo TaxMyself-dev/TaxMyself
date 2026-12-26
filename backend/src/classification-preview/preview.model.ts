@@ -14,7 +14,7 @@ import {
   categorySchema,
 } from './category-preview.domain';
 import { timed } from '../shared/performance-probe';
-import { classificationDiagnostic, classificationDiagnosticError, classificationTelemetry } from '../auto-classification/classification-telemetry';
+import { modelAttempt, promptVersion, classificationDiagnosticError, classificationTelemetry } from '../auto-classification/classification-telemetry';
 import {
   ActivityMap,
   ACTIVITY_MAP_INSTRUCTIONS,
@@ -163,9 +163,9 @@ export class PurposePreviewModel {
       validate: (raw: unknown) => T;
     },
   ): Promise<T> {
-    const diagnostic = classificationDiagnostic(owner?.owner, owner?.business);
+    const diagnostic = modelAttempt(owner?.owner, owner?.business);
     diagnostic?.('model.input', () => ({
-      operation: settings.operation, input, instructions: settings.instructions,
+      operation: settings.operation, input, promptVersion: promptVersion(settings.instructions),
       schema: settings.schema,
     }));
     const serializedInput = JSON.stringify(input);
@@ -179,6 +179,8 @@ export class PurposePreviewModel {
       await live();
       trace?.stage('quota.start');
       if (!process.env.OPENAI_API_KEY) throw Error('MODEL_NOT_CONFIGURED');
+      const maxOutputTokens = Math.min(settings.cap, positive('AGENT_MAX_OUTPUT_TOKENS'));
+      diagnostic?.('model.dispatch', () => ({ model, maxOutputTokens, effort: 'low', operation: settings.operation }));
       const response = await createQuotaFetch('interactive', {
         beforeSend: live,
         ...(trace && { onStage: (phase: 'quota.admitted' | 'provider.send') => trace.stage(phase) }),
@@ -193,10 +195,7 @@ export class PurposePreviewModel {
         body: JSON.stringify({
           model,
           store: false,
-          max_output_tokens: Math.min(
-            settings.cap,
-            positive('AGENT_MAX_OUTPUT_TOKENS'),
-          ),
+          max_output_tokens: maxOutputTokens,
           reasoning: { effort: 'low' },
           input: [
             { role: 'system', content: settings.instructions },
@@ -218,20 +217,13 @@ export class PurposePreviewModel {
         requestId: response.headers.get('x-request-id'),
       }));
       if (!response.ok) {
-        // Only inspect the discarded error response. Never await or log its free text.
-        if (diagnostic) {
-          void Promise.resolve().then(() => response.text()).then(body => {
-            diagnostic('provider.error_body', () => ({ operation: settings.operation, body }));
-          }).catch(error => {
-            diagnostic('provider.error_body_failed', () => classificationDiagnosticError(error));
-          });
-        } else if (trace) void logProviderFailure(response, trace);
+        if (trace) void logProviderFailure(response, trace);
         throw Object.assign(Error('PREVIEW_MODEL_UNAVAILABLE'), {
           providerHttpStatus: response.status,
         });
       }
       const body = (await timed('provider.body', () => response.json())) as any;
-      diagnostic?.('provider.response', () => ({ operation: settings.operation, model, body }));
+      diagnostic?.('provider.response', () => ({ operation: settings.operation, model, requestId: body.id, usage: body.usage, status: body.status }));
       trace?.providerResponse(settings.operation);
       if (trace && Number.isSafeInteger(body.usage?.input_tokens))
         trace.count('model_input_tokens', body.usage.input_tokens);
@@ -274,7 +266,9 @@ export class PurposePreviewModel {
         .map((c: any) => c.text || '')
         .join('');
       trace?.stage('model.parse');
+      diagnostic?.('model.output', () => ({ output: text }));
       const raw = JSON.parse(text);
+      diagnostic?.('model.raw', () => ({ raw }));
       try {
         trace?.stage('model.validate');
         const validated = settings.validate(raw);

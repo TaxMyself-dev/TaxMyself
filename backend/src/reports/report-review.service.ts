@@ -1,3 +1,4 @@
+import { recordClassificationWrite } from '../auto-classification/classification-feedback';
 import { VatBreakdown, validateVatBreakdown } from '../expenses/vat-breakdown';
 
 import { emailRoutingNote } from '../email-intake/email-routing.policy';
@@ -912,6 +913,8 @@ export class ReportReviewService {
         { id: slim.id },
         { confirmed: true, vatReportingDate: slimPeriod as any },
       );
+      recordClassificationWrite(manager, firebaseId, businessNumber, 'feedback.expense_confirmed', slim.externalTransactionId,
+        () => ({ subCategoryId: slim.subCategoryId }));
       // The transactions page reads the cache, not slim. Persist the same
       // confirmation in this transaction so an approved payment cannot appear
       // pending until the next provider refresh. Missing cache is valid (archive).
@@ -1173,6 +1176,8 @@ export class ReportReviewService {
         { id: slim.id },
         { confirmed: true, vatReportingDate: reportPeriod as any },
       );
+      recordClassificationWrite(manager, firebaseId, businessNumber, 'feedback.expense_confirmed', slim.externalTransactionId,
+        () => ({ subCategoryId: slim.subCategoryId }));
       // The transactions page reads the cache, not slim. Persist the same
       // confirmation in this transaction so an approved payment cannot appear
       // pending until the next provider refresh. Missing cache is valid (archive).
@@ -1398,6 +1403,8 @@ export class ReportReviewService {
       await slimRepo.update({ id: slim.id, userId: firebaseId, businessNumber }, {
         isRejected: true, matchedDocumentId: null,
       });
+      recordClassificationWrite(manager, firebaseId, businessNumber, 'feedback.expense_rejected', slim.externalTransactionId,
+        () => ({ subCategoryId: slim.subCategoryId }));
     });
     return { ok: true };
   }
@@ -1435,6 +1442,9 @@ export class ReportReviewService {
       }
       await repository.update({ id: slim.id, userId: firebaseId, businessNumber },
         { isRejected, ...(isRejected ? { matchedDocumentId: null } : {}) });
+      recordClassificationWrite(manager, firebaseId, businessNumber,
+        isRejected ? 'feedback.expense_rejected' : 'feedback.expense_restored', slim.externalTransactionId,
+        () => ({ subCategoryId: slim.subCategoryId }));
     });
   }
 

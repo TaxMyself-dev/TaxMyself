@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
-import { appendFile, mkdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { randomUUID, createHash } from 'node:crypto';
+import { appendFile, mkdir, open } from 'node:fs/promises';
+import { localResearchEnabled, logRoot, project } from './classification-privacy';
+import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { diagnosticCode, withPerformanceProbe } from '../shared/performance-probe';
@@ -18,10 +19,23 @@ const scopes = new AsyncLocalStorage<ClassificationTelemetry>();
 let localWrites = Promise.resolve();
 let pendingLocalWrites = 0;
 let localLogWarning = false;
+let lost = 0;
+let sequence = 0;
+const workerId = randomUUID();
+const standalone = new AsyncLocalStorage<{ runId: string; rowIds?: number[] }>();
+export function withDiagnosticRun<T>(work: () => T, rowIds?: number[]): T {
+  if (!localResearchEnabled()) return work();
+  return standalone.run({runId: diagnosticRunId() ?? randomUUID(), rowIds}, work);
+}
+export function diagnosticRunId() {
+  return classificationTelemetry()?.runId ?? standalone.getStore()?.runId;
+}
+export const flushClassificationLogs = () => localWrites;
 let readyDirectory: string | undefined;
 let readyPrivateDirectory: string | undefined;
 
 function warnLocalLog() {
+  lost++;
   if (localLogWarning) return;
   localLogWarning = true;
   try { console.warn('ONBOARDING_CLASSIFICATION_LOCAL_LOG_UNAVAILABLE'); } catch { /* best effort */ }
@@ -34,8 +48,7 @@ function appendLocalLog(line: string, utcDate: string, privateLog = false) {
     warnLocalLog();
     return;
   }
-  const stateHome = process.env.LOCALAPPDATA || join(homedir(), '.local', 'state');
-  const directory = join(stateHome, 'Keepintax', 'logs',
+  const directory = join(logRoot(),
     privateLog ? 'classification-private-dev' : 'classification-dev');
   pendingLocalWrites++;
   localWrites = localWrites.then(async () => {
@@ -44,7 +57,16 @@ function appendLocalLog(line: string, utcDate: string, privateLog = false) {
       if (privateLog) readyPrivateDirectory = directory;
       else readyDirectory = directory;
     }
-    await appendFile(join(directory, utcDate + '.jsonl'), line + '\n', { mode: 0o600 });
+    const path = join(directory, utcDate + '.jsonl');
+    if (privateLog) {
+      const file = await open(path, constants.O_APPEND | constants.O_WRONLY | constants.O_CREAT |
+        (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0), 0o600);
+      try {
+        const info = await file.stat();
+        if (!info.isFile() || (process.platform !== 'win32' && (info.mode & 0o077))) throw Error('INSECURE_LOG');
+        await file.appendFile(line + '\n');
+      } finally { await file.close(); }
+    } else await appendFile(path, line + '\n', { mode: 0o600 });
   }).catch(() => {
     if (privateLog) readyPrivateDirectory = undefined;
     else readyDirectory = undefined;
@@ -53,22 +75,37 @@ function appendLocalLog(line: string, utcDate: string, privateLog = false) {
 }
 
 export function classificationDiagnostic(owner: string | undefined, business: string | undefined) {
-  if (!owner || !business || process.env.DB_DATABASE !== 'keepintax-dev' ||
-      process.env.K_SERVICE || process.env.NODE_ENV !== 'development') return undefined;
-
+  if (!owner || !business || !localResearchEnabled()) return undefined;
+  const trace = classificationTelemetry();
+  const runId = diagnosticRunId() ?? randomUUID();
+  const rowIds = standalone.getStore()?.rowIds;
   return (phase: string, data: () => Record<string, unknown>) => {
+    if (!localResearchEnabled()) return;
     try {
       const at = new Date().toISOString();
+      const seq = ++sequence;
+      if (pendingLocalWrites >= 2048) return warnLocalLog();
       const line = JSON.stringify({
-        at, phase, runId: classificationTelemetry()?.runId,
-        group: groupScope.getStore(), owner, business, ...data(),
+        version: 2, at, phase, runId, rowIds, origin: trace?.origin ?? 'standalone',
+        group: groupScope.getStore(), workerId, seq, eventId: workerId + ':' + seq, lost,
+        ...project(owner, business, data()),
       });
       appendLocalLog(line, at.slice(0, 10), true);
-    } catch {
-      warnLocalLog();
-    }
+    } catch { warnLocalLog(); }
   };
 }
+
+export function modelAttempt(owner?: string, business?: string) {
+  const write = classificationDiagnostic(owner, business);
+  if (!write) return;
+  const attemptId = randomUUID(), start = performance.now();
+  return (phase: string, payload: () => Record<string, unknown>) => write(phase, () => ({
+    ...payload(), attemptId, elapsedMs: rounded(performance.now() - start),
+  }));
+}
+
+export const promptVersion = (instructions: string) =>
+  createHash('sha256').update(instructions).digest('hex');
 
 export function classificationDiagnosticError(error: unknown) {
   if (!(error instanceof Error)) return { code: diagnosticCode(error) };
@@ -77,7 +114,10 @@ export function classificationDiagnosticError(error: unknown) {
     providerHttpStatus?: number; providerOutcome?: string;
   };
   return {
-    name: error.name, message: error.message, code: details.code ?? diagnosticCode(error),
+    code: ['CLASSIFICATION_STALE','SOURCE_CHANGED','CATALOG_CHANGED','RULE_CHANGED','ITEM_CHANGED',
+      'CATEGORY_CHANGED','ANNUAL_DEPOSIT_SOURCE_CHANGED','ANNUAL_REPORT_ALREADY_REPORTED',
+      'INVALID_DECISION','MODEL_INCOMPLETE','MODEL_UNAVAILABLE','WEBINAR_RESET'].includes(error.message)
+        ? error.message : diagnosticCode(error),
     errno: details.errno, sqlState: details.sqlState,
     providerHttpStatus: details.providerHttpStatus, providerOutcome: details.providerOutcome,
   };
@@ -242,6 +282,7 @@ export class ClassificationTelemetry {
         Number.parseInt(this.runId.slice(0, 2), 16) < 26;
       if (this.origin === 'explicit' || this.counts.eligible || error) emitClassification({
         event: 'finished', runId: this.runId, origin: this.origin, ok, error, elapsedMs,
+        ...(localResearchEnabled() ? { workerId, privateSequence: sequence, logLossCount: lost } : {}),
         dispatchWaitMs, requestToQueueMs, workerPreparationMs, firstSavedMs: this.firstSavedMs, counts: this.counts, phases: this.phases,
         peakQueuedWriteTasks: this.peakQueued, peakModelGroups: this.peakModel, pendingDispatches,
         lastClassificationProviderResponseMs: this.lastClassificationProviderResponseMs,

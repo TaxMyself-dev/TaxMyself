@@ -122,14 +122,19 @@ describe('onboarding classification telemetry', () => {
         'provider_response', 'provider_response', 'finished', 'model_group',
       ]);
       const privateDirectory = join(localAppData, 'Keepintax', 'logs', 'classification-private-dev');
-      const files = await readdir(privateDirectory);
+      const files = (await readdir(privateDirectory)).filter(name => name.endsWith('.jsonl'));
       const contents = await Promise.all(files.sort().map(file => readFile(join(privateDirectory, file), 'utf8')));
       const privateEvents = contents.flatMap(file => file.trim().split('\n').map(line => JSON.parse(line)));
       expect(privateEvents).toMatchObject([
-        { owner: 'owner', business: 'business', phase: 'model.example', runId, group: 1, answer: 'private model output' },
-        { owner: 'owner', business: 'second', phase: 'write.waiting', runId, group: 1, reason: 'missing' },
-        { owner: 'other', business: 'second', phase: 'write.classified', runId, group: 1 },
+        { phase: 'model.example', runId, group: 1, data: { answer: { masked: expect.any(String) } } },
+        { phase: 'write.waiting', runId, group: 1, data: { reason: { masked: expect.any(String) } } },
+        { phase: 'write.classified', runId, group: 1 },
       ]);
+      expect(privateEvents[0].ownerKey).toBe(privateEvents[1].ownerKey);
+      expect(privateEvents[0].businessKey).not.toBe(privateEvents[1].businessKey);
+      expect(privateEvents[1].ownerKey).not.toBe(privateEvents[2].ownerKey);
+      expect(privateEvents[1].businessKey).not.toBe(privateEvents[2].businessKey);
+      expect(contents.join('')).not.toContain('private model output');
       expect(JSON.stringify(records())).not.toContain('private model output');
       expect(stored.join('')).not.toContain('private model output');
       expect(finished.lastClassificationProviderResponseMs).toBe(response.atMs);

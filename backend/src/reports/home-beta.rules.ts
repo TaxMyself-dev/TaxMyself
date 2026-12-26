@@ -1,3 +1,4 @@
+import { recordClassificationWrite } from '../auto-classification/classification-feedback';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { EntityManager, IsNull } from 'typeorm';
 import { CatalogService, CatalogContext } from '../bookkeeping/catalog.service';
@@ -108,6 +109,8 @@ export async function saveHomeRule(manager: EntityManager, catalog: CatalogServi
     await manager.getRepository(SlimTransaction).update({ id: tx.id, userId: uid },
       { ...patch, classificationRuleId: null });
     await manager.getRepository(FullTransactionCache).update({ id: cache.id, userId: uid }, patch);
+    recordClassificationWrite(manager, uid, bn, 'feedback.home_edit', tx.externalTransactionId,
+      () => ({ transactionId: cache.id, previous: { subCategoryId: tx.subCategoryId }, final: patch }));
   }
   if (doc && (changed || !tx)) {
     await manager.getRepository(ExtractedDocument).update(

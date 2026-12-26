@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { ClassificationTelemetry, flushClassificationLogs } from './classification-telemetry';
 import { notifyTransactionImport } from '../feezback/transaction-imports';
 import * as access from '../demo-data/onboarding/access';
 import scenarios = require('../demo-data/onboarding/webinar.json');
@@ -1304,6 +1308,35 @@ describe('standing-consent classifier', () => {
     Object.assign(f.item, { display_json: { clarificationKind: 'manual' } });
     await f.service.process('owner', 1, 1);
     expect(f.model.decide).toHaveBeenCalledTimes(1);
+  });
+  it('reconstructs worker rejection of an unmapped synthetic proposal from private files', async () => {
+    const f = progressive();
+    const root = await mkdtemp(join(tmpdir(), 'worker-trace-'));
+    Object.assign(process.env, { DB_DATABASE: 'keepintax-dev', NODE_ENV: 'development', LOCALAPPDATA: root, K_SERVICE: '' });
+    const trace = new ClassificationTelemetry('explicit');
+    const proposal = f.entry(1);
+    proposal.result.decision.classification.subCategoryId = 999999;
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        await admission.onGroup([proposal], async () => {});
+        return { results: [proposal] };
+      },
+    };
+    try {
+      await trace.run(() => f.service.processApprovedBatch('owner', 'biz', 1));
+      await flushClassificationLogs();
+      expect(f.committed).toEqual([]);
+      const { summarize } = require('../../scripts/read-classification-run.cjs');
+      const report = await summarize(join(root, 'Keepintax', 'logs', 'classification-private-dev'), trace.runId);
+      const row = report.rows.find(item => item.transactionId === 1);
+      expect(row).toMatchObject({ proposed: 999999, outcome: 'waiting', reasonCode: 'purpose_or_catalog', catalogContainsId: false,
+        evidence: 'unknown', feedback: [] });
+      expect(row.stages).toEqual(expect.arrayContaining(['worker.available', 'write.input', 'write.check', 'audit.outcome', 'write.waiting']));
+    } finally {
+      await flushClassificationLogs();
+      await rm(root, { recursive: true, force: true });
+    }
   });
   it('journals the model reason and final clarification question for an onboarding outcome', async () => {
     const f = progressive();

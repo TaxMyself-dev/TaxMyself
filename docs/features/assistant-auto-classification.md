@@ -211,15 +211,10 @@ settings no longer filter output. Only the executing worker writes its local fil
 Use the normal authorized classification flow. Existing technical waiting
 items need the normal re-approval or retry path to yield new diagnostic events.
 
-Read `Keepintax/logs/classification-private-dev/YYYY-MM-DD.jsonl` under
-`LOCALAPPDATA` on Windows, or under `~/.local/state` otherwise. Use `runId`,
-`group`, and transaction IDs to correlate the provider request and response,
-recurring-group expansion, validation, and write results. The file may contain
-financial data, onboarding evidence and full model output. Keep it private and
-delete local trace files when no longer needed. Dates are UTC. Logging is
-best effort: check for `ONBOARDING_CLASSIFICATION_LOCAL_LOG_UNAVAILABLE` if
-events are missing. Rows resolved without a model call have no model response.
-The existing routine logs stay separate.
+See [classification research](classification-research.md) for v2 private files,
+field masking, offline analysis, limitations, security review and estimated
+production costs. The production section is a proposal only. Earlier local
+files may contain sensitive unmasked data. Do not export them.
 
 ## Activity on the expense card and across routes
 
