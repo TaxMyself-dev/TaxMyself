@@ -79,14 +79,17 @@ p {
   margin-block: 16px;
 }
 .classification-total p {
-  margin: 4px 0;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.35;
   color: #516761;
 }
 .classification-total strong {
   display: block;
   line-height: 1.2;
   overflow-wrap: anywhere;
-  font-size: 35px;
+  margin-block: 4px;
+  font-size: 30px;
   font-weight: 900;
 }
 .classification-row {
@@ -231,12 +234,8 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .savings-total {
   grid-column: 2;
-  border: 1px solid #e2ebe8;
+  border-color: #e2ebe8;
   background: white;
-}
-@media (max-width: 480px) {
-  .result-totals { grid-template-columns: 1fr; }
-  .savings-total { grid-column: auto; }
 }
 
 /* Owner onboarding frames in Keep In Tax. */
@@ -335,12 +334,23 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .section-1 .question .choices { grid-column: 2; grid-row: 1; margin: 0; }
 .introduction-content ::ng-deep .p-button:not(.p-button-text) { border-color: #ebebeb; }
 .bank-connection { background:white; }
+.classification-total:not(.savings-total) { border-color: transparent; }
 .classification-total {
-  min-height: 136px;
-  padding: 14px 16px;
+  box-sizing: border-box;
+  padding: 10px 15px;
+  border-width: 1px;
+  border-style: solid;
+  overflow-wrap: anywhere;
   text-align: start;
   border-radius: 16px;
   background: #e8f4ee;
+}
+@media (max-width: 520px) {
+  .result-totals { gap: 8px; }
+  .classification-total { padding: 10px; border-radius: 13px; }
+  .classification-total p { font-size: 13px; }
+  .classification-total p:first-child { min-block-size: 2lh; }
+  .classification-total strong { font-size: clamp(20px, 6vw, 26px); }
 }
 .classification-group-rows { max-block-size:50dvh; overflow:auto; overscroll-behavior:contain; }
 .footer > app-p-button:last-child:not(.setup-back) ::ng-deep button { min-inline-size: min(240px, 34vw); min-block-size: 44px; font-weight: 700; }

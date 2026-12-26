@@ -33,7 +33,7 @@ const tones: Record<CategoryIcon, number> = {
 };
 const categories = new Map<string, CategoryIcon>(Object.entries({
   'תוכנות ומנויים': 'desktop', 'עמלות ודמי ניהול': 'bank',
-  'ספקים ויועצים חיצוניים': 'people', 'ציוד והוצאות משרד': 'printer',
+  'ספקים ויועצים חיצוניים': 'people', 'ציוד והוצאות משרד': 'printer', 'ציוד': 'printer',
   'הנהלת חשבונות ושירותים מקצועיים': 'ledger', 'שכירות ואחזקת משרד': 'office',
   'דיור והוצאות הבית': 'home', 'אוכל וצריכה שוטפת': 'cart',
   'רכב ותחבורה': 'car', 'קניות': 'cart', 'ילדים ומשפחה': 'people',
@@ -74,6 +74,8 @@ export function categoryAppearance(category = '', categoryId?: number, subCatego
   const utility = sub === 'חשמל' || sub === 'מים';
   const detail = (utility && name === 'דיור והוצאות הבית') || name === 'עסק' || name === 'עסקית' || !name ? match(sub) : undefined;
   const icon = detail ?? match(name) ?? 'tag';
+  if (name === 'הוצאות עסקיות אחרות' || name === 'הוצאות מוכרות')
+    return { icon, color: '#52677a' };
   const tone = icon === 'tag' ? tagTone(String(categoryId ?? (name || category))) : tones[icon];
   return { icon, color: palette[tone] };
 }
