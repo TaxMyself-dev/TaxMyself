@@ -361,8 +361,8 @@ suite('automatic classifier on disposable real MySQL', () => {
     });
     await profile(demo);
     await service.consent(autoIdentity(owner), true);
-    await db.query("INSERT INTO agent_auto_audit_events(owner_uid,run_id,business_number,event,outcome) VALUES (?,?,?,'queued','owner_start')",
-      [owner, randomUUID(), business]);
+    expect(Number((await db.query('SELECT classification_started FROM agent_auto_preferences WHERE owner_uid=?', [owner]))[0].classification_started)).toBe(0);
+    await db.query('UPDATE agent_auto_preferences SET classification_started=true WHERE owner_uid=?', [owner]);
     model.decide.mockClear();
     model.decide.mockImplementation(async () => ({
       kind: 'rule',
@@ -376,7 +376,8 @@ suite('automatic classifier on disposable real MySQL', () => {
     if (db?.isInitialized) await db.destroy();
   });
   it('does not admit consent, stale queued events or another owner’s click on either worker path', async () => {
-    await db.query("UPDATE agent_auto_audit_events SET owner_uid='other'");
+    await db.query('UPDATE agent_auto_preferences SET classification_started=false WHERE owner_uid=?', [owner]);
+    await db.query("INSERT INTO agent_auto_preferences(owner_uid,classification_started) VALUES ('other',true)");
     await db.query("INSERT INTO agent_auto_audit_events(owner_uid,run_id,event,created_at) VALUES (?,?,'queued',NOW() - INTERVAL 2 HOUR)", [owner, randomUUID()]);
     await transaction('no-start');
     await expect(service.start(autoIdentity(owner))).rejects.toThrow('התחל סיווג');
@@ -392,7 +393,15 @@ suite('automatic classifier on disposable real MySQL', () => {
     jest.spyOn(restarted as any, 'readOnboardingBankReadiness').mockResolvedValue({ status:'ready', window:onboardingWindow() });
     jest.spyOn(restarted, 'tick').mockResolvedValue(undefined);
     await restarted.startOnboarding(autoIdentity(owner), business, randomUUID());
-    await db.query('UPDATE agent_auto_audit_events SET created_at=NOW() - INTERVAL 2 HOUR');
+    await db.query('UPDATE agent_auto_preferences SET classification_started=false WHERE owner_uid=?', [owner]);
+    await service.consent(autoIdentity(owner), true);
+    const reset = createWorker();
+    expect((await reset.status(autoIdentity(owner))).enabled).toBe(false);
+    await reset.tick(owner);
+    expect(model.decide).not.toHaveBeenCalled();
+    expect(await db.query("SELECT id FROM agent_auto_audit_events WHERE event='queued'")).toHaveLength(2);
+    await restarted.startOnboarding(autoIdentity(owner), business, randomUUID());
+    await db.query('DELETE FROM agent_auto_audit_events');
     const next = createWorker();
     expect((await next.status(autoIdentity(owner))).enabled).toBe(true);
     await next.tick(owner);
@@ -678,7 +687,7 @@ suite('automatic classifier on disposable real MySQL', () => {
     expect(
       (await db.query('SELECT state FROM agent_auto_items'))[0].state,
     ).toBe('classified');
-    const audit = await db.query('SELECT owner_uid,event,transaction_id,outcome,sub_category_id FROM agent_auto_audit_events WHERE event<>\'queued\'');
+    const audit = await db.query('SELECT owner_uid,event,transaction_id,outcome,sub_category_id FROM agent_auto_audit_events');
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({ owner_uid: owner, event: 'outcome', outcome: 'classified' });
     expect(Number(audit[0].transaction_id)).toBe(row.id);
@@ -768,7 +777,18 @@ suite('automatic classifier on disposable real MySQL', () => {
       state: 'waiting', reason: 'הסיווג לא הושלם בגלל תקלה טכנית. לא נבחר סיווג חלופי.',
       question: 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?', retry_at: null,
     }]);
-    expect(await db.query("SELECT id FROM agent_auto_audit_events WHERE event<>'queued'")).toEqual([]);
+    expect(await db.query('SELECT id FROM agent_auto_audit_events')).toEqual([]);
+  });
+  it('blocks an in-flight result when only classification_started is reset', async () => {
+    const row = await transaction('reset');
+    model.decide.mockImplementation(async () => {
+      await db.query('UPDATE agent_auto_preferences SET classification_started=false WHERE owner_uid=?', [owner]);
+      return { kind: 'rule', subCategoryId: 5, reason: 'r', question: null };
+    });
+    await service.process(owner, row.id, 1);
+    expect(model.decide).toHaveBeenCalledTimes(1);
+    expect(await db.getRepository(ClassifiedTransactions).count()).toBe(0);
+    expect(await db.getRepository(SlimTransaction).count()).toBe(0);
   });
   it('revocation during real model work prevents a write', async () => {
     const row = await transaction('revoke');

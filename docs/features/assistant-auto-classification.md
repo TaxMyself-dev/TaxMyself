@@ -13,20 +13,28 @@ without applying saved rules. This applies to all owners, including people with
 legacy rules and no access to the onboarding button. Manual classification and
 explicit manual rule edits remain available.
 
-Only the authenticated owner's onboarding/start request with a click UUID can
-queue the first run. The server records the existing queued audit event with
-outcome `owner_start` in the same database transaction as the queue update.
-Preserve these rows when archiving audit history. The receipt covers the owner
-across businesses and server instances without a time limit. The 30-minute
-banking attempt can delay work but its expiry grants no permission. Settings,
-agent requests, retries, imports, demo callbacks and scheduled scans cannot
-create the receipt. Status reports automation enabled only with both standing
-consent and the receipt. Other eligibility and revocation checks still apply.
+The sole record of a first click is the owner-wide
+`agent_auto_preferences.classification_started BOOLEAN NOT NULL DEFAULT FALSE`.
+Only the authenticated owner's accepted onboarding/start request with a
+`classificationRunId` (UUID v4) sets it true, transactionally with queueing.
+Settings, agent requests, retries, bank callbacks and scheduled scans cannot
+set it. Standing consent and the existing eligibility checks remain required
+for the worker. No audit lookup, timestamp, local cache or elapsed banking
+attempt grants permission.
 
-No DDL or automatic backfill. Old queued events lack the explicit marker, so
-existing owners must press the button once after rollout. Deploy the updated
-workers together and drain old versions before relying on this guarantee.
-A client must send `classificationRunId` (UUID v4) with onboarding/start.
+Setting this flag back to false blocks further automatic classification across
+all businesses and instances until another Start click. The worker checks it
+again under lock before writes. Import rechecks under lock before applying
+matched rules and saves unclassified rows if the permission was reset.
+An already submitted model request can finish, but its result cannot be saved
+while the flag is false. Existing saved decisions remain intact.
+
+For existing installations apply
+`backend/scripts/migrations/2026-12-27_classification_started.sql` once before
+deploying the backend, under the usual database approval process. New installations
+using the updated base schema already have the column. The schema checker verifies
+the type, nullability and default. No automatic backfill. Existing owners must
+press the button once after rollout. Drain old workers before relying on the gate.
 
 ## Behavior
 

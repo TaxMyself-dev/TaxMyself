@@ -1,4 +1,3 @@
-import { ownerStarted } from '../auto-classification/owner-start';
 import { overview as questionOverview, readItems } from '../auto-classification/continuation';
 import { recordImport, clearOldActivity, recentActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
@@ -465,8 +464,9 @@ export class TransactionProcessingService {
       reference: ReturnType<TransactionProcessingService['slimSourceReference']>;
     }> = [];
 
-    // Import immediately even if the receipt store is unavailable. Check once
-    // per batch, only for new rows that could actually match a saved rule.
+    // Import immediately even if the preference store is unavailable. Check once
+    // before matching, then lock and recheck before writing any matched rows.
+    const unclassified = new Map<number, Partial<FullTransactionCache>>();
     let canApplyRules: boolean | undefined;
     for (const tx of enriched) {
       const fxStamp = fxStampByExternalId.get(tx.externalTransactionId) ?? null;
@@ -514,7 +514,7 @@ export class TransactionProcessingService {
       if (userRules.length && canApplyRules === undefined) {
         try {
           const rows = await this.dataSource.query(
-            'SELECT 1 FROM agent_auto_preferences WHERE owner_uid=? AND BINARY owner_uid=BINARY ? AND ' + ownerStarted,
+            'SELECT 1 FROM agent_auto_preferences WHERE owner_uid=? AND BINARY owner_uid=BINARY ? AND classification_started=true',
             [userId, userId],
           );
           canApplyRules = rows.length > 0;
@@ -552,6 +552,7 @@ export class TransactionProcessingService {
         else slimInserts.push(classification);
         result.savedToSlim++;
         result.ruleMatched++;
+        unclassified.set(cacheUpserts.length, this.buildCacheRow(userId, tx, fxStamp));
         cacheUpserts.push(this.buildCacheRowWithRule(userId, tx, matchedRule, fxStamp));
         continue;
       }
@@ -577,77 +578,97 @@ export class TransactionProcessingService {
       }
     }
 
-    // Persist slim rows: INSERT IGNORE (do not overwrite existing ONE_TIME rows
-    // in case of a race condition or double-processing).
-    if (slimInserts.length > 0) {
-      await this.slimRepo
-        .createQueryBuilder()
-        .insert()
-        .into(SlimTransaction)
-        .values(slimInserts as SlimTransaction[])
-        .orIgnore()
-        .execute();
-    }
-
-    for (const { id, classification } of linkedRuleUpdates) {
-      await this.slimRepo.update({ id, userId, classificationType: IsNull() }, classification);
-    }
-
-    // Heal missing permanent source references without retaining financial data.
-    await this.mapWithConcurrency(slimSourceRefreshes, 8, async ({ id, reference }) => {
-      await this.slimRepo.update({ id }, reference);
-    });
-
-    // Count existing cache rows before upsert to distinguish inserts from updates.
-    if (cacheUpserts.length > 0) {
-      const upsertExternalIds = [
-        ...new Set(
-          cacheUpserts
-            .map((r) => r.externalTransactionId)
-            .filter((id): id is string => !!id),
-        ),
-      ];
-
-      const existingCacheRows = upsertExternalIds.length > 0
-        ? await this.cacheRepo
-            .createQueryBuilder('c')
-            .select('c.externalTransactionId')
-            .where('c.userId = :userId', { userId })
-            .andWhere('c.externalTransactionId IN (:...ids)', { ids: upsertExternalIds })
-            .getCount()
-        : 0;
-
-      result.deduplicatedCount += cacheUpserts.length - upsertExternalIds.length;
-      result.alreadyExistingInCache = existingCacheRows;
-      result.newlySavedToCache = upsertExternalIds.length - existingCacheRows;
-
-
-      // UPSERT full_transactions_cache: refresh provider data and overlay on
-      // conflict (userId, externalTransactionId).
-      //
-      // NOTE: cacheRepo.upsert() is NOT used here because FullTransactionCache has
-      // several columns with `default:` values (e.g. isRecognized, vatPercent).
-      // TypeORM includes those in getInsertionReturningColumns(), then tries to
-      // SELECT them back after the MySQL INSERT — but needs entity.id to do so,
-      // which is absent in a Partial<> upsert payload.  Using the query builder
-      // with .updateEntity(false) skips that re-select entirely.
-      const withOriginal = cacheUpserts.filter(row => row.originalCurrency != null);
-      const withoutOriginal = cacheUpserts.filter(row => row.originalCurrency == null);
-      // A refresh that omits provider FX data must preserve an earlier pair.
-      for (const rows of [withoutOriginal, withOriginal]) {
-        if (!rows.length) continue;
-        const upsertUpdateColumns = Object.keys(rows[0])
-          .filter((key) => key !== 'userId' && key !== 'externalTransactionId')
-          .map((key) => this.cacheRepo.metadata.findColumnWithPropertyName(key)?.databaseName ?? key);
-        await this.cacheRepo
+    const persist = async (slimRepo: Repository<SlimTransaction>, cacheRepo: Repository<FullTransactionCache>) => {
+      // Persist slim rows: INSERT IGNORE (do not overwrite existing ONE_TIME rows
+      // in case of a race condition or double-processing).
+      if (slimInserts.length > 0) {
+        await slimRepo
           .createQueryBuilder()
           .insert()
-          .into(FullTransactionCache)
-          .values(rows as FullTransactionCache[])
-          .orUpdate(upsertUpdateColumns, ['userId', 'externalTransactionId'])
-          .updateEntity(false)
+          .into(SlimTransaction)
+          .values(slimInserts as SlimTransaction[])
+          .orIgnore()
           .execute();
       }
+
+      for (const { id, classification } of linkedRuleUpdates) {
+        await slimRepo.update({ id, userId, classificationType: IsNull() }, classification);
+      }
+
+      // Heal missing permanent source references without retaining financial data.
+      await this.mapWithConcurrency(slimSourceRefreshes, 8, async ({ id, reference }) => {
+        await slimRepo.update({ id }, reference);
+      });
+
+      // Count existing cache rows before upsert to distinguish inserts from updates.
+      if (cacheUpserts.length > 0) {
+        const upsertExternalIds = [
+          ...new Set(
+            cacheUpserts
+              .map((r) => r.externalTransactionId)
+              .filter((id): id is string => !!id),
+          ),
+        ];
+
+        const existingCacheRows = upsertExternalIds.length > 0
+          ? await cacheRepo
+              .createQueryBuilder('c')
+              .select('c.externalTransactionId')
+              .where('c.userId = :userId', { userId })
+              .andWhere('c.externalTransactionId IN (:...ids)', { ids: upsertExternalIds })
+              .getCount()
+          : 0;
+
+        result.deduplicatedCount += cacheUpserts.length - upsertExternalIds.length;
+        result.alreadyExistingInCache = existingCacheRows;
+        result.newlySavedToCache = upsertExternalIds.length - existingCacheRows;
+
+
+        // UPSERT full_transactions_cache: refresh provider data and overlay on
+        // conflict (userId, externalTransactionId).
+        //
+        // NOTE: cacheRepo.upsert() is NOT used here because FullTransactionCache has
+        // several columns with `default:` values (e.g. isRecognized, vatPercent).
+        // TypeORM includes those in getInsertionReturningColumns(), then tries to
+        // SELECT them back after the MySQL INSERT — but needs entity.id to do so,
+        // which is absent in a Partial<> upsert payload.  Using the query builder
+        // with .updateEntity(false) skips that re-select entirely.
+        const withOriginal = cacheUpserts.filter(row => row.originalCurrency != null);
+        const withoutOriginal = cacheUpserts.filter(row => row.originalCurrency == null);
+        // A refresh that omits provider FX data must preserve an earlier pair.
+        for (const rows of [withoutOriginal, withOriginal]) {
+          if (!rows.length) continue;
+          const upsertUpdateColumns = Object.keys(rows[0])
+            .filter((key) => key !== 'userId' && key !== 'externalTransactionId')
+            .map((key) => cacheRepo.metadata.findColumnWithPropertyName(key)?.databaseName ?? key);
+          await cacheRepo
+            .createQueryBuilder()
+            .insert()
+            .into(FullTransactionCache)
+            .values(rows as FullTransactionCache[])
+            .orUpdate(upsertUpdateColumns, ['userId', 'externalTransactionId'])
+            .updateEntity(false)
+            .execute();
+        }
+      }
+    };
+    if (unclassified.size) {
+      await this.dataSource.transaction(async manager => {
+        const [started] = await manager.query(
+          'SELECT 1 FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE',
+          [userId],
+        );
+        if (!started) {
+          for (const [index, row] of unclassified) cacheUpserts[index] = row;
+          slimInserts.length = linkedRuleUpdates.length = 0;
+          result.savedToCacheOnly += unclassified.size;
+          result.savedToSlim -= unclassified.size;
+          result.ruleMatched -= unclassified.size;
+        }
+        await persist(manager.getRepository(SlimTransaction), manager.getRepository(FullTransactionCache));
+      });
+    } else {
+      await persist(this.slimRepo, this.cacheRepo);
     }
 
     await this.updateCacheState(userId);

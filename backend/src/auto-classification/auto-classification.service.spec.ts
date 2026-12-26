@@ -732,11 +732,11 @@ describe('standing-consent classifier', () => {
   it('requires the durable click on scheduled, import and direct starts even after the attempt expires', async () => {
     const f = dispatcher();
     const user = autoIdentity('owner');
-    const receipt = "a.event='queued' AND a.outcome='owner_start'";
+    const receipt = 'classification_started=true';
     f.db.query.mockImplementation(async (sql: string) => {
       if (sql.startsWith('SELECT * FROM agent_auto_preferences')) {
         expect(sql).toContain(receipt);
-        expect(sql).toContain('a.owner_uid=agent_auto_preferences.owner_uid');
+        expect(sql).not.toContain('agent_auto_audit_events');
         return [];
       }
       if (sql.startsWith('UPDATE agent_auto_preferences')) {
@@ -754,7 +754,7 @@ describe('standing-consent classifier', () => {
     expect(f.db.query.mock.calls.filter(([sql]) => sql.startsWith('SELECT * FROM agent_auto_preferences'))).toHaveLength(2);
   });
 
-  it('persists an owner click atomically before waking the worker and never dispatches on receipt failure', async () => {
+  it('persists an owner click atomically before waking the worker and never dispatches on transaction failure', async () => {
     const f = dispatcher();
     const user = autoIdentity('owner');
     const id = '00000000-0000-4000-8000-000000000001';
@@ -763,18 +763,21 @@ describe('standing-consent classifier', () => {
     let fail = true;
     const receipts = [];
     f.db.query.mockImplementation(async (sql, args) => {
-      if (sql.startsWith('UPDATE agent_auto_preferences')) return { affectedRows: 1 };
-      if (sql.includes('INSERT INTO agent_auto_audit_events') && args[5] === 'owner_start') {
-        if (fail) throw Error('receipt unavailable');
+      if (sql.startsWith('UPDATE agent_auto_preferences')) {
+        expect(sql).toContain('SET scan_cursor=0,next_scan_at=NOW(3),classification_started=true WHERE');
+        return { affectedRows: 1 };
+      }
+      if (sql.includes('INSERT INTO agent_auto_audit_events') && args[3] === 'queued') {
+        if (fail) throw Error('audit unavailable');
         receipts.push(args.slice(0, 6));
       }
       return [];
     });
-    await expect(f.service.startOnboarding(user, 'biz', id)).rejects.toThrow('receipt unavailable');
+    await expect(f.service.startOnboarding(user, 'biz', id)).rejects.toThrow('audit unavailable');
     expect(wake).not.toHaveBeenCalled();
     fail = false;
     await f.service.startOnboarding(user, 'biz', id);
-    expect(receipts).toEqual([['owner', id, 'biz', 'queued', null, 'owner_start']]);
+    expect(receipts).toEqual([['owner', id, 'biz', 'queued', null, null]]);
     expect(f.db.transaction).toHaveBeenCalledTimes(2);
     expect(wake).toHaveBeenCalledWith('owner');
   });
