@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Angular classification icons and admin tabs — 2026-12-26
+
+Local integration of b945fe863 from 0bd802894. Four setup render and four admin layout executions passed on the identical frontend tree. See docs/tasks/active/angular-category-icons.md for commands and port checks. No push or deployment.
+
 ## Onboarding classification card — 2026-12-25
 
 Local fast-forward from 62eb95fc4 to 8a6045c05. The four passing Angular render executions recorded in docs/tasks/active/classification-card.md cover the identical frontend tree. Verified local frontend 4200, backend 3000 and API http://localhost:3000/. No push or deployment.

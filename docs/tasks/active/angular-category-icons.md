@@ -15,3 +15,7 @@ cd frontend && export PATH="$HOME/.nvm/versions/node/v20.20.2/bin:$PATH" && ./no
 cd ..
 git diff --cached --check
 ```
+
+## Local integration on 2026-12-26
+
+Approved for local main only. The candidate has the same frontend tree as b945fe863. Reused the eight passing executions above under the exact-tree rule. Before integration, checked node frontend/scripts/start-local.js --print-config, Angular development serve options, backend PORT, process overrides, ss -ltnp and the served main.js. Main serves frontend 4200 and backend 3000 with http://localhost:3000/ and no port overrides. No push or deployment.
