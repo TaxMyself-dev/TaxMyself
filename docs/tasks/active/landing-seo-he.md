@@ -1,6 +1,6 @@
 # Hebrew SEO for six public landing pages
 
-- Status: MANAGER_REVIEW
+- Status: INTEGRATED
 - Task manager: primary integration manager
 - Worker and reservation owner: webinar chat 01a2843f-b382-7001-a24a-5f69b0b3572a
 - Allocation: RESERVED W2, eharel-branch-1
@@ -33,3 +33,10 @@
 - Reviewed 2d2ac6834..d3b4a29fd9d2571fddefe7b58cbf99c06c0b4828. Clean W2, git show --check passed. Only landing/src/components/Pricing.astro, landing/src/data/pricing.ts and landing/tests/pricing.mjs changed. Regular prices, quotas and separate fees match the webinar. No billing changes.
 - Worker reported six-page build success and passing node tests/pricing.mjs after fixing the test selector (3 plans, 12 rows, 2 fees, 3 registration links). All links retain the same registration URL. Signup and billing were not exercised.
 - Manager verified updated landing output with node tests/search-meta.mjs (6 pages) and node tests/webinar-boundary.mjs (4 calculators, private 18-slide deck). Local browser review passed at desktop widths 1280/1440 and emulated 390 mobile, including expanded comparison. No blocking findings.
+
+## Integrated candidate
+
+- Elazar authorized website delivery in the webinar chat. Git only here. Hosting and Google follow-up remain with that chat.
+- Main preflight before integration: frontend start-local.js defaults 4200, no .local-ai-dev/ports.json or conflicting Angular serve options, environment.ts http://localhost:3000/, backend .env PORT=3000, no conflicting shell or process overrides. Listeners confirmed on 4200 and 3000.
+- Candidate 0b7f227b0 combines fetched origin/main 0b55cd1ab with W2 d3b4a29fd and task documentation. Local-only demo 9aa5572cf excluded. Preserve its work and reconcile local main before delivery.
+- Integration landing/dist built via npm.cmd run build (six pages, sitemap). node tests/pricing.mjs, node tests/search-meta.mjs and node tests/webinar-boundary.mjs passed on this output. Git diff --check passed. Landing tree de66413020c47e90dd919ad01565a3f02c61829d. No hosting changes.

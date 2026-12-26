@@ -1,5 +1,10 @@
 # Primary manager state
 
+## Landing SEO and regular prices
+
+See [landing-seo-he](../tasks/active/landing-seo-he.md). W2 d3b4a29fd integrated and verified locally on origin/main 0b55cd1ab. Delivery must exclude the separate local demo commit 9aa5572cf.
+
+
 ## Angular classification icons and admin tabs — 2026-12-26
 
 Local integration of b945fe863 from 0bd802894. Four setup render and four admin layout executions passed on the identical frontend tree. See docs/tasks/active/angular-category-icons.md for commands and port checks. No push or deployment.
