@@ -1,6 +1,6 @@
 # Hebrew SEO for six public landing pages
 
-- Status: IN_PROGRESS
+- Status: MANAGER_REVIEW
 - Task manager: primary integration manager
 - Worker and reservation owner: webinar chat 01a2843f-b382-7001-a24a-5f69b0b3572a
 - Allocation: RESERVED W2, eharel-branch-1
@@ -26,3 +26,10 @@
 - Preserve the existing design. Leave billing, calculations, private webinar and backend untouched.
 - Verify rendered prices, features, absence of promotions and mobile/desktop layout. Build updated landing once and check affected SEO and webinar boundaries. Provide a loopback preview URL and report the active port and process if retained for review.
 - Return local commit and evidence for manager review. No integration, push or deployment.
+
+## Pricing handoff and review
+
+- WORKER_COMPLETE → MANAGER_REVIEW. W2 remains reserved for the same owner pending Elazar's visual review. Keep http://127.0.0.1:45413/#pricing available. No integration, push or deployment authorized.
+- Reviewed 2d2ac6834..d3b4a29fd9d2571fddefe7b58cbf99c06c0b4828. Clean W2, git show --check passed. Only landing/src/components/Pricing.astro, landing/src/data/pricing.ts and landing/tests/pricing.mjs changed. Regular prices, quotas and separate fees match the webinar. No billing changes.
+- Worker reported six-page build success and passing node tests/pricing.mjs after fixing the test selector (3 plans, 12 rows, 2 fees, 3 registration links). All links retain the same registration URL. Signup and billing were not exercised.
+- Manager verified updated landing output with node tests/search-meta.mjs (6 pages) and node tests/webinar-boundary.mjs (4 calculators, private 18-slide deck). Local browser review passed at desktop widths 1280/1440 and emulated 390 mobile, including expanded comparison. No blocking findings.
