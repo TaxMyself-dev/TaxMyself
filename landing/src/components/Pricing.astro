@@ -1,5 +1,5 @@
 ---
-import { pricingPlans } from '../data/pricing';
+import { comparison, pricingPlans } from '../data/pricing';
 const registerUrl = 'https://app.keepintax.co.il/register';
 ---
 
@@ -7,7 +7,7 @@ const registerUrl = 'https://app.keepintax.co.il/register';
   <div class="container">
     <header class="section-header animate-on-scroll">
       <h2>כמה זה עולה?</h2>
-      <p>ללא התחייבות ובלי דמי רישום, בחרו את התוכנית המתאימה לכם</p>
+      <p>בחרו את התוכנית שמתאימה לעסק שלכם</p>
     </header>
 
     <div class="pricing__grid">
@@ -18,85 +18,71 @@ const registerUrl = 'https://app.keepintax.co.il/register';
             'pricing-card',
             `animate-on-scroll delay-${i + 1}`,
             plan.featured && 'pricing-card--featured',
-            plan.id === 'pro' && 'pricing-card--pro',
-            plan.priceLines.length === 1 && 'pricing-card--single-price',
           ]}
-          aria-label={`תוכנית ${plan.name} — הרשמה`}
+          aria-label={`הרשמה לתוכנית KeepInTax ${plan.name} במחיר ${plan.monthlyPrice} שקלים לחודש לפני מע״מ`}
         >
           {plan.featured && (
-            <div class="pricing-card__badge-row">
-              <span class="pricing-card__badge">{plan.featuredLabel}</span>
-            </div>
+            <div class="pricing-card__badge-row"><span class="pricing-card__badge">מומלץ</span></div>
           )}
+          <h3 class="pricing-card__name"><bdi>KeepInTax {plan.name}</bdi></h3>
+          <div class="pricing-card__price-line">
+            <span class="pricing-card__amount">{plan.monthlyPrice}</span>
+            <span class="pricing-card__currency">₪</span>
+            <span class="pricing-card__period">לחודש</span>
+          </div>
 
-          <h3 class="pricing-card__name">{plan.name}</h3>
-          <p class="pricing-card__subtitle">{plan.subtitle}</p>
-          <hr class="pricing-card__divider" />
+          <dl class="pricing-card__limits">
+            <div><dt>עסקים</dt><dd>{plan.businesses}</dd></div>
+            <div><dt>מסמכים<br />להפקה בחודש</dt><dd>{plan.documents || '—'}</dd></div>
+            <div><dt>חשבוניות<br />לפענוח בחודש</dt><dd>{plan.invoices}</dd></div>
+          </dl>
 
           <ul class="pricing-card__features" role="list">
-            {plan.features.map((f) => (
-              <li class:list={['pricing-card__feature', f.included ? 'included' : 'excluded']}>
-                <span
-                  class:list={[
-                    'pricing-card__check',
-                    f.included ? 'pricing-card__check--included' : 'pricing-card__check--excluded',
-                  ]}
-                  aria-hidden="true"
-                >
-                  {f.included
-                    ? <img src="/images/check-V.svg" alt="" width="17" height="14" loading="lazy" />
-                    : <img src="/images/X.svg" alt="" width="12" height="13" loading="lazy" />
-                  }
+            {plan.features.map(label => (
+              <li class="pricing-card__feature">
+                <span class="pricing-card__check pricing-card__check--included">
+                  <img src="/images/check-V.svg" alt="" width="17" height="14" />
                 </span>
-                <span class="pricing-card__feature-label" aria-label={`${f.label} — ${f.included ? 'כלול' : 'לא כלול'}`}>
-                  {f.label}
-                </span>
+                <span>{label}</span>
               </li>
             ))}
+            <li class="pricing-card__feature">
+              <span class:list={['pricing-card__check', plan.documents ? 'pricing-card__check--included' : 'pricing-card__check--excluded']}>
+                <img src={plan.documents ? '/images/check-V.svg' : '/images/X.svg'} alt="" width="17" height="14" />
+              </span>
+              <span>{plan.documents ? 'הפקת חשבוניות וקבלות' : 'ללא הפקת חשבוניות וקבלות'}</span>
+            </li>
           </ul>
-
-          <div class="pricing-card__prices">
-            {plan.priceLines.length > 1 ? (
-              <div class="pricing-card__price-lines-group">
-                {plan.priceLines.map((line) => (
-                  <div class="pricing-card__price-line">
-                    <span class="pricing-card__amount">{line.amount}</span>
-                    <span class="pricing-card__price-tail">
-                      <span class="pricing-card__currency" aria-label="שקלים חדשים">&#8362;</span>
-                      <span class="pricing-card__period">{line.suffix}</span>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              plan.priceLines.map((line) => (
-                <div class="pricing-card__price-line">
-                  <span class="pricing-card__amount">{line.amount}</span>
-                  <span class="pricing-card__price-tail">
-                    <span class="pricing-card__currency" aria-label="שקלים חדשים">&#8362;</span>
-                    <span class="pricing-card__period">{line.suffix}</span>
-                  </span>
-                </div>
-              ))
-            )}
-          </div>
-          {plan.footnote && (
-            <p class="pricing-card__footnote">{plan.footnote}</p>
-          )}
+          <span class:list={['btn', plan.featured ? 'btn-secondary' : 'btn-primary']}>לבחירה ב־{plan.name}</span>
         </a>
       ))}
     </div>
-    <p class="pricing__vat-note">המחירים אינם כוללים מע״מ</p>
+    <aside class="pricing__fees">
+      <strong>ייצוג מטעם <bdi>KeepInTax</bdi> בתשלום נפרד</strong>
+      <span>עוסק פטור <bdi dir="ltr">₪ 180</bdi> לחודש</span>
+      <span>עוסק מורשה <bdi dir="ltr">₪ 400</bdi> לחודש</span>
+    </aside>
+    <p class="pricing__vat-note">המחירים לפני מע״מ · המכסות החודשיות משותפות לכל העסקים בחשבון</p>
+    <details class="pricing__comparison">
+      <summary>להשוואה המלאה בין התוכניות</summary>
+      <table>
+        <thead><tr><th scope="col">בתוכנית</th>{pricingPlans.map(p => <th scope="col">{p.name}</th>)}</tr></thead>
+        <tbody>
+          {comparison.map(row => (
+            <tr><th scope="row">{row.label}</th>{pricingPlans.map(p => <td>{row.value(p)}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      <p>ייעוץ פרטני ומקרים מורכבים בתשלום נוסף ובאישור מראש.</p>
+    </details>
   </div>
 </section>
 
 <style>
   .pricing__grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1.5rem;
-    /* Stretch so every card has the same height — keeps the bottom price line
-       on a single horizontal baseline across all plans. */
     align-items: stretch;
   }
 
@@ -104,11 +90,8 @@ const registerUrl = 'https://app.keepintax.co.il/register';
     background: #fff;
     border: 1px solid var(--color-card-border);
     border-radius: var(--radius);
-    /* Tight top + roomy bottom: title sits higher in the card and the
-       absolute-positioned footnote has space to breathe under the prices. */
-    padding: 2rem clamp(1.5rem, 2.8vw, 4rem) 4.5rem;
+    padding: 2.75rem clamp(1rem, 2vw, 2rem) 1.5rem;
     position: relative;
-    min-height: 480px;
     height: 100%;
     display: flex;
     flex-direction: column;
@@ -155,25 +138,12 @@ const registerUrl = 'https://app.keepintax.co.il/register';
   }
 
   .pricing-card__name {
+    text-align: center;
     font-size: 1.75rem;
     font-weight: 400;
     color: var(--color-primary);
     margin-bottom: 0.2rem;
     line-height: 1.15;
-  }
-
-  .pricing-card__subtitle {
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--color-text-secondary);
-    margin-bottom: 0;
-    line-height: 1.35;
-  }
-
-  .pricing-card__divider {
-    border: none;
-    border-top: 1px solid var(--border-subtle);
-    margin-block: 1.25rem;
   }
 
   .pricing-card__features {
@@ -188,15 +158,11 @@ const registerUrl = 'https://app.keepintax.co.il/register';
   .pricing-card__feature {
     display: flex;
     align-items: center;
+    min-height: 26px;
     gap: 0.65rem;
     font-size: 0.9375rem;
     font-weight: 500;
     line-height: 1.35;
-  }
-
-  .pricing-card__feature.excluded .pricing-card__feature-label {
-    color: var(--color-text-secondary);
-    opacity: 0.6;
   }
 
   .pricing-card__check {
@@ -225,7 +191,7 @@ const registerUrl = 'https://app.keepintax.co.il/register';
     height: 11px;
   }
 
-  /* Featured plan (Basic): icons on white circles — visible on tinted card bg */
+  /* Featured plan (Smart): icons on white circles — visible on tinted card bg */
   .pricing-card--featured .pricing-card__check--included,
   .pricing-card--featured .pricing-card__check--excluded {
     width: 26px;
@@ -249,115 +215,60 @@ const registerUrl = 'https://app.keepintax.co.il/register';
     max-height: 9px;
   }
 
-  .pricing-card__prices {
-    display: flex;
-    flex-direction: column;
-    /* RTL: flex-start aligns to the visual right edge of the card */
-    align-items: flex-start;
-    margin-top: auto;
-    margin-bottom: 1.5rem;
-  }
-
-  /* Multi-line plans (e.g. Pro): stack lines to inline-start; block sits at flex-end via parent */
-  .pricing-card__price-lines-group {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.35rem;
-  }
-
   .pricing-card__price-line {
     display: flex;
-    flex-wrap: nowrap;
-    align-items: flex-end;
-    justify-content: flex-end;
-    gap: 0.15rem 0.35rem;
-    max-width: 100%;
-  }
-
-  /* ₪ + suffix share a baseline; whole tail aligns to numeral’s bottom edge */
-  .pricing-card__price-tail {
-    display: inline-flex;
-    flex-wrap: nowrap;
+    justify-content: center;
     align-items: baseline;
-    gap: 0.15rem 0.35rem;
-    /* Optical: large Simpler numerals vs smaller meta text */
-    padding-bottom: 0.12em;
-  }
-
-  /* Multi-line plans (basic, pro): compact size that fits two stacked lines */
-  .pricing-card__amount {
-    font-size: 35px;
-    font-weight: 400;
-    line-height: 1;
+    gap: .35rem;
     color: var(--color-primary);
   }
 
-  /* Single-line plans (lite): bump the numeral so it doesn't look small next
-     to the visually-denser multi-line stacks on the other cards. */
-  .pricing-card--single-price .pricing-card__amount {
-    font-size: 52px;
-  }
+  .pricing-card__amount { font-size: 52px; line-height: 1.15; }
+  .pricing-card__currency { font: 26px system-ui, sans-serif; }
+  .pricing-card__period { font-size: .95rem; }
+  .pricing-card .btn { margin-top: auto; }
+  .pricing-card .btn-primary { color: var(--color-primary); border: 1px solid currentColor; }
 
-  /* U+20AA (₪): Simpler lacks this glyph — use system fonts for correct shape */
-  .pricing-card__currency {
-    font-family: system-ui, 'Segoe UI', 'Helvetica Neue', Arial, 'Noto Sans Hebrew', sans-serif;
-    font-size: 21px;
-    font-weight: 400;
-    line-height: 1;
+  .pricing-card__limits {
+    display: grid;
+    grid-template-columns: .7fr 1fr 1fr;
+    margin-block: 1.25rem;
+    padding-block: .85rem;
+    border-block: 1px solid var(--border-subtle);
     color: var(--color-primary);
-    margin-inline-end: 0.05rem;
-  }
-
-  .pricing-card--single-price .pricing-card__currency {
-    font-size: 30px;
-  }
-
-  .pricing-card__period {
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: var(--color-text-secondary);
-    line-height: 1.25;
-    white-space: normal;
-  }
-
-  /* Asterisk footnote (e.g. "*הגשת דוח שנתי…"). Absolute-positioned so the
-     basic card's prices stay anchored on the same line as the other cards
-     instead of being pushed up by the footnote text. */
-  .pricing-card__footnote {
-    position: absolute;
-    bottom: 1rem;
-    inset-inline: clamp(1.5rem, 2.8vw, 4rem);
-    margin: 0;
-    font-size: 0.75rem;
-    font-weight: 500;
-    color: var(--color-text-secondary);
     text-align: center;
-    line-height: 1.3;
   }
+  .pricing-card__limits div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+  .pricing-card__limits div + div { border-inline-start: 1px solid var(--border-subtle); }
+  .pricing-card__limits dt { font-size: .85rem; line-height: 1.2; }
+  .pricing-card__limits dd { margin: 0 0 .25rem; font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
 
-  /* Single VAT-disclaimer line below the whole pricing grid. */
-  .pricing__vat-note {
-    margin: 2rem 0 0;
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: var(--color-text-secondary);
+  .pricing__fees {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem 2rem;
+    justify-content: center;
+    margin: 1.75rem auto .5rem;
+    color: var(--color-primary);
+  }
+  .pricing__fees bdi { font-weight: 700; }
+  .pricing__vat-note, .pricing__comparison p {
     text-align: center;
-    line-height: 1.3;
+    font-size: .875rem;
+    color: var(--color-text-secondary);
   }
-
-  @media (max-width: 1100px) {
-    .pricing__grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  .pricing__comparison { max-width: 860px; margin-inline: auto; color: var(--color-primary); }
+  .pricing__comparison summary { cursor: pointer; text-align: center; font-weight: 700; }
+  .pricing__comparison table { margin-block: 1rem; width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .pricing__comparison :is(th, td) { padding: .6rem .2rem; border-bottom: 1px solid var(--border-subtle); text-align: center; }
+  .pricing__comparison th:first-child { width: 43%; text-align: start; }
+  .pricing__comparison tbody th { font-weight: 400; }
+  @media (max-width: 900px) {
+    .pricing__grid { grid-template-columns: 1fr; max-width: 420px; margin-inline: auto; }
+    .pricing__fees { flex-direction: column; align-items: center; text-align: center; }
   }
-
-  @media (max-width: 700px) {
-    .pricing__grid {
-      grid-template-columns: 1fr;
-      max-width: 420px;
-      margin-inline: auto;
-    }
-
+  @media (max-width: 540px) {
+    .pricing__comparison table { font-size: .84rem; }
+    .pricing-card__limits dt { font-size: .8rem; }
   }
 </style>

@@ -1,55 +1,33 @@
 ---
 import '../styles/global.css';
 
+import SearchMeta from '../components/SearchMeta.astro';
+import { faqItems } from '../data/faq';
+
 interface Props {
   title?: string;
   description?: string;
 }
 
 const {
-  title = 'KeepInTax | ניהול פיננסי חכם לעסק ולבית',
-  description = 'ניהול פיננסי חכם לעסק ולבית. חיבור לבנקאות פתוחה, הפקת חשבוניות ודוחות – הכל במקום אחד.',
+  title = 'קיפאינטקס | KeepInTax – ניהול פיננסי חכם לעסק ולבית',
+  description = 'עם קיפאינטקס (KeepInTax) מנהלים הוצאות, מפיקים חשבוניות וקבלות ועוקבים אחרי תנועות בבנק ובאשראי בעזרת בנקאות פתוחה וכלי AI.',
 } = Astro.props;
 
-const siteUrl = 'https://keepintax.co.il'; // update when domain confirmed
-const canonical = new URL(Astro.url.pathname, siteUrl).href;
-const ogImage = `${siteUrl}/images/og-image.png`;
-
-const faqSchema = {
+const url = new URL('/', Astro.site).href;
+const brand = { name: 'KeepInTax', alternateName: ['קיפאינטקס', 'קיפ אין טקס'], url };
+const schema = {
   '@context': 'https://schema.org',
-  '@type': 'FAQPage',
-  mainEntity: [
+  '@graph': [
+    { '@type': 'Organization', '@id': url + '#organization', ...brand, logo: new URL('/logo.svg', url).href },
+    { '@type': 'WebSite', ...brand, inLanguage: 'he-IL', publisher: { '@id': url + '#organization' } },
     {
-      '@type': 'Question',
-      name: 'האם אפשר להשתמש במערכת בלי רואה חשבון?',
-      acceptedAnswer: {
-        '@type': 'Answer',
-        text: 'כן. KeepInTax מאפשר לך לנהל מסמכים, הוצאות ודוחות בעצמך. אם תצטרך רואה חשבון — תוכל להעביר אליו בקלות את הנתונים והדוחות מהמערכת.',
-      },
-    },
-    {
-      '@type': 'Question',
-      name: 'האם המערכת מתאימה גם למשק בית?',
-      acceptedAnswer: {
-        '@type': 'Answer',
-        text: 'בהחלט. אפשר להשתמש ב-KeepInTax רק למעקב אחרי הוצאות הבית ולתקציב המשפחתי, בלי קשר לעסק. מתאים למי שרוצה סדר ובהירות בכספים.',
-      },
-    },
-    {
-      '@type': 'Question',
-      name: 'מה היתרון של החיבור לבנק?',
-      acceptedAnswer: {
-        '@type': 'Answer',
-        text: 'החיבור לבנקאות הפתוחה ולכרטיסי האשראי מאפשר למשוך תנועות אוטומטית. כך לא מפספסים הוצאות, והדוחות מבוססים על נתונים אמיתיים — בלי להזין ידנית כל רישום.',
-      },
-    },
-    {
-      '@type': 'Question',
-      name: 'איך מתחילים?',
-      acceptedAnswer: {
-        '@type': 'Answer',
-        text: 'נרשמים בחינם, מתחברים לחשבון הבנק ו/או לכרטיסי האשראי, ומשם אפשר להתחיל לעקוב אחרי תנועות, להעלות מסמכים ולהפיק דוחות.',
-      },
+      '@type': 'FAQPage',
+      mainEntity: faqItems.map(({ question, answer }) => ({
+        '@type': 'Question',
+        name: question,
+        acceptedAnswer: { '@type': 'Answer', text: answer },
+      })),
     },
   ],
 };
@@ -60,23 +38,7 @@ const faqSchema = {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{title}</title>
-    <meta name="description" content={description} />
-    <link rel="canonical" href={canonical} />
-
-    <!-- Open Graph -->
-    <meta property="og:type"        content="website" />
-    <meta property="og:url"         content={canonical} />
-    <meta property="og:title"       content={title} />
-    <meta property="og:description" content={description} />
-    <meta property="og:image"       content={ogImage} />
-    <meta property="og:locale"      content="he_IL" />
-
-    <!-- Twitter Card -->
-    <meta name="twitter:card"        content="summary_large_image" />
-    <meta name="twitter:title"       content={title} />
-    <meta name="twitter:description" content={description} />
-    <meta name="twitter:image"       content={ogImage} />
+    <SearchMeta title={title} description={description} />
 
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -88,8 +50,8 @@ const faqSchema = {
     <!-- LCP image preload -->
     {Astro.url.pathname === '/' && <link rel="preload" href="/images/phone-desktop.svg" as="image" />}
 
-    <!-- FAQ structured data -->
-    {Astro.url.pathname === '/' && <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />}
+    <!-- Homepage structured data -->
+    {Astro.url.pathname === '/' && <script type="application/ld+json" set:html={JSON.stringify(schema).replace(/</g, '\\u003c')} />}
   </head>
   <body>
     <slot />
