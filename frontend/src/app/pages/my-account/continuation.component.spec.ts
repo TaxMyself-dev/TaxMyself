@@ -140,7 +140,11 @@ describe('home clarification dialog', () => {
       batch: null,
       items: [{
         ...first,
-        transactions: [first, { ...question('b'), date: '2026-11-16' }, question('c')],
+        transactions: [
+          { ...first, date: '2026-11-15T09:15:00', note: '{"referenceId":"raw-id"}' },
+          { ...question('b'), date: '2026-11-16T17:30:00', note: '{"dealDescription":"חניה","referenceId":"raw-id"}' },
+          { ...question('c'), date: '2026-11-15T10:45:00', note: 'חנות' },
+        ],
       }],
     });
     flushMicrotasks();
@@ -159,6 +163,15 @@ describe('home clarification dialog', () => {
     const bounds = dialog.getBoundingClientRect();
     expect(bounds.width).toBeGreaterThan(0);
     expect(rows.length).toBe(3);
+    expect(rows[0].textContent).toContain('15.11.2026');
+    expect(rows[0].textContent).toContain('ויזה');
+    expect(rows[0].textContent).toContain('112.00');
+    expect(rows[0].textContent).toContain('09:15');
+    expect(rows[1].textContent).toContain('חניה');
+    expect(rows[1].textContent).not.toContain('17:30');
+    expect(rows[2].textContent).toContain('10:45');
+    expect(rows[2].textContent).not.toContain('חנות');
+    expect(dialog.textContent).not.toContain('raw-id');
     for (const row of rows) {
       const rect = row.getBoundingClientRect();
       expect(rect.height).toBeGreaterThan(0);
