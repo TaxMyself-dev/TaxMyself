@@ -89,12 +89,12 @@ export class GmailSyncStateService {
     });
   }
 
-  /** משיכה אוטומטית בטווח החודשים האחרון; משיכה מוקדמת יותר נבחרת ידנית. */
-  startRecentImport(integrationId: number): void {
+  /** Explicit Find Documents action from settings. */
+  findDocuments(integrationId: number): void {
     if (this.isStarting(integrationId)) return;
     this.setStarting(integrationId,true);
-    this.integrationsService.startRecentMailboxImport(integrationId).subscribe({
-      next:()=>{this.setStarting(integrationId,false);this.startPolling();},
+    this.integrationsService.startRecentMailboxImport(integrationId, 'find-documents').subscribe({
+      next:()=>{this.setStarting(integrationId,false);this.refresh();},
       error:()=>{this.setStarting(integrationId,false);this.messageService.add({
         severity:'error',summary:'לא הצלחנו להתחיל את המשיכה',detail:'אפשר לנסות שוב. החיבור לתיבה נשמר.'});},
     });

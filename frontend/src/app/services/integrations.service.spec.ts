@@ -14,6 +14,12 @@ describe('Gmail connection requests', () => {
   });
   afterEach(() => http.verify());
 
+  it('sends the explicit Find Documents action from settings', () => {
+    service.startRecentMailboxImport(17, 'find-documents').subscribe();
+    const request = http.expectOne(`${environment.apiUrl}integrations/email/17/sync-recent?source=find-documents`);
+    expect(request.request.method).toBe('POST');
+    request.flush({started:true});
+  });
   it('includes the selected owned business when initiating Outlook',()=>{
     service.getOutlookConnectUrl(undefined,'123456789').subscribe();
     http.expectOne(`${environment.apiUrl}integrations/outlook/connect?businessNumber=123456789`).flush({url:'https://connect.composio.dev/synthetic'});

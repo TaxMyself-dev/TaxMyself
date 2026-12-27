@@ -190,6 +190,14 @@ describe('server-owned email worker routing', () => {
       expect(sql).not.toContain('OR worker_scope IS NULL');
     }
   });
+  it('requires owner authorization both before listing due runs and at lease acquisition', async () => {
+    const t = subject();
+    await t.store.runs();
+    await t.store.leaseRun('run');
+    for (const [sql] of t.query.mock.calls) {
+      expect(sql).toContain('u.firebaseId=email_import_runs.firebase_id AND u.emailDocumentSearchAuthorized=TRUE');
+    }
+  });
   it('filters downstream work both before selection and at lease acquisition', async () => {
     const t = subject();
     await t.store.dueWork();

@@ -1,11 +1,13 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Not, Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
+import { User } from '../../users/user.entity';
 import { UserIntegration } from '../entities/user-integration.entity';
 import { routingSettings } from '../../email-intake/email-routing.policy';
 import {
@@ -241,21 +243,47 @@ export class UserIntegrationsService {
     );
   }
 
+  async isEmailDocumentSearchAuthorized(owner: string): Promise<boolean> {
+    const user = await this.userIntegrationRepo.manager.getRepository(User).findOne({
+      where: { firebaseId: owner },
+      select: { emailDocumentSearchAuthorized: true },
+    });
+    return user?.emailDocumentSearchAuthorized === true;
+  }
+
+  async authorizeEmailDocumentSearch(owner: string): Promise<void> {
+    await this.userIntegrationRepo.manager.getRepository(User).update(
+      { firebaseId: owner, emailDocumentSearchAuthorized: false },
+      { emailDocumentSearchAuthorized: true },
+    );
+    await this.requireEmailDocumentSearchAuthorization(owner);
+  }
+
+  async requireEmailDocumentSearchAuthorization(owner: string): Promise<void> {
+    if (!(await this.isEmailDocumentSearchAuthorized(owner))) {
+      throw new ForbiddenException({
+        code: 'EMAIL_DOCUMENT_SEARCH_NOT_AUTHORIZED',
+        message: 'יש ללחוץ על ״תמצא לי את המסמכים״ באונבורדינג לפני משיכה מהמייל.',
+      });
+    }
+  }
+
   /**
-   * Integrations eligible for the nightly Gmail sync: ACTIVE Google
-   * connections whose initial manual import completed. RUNNING rows are NOT
+   * Active Gmail and Outlook connections whose owner authorized document search.
+   * RUNNING rows are not
    * excluded here — the sync itself decides whether a RUNNING marker is live
    * (skip) or stale from a crashed run (recover), so that logic stays in one
    * place (GmailSyncService).
    */
   async findGmailSyncCandidates(): Promise<UserIntegration[]> {
-    return this.userIntegrationRepo.find({
-      where: {
-        provider: In([IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT]),
+    return this.userIntegrationRepo.createQueryBuilder('mailbox')
+      .innerJoin(User, 'owner', 'owner.firebaseId = mailbox.firebaseId AND owner.emailDocumentSearchAuthorized = TRUE')
+      .where('mailbox.provider IN (:...providers) AND mailbox.status = :status', {
+        providers: [IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT],
         status: IntegrationStatus.ACTIVE,
-      },
-      order: { id: 'ASC' },
-    });
+      })
+      .orderBy('mailbox.id', 'ASC')
+      .getMany();
   }
 
   // --- Gmail sync state transitions ------------------------------------------

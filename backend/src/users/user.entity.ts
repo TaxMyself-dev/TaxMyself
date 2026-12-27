@@ -12,6 +12,9 @@ import { UserRole, TaxReportingType, VATReportingType, BusinessType, FamilyStatu
 @Entity()
 @Index('ux_user_referral_code', ['referralCode'], { unique: true })
 export class User {
+  @Column({ default: false, select: false })
+  emailDocumentSearchAuthorized: boolean;
+
   @Column({ default: false })
   excludeDirectCardBankTransactionsFromCashflow: boolean;
 

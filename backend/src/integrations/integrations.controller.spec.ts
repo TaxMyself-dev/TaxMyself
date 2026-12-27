@@ -9,7 +9,7 @@ describe('Mailbox owner-only controller', () => {
     controller = new IntegrationsController(connections, {} as any, {} as any, {} as any, {} as any);
   });
 
-  it('routes only owner onboarding requests to automatic mailbox reuse', async () => {
+  it('routes explicit Find Documents requests through owner-only authorization', async () => {
     const sync = { startOnboardingImport:jest.fn(), startRecentImport:jest.fn() };
     const api = new IntegrationsController(connections, {} as any, {} as any, {} as any, sync as any);
     const user = {firebaseId:'owner'};
@@ -17,8 +17,10 @@ describe('Mailbox owner-only controller', () => {
     await api.recentMailboxImport({user} as any, 7);
     expect(sync.startOnboardingImport).toHaveBeenCalledWith('owner',7);
     expect(sync.startRecentImport).toHaveBeenCalledWith('owner',7);
+    await api.recentMailboxImport({user} as any, 7, 'find-documents');
+    expect(sync.startOnboardingImport).toHaveBeenLastCalledWith('owner',7);
     expect(() => api.recentMailboxImport({user,isDelegatedAccess:true} as any,7,'onboarding')).toThrow('owner');
-    expect(sync.startOnboardingImport).toHaveBeenCalledTimes(1);
+    expect(sync.startOnboardingImport).toHaveBeenCalledTimes(2);
   });
   it('creates Outlook connections only for owners and validates reconnect IDs', async () => {
     await controller.connectOutlook({user:{firebaseId:'owner'}} as any,'42');
@@ -88,7 +90,7 @@ describe('Manual Gmail date range', () => {
     sync = new GmailSyncService({} as any, {} as any);
     jest.spyOn(sync, 'getMinFromDate').mockReturnValue('2025-01-01');
     jest.spyOn(sync, 'getMaxToDate').mockReturnValue('2026-11-21');
-    controller = new IntegrationsController({} as any, {} as any, {} as any, fallback, sync, runs);
+    controller = new IntegrationsController({} as any, {requireEmailDocumentSearchAuthorization:jest.fn()} as any, {} as any, fallback, sync, runs);
   });
   it('sends the inclusive date query to every selected account', async () => {
     await controller.gmailImport(owner, {integrationIds:[1,2],fromDate:'2025-01-01',toDate:'2026-11-21'});
@@ -142,7 +144,7 @@ describe('Owner controls for stopped email work',()=>{
  function fixture(run:any={scan_state:'DONE'}) {
   const lifecycle:any={owned:jest.fn().mockResolvedValue({...run,query_text:'after:1789419600 before:1789506000'}),inspect:jest.fn().mockResolvedValue({phase:'WAITING'})};
   const sync:any={ownerQuery:jest.fn().mockResolvedValue('validated')};const runs:any={requestWake:jest.fn()};
-  const controller=new IntegrationsController({} as any,{} as any,{} as any,{} as any,sync,runs,undefined,undefined,lifecycle);
+  const controller=new IntegrationsController({} as any,{requireEmailDocumentSearchAuthorization:jest.fn()} as any,{} as any,{} as any,sync,runs,undefined,undefined,lifecycle);
   return {controller,lifecycle,sync,runs};
  }
  const request:any={user:{firebaseId:'owner'}};

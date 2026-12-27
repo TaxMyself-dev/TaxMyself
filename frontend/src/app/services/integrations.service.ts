@@ -44,6 +44,7 @@ export interface GmailDurableRun {
  messages:Record<string,number>;attachments:Record<string,number>;documents:Record<string,number>;
 }
 export interface GmailSyncStatus {
+  emailDocumentSearchAuthorized?: boolean;
   runs?: GmailDurableRun[];
   /** תאריך מוקדם ביותר מותר לייבוא (YYYY-MM-DD) — מחושב בשרת, לא בפרונט. */
   minFromDate: string;
@@ -135,9 +136,9 @@ export class IntegrationsService {
   }
 
   /** משיכה אוטומטית בטווח החודשים האחרון; משיכה מוקדמת יותר נבחרת ידנית. */
-  startRecentMailboxImport(integrationId: number, onboarding = false): Observable<{started:boolean;alreadyRunning?:boolean;runId?:string;reused?:boolean;completed?:boolean;retryOnboarding?:boolean}> {
+  startRecentMailboxImport(integrationId: number, source: boolean | 'find-documents' = false): Observable<{started:boolean;alreadyRunning?:boolean;runId?:string;reused?:boolean;completed?:boolean;retryOnboarding?:boolean}> {
     return this.http.post<{started:boolean;alreadyRunning?:boolean;runId?:string}>(
-      environment.apiUrl+'integrations/email/'+integrationId+'/sync-recent'+(onboarding ? '?source=onboarding' : ''),{});
+      environment.apiUrl+'integrations/email/'+integrationId+'/sync-recent'+(source === 'find-documents' ? '?source=find-documents' : source ? '?source=onboarding' : ''),{});
   }
 
   startInitialGmailImport(

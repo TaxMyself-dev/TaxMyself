@@ -444,7 +444,7 @@ export class GmailIntegrationComponent implements OnInit {
 
   startImport(account: GmailAccountSyncStatus): void {
     if (!account.connected) return;
-    this.syncState.startRecentImport(account.id);
+    this.syncState.findDocuments(account.id);
   }
 
   confirmDisconnectMailbox(account: GmailAccountSyncStatus): void {

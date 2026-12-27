@@ -159,7 +159,13 @@
           <a [routerLink]="['/book-keeping/archived-documents']" [queryParams]="{businessNumber: run?.businessNumber || company?.businessNumber || account.businessNumber}">למסמכי העסק</a>
         }
         </div>
-        @if (isImportSelectable(account) && !syncState.unavailable()) {
+        @if (account.connected && !account.remoteDisconnectPending && !syncState.unavailable() &&
+            syncState.status()?.emailDocumentSearchAuthorized === false) {
+          <div class="gmail-actions">
+            <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="buttonColor.WHITE_BORDER"
+              [isLoading]="syncState.isStarting(account.id)" (onButtonClicked)="startImport(account)" />
+          </div>
+        } @else if (isImportSelectable(account) && !syncState.unavailable()) {
           <div class="gmail-actions">
             <app-p-button buttonText="משיכה עכשיו" [buttonColor]="buttonColor.WHITE_BORDER" [disabled]="importing()" (onButtonClicked)="openImportDialog(account.id)" />
           </div>
@@ -217,7 +223,9 @@
     }
     </div>
     @if (selectableAccounts().length > 1 && !syncState.unavailable()) {
-      <div class="gmail-actions"><app-p-button buttonText="משיכה מכמה תיבות" variant="outlined" (onButtonClicked)="openImportDialog()" /></div>
+      @if (syncState.status()?.emailDocumentSearchAuthorized !== false) {
+        <div class="gmail-actions"><app-p-button buttonText="משיכה מכמה תיבות" variant="outlined" (onButtonClicked)="openImportDialog()" /></div>
+      }
     }
   }
 </div>

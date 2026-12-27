@@ -7,7 +7,7 @@ import { IntegrationProvider, IntegrationStatus } from '../enums/integrations.en
 describe('Outlook shared intake routing', () => {
   const row = { id: 2, firebaseId: 'owner', provider: IntegrationProvider.MICROSOFT, status: IntegrationStatus.ACTIVE, connectionBackend: 'COMPOSIO', connectedAccountId: 'ca-ms', initialImportCompletedAt: new Date('2026-01-01') } as any;
   it('includes Microsoft in status without changing per-account state', async () => {
-    const integrations = { findAllVisibleByUserAndProvider: jest.fn(async (_owner, provider) => provider === IntegrationProvider.MICROSOFT ? [row] : []) };
+    const integrations = { isEmailDocumentSearchAuthorized: async () => true, findAllVisibleByUserAndProvider: jest.fn(async (_owner, provider) => provider === IntegrationProvider.MICROSOFT ? [row] : []) };
     const service = new GmailSyncService(integrations as any, {} as any);
     const status = await service.getSyncStatus('owner');
     expect(status.accounts).toHaveLength(1);
@@ -27,7 +27,7 @@ describe('Outlook shared intake routing', () => {
   });
   it('creates a durable Outlook run with a frozen date query', async () => {
     const store = { enabled:()=>true,createRun:jest.fn().mockResolvedValue('run-ms') };
-    const integrations = { findOwnedByIdOrThrow:jest.fn().mockResolvedValue(row) };
+    const integrations = { requireEmailDocumentSearchAuthorization: jest.fn(), findOwnedByIdOrThrow:jest.fn().mockResolvedValue(row) };
     const importer = { resolveEmailBusiness:jest.fn().mockResolvedValue('business') };
     const service = new EmailIntakeRunsService(store as any,{} as any,integrations as any,importer as any,{} as any);
     expect(await service.startManual('owner',[2],{query:'has:attachment after:1767225600 before:1767312000'})).toEqual({started:true,runIds:['run-ms']});

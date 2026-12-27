@@ -6,12 +6,26 @@ describe('Email history date and ownership boundaries', () => {
   let integrations: any, importer: any, durable: any, service: GmailSyncService;
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(new Date('2026-11-28T10:00:00Z'));
-    integrations = { findOwnedByIdOrThrow: jest.fn().mockResolvedValue({id: 7, firebaseId: 'client', provider: 'GOOGLE', status: 'ACTIVE', initialImportCompletedAt: new Date()}), markSyncRunning: jest.fn(), finishManualSync: jest.fn(), markSyncError: jest.fn().mockResolvedValue(undefined) };
+    integrations = { authorizeEmailDocumentSearch: jest.fn(), requireEmailDocumentSearchAuthorization: jest.fn(), isEmailDocumentSearchAuthorized: jest.fn().mockResolvedValue(true), findOwnedByIdOrThrow: jest.fn().mockResolvedValue({id: 7, firebaseId: 'client', provider: 'GOOGLE', status: 'ACTIVE', initialImportCompletedAt: new Date()}), markSyncRunning: jest.fn(), finishManualSync: jest.fn(), markSyncError: jest.fn().mockResolvedValue(undefined) };
     importer = { importFromGmail: jest.fn().mockResolvedValue({messagesFailed: 0}) };
     durable = { enabled: () => true, start: jest.fn().mockResolvedValue('run-1') };
     service = new GmailSyncService(integrations, importer, undefined, durable);
   });
   afterEach(() => jest.useRealTimers());
+  it('keeps automatic recent, nightly and admin pulls blocked until an explicit request', async () => {
+    integrations.isEmailDocumentSearchAuthorized.mockResolvedValue(false);
+    integrations.requireEmailDocumentSearchAuthorization.mockRejectedValue(new Error('authorization required'));
+    await expect(service.startRecentImport('client', 7)).rejects.toThrow('authorization required');
+    await expect(service.startAdminImport('client', 7, '2026-10-01', '2026-10-02')).rejects.toThrow('authorization required');
+    await expect(service.runIncrementalSync({firebaseId:'client'} as any)).resolves.toMatchObject({outcome:'skipped'});
+    expect(integrations.authorizeEmailDocumentSearch).not.toHaveBeenCalled();
+    expect(durable.start).not.toHaveBeenCalled();
+  });
+  it('checks mailbox ownership before saving the explicit authorization', async () => {
+    integrations.findOwnedByIdOrThrow.mockRejectedValue(new Error('not owned'));
+    await expect(service.startOnboardingImport('client',7)).rejects.toThrow('not owned');
+    expect(integrations.authorizeEmailDocumentSearch).not.toHaveBeenCalled();
+  });
   describe('onboarding mailbox coverage', () => {
     const cursor = new Date('2026-11-27T09:00:00Z');
     const account = {id:7, firebaseId:'client', provider:'GOOGLE', status:'ACTIVE',
@@ -25,6 +39,8 @@ describe('Email history date and ownership boundaries', () => {
     it('initializes a new mailbox and tracks its exact run', async () => {
       integrations.findOwnedByIdOrThrow.mockResolvedValue({...account, initialImportCompletedAt:null});
       expect(await service.startOnboardingImport('client',7)).toEqual({started:true,runId:'run-1'});
+      expect(integrations.authorizeEmailDocumentSearch).toHaveBeenCalledWith('client');
+      expect(integrations.authorizeEmailDocumentSearch.mock.invocationCallOrder[0]).toBeLessThan(durable.start.mock.invocationCallOrder[0]);
       expect(durable.start).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({
         type:'INITIAL', from:'2026-09-01', to:'2026-11-28'}));
     });

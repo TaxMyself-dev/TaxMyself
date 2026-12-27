@@ -19,6 +19,8 @@ import {
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'crypto';
+const documentSearchAuthorized = ' AND EXISTS (SELECT 1 FROM `user` u WHERE u.firebaseId=email_import_runs.firebase_id AND u.emailDocumentSearchAuthorized=TRUE)';
+
 export class MailboxBusyError extends ConflictException {}
 
 export interface EmailRun {
@@ -208,7 +210,7 @@ export class EmailIntakeStore implements OnModuleInit {
             WHERE latest.firebase_id=r.firebase_id AND latest.integration_id=r.integration_id${emailRunScope(this.workerScope,'latest.worker_scope').sql}
             ORDER BY latest.started_at DESC,latest.id DESC LIMIT 1)
         ) ORDER BY r.started_at DESC,r.id DESC`
-        : "SELECT * FROM email_import_runs WHERE (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED')) AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" + scope.sql + ' ORDER BY started_at,id LIMIT ' + EMAIL_SCAN_RUN_LIMIT,
+        : "SELECT * FROM email_import_runs WHERE (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED')) AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" + documentSearchAuthorized + scope.sql + ' ORDER BY started_at,id LIMIT ' + EMAIL_SCAN_RUN_LIMIT,
       owner ? [owner,...scope.params,...(onboardingMailbox == null ? [] : [onboardingMailbox]),...scope.params] : scope.params,
     );
   }
@@ -217,7 +219,7 @@ export class EmailIntakeStore implements OnModuleInit {
     const token = randomUUID();
     const result = await this.query(
       "UPDATE email_import_runs SET lease_token=?,lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) WHERE id=? AND (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED')) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" +
-        scope.sql,
+        documentSearchAuthorized + scope.sql,
       [token, id, ...scope.params],
     );
     return result.affectedRows === 1 ? token : null;

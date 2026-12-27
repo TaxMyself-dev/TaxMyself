@@ -90,6 +90,7 @@ export class IntegrationsController {
     const owner=this.ownerId(request);
     if(!this.lifecycle)throw new BadRequestException('Email control unavailable');
     const run=await this.lifecycle.owned(owner,id);
+    await this.userIntegrationsService.requireEmailDocumentSearchAuthorization(owner);
     // Revalidate the frozen window against today's entitlement before resuming a scan.
     if(run.scan_state!=='DONE' || run.has_pending_sources===true || run.has_pending_sources===1 || run.has_pending_sources==='1') {
       const zone=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -313,6 +314,7 @@ export class IntegrationsController {
     if (hasDates && (!body.fromDate || !body.toDate || body.q != null)) {
       throw new BadRequestException('Provide both fromDate and toDate without a Gmail query override');
     }
+    await this.userIntegrationsService.requireEmailDocumentSearchAuthorization(firebaseId);
     const query = await this.gmailSyncService.ownerQuery(firebaseId, body.fromDate, body.toDate, body.q);
     if(this.durableRuns?.enabled())return this.durableRuns.startManual(firebaseId,body.integrationIds,{businessNumber:body.businessNumber?.trim(),query});
     return this.gmailDriveImportService.importAllForUser(firebaseId, body.integrationIds, {
@@ -343,7 +345,7 @@ export class IntegrationsController {
   recentMailboxImport(@Req() request: AuthenticatedRequest, @Param('id',ParseIntPipe) id: number,
     @Query('source') source?: string) {
     const owner = this.ownerId(request);
-    return source === 'onboarding'
+    return source === 'onboarding' || source === 'find-documents'
       ? this.gmailSyncService.startOnboardingImport(owner, id)
       : this.gmailSyncService.startRecentImport(owner, id);
   }

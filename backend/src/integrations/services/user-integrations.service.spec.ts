@@ -9,6 +9,33 @@ import { UserIntegration } from '../entities/user-integration.entity';
 import { IntegrationProvider, IntegrationStatus } from '../enums/integrations.enums';
 import { UserIntegrationsService } from './user-integrations.service';
 
+describe('Owner document search authorization', () => {
+  it('defaults to denied, saves only the explicit owner, and is idempotent', async () => {
+    const approvals = new Map<string, boolean>([['owner', false], ['other', false]]);
+    const users = {
+      findOne: jest.fn(async ({where}) => ({emailDocumentSearchAuthorized: approvals.get(where.firebaseId)})),
+      update: jest.fn(async (where, values) => {
+        if (approvals.get(where.firebaseId) === where.emailDocumentSearchAuthorized) {
+          approvals.set(where.firebaseId, values.emailDocumentSearchAuthorized);
+        }
+      }),
+    };
+    const service = new UserIntegrationsService({manager:{getRepository:() => users}} as any);
+    await expect(service.requireEmailDocumentSearchAuthorization('owner')).rejects.toThrow();
+    await service.authorizeEmailDocumentSearch('owner');
+    await service.authorizeEmailDocumentSearch('owner');
+    expect(users.update).toHaveBeenCalledWith({firebaseId:'owner',emailDocumentSearchAuthorized:false}, {emailDocumentSearchAuthorized:true});
+    await expect(service.isEmailDocumentSearchAuthorized('owner')).resolves.toBe(true);
+    await expect(service.isEmailDocumentSearchAuthorized('other')).resolves.toBe(false);
+  });
+  it('uses owner authorization as a nightly eligibility condition', async () => {
+    const query = {innerJoin:jest.fn().mockReturnThis(),where:jest.fn().mockReturnThis(),orderBy:jest.fn().mockReturnThis(),getMany:jest.fn()};
+    const service = new UserIntegrationsService({createQueryBuilder:() => query} as any);
+    await service.findGmailSyncCandidates();
+    expect(query.innerJoin).toHaveBeenCalledWith(expect.any(Function), 'owner',
+      'owner.firebaseId = mailbox.firebaseId AND owner.emailDocumentSearchAuthorized = TRUE');
+  });
+});
 describe('UserIntegrationsService — multi-account upsert', () => {
   let service: UserIntegrationsService;
   let repo: jest.Mocked<Repository<UserIntegration>>;

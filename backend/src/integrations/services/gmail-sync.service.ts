@@ -89,6 +89,7 @@ export interface GmailAccountSyncStatus {
 }
 
 export interface GmailSyncStatusResponse {
+  emailDocumentSearchAuthorized: boolean;
   /** Earliest selectable fromDate (YYYY-MM-DD) — Jan 1 of the current year. */
   minFromDate: string;
   /** Latest selectable toDate (YYYY-MM-DD) — today. */
@@ -154,9 +155,10 @@ export class GmailSyncService {
       ' before:' + billingBoundary(this.dayAfter(end)).getTime() / 1000;
   }
 
-  /** Onboarding can follow the scan started by the mailbox connection. */
+  /** The owner clicked Find Documents after verifying a connected mailbox. */
   async startOnboardingImport(owner: string, integrationId: number) {
     const account = await this.getConnectedIntegration(owner, integrationId);
+    await this.userIntegrationsService.authorizeEmailDocumentSearch(owner);
     if (!this.durableRuns?.enabled()) return this.startRecentImport(owner, integrationId);
     const runs = await this.durableRuns.mailboxRuns(owner, integrationId);
     const active = runs.find(run => ['RUNNING', 'RETRY'].includes(run.pull_state || ''));
@@ -244,6 +246,7 @@ export class GmailSyncService {
   /** Connection and settings scans always use the recent calendar window, including paid owners. */
   async startRecentImport(owner: string, integrationId: number) {
     const integration = await this.getConnectedIntegration(owner, integrationId);
+    await this.userIntegrationsService.requireEmailDocumentSearchAuthorization(owner);
     if (this.hasLiveRunningSync(integration)) return {started:false,alreadyRunning:true};
     const {from,to} = onboardingWindow();
     if (!integration.initialImportCompletedAt) return this.startInitialImport(owner,integrationId,from,to);
@@ -292,6 +295,7 @@ export class GmailSyncService {
     };
     return {
       ...(runs ? { runs } : {}),
+      emailDocumentSearchAuthorized: await this.userIntegrationsService.isEmailDocumentSearchAuthorized(firebaseId),
       minFromDate: (await this.billing?.importWindow(firebaseId))?.mailFrom ?? this.getMinFromDate(),
       maxToDate: this.getMaxToDate(),
       accounts: integrations.map((integration) => ({
@@ -331,6 +335,7 @@ export class GmailSyncService {
     toDate: string,
   ): Promise<{ started: true; runId?: string }> {
     const integration = await this.getConnectedIntegration(firebaseId, integrationId);
+    await this.userIntegrationsService.requireEmailDocumentSearchAuthorization(firebaseId);
     const query = await this.ownerQuery(firebaseId, fromDate, toDate);
     this.assertNoConflictingRun(integration);
 
@@ -360,6 +365,7 @@ export class GmailSyncService {
   /** Admin-only controller entry: historical pulls never change initial/nightly cursors. */
   async startAdminImport(firebaseId: string, integrationId: number, fromDate: string, toDate: string) {
     const integration = await this.getConnectedIntegration(firebaseId, integrationId);
+    await this.userIntegrationsService.requireEmailDocumentSearchAuthorization(firebaseId);
     this.validateDateRange(fromDate, toDate, true);
     if (this.hasLiveRunningSync(integration)) throw new ConflictException('A synchronization is already running');
     const query = this.dateRangeQuery(fromDate, toDate);
@@ -522,6 +528,9 @@ export class GmailSyncService {
   async runIncrementalSync(
     integration: UserIntegration,
   ): Promise<{ outcome: 'queued' | 'success' | 'skipped' | 'error'; detail: string }> {
+    if (!(await this.userIntegrationsService.isEmailDocumentSearchAuthorized(integration.firebaseId))) {
+      return { outcome: 'skipped', detail: 'Document search is not authorized' };
+    }
     if (this.hasLiveRunningSync(integration)) {
       return { outcome: 'skipped', detail: 'a sync is already running' };
     }

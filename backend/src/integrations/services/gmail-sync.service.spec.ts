@@ -13,13 +13,14 @@ describe('GmailSyncService — incremental sync targets the specific integration
   let durableRuns: { enabled: jest.Mock; start: jest.Mock };
   let importService: jest.Mocked<Pick<GmailDriveImportService, 'importFromGmail'>>;
   let userIntegrationsService: jest.Mocked<
-    Pick<UserIntegrationsService, 'markSyncRunning' | 'markSyncSuccess' | 'markSyncError'>
+    Pick<UserIntegrationsService, 'markSyncRunning' | 'markSyncSuccess' | 'markSyncError' | 'isEmailDocumentSearchAuthorized'>
   >;
 
   beforeEach(async () => {
     importService = { importFromGmail: jest.fn() };
     durableRuns = { enabled: jest.fn().mockReturnValue(false), start: jest.fn() };
     userIntegrationsService = {
+      isEmailDocumentSearchAuthorized: jest.fn().mockResolvedValue(true),
       markSyncRunning: jest.fn(),
       markSyncSuccess: jest.fn(),
       markSyncError: jest.fn().mockResolvedValue(undefined),
@@ -131,7 +132,7 @@ describe('Gmail status preserves historical errors after reconnect', () => {
   ])('classifies %s / %s without clearing history', async (status, startedAt, expected) => {
     const row = { id: 17, status, lastSyncStatus: 'ERROR', lastSyncError: 'original failure', connectionVerifiedAt: new Date('2026-11-18T00:00:00Z'), lastSyncStartedAt: startedAt ? new Date(startedAt as string) : null };
     const before = JSON.stringify(row);
-    const integrations = { findAllVisibleByUserAndProvider: jest.fn().mockResolvedValue([row]) };
+    const integrations = { isEmailDocumentSearchAuthorized: async () => true, findAllVisibleByUserAndProvider: jest.fn().mockResolvedValue([row]) };
     const service = new GmailSyncService(integrations as any, {} as any);
     const result = await service.getSyncStatus('owner');
     expect(result.accounts[0].syncErrorPredatesConnection).toBe(expected);
@@ -143,7 +144,7 @@ describe('Gmail status preserves historical errors after reconnect', () => {
 
 describe('Unresolved intake prevents successful synchronization', () => {
   it('persists a review count without advancing the incremental cursor', async () => {
-    const integrations = { markSyncRunning: jest.fn().mockResolvedValue(undefined), markSyncSuccess: jest.fn(), markSyncError: jest.fn().mockResolvedValue(undefined) };
+    const integrations = { isEmailDocumentSearchAuthorized: async () => true, markSyncRunning: jest.fn().mockResolvedValue(undefined), markSyncSuccess: jest.fn(), markSyncError: jest.fn().mockResolvedValue(undefined) };
     const importer = { importFromGmail: jest.fn().mockResolvedValue({ messagesFailed: 0, reviewRequired: 2 }) };
     const service = new GmailSyncService(integrations as any, importer as any);
     const result = await service.runIncrementalSync({ id: 17, firebaseId: 'owner', lastSuccessfulSyncAt: new Date('2026-09-01'), lastSyncStatus: null } as UserIntegration);
@@ -161,7 +162,7 @@ describe('Gmail stale errors require evidence of later successful intake',()=>{
   ['2026-11-23T00:00:00Z','COMPLETE',17,true],
  ])('handles %s %s mailbox %s',async(startedAt,pull_state,integrationId,cleared)=>{
   const row={id:17,status:'ACTIVE',lastSyncStatus:'ERROR',lastSyncError:'old failure',lastSyncStartedAt:new Date('2026-11-22T00:00:00Z')};
-  const integrations:any={findAllVisibleByUserAndProvider:async()=>[row]};
+  const integrations:any={ isEmailDocumentSearchAuthorized: async () => true, findAllVisibleByUserAndProvider:async()=>[row]};
   const durable:any={enabled:()=>true,status:async()=>[{integrationId,pull_state,startedAt}]};
   const result=await new GmailSyncService(integrations,{} as any,undefined,durable).getSyncStatus('owner');
   expect(result.accounts[0].lastSyncStatus).toBe(cleared?'SUCCESS':'ERROR');
@@ -175,13 +176,13 @@ it('does not hide a newer failed run behind an older successful run still proces
  const durable:any={enabled:()=>true,status:async()=>[
   {integrationId:17,pull_state:'PARTIAL',startedAt:'2026-11-23'},
   {integrationId:17,pull_state:'COMPLETE',processing_state:'RUNNING',startedAt:'2026-11-22'}]};
- const result=await new GmailSyncService({findAllVisibleByUserAndProvider:async()=>[row]} as any,{} as any,undefined,durable).getSyncStatus('owner');
+ const result=await new GmailSyncService({ isEmailDocumentSearchAuthorized: async () => true, findAllVisibleByUserAndProvider:async()=>[row]} as any,{} as any,undefined,durable).getSyncStatus('owner');
  expect(result.accounts[0].lastSyncError).toBe('current failure');
 });
 
 it('uses the server retry policy only for completed mailboxes with blocked processing', async () => {
   const account = {id:17,status:IntegrationStatus.ACTIVE,emailRouting:{businessNumber:'123'}};
-  const integrations = {findAllVisibleByUserAndProvider: jest.fn().mockResolvedValue([account])};
+  const integrations = { isEmailDocumentSearchAuthorized: async () => true, findAllVisibleByUserAndProvider: jest.fn().mockResolvedValue([account])};
   const run = {integrationId:17,pull_state:'COMPLETE',processing_state:'ATTENTION',documents:{WORK_BLOCKED:1}};
   const durable = {enabled:()=>true,status:async()=>[run]};
   const retry = {canRetryMailbox:jest.fn().mockResolvedValue(true)};

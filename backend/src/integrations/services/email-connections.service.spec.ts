@@ -11,7 +11,7 @@ describe('Email connection lifecycle without a live mailbox', () => {
     process.env.COMPOSIO_GMAIL_CALLBACK_URL = 'http://localhost:3000/integrations/google/callback';
     composio = { assertEnabled: jest.fn(), environment: jest.fn().mockReturnValue('dev'), link: jest.fn().mockResolvedValue({ id: 'ca-a', redirectUrl: 'https://connect.composio.dev/link/test' }), assertAccount: jest.fn(), execute: jest.fn().mockResolvedValue({ data: { sub: 'google-sub', email: 'test@example.com' } }), remove: jest.fn(), findMailboxConnections: jest.fn().mockResolvedValue({ ids: [], unresolved: false }) };
     states = { createState: jest.fn().mockResolvedValue('single-use'), bindConnection: jest.fn(), consumeState: jest.fn().mockResolvedValue(attempt) };
-    integrations = { upsertIntegration: jest.fn().mockResolvedValue({ id: 1 }), findOwnedByIdOrThrow: jest.fn(), disconnect: jest.fn(), finishRemoteDisconnect: jest.fn(), clearRetiredConnections: jest.fn(), rememberDisconnectConnections: jest.fn() };
+    integrations = { isEmailDocumentSearchAuthorized: jest.fn().mockResolvedValue(true), upsertIntegration: jest.fn().mockResolvedValue({ id: 1 }), findOwnedByIdOrThrow: jest.fn(), disconnect: jest.fn(), finishRemoteDisconnect: jest.fn(), clearRetiredConnections: jest.fn(), rememberDisconnectConnections: jest.fn() };
     service = new EmailConnectionsService(composio, states, integrations);
   });
   it('starts the recent import only after a verified connection and keeps OAuth success when scanning fails',async()=>{
@@ -20,6 +20,15 @@ describe('Email connection lifecycle without a live mailbox', () => {
     service=new EmailConnectionsService(composio,states,integrations,undefined,sync as any);
     await expect(service.complete('single-use','ca-a','success')).resolves.toBeUndefined();
     expect(sync.startRecentImport).toHaveBeenCalledWith('user-a',9);
+  });
+  it.each([IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT])('connects %s without scanning before owner authorization', async provider => {
+    integrations.isEmailDocumentSearchAuthorized.mockResolvedValue(false);
+    if (provider === IntegrationProvider.MICROSOFT) composio.execute.mockResolvedValue({id:'ms-user',mail:'test@example.com'});
+    const sync = { startRecentImport: jest.fn() };
+    const connector = new EmailConnectionsService(composio, states, integrations, undefined, sync as any);
+    await connector.complete('single-use', 'ca-a', 'success', provider);
+    expect(integrations.upsertIntegration).toHaveBeenCalledWith(expect.objectContaining({firebaseId:'user-a',provider}));
+    expect(sync.startRecentImport).not.toHaveBeenCalled();
   });
   it('binds a server-created request to the connection attempt', async () => {
     await service.connect('user-a');

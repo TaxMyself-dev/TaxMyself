@@ -54,7 +54,7 @@ describe('explicit DEV scanner ownership across ticks', () => {
       service: new EmailIntakeRunsService(
         store,
         {} as any,
-        {} as any,
+        { requireEmailDocumentSearchAuthorization: jest.fn() } as any,
         { resolveEmailBusiness: jest.fn().mockResolvedValue('business') } as any,
         {} as any,
       ),
@@ -99,10 +99,15 @@ describe('explicit DEV scanner ownership across ticks', () => {
   it('wakes only after the run is committed and still returns its id', async () => {
     const t = setup();
     let commit!: (id: string) => void;
-    t.store.createRun = jest.fn(() => new Promise<string>(resolve => { commit = resolve; }));
+    let reachedCreateRun!: () => void;
+    const creating = new Promise<void>(resolve => { reachedCreateRun = resolve; });
+    t.store.createRun = jest.fn(() => new Promise<string>(resolve => {
+      commit = resolve;
+      reachedCreateRun();
+    }));
     const tick = jest.spyOn(t.service, 'tick').mockResolvedValue();
     const starting = t.service.start({ status: IntegrationStatus.ACTIVE, connectionBackend: 'COMPOSIO' } as any, {});
-    await Promise.resolve();
+    await creating;
     expect(tick).not.toHaveBeenCalled();
     commit('new-run');
     await expect(starting).resolves.toBe('new-run');

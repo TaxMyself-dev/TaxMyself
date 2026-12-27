@@ -77,7 +77,8 @@ export class GmailSyncCronService {
     const gmail = emptyCounts();
     const outlook = emptyCounts();
     // Only test creates scheduled email runs when local/test routing is enabled.
-    const candidates = emailWorkerScope() === 'local'
+    const scope = emailWorkerScope();
+    const candidates = scope === 'local' || scope?.startsWith('id-')
       ? []
       : await this.userIntegrationsService.findGmailSyncCandidates();
 

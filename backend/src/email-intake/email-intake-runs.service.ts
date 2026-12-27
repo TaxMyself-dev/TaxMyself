@@ -64,6 +64,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       integration.connectionBackend !== 'COMPOSIO'
     )
       throw new Error('Mailbox unavailable');
+    await this.integrations.requireEmailDocumentSearchAuthorization(integration.firebaseId);
     const suppliedQuery = options.query?.trim();
     if (
       suppliedQuery &&

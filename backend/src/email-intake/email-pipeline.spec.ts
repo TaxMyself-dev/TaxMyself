@@ -15,7 +15,7 @@ function fixture(stage = 0) {
   const query = jest.fn().mockResolvedValue([]);
   const store: any = { query, downloadTransaction: jest.fn(async (_run, write) => write({})), recordBatch: jest.fn().mockResolvedValue(undefined), db: { transaction: (fn: any) => fn({}) }, fence: jest.fn().mockResolvedValue(undefined), event: jest.fn().mockResolvedValue(undefined), measured: jest.fn((_r,_s,fn) => fn()), requireAvailable: jest.fn().mockResolvedValue(undefined) };
   const reader: any = { durablePage: jest.fn().mockResolvedValue({ ids: ['m1','m2'] }), durableParts: jest.fn().mockResolvedValue([]), durableDownload: jest.fn().mockResolvedValue(Buffer.from('file')), assertLinkedSource: jest.fn().mockResolvedValue('https://example.org/file') };
-  const integrations: any = { findOwnedByIdOrThrow: jest.fn().mockResolvedValue({ status:'ACTIVE', connectionBackend:'COMPOSIO' }) };
+  const integrations: any = { requireEmailDocumentSearchAuthorization: jest.fn(), findOwnedByIdOrThrow: jest.fn().mockResolvedValue({ status:'ACTIVE', connectionBackend:'COMPOSIO' }) };
   const routing: any = { initial: jest.fn().mockResolvedValue({ initialBusiness:'b' }), assertImportedAllowed:jest.fn() };
   const storage: any = { accept: jest.fn().mockResolvedValue({id:42,duplicate:false}) };
   const intake: any = { query: jest.fn().mockResolvedValue([{id:'run'}]) };

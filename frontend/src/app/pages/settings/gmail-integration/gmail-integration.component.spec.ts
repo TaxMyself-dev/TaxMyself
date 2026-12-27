@@ -421,6 +421,43 @@ describe('mailbox-wide processing retries',()=>{
  it('unlocks after configuration errors',()=>{send.and.returnValue(throwError(()=>({status:503})));component.retryMailboxProcessing(17);expect(component.retryAccountId()).toBeNull();expect(component.retryFeedback()[17]).toContain('הגדרות')});
 });
 
+describe('First Find Documents action in settings', () => {
+  for (const width of [375, 1100]) it('shows the explicit action at '+width+'px until the server reports authorization', async () => {
+    document.body.style.display = 'block';
+    const account = {id:17, provider:'GOOGLE', connected:true, status:'ACTIVE', accountEmail:'mail@example.com'};
+    const status = signal({emailDocumentSearchAuthorized:false});
+    const findDocuments = jasmine.createSpy();
+    await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[
+      provideRouter([]), provideNoopAnimations(), providePrimeNG({theme:{preset:Aura}}), activeBilling,
+      {provide:AuthService,useValue:{isViewingAsClient:()=>false}},
+      {provide:GenericService,useValue:{isMobile:signal(width < 600)}},
+      {provide:GmailSyncStateService,useValue:{status,findDocuments,refresh:()=>{},isStarting:()=>false,
+        accounts:signal([account]),loading:signal(false),unavailable:signal(false),delayed:signal(new Set())}},
+      {provide:MessageService,useValue:{add:()=>{}}},
+      {provide:ConfirmationService,useValue:{confirm:()=>{}}},
+    ]}).compileComponents();
+    const fixture = TestBed.createComponent(GmailIntegrationComponent);
+    fixture.nativeElement.style.display = 'block';
+    fixture.nativeElement.style.width = width + 'px';
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const buttons = () => Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
+    const explicit = buttons().find(button => button.textContent?.trim() === 'תמצא לי את המסמכים');
+    expect(explicit).toBeDefined();
+    const bounds = explicit!.getBoundingClientRect();
+    expect(bounds.width).toBeGreaterThan(0);
+    expect(bounds.width).toBeLessThanOrEqual(width);
+    expect(findDocuments).not.toHaveBeenCalled();
+    explicit!.click();
+    expect(findDocuments).toHaveBeenCalledOnceWith(17);
+    status.set({emailDocumentSearchAuthorized:true});
+    fixture.detectChanges();
+    expect(buttons().some(button => button.textContent?.trim() === 'תמצא לי את המסמכים')).toBeFalse();
+    fixture.destroy();
+  });
+});
+
 describe('rendered retry warning',()=>{
  for(const width of [375,1100])it('shows a working mailbox retry control at '+width+'px',async()=>{
   document.body.style.display='block';const send=jasmine.createSpy().and.returnValue(new Subject());

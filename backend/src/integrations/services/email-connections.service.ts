@@ -104,8 +104,13 @@ export class EmailConnectionsService {
       if (scope) scope.integrationId = saved.id;
       if (this.sync) {
         stage('start_recent_scan');
-        try { await this.sync.startRecentImport(attempt.firebaseId,saved.id); }
-        catch { this.logger.warn('Mailbox connected; automatic recent scan could not start and may be retried from settings'); }
+        try {
+          if (await this.integrations.isEmailDocumentSearchAuthorized(attempt.firebaseId)) {
+            await this.sync.startRecentImport(attempt.firebaseId, saved.id);
+          }
+        } catch {
+          this.logger.warn('Mailbox connected; automatic recent scan could not start and may be retried from settings');
+        }
       }
       if (saved.retiredConnectedAccountIds?.length) {
         stage('remove_retired_connections');

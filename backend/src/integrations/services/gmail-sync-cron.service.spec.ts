@@ -1,6 +1,21 @@
 import { IntegrationProvider } from '../enums/integrations.enums';
 import { GmailSyncCronService } from './gmail-sync-cron.service';
 describe('Gmail nightly synchronization', () => {
+  it('leaves scheduled dispatch to the shared worker when a named local worker is running', async () => {
+    const overrides = {NODE_ENV:'development', COMPOSIO_ENVIRONMENT:'dev', DB_DATABASE:'keepintax-dev', EMAIL_WORKER_SCOPE:'local', EMAIL_WORKER_ID:'shmuel'};
+    const previous = {...process.env};
+    try {
+      Object.assign(process.env, overrides);
+      const repo = {findGmailSyncCandidates:jest.fn()};
+      await new GmailSyncCronService(repo as any, {} as any).processEligibleSyncs();
+      expect(repo.findGmailSyncCandidates).not.toHaveBeenCalled();
+    } finally {
+      for (const key of Object.keys(overrides)) {
+        if (previous[key] === undefined) delete process.env[key];
+        else process.env[key] = previous[key];
+      }
+    }
+  });
   it('runs the eligible-account flow without activation switches and retains outcome counts', async () => {
     const candidates=[{id:17},{id:18},{id:19}].map(row=>({...row,initialImportCompletedAt:new Date()}));
     const integrations={findGmailSyncCandidates:jest.fn().mockResolvedValue(candidates)};

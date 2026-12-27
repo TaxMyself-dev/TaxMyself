@@ -45,6 +45,7 @@ export class EmailPipelineService implements OnModuleDestroy {
     validatePipelineDates(body?.fromDate, body?.toDate, today);
     const integration = await this.integrations.findOwnedByIdOrThrow(integrationId, owner);
     if (integration.status !== 'ACTIVE' || integration.connectionBackend !== 'COMPOSIO') throw new BadRequestException('Mailbox unavailable');
+    await this.integrations.requireEmailDocumentSearchAuthorization(owner);
     const { initialBusiness: business } = await this.routing.initial(owner, integrationId);
     const end = new Date(body.toDate + 'T00:00:00Z'); end.setUTCDate(end.getUTCDate() + 1);
     const query = `after:${body.fromDate.replace(/-/g, '/')} before:${end.toISOString().slice(0, 10).replace(/-/g, '/')}`;
