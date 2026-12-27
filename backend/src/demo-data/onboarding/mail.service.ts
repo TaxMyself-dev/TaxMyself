@@ -16,7 +16,7 @@ import {
   decodeDemoPayload,
 } from './connection.service';
 import { DemoAttempt, validateRange } from './connection.domain';
-import { batch, webinar } from './webinar-scenario';
+import { batch, retiredReceipts, webinar } from './webinar-scenario';
 import { fileKey, webinarLinks } from './webinar-links';
 import { syntheticReceiptPdf } from './receipt-pdf';
 
@@ -184,7 +184,8 @@ export class OnboardingDemoMail {
   }
   async document(request: AuthenticatedRequest, fixtureId: string) {
     return this.connections.withOwner(request, async (m, root, user) => {
-      const fixture = webinar(root).documents.find(
+      const scenario = webinar(root);
+      const fixture = [...scenario.documents, ...retiredReceipts(root, scenario.payments)].find(
         (d) => d.fixtureId === fixtureId,
       );
       if (!fixture) throw new BadRequestException('UNKNOWN_DEMO_DOCUMENT');

@@ -136,8 +136,9 @@ separate source records with separate purpose choices. Max offers 9423.
 The three-month fixture includes one monthly bank fee per owner and a monthly
 sound editor for Amit. Each new charge has a matching synthetic document.
 Amit has 132 transactions, eight questions and 40 documents. Tamar has 187
-transactions, nine questions and 53 documents. After the scripted answers
-and links, each has three uncovered business payments in the final month.
+transactions, nine questions and 52 documents. After the scripted answers
+and links, Amit has three uncovered payments and Tamar has four in the final month.
+Tamar's ILS 3,000 TA3-63 has no mail candidate. Complete it explicitly in the dashboard.
 One unmatched invoice per owner has no payment. A fresh rehearsal
 imports all rows. Do not replace an existing rehearsal without an explicit reset.
 

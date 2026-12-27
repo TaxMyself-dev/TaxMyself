@@ -60,7 +60,15 @@ describe('webinar chat facts from currently visible data', () => {
           date: '2026-11-24',
           amount: i ? 349.95 : 160.95,
         },
+        ...(i ? [{ merchant: 'אופק מדידות', date: '2026-11-28', amount: 3000 }] : []),
       ]);
+      if (i) {
+        const survey = profile.transactions.findIndex(t => t.id === 'TA3-63');
+        evidence.get(survey).document = true;
+        const completed = webinarSummary(rows, evidence);
+        expect(completed.months).toEqual(result.months);
+        expect(completed.missingDocuments).toEqual(result.missingDocuments.slice(0, 3));
+      }
       const pending = profile.transactions.findIndex(
         (t) => t.id === (i ? 'TA3-19' : 'AV3-13'),
       );

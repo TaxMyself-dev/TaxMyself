@@ -5,7 +5,7 @@ import { AuthenticatedRequest } from '../../interfaces/authenticated-request.int
 import { OnboardingDemoConnections } from './connection.service';
 import { syntheticReceiptPdf } from './receipt-pdf';
 import { fileKey } from './webinar-links';
-import { completionDocuments, webinar } from './webinar-scenario';
+import { completionDocuments, retiredReceipts, webinar } from './webinar-scenario';
 import type { WaitingDocument } from './registration.fixture';
 
 /** Bind the selected rows to one verified rehearsal before rendering any PDFs. */
@@ -24,7 +24,7 @@ export async function webinarZipDownload(
     const keys = new Map(imported.map(d => [d.id, d.driveFileId]));
     const current = webinar(root);
     const fixtures = new Map<string, WaitingDocument>(
-      [...current.documents, ...completionDocuments(root, current.payments)].map(d => [fileKey(root, d.fixtureId), d]),
+      [...current.documents, ...retiredReceipts(root, current.payments), ...completionDocuments(root, current.payments)].map(d => [fileKey(root, d.fixtureId), d]),
     );
     return new Map(selected.map(({ id, driveFileId }) => {
       const fixture = fixtures.get(driveFileId);

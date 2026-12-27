@@ -1,22 +1,25 @@
 import scenarios = require('./webinar.json');
 import { validateVatBreakdown } from '../../expenses/vat-breakdown';
-import { webinar, webinarMonth, batch } from './webinar-scenario';
+import { webinar, webinarMonth, batch, completionDocuments, retiredReceipts } from './webinar-scenario';
 import { webinarSources } from './registration.fixture';
 describe('webinar date and input boundaries', () => {
-  it('adds one manual November payment and receipt without changing earlier imports', () => {
+  it('keeps the new November charge missing until explicit completion without changing earlier imports', () => {
     const payload = { webinarGeneration: 1, webinarMonth: '2026-12' };
     const root = { fixture_key: 'licensed', generation: 1, payload: JSON.stringify(payload) } as any;
     const old = webinar(root);
     const current = webinar({ ...root, payload: { ...payload, webinarAmountVersion: 2 } });
     expect(current.payments.slice(0, -1)).toEqual(old.payments);
-    expect(current.documents.slice(0, -1)).toEqual(old.documents);
+    expect(current.documents).toEqual(old.documents);
     expect(current.payments[current.payments.length - 1]).toMatchObject({
       fixtureId: 'TA3-63', amount: -3000, transactionDate: '2026-11-28', paymentIdentifier: '99420001',
     });
-    expect(current.documents[current.documents.length - 1]).toMatchObject({
-      fixtureId: 'TAD55', amount: 3000, documentDate: '2026-11-28', automatic: false,
-      candidates: ['TA3-63'], paymentFixtureId: 'TA3-63',
+    expect(current.documents.some(d => d.candidates.includes('TA3-63') || d.fixtureId === 'TAD55')).toBe(false);
+    const receipts = completionDocuments(root, current.payments).filter(d => d.paymentFixtureId === 'TA3-63');
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({
+      fixtureId: 'UPLOAD-TA3-63', amount: 3000, documentDate: '2026-11-28', supplier: 'אופק מדידות',
     });
+    expect(retiredReceipts(root, current.payments).map(d => d.fixtureId)).toEqual(['TAD55']);
     expect(webinar({ ...root, generation: 2 }, '2026-12')).toEqual(current);
   });
 
@@ -62,11 +65,11 @@ describe('webinar date and input boundaries', () => {
       }
       expect(new Set(documents.map(d => d.id)).size).toBe(documents.length);
       const missing = fixture_key === 'licensed'
-        ? ['TA3-15', 'TA3-17', 'TA3-19']
+        ? ['TA3-15', 'TA3-17', 'TA3-19', 'TA3-63']
         : ['AV3-08', 'AV3-11', 'AV3-13'];
       const business = transactions.filter(t => t.kind === 'הוצאה עסקית');
       expect(business.filter(t => !t.document).map(t => t.id)).toEqual(missing);
-      expect(business.filter(t => t.document)).toHaveLength(fixture_key === 'licensed' ? 52 : 39);
+      expect(business.filter(t => t.document)).toHaveLength(fixture_key === 'licensed' ? 51 : 39);
       for (const t of transactions) {
         const attached = documents.filter(d => d.target === t.id);
         const covered = t.kind === 'הוצאה עסקית' && !missing.includes(t.id);
