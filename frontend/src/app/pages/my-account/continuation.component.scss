@@ -208,3 +208,29 @@ a {
 .card progress {
   max-width: 360px;
 }
+
+.payment { grid-template-columns: minmax(0, 1fr); }
+.transaction {
+  min-width: 0;
+  font-size: 16px;
+  padding: 8px 0;
+  & + & { border-top: 1px solid #d7e4e2; }
+  .line > bdi { font-size: 19px; }
+}
+.separate, .split-note {
+  background: #e1f4ee;
+  border-radius: 12px;
+  color: #154e46;
+  padding: 12px;
+}
+.split-note { font-size: 15px; }
+.reply-tools, .once {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 15px;
+}
+.separate .reply-tools { justify-content: space-between; }
+.once label, .separate label { font-size: 16px; }
+.preview { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }

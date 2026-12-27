@@ -7,7 +7,18 @@ import { verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { experimentDateSql } from '../shared/dev-onboarding-experiment';
 import { fingerprint } from './auto-classification.policy';
 
-interface Progress {
+interface CategoryPick { id: number; category: string; name: string }
+interface Reply { draft: string; pick?: CategoryPick }
+interface Options {
+  oneTime?: boolean;
+  pick?: CategoryPick;
+  separate?: (Reply & { id: string })[];
+}
+
+interface Progress extends Options {
+  ruleMode?: 'normal' | 'once';
+  targetId?: number;
+  answerGroup?: string;
   draft?: string;
   cursor?: string;
   touched?: number;
@@ -33,7 +44,7 @@ interface Item {
   label: string;
   progress: Progress | string | null;
 }
-export interface Change {
+export interface Change extends Options {
   id: string;
   version: string;
   draft: string;
@@ -48,6 +59,10 @@ function progress(row: Item): Progress {
     ? JSON.parse(row.progress)
     : row.progress || {};
 }
+// MySQL normalizes JSON object key order on persistence.
+function pickVersion(pick?: CategoryPick) {
+  return pick && [pick.id, pick.category, pick.name];
+}
 export function version(row: Item) {
   return fingerprint([
     row.id,
@@ -61,6 +76,9 @@ export function version(row: Item) {
     row.note,
     progress(row).draft,
     progress(row).rounds,
+    progress(row).oneTime,
+    pickVersion(progress(row).pick),
+    progress(row).separate?.map(r => [r.id, r.draft, pickVersion(r.pick)]),
   ]);
 }
 function technical(row: Item) {
@@ -81,6 +99,39 @@ function waiting(row: Item) {
   );
 }
 
+function hasDraft(row: Item) {
+  const meta = progress(row);
+  return !!(meta.draft?.trim() || meta.pick || meta.separate?.length || meta.oneTime);
+}
+
+function validateOptions(change: Change, group: Item[]): Options {
+  const { oneTime = false, separate = [] } = change;
+  if (typeof oneTime !== 'boolean' || !Array.isArray(separate) || separate.length >= group.length)
+    throw new BadRequestException('Invalid split');
+  const ids = new Set(group.map(row => row.id));
+  const pick = (value?: CategoryPick) => {
+    if (value === undefined) return;
+    if (!value || !Number.isSafeInteger(value.id) || value.id <= 0 ||
+      [value.category, value.name].some(s => typeof s !== 'string' || !s.trim() || s.length > 255))
+      throw new BadRequestException('Invalid category');
+    return { id: value.id, category: value.category, name: value.name };
+  };
+  return { oneTime, pick: pick(change.pick), separate: separate.map(r => {
+    if (!r || !ids.delete(r.id) || typeof r.draft !== 'string' || r.draft.length > 1500)
+      throw new BadRequestException('Invalid transaction reply');
+    return { id: r.id, draft: r.draft, pick: pick(r.pick) };
+  }) };
+}
+
+function complete(group: Item[]) {
+  const meta = progress(group[0]);
+  if (!meta.draft?.trim() && !meta.pick) return false;
+  if (!meta.separate?.length) return true;
+  const ids = new Set(group.map(row => row.id));
+  return meta.separate.length < group.length && meta.separate.every(r =>
+    (r.draft.trim() || r.pick) && ids.delete(r.id));
+}
+
 function questionGroups(rows: Item[]): Item[][] {
   const byMerchant = new Map<string, Item[]>();
   for (const row of rows) {
@@ -95,9 +146,9 @@ function questionGroups(rows: Item[]): Item[][] {
   }
   return [...byMerchant.values()].flatMap((group) => {
     // Existing individual answers belong to their original transactions.
-    if (group.filter((row) => progress(row).draft?.trim()).length > 1)
+    if (group.filter(hasDraft).length > 1)
       return group.map((row) => [row]);
-    const representative = group.find((row) => progress(row).draft?.trim()) ||
+    const representative = group.find(hasDraft) ||
       group.reduce((latest, row) => (progress(row).touched || 0) >
         (progress(latest).touched || 0) ? row : latest);
     return [[representative, ...group.filter((row) => row !== representative)]];
@@ -114,7 +165,7 @@ function groupQuestion(group: Item[]) {
   const questions = [...new Set(group.map((item) => item.question.trim()))];
   return questions.length === 1
     ? `לגבי ${group.length} התנועות של ${row.merchant}: ${questions[0]}`
-    : `מה מטרת ${group.length} התנועות של ${row.merchant}, והאם הן עסקיות או פרטיות? אם המטרה שונה בין התנועות, אפשר לפרט לפי תאריך או סכום.`;
+    : `מה מטרת ${group.length} התנועות של ${row.merchant}, והאם הן עסקיות או פרטיות?`;
 }
 
 // Only committed items participate. A run survives restarts and remains traceable
@@ -196,14 +247,14 @@ export function overview(rows: Item[], details: boolean) {
     const priority = (r: Item) =>
       r.id === cursor
         ? -2
-        : progress(r).draft?.trim()
+        : hasDraft(r)
         ? -1
         : progress(r).touched || 0;
     questions.sort(([a], [b]) => priority(a) - priority(b));
   }
   return {
     count: questions.length,
-    drafts: questions.filter(([row]) => progress(row).draft?.trim()).length,
+    drafts: questions.filter(complete).length,
     retryable: open.filter(technical).length,
     cursor,
     items: details
@@ -216,6 +267,9 @@ export function overview(rows: Item[], details: boolean) {
             ...transactionDetails(row),
             transactions: group.length > 1 ? group.map(transactionDetails) : undefined,
             draft: progress(row).draft || '',
+            oneTime: progress(row).oneTime ?? false,
+            separate: progress(row).separate?.filter(r => group.some(t => t.id === r.id)) ?? [],
+            pick: progress(row).pick,
             rounds: progress(row).rounds || 0,
           };
         })
@@ -277,6 +331,7 @@ export async function saveDraft(
     throw new ConflictException('Question changed');
   const meta = {
     ...progress(row),
+    ...validateOptions(change, group),
     draft: change.draft,
     cursor: change.cursor,
     touched: Date.now(),
@@ -296,6 +351,7 @@ export async function queueAnswers(
   business: string,
   body: Submission,
   retry = false,
+  available?: () => Promise<readonly { id: number; name: string; category: { name: string } }[]>,
 ) {
   if (!retry) validateItems(body?.items);
   const snapshot = await readItems(db, owner, business);
@@ -311,12 +367,26 @@ export async function queueAnswers(
     if (!group) return [];
     if (candidate.version !== groupVersion(group))
       throw new ConflictException('Draft changed');
-    const answer = progress(group[0]).draft?.trim();
-    if (!retry && !answer) throw new ConflictException('Missing draft');
+    const meta = progress(group[0]);
+    if (!retry && !complete(group)) throw new ConflictException('Missing draft');
     const question = groupQuestion(group);
-    return group.map((row) => ({ row, answer, question }));
+    const separate = new Map(meta.separate?.map(r => [r.id, r]));
+    const ruleMode = meta.oneTime || separate.size ? 'once' as const : 'normal' as const;
+    return group.map(row => {
+      const reply = separate.get(row.id) ?? meta;
+      const pick = retry ? undefined : reply.pick;
+      const answer = reply.draft?.trim() || (pick ? pick.category + ' / ' + pick.name : undefined);
+      return { row, answer, question: separate.size ? row.question : question, pick, ruleMode, answerGroup: candidate.id };
+    });
   });
   if (!selected.length) throw new ConflictException('No questions left');
+  if (selected.some(r => r.pick)) {
+    const catalog = await available?.();
+    for (const { pick } of selected) {
+      if (pick && !catalog?.some(c => c.id === pick.id && c.name === pick.name && c.category.name === pick.category))
+        throw new ConflictException('CATEGORY_NOT_READY');
+    }
+  }
   const run = randomUUID(), submitted = Date.now();
   let queued = 0;
   // Lock and verify the exact selected membership before making any writes.
@@ -331,11 +401,14 @@ export async function queueAnswers(
         throw new ConflictException('Question changed');
     }
   }
-  for (const { row, answer, question } of selected) {
+  for (const { row, answer, question, pick, ruleMode, answerGroup } of selected) {
     const meta = progress(row);
     const next: Progress = {
       run,
       submitted,
+      ruleMode: retry ? meta.ruleMode : ruleMode,
+      targetId: retry ? meta.targetId : pick?.id,
+      answerGroup: retry ? meta.answerGroup : answerGroup,
       rounds: (meta.rounds || 0) + (retry ? 0 : 1),
       previous: retry
         ? meta.previous

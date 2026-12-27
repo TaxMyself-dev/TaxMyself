@@ -1676,6 +1676,47 @@ describe('standing-consent classifier', () => {
     expect(JSON.parse(applied?.[1][8]).rule).toEqual({ id: 501, action: 'applied' });
   });
 
+  it.each(['normal', 'once', 'split'])('applies %s scope to model replies without losing exceptions', async mode => {
+    const f = progressive();
+    f.caches[1].merchantName = f.caches[0].merchantName;
+    const rows = f.rows.slice(0, 2);
+    rows[1].merchant = rows[0].merchant;
+    const query = f.db.query.getMockImplementation();
+    const answers = ['תוכנה לעסק', mode === 'split' ? 'הוצאה פרטית' : 'תוכנה לעסק'];
+    f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
+      ? rows.map(({ id }, i) => ({ id, answer: answers[i], replyOptions: {
+          ruleMode: mode === 'normal' ? 'normal' : 'once', answerGroup: 'one',
+        } }))
+      : query(sql, args));
+    const bulk = jest.fn(async (_user, body, admission) => {
+      const results = body.requests.map(({ transactionId }) => f.entry(transactionId));
+      await admission.onGroup(results, async () => {});
+      return { results };
+    });
+    (f.service as any).preview = { readForAutomation: async () => ({ rows }), bulkForAutomation: bulk };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(bulk.mock.calls[0][1].requests.map(r => r.answer)).toEqual(mode === 'normal' ? [answers[0]] : answers);
+    expect(f.committed).toEqual(['tx-1', 'tx-2']);
+    expect(f.savedRules()).toHaveLength(mode === 'normal' ? 1 : 0);
+  });
+
+  it.each(['normal', 'once'])('respects %s for explicit same-supplier drawer selections', async ruleMode => {
+    const f = progressive();
+    f.caches[1].merchantName = f.caches[0].merchantName;
+    const rows = f.rows.slice(0, 2);
+    rows[1].merchant = rows[0].merchant;
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
+      ? rows.map(({id}) => ({id, answer:'ציוד', replyOptions: JSON.stringify({ ruleMode, targetId: 5, answerGroup: 'one' })}))
+      : query(sql,args));
+    const bulk = jest.fn();
+    (f.service as any).preview = { readForAutomation: async () => ({ rows }), bulkForAutomation: bulk };
+    await f.service.processApprovedBatch('owner','biz',1);
+    expect(bulk).not.toHaveBeenCalled();
+    expect(f.committed).toEqual(['tx-1','tx-2']);
+    expect(f.savedRules()).toHaveLength(ruleMode === 'normal' ? 1 : 0);
+  });
+
   it('sends the continuation answer for each same-supplier transaction and saves each outcome', async () => {
     const f = progressive();
     f.caches[1].merchantName = f.caches[0].merchantName;

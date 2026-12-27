@@ -55,7 +55,7 @@
   [dismissableMask]="false"
   [style]="{ width: 'min(800px,96vw)', maxHeight: '94dvh' }"
   ariaLabelledBy="continuation-title"
-  (keydown.escape)="close()"
+  [focusTrap]="!drawer" (keydown.escape)="!drawer && close()"
 >
   <ng-template pTemplate="header">
     <div class="line heading">
@@ -87,50 +87,91 @@
     </div>
     <progress [value]="index + 1" [max]="items.length" aria-label="התקדמות בשאלות"></progress>
     @let payments = this.payments;
+    @let count = q.separate?.length || 0;
+    @let remaining = payments.length - count;
+    <ng-template #editor let-reply let-field="field">
+      <div class="answer" [attr.data-answer]="reply.draft" [class.with-status]="voice.active && recording === reply">
+        <textarea [id]="field" rows="1" maxlength="1500" [ngModel]="reply.draft"
+          (ngModelChange)="inputText($event, reply)" [readOnly]="busy() || conflict()"
+          placeholder="אפשר לכתוב או להקליט"></textarea>
+        <app-setup-dictation [voice]="voice" [mine]="recording === reply"
+          [disabled]="busy() || conflict()" (toggle)="dictate(reply)" />
+      </div>
+      @if (reply.draft.length > 1500) { <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> }
+      <div class="reply-tools">
+        @if (reply.pick; as picked) {
+          <b>{{ picked.category }} ← {{ picked.name }}</b>
+          <app-p-button buttonText="הסרת הבחירה" variant="text" [disabled]="locked" [buttonSize]="size.AUTO"
+            (onButtonClicked)="clearPick(reply)" />
+        } @else {
+          <app-p-button [buttonText]="creation(reply) ? 'בדיקת פרטים ויצירת קטגוריה' : 'יצירת קטגוריה'"
+            icon="pi pi-plus" variant="text" [buttonSize]="size.AUTO" [disabled]="locked" (onButtonClicked)="openCategory(reply)" />
+        }
+      </div>
+    </ng-template>
     <div class="payment">
       <strong>{{ q.merchant || 'תשלום' }}</strong>
       @for (transaction of expanded() ? payments : [payments[0]]; track transaction.id) {
-      <div class="line">
-        <div class="merchant">
-          <small>
-            <bdi>{{ transaction.day }}</bdi> · <bdi>{{ transaction.account }}</bdi>
-            @if (transaction.time) { · <bdi>{{ transaction.time }}</bdi> }
-          </small>
-          @if (transaction.description) { <small>{{ transaction.description }}</small> }
+        @let reply = separateFor(transaction.id);
+        <div class="transaction" [class.separate]="reply">
+          <div class="line">
+            <div class="merchant">
+              <small>
+                <bdi>{{ transaction.day }}</bdi> · <bdi>{{ transaction.account }}</bdi>
+                @if (transaction.time) { · <bdi>{{ transaction.time }}</bdi> }
+              </small>
+              @if (transaction.description) { <small>{{ transaction.description }}</small> }
+            </div>
+            <bdi>{{ -transaction.amount | currency : transaction.currency }}</bdi>
+          </div>
+          @if (reply) {
+            @let folded = collapsed.has(reply.id);
+            <div class="reply-tools">
+              <app-p-button [buttonText]="folded ? 'סיווג נפרד · הרחבה' : 'סיווג נפרד · כיווץ'"
+                [icon]="folded ? 'pi pi-chevron-down' : 'pi pi-chevron-up'" [disabled]="locked"
+                variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="toggleRow(reply.id)" />
+              <app-p-button buttonText="ביטול הפרדה" variant="text" [buttonSize]="size.AUTO"
+                [disabled]="locked" (onButtonClicked)="join(reply.id)" />
+            </div>
+            @if (folded) {
+              <small class="preview">{{ reply.pick?.name || reply.draft.trim() || 'טרם ניתנה תשובה' }}</small>
+            } @else {
+              <label [for]="'reply-' + reply.id">מה מטרת התשלום הזה?</label>
+              <ng-container *ngTemplateOutlet="editor; context: { $implicit: reply, field: 'reply-' + reply.id }" />
+            }
+          } @else if (remaining > 1) {
+            <app-p-button buttonText="סיווג נפרד" variant="text" [buttonSize]="size.AUTO"
+              [disabled]="locked" (onButtonClicked)="split(transaction.id)" />
+          }
         </div>
-        <bdi>{{ -transaction.amount | currency : transaction.currency }}</bdi>
-      </div>
       }
       @if (payments.length > 1) {
-      <button type="button" class="toggle-payments" [attr.aria-expanded]="expanded()" (click)="expanded.set(!expanded())">
+      <button type="button" class="toggle-payments" [disabled]="locked" [attr.aria-expanded]="expanded()" (click)="expanded.set(!expanded())">
         {{ expanded() ? 'הצגת תנועה אחת' : payments.length === 2 ? 'עוד תנועה אחת' : 'עוד ' + (payments.length - 1) + ' תנועות' }}
         <i class="pi" [class.pi-chevron-up]="expanded()" [class.pi-chevron-down]="!expanded()" aria-hidden="true"></i>
       </button>
       }
     </div>
-    @if (payments.length > 1) {
-    <small>{{ payments.length === 2 ? 'התשובה תחול על שתי התנועות.' : 'התשובה תחול על כל ' + payments.length + ' התנועות.' }}</small>
+    @if (count) {
+      <div class="split-note" role="status">
+        <strong><i class="pi pi-info-circle" aria-hidden="true"></i> פיצלת את סיווג התנועות</strong>
+        <div>התשובה למטה תחול על {{ remaining === 1 ? 'תנועה אחת' : remaining }} מתוך {{ payments.length }} תנועות.</div>
+      </div>
+    } @else if (payments.length > 1) {
+      <small>{{ payments.length === 2 ? 'התשובה תחול על שתי התנועות.' : 'התשובה תחול על כל ' + payments.length + ' התנועות.' }}</small>
     }
-    <label for="clarification-answer">{{ q.question }}</label>
-    <div class="answer" [attr.data-answer]="q.draft" [class.with-status]="voice.active">
-      <textarea
-        id="clarification-answer"
-        rows="1"
-        maxlength="1500"
-        [ngModel]="q.draft"
-        (ngModelChange)="inputText($event)"
-        [readOnly]="busy() || conflict()"
-        placeholder="אפשר לכתוב או להקליט"
-      ></textarea>
-      <app-setup-dictation
-        [voice]="voice"
-        [mine]="true"
-        [disabled]="busy() || conflict()"
-        (toggle)="dictate()"
-      />
+    <label for="clarification-answer">{{ count ? (remaining === 1 ? 'מה מטרת התנועה שנותרה?' : 'מה מטרת ' + remaining + ' התנועות הנותרות?') : q.question }}</label>
+    <ng-container *ngTemplateOutlet="editor; context: { $implicit: q, field: 'clarification-answer' }" />
+    <div>
+      <div class="once">
+        <p-checkbox inputId="continuation-once" [binary]="true" [ngModel]="!!count || !!q.oneTime"
+          [disabled]="locked || !!count" (ngModelChange)="setOnce($event)" />
+        <label for="continuation-once">סיווג חד־פעמי בלבד</label>
+      </div>
+      <small>{{ count ? 'בגלל הפיצול לא ייווצר כלל גורף לספק.' : q.oneTime ? 'לא ייווצר כלל לתנועות עתידיות.' : 'הסוכן יוכל ליצור כלל לתנועות דומות בעתיד.' }}</small>
     </div>
-    @if (voice.error()) { <span role="alert">{{ voice.error() }}</span> } @if (q.draft.length>1500) {
-    <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> }
+    @if (categoryNotice) { <small role="status">{{ categoryNotice }}</small> }
+    @if (voice.error()) { <span role="alert">{{ voice.error() }}</span> }
     @if (confirmSkip) { <span role="alert">דילוג ימחק את התשובה לשאלה הזו. ללחוץ שוב כדי לדלג.</span> } }
     @else {
     <h3>הגעת לסוף הסבב</h3>
@@ -143,7 +184,7 @@
         iconPosition="right"
         variant="text"
         [buttonSize]="size.AUTO"
-        [disabled]="!index || busy() || voice.active || conflict()"
+        [disabled]="!index || locked"
         (onButtonClicked)="move(-1)"
       />
       @if (current) {
@@ -151,7 +192,7 @@
         [buttonText]="confirmSkip ? 'מחיקה ודילוג' : 'דלג על השאלה'"
         variant="text"
         [buttonSize]="size.AUTO"
-        [disabled]="busy() || voice.active || conflict()"
+        [disabled]="locked"
         (onButtonClicked)="move(1, true)"
       />
       @if (index+1 < items.length) {
@@ -161,7 +202,7 @@
         [buttonSize]="size.AUTO"
         [buttonColor]="color.BLACK"
         [disabled]="
-          !current.draft.trim() || current.draft.length > 1500 || busy() || voice.active || conflict()
+          !complete(current) || locked
         "
         (onButtonClicked)="move(1)"
       />
@@ -185,10 +226,15 @@
         [buttonText]="'סיום ושליחה לסוכן (' + answered + ')'"
         [buttonColor]="color.YELLOW"
         [buttonSize]="size.AUTO"
-        [disabled]="!answered || busy() || voice.active || conflict() || (current?.draft?.length || 0) > 1500"
+        [disabled]="!answered || unfinished || locked || (current?.draft?.length || 0) > 1500"
         (onButtonClicked)="submit()"
       />
     </div>
   </div>
 </p-dialog>
+}
+
+@if (drawer; as context) {
+  <app-add-category [isVisible]="true" [continuation]="context" (created)="attach($event)"
+    (visibleChange)="!$event.visible && (drawer = undefined)" />
 }
