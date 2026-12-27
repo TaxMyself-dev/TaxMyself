@@ -485,3 +485,18 @@ fresh successful bank pull has outgoing transactions and all businesses have
 complete persisted results. A pending, failed, incomplete or still-saving run
 cannot qualify. The check never dispatches classification. Provider callbacks,
 saved introduction and mail positions retain precedence.
+
+### Deleted sources and partial imports
+
+Apply `backend/scripts/migrations/2026-12-27_source_provider_deleted_at.sql` before
+deploying this version. Discovery ignores explicitly deleted resources on insert
+and marks an existing matching source so it is omitted from payment assignment,
+Open Banking lists and operational pulls. This marker preserves the source ID
+and existing transactions. A pending consent delays absence-based reconciliation
+but does not delay an explicit deletion. The next provider refresh applies the
+marker to existing records.
+
+A completed import can enable classification from its successful sources while
+another connection is pending or a different source failed. Missing assignment
+for an active source still blocks classification. The assignment screen shows
+these conditions separately and offers a manual retry for failed pulls.

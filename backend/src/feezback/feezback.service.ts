@@ -16,7 +16,7 @@ import { usesSyntheticOpenBanking } from '../demo-data/profiles';
 import { BadRequestException, BadGatewayException, ConflictException, forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { readBusinessIntroductions } from '../agent-onboarding/business-introductions';
 import { OpenBankingEnrollmentService } from '../billing/services/open-banking-enrollment.service';
-import { validConnectedSources, connectedSourcesWithCurrentConsent } from './consent/open-banking-connection';
+import { validConnectedSources, connectedSourcesWithCurrentConsent, providerSourceDeleted } from './consent/open-banking-connection';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isCardFxFee } from '../transactions/utils/card-fx-fee';
 import { feezbackSub, subForSource, SPOUSE_TRANSACTION_SUFFIX } from './utils/feezback-identity';
@@ -717,11 +717,39 @@ export class FeezbackService {
    *     balances fetch; a null/undefined incoming value never overwrites a
    *     stored non-null value (COALESCE(VALUES(isDirect), isDirect)).
    */
+  private async markDeletedProviderSources(
+    owner: string,
+    deleted: Array<{ type: SourceType; name: string; item: { resourceId?: string; aspspCode?: string } }>,
+    active: Array<{ type: SourceType; name: string; resourceId?: string }>,
+    observedAt: Date,
+  ) {
+    const activeIds = new Set(active.map(source => source.resourceId));
+    const activeNames = new Set(active.map(source => `${source.type}:${source.name}`));
+    for (const { type, name, item } of deleted) {
+      if (!item.resourceId || activeIds.has(item.resourceId)) continue;
+      // Existing resource IDs are authoritative. The guarded name fallback also
+      // handles already-unlinked rows with the same verified institution.
+      await this.sourceRepository.query(
+        `UPDATE source s LEFT JOIN user_source_sync_state a ON a.userId=s.userId AND a.sourceRecordId=s.id
+         SET s.providerDeletedAt=?
+         WHERE s.userId=? AND s.connectionRole=? AND s.sourceType=?
+           AND (s.metadataVerifiedAt IS NULL OR s.metadataVerifiedAt<=?)
+           AND (s.providerDeletedAt IS NULL OR s.providerDeletedAt<=?)
+           AND (a.consentVerifiedAt IS NULL OR a.consentVerifiedAt<=?)
+           AND (a.resourceId=? OR (NULLIF(a.resourceId,'') IS NULL AND s.sourceName=? AND s.aspspCode=?))`,
+        [observedAt, owner, this.connectionRole, type, observedAt, observedAt, observedAt,
+          item.resourceId, name && !activeNames.has(`${type}:${name}`) ? name : null,
+          normalizeAspspCode(item.aspspCode) ?? null],
+      );
+    }
+  }
+
   private async upsertSources(
     userId: string,
     sourceType: SourceType,
     items: Array<{ sourceName: string; resourceId: string | null; isDirect?: boolean | null; aspspCode?: string }>,
     verifiedAt = new Date(),
+    verifiedConnection = false,
   ): Promise<void> {
     const failures = [];
     // resourceId is intentionally not persisted here — the Feezback resourceId
@@ -740,8 +768,9 @@ export class FeezbackService {
            \`sourceType\` = VALUES(\`sourceType\`),
            \`isDirect\` = IF(\`metadataVerifiedAt\` IS NULL OR \`metadataVerifiedAt\` <= VALUES(\`metadataVerifiedAt\`), COALESCE(VALUES(\`isDirect\`), \`isDirect\`), \`isDirect\`),
            \`aspspCode\` = IF(\`metadataVerifiedAt\` IS NULL OR \`metadataVerifiedAt\` <= VALUES(\`metadataVerifiedAt\`), COALESCE(VALUES(\`aspspCode\`), \`aspspCode\`), \`aspspCode\`),
+           \`providerDeletedAt\` = IF(? AND \`providerDeletedAt\` < VALUES(\`metadataVerifiedAt\`), NULL, \`providerDeletedAt\`),
            \`metadataVerifiedAt\` = GREATEST(COALESCE(\`metadataVerifiedAt\`, VALUES(\`metadataVerifiedAt\`)), VALUES(\`metadataVerifiedAt\`))`,
-        [userId, sourceName, sourceType, isDirectParam, this.connectionRole, verifiedAt, aspspCode ?? null],
+        [userId, sourceName, sourceType, isDirectParam, this.connectionRole, verifiedAt, aspspCode ?? null, verifiedConnection],
       );
       } catch (error) {
         failures.push(bankingIssue(this.logger, 'connection_save', userId, 'permanent_source_write_failed', error,
@@ -879,7 +908,7 @@ export class FeezbackService {
           };
         })
         .filter((x): x is { sourceName: string; resourceId: string | null; aspspCode: string | undefined } => x !== null);
-      await this.upsertSources(firebaseId, SourceType.BANK_ACCOUNT, bankItems, verifiedAt);
+      await this.upsertSources(firebaseId, SourceType.BANK_ACCOUNT, bankItems, verifiedAt, true);
     } catch (error: any) {
       const failures = error instanceof BankingBatchError ? error.issues : [bankingIssue(this.logger, 'consent_check', firebaseId, 'accounts_read_failed', error, {connectionRole:this.connectionRole})];
       issues.push(...failures);
@@ -919,7 +948,7 @@ export class FeezbackService {
           };
         })
         .filter((x): x is { sourceName: string; resourceId: string | null; isDirect: boolean | null; aspspCode: string | undefined } => x !== null);
-      await this.upsertSources(firebaseId, SourceType.CREDIT_CARD, cardItems, verifiedAt);
+      await this.upsertSources(firebaseId, SourceType.CREDIT_CARD, cardItems, verifiedAt, true);
     } catch (error: any) {
       const failures = error instanceof BankingBatchError ? error.issues : [bankingIssue(this.logger, 'consent_check', firebaseId, 'cards_read_failed', error, {connectionRole:this.connectionRole})];
       issues.push(...failures);
@@ -996,6 +1025,21 @@ export class FeezbackService {
     // resolve before resourceId/consentId are written, and the follow-up
     // retrySource would wrongly see "resourceId not found in DB" (a race).
     // Persistence failures propagate; discovery must not claim full success.
+    await this.markDeletedProviderSources(firebaseId, [
+      ...accounts.filter(providerSourceDeleted).map(a => ({
+        type: SourceType.BANK_ACCOUNT, name: this.deriveSourceName(a.iban?.trim().slice(-7), a.currency), item: a,
+      })),
+      ...cards.filter(providerSourceDeleted).map(c => ({
+        type: SourceType.CREDIT_CARD, name: this.deriveSourceName(c.maskedPan?.trim().slice(-4), c.currency), item: c,
+      })),
+    ], [
+      ...validConnectedSources(consents, accounts).map(a => ({
+        type: SourceType.BANK_ACCOUNT, name: this.deriveSourceName(a.iban?.trim().slice(-7), a.currency), resourceId: a.resourceId,
+      })),
+      ...validConnectedSources(consents, cards).map(c => ({
+        type: SourceType.CREDIT_CARD, name: this.deriveSourceName(c.maskedPan?.trim().slice(-4), c.currency), resourceId: c.resourceId,
+      })),
+    ], verifiedAt);
     await this.prePopulateSourceResults(firebaseId, connectedSourcesWithCurrentConsent(consents, accounts), connectedSourcesWithCurrentConsent(consents, cards), verifiedAt);
     const verified: Array<{type:'bank'|'card';sources:string[]}> = [
       ...(!bankError ? [{ type: 'bank' as const, sources: connectedSourcesWithCurrentConsent(consents, accounts).map(a => this.deriveSourceName(a.iban.trim().slice(-7), a.currency)) }] : []),
@@ -1011,7 +1055,7 @@ export class FeezbackService {
     const permissions = consents.filter(c => !['terminatedbytpp', 'revokedbypsu', 'expired', 'rejected', 'noanswer'].includes(String(c.consentStatus).toLowerCase())).map(c => ({
       consentId: c.resourceId, connectionRole: this.connectionRole, status: c.consentStatus ?? 'unknown',
       sources: [...accounts.map(a => ({ ...a, sourceType: SourceType.BANK_ACCOUNT })), ...cards.map(a => ({ ...a, sourceType: SourceType.CREDIT_CARD }))]
-        .filter(s => s.consentId === c.resourceId || s.relatedConsents?.some(r => r.resourceId === c.resourceId))
+        .filter(s => !providerSourceDeleted(s) && (s.consentId === c.resourceId || s.relatedConsents?.some(r => r.resourceId === c.resourceId)))
         .map(s => {
           const name = s.sourceType === SourceType.BANK_ACCOUNT ? this.deriveSourceName(s.iban.trim().slice(-7), s.currency)
             : this.deriveSourceName(s.maskedPan.slice(-4), s.currency);
@@ -1164,8 +1208,9 @@ export class FeezbackService {
       { preventUpdate: true, withInvalid: false, withBalances: true })));
     const successful = reads.filter((r): r is PromiseFulfilledResult<any> => r.status === 'fulfilled');
     if (!successful.length) throw (reads[0] as PromiseRejectedResult).reason;
-    return reads.length === 1 ? successful[0].value : {
-      accounts: successful.flatMap(r => r.value?.accounts ?? []), partial: successful.length !== reads.length,
+    const accounts = successful.flatMap(r => r.value?.accounts ?? []).filter(account => !providerSourceDeleted(account));
+    return reads.length === 1 ? { ...successful[0].value, accounts } : {
+      accounts, partial: successful.length !== reads.length,
     };
   }
 
@@ -1306,7 +1351,7 @@ export class FeezbackService {
       preventUpdate: true,
     });
     const storedCards = await this.sourceRepository.find({where:{userId,connectionRole:this.connectionRole,sourceType:SourceType.CREDIT_CARD}});
-    const cards = this.dedupeCardsPreferActive(cardsResponse?.cards).map(card => {
+    const cards = this.dedupeCardsPreferActive((cardsResponse?.cards ?? []).filter(card => !providerSourceDeleted(card))).map(card => {
       const name = this.deriveSourceName(card.maskedPan?.slice(-4),card.currency);
       const previous = storedCards.find(source=>source.sourceName===name)?.isDirect;
       // Positive balances prove credit; absence alone must never introduce a new Direct classification.
@@ -1888,6 +1933,7 @@ export class FeezbackService {
     // withInvalid=false already asks the API to omit them, but we add a defensive
     // client-side check so we never process stale/invalid data regardless of API behaviour.
     const validAccounts = rawAccounts.filter((acc: any) => {
+      if (providerSourceDeleted(acc)) return false;
       if (acc.consentStatus && acc.consentStatus !== 'valid') {
         this.logger.warn(`[BankFetch] Skipping account ***${String(acc.iban ?? acc.name ?? '').replace(/\D/g,'').slice(-4)} — consentStatus=${acc.consentStatus}`);
         return false;

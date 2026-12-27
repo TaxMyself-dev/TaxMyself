@@ -1,3 +1,4 @@
+import { providerSourceDeleted } from './consent/open-banking-connection';
 import type { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
 
 interface ProviderSource {
@@ -50,12 +51,12 @@ export function sourceIdentities(
     if (!item) return savedCode ? [{id: row.sourceRecordId, code: savedCode, deleted: false}] : [];
     const code = normalizeAspspCode(item.aspspCode);
     const linked = card && item.consentId && code ? accounts.filter(a =>
-      a?.consentId === item.consentId && normalizeAspspCode(a.aspspCode) === code && a.status !== 'deleted') : [];
+      a?.consentId === item.consentId && normalizeAspspCode(a.aspspCode) === code && !providerSourceDeleted(a)) : [];
     const bank = linked.length === 1 ? rows.find(r => r.type === 'bank' &&
       r.resourceId && r.resourceId === linked[0].resourceId) : undefined;
     return [{
       id: row.sourceRecordId,
-      deleted: item.status === 'deleted',
+      deleted: providerSourceDeleted(item),
       code: savedCode ?? code,
       last4: (card ? item.maskedPan : item.iban)?.trim().match(/\d{4}$/)?.[0],
       product: card ? productLabel(item.product) : undefined,

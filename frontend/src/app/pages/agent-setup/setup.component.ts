@@ -797,10 +797,11 @@ export class SetupComponent implements OnDestroy {
   }
 
   bankView() {
-    if (this.bankWaiting()) return 'waiting';
+    if (this.bankWaiting() && (!this.activeSources().length ||
+        (this.bankPullStatus() !== 'ready' && this.bankPullStatus() !== 'partial'))) return 'waiting';
     const flow = this.bankReturn();
     const failed = flow?.business === this.state()?.businessNumber &&
-      (flow?.phase === 'failed' || flow?.phase === 'delayed');
+      (flow?.phase === 'failed' || flow?.phase === 'delayed' || this.bankWaiting());
     const connected = this.status()?.connected && this.state()?.sources.some(source => source.active);
     if (failed) return connected ? 'partial' : 'failed';
     return connected ? 'connected' : 'invite';
@@ -837,6 +838,8 @@ export class SetupComponent implements OnDestroy {
     const state = this.state();
     return !!state && !state.syntheticConnections && !state.devExperiment;
   });
+  readonly failedBankSourceIds = signal<number[]>([]);
+  readonly bankConnectionPending = signal(false);
   private readonly bankReadinessStalled = signal(false);
   private readonly bankReadinessError = signal(false);
   private readonly retriedBankAttempt = signal<string | undefined>(undefined);
@@ -844,7 +847,8 @@ export class SetupComponent implements OnDestroy {
     const status = this.bankReadiness();
     if (status !== 'waiting') return status;
     const bank = this.bankReturn();
-    if (this.bankReadinessError() || (bank?.phase === 'failed' && bank.attempt !== this.retriedBankAttempt())) return 'failed';
+    if (this.bankReadinessError()) return 'unavailable';
+    if (bank?.phase === 'failed' && bank.attempt !== this.retriedBankAttempt()) return 'failed';
     return this.bankReadinessStalled() ? 'stalled' : status;
   });
   private readonly retryingBankPull = signal(false);
@@ -854,7 +858,7 @@ export class SetupComponent implements OnDestroy {
     if (!owner || !this.valid(owner, generation) || !this.visible() || this.step() !== 1 ||
         !this.needsBankReadiness() || !this.status()?.connected || this.bankWaiting() ||
         this.busy() || this.processing() || this.retryingBankPull() ||
-        !['failed', 'empty', 'stalled'].includes(this.bankPullStatus())) return;
+        !['failed', 'empty', 'stalled', 'unavailable', 'partial'].includes(this.bankPullStatus())) return;
     this.retryingBankPull.set(true);
     this.retriedBankAttempt.set(this.bankReturn()?.attempt);
     this.bankReadinessError.set(false);
@@ -1594,22 +1598,22 @@ export class SetupComponent implements OnDestroy {
       const generation = this.generation;
       this.bankReadiness.set('waiting');
       this.bankReadinessStalled.set(false);
+      this.failedBankSourceIds.set([]);
+      this.bankConnectionPending.set(false);
       let waitingSince = Date.now();
       const poll = this.zone.runOutsideAngular(() => timer(0, 500).pipe(
-        exhaustMap(() => this.http.get<{ status: ReturnType<typeof this.bankReadiness> }>(
+        exhaustMap(() => this.http.get<{ status: ReturnType<typeof this.bankReadiness>; failedSourceIds?: number[]; connectionPending?: boolean }>(
           environment.apiUrl + 'api/agent-automation/onboarding/bank-readiness',
         ).pipe(timeout(10000), catchError(() => of({ status: 'waiting' as const, error: true })))),
       ).subscribe(result => {
         const { status } = result;
         if (!this.retryingBankPull() && this.valid(owner, generation) && this.visible() && this.step() === 1 &&
             this.bankReturn()?.attempt === attempt) this.zone.run(() => {
-          if (status !== 'waiting') {
-            waitingSince = Date.now();
-            this.bankReadinessError.set(false);
-          } else if ('error' in result) {
-            this.bankReadinessError.set(true);
-          }
+          if (status !== 'waiting') waitingSince = Date.now();
+          this.bankReadinessError.set('error' in result);
           this.bankReadinessStalled.set(status === 'waiting' && Date.now() - waitingSince >= 60_000);
+          this.failedBankSourceIds.set('failedSourceIds' in result ? result.failedSourceIds ?? [] : []);
+          this.bankConnectionPending.set('connectionPending' in result && result.connectionPending === true);
           this.bankReadiness.set(status);
         });
       }));
@@ -2061,12 +2065,15 @@ export class SetupComponent implements OnDestroy {
   private needsSourceAssignment() {
     const state = this.state();
     if (!state || state.unassigned.length) return true;
-    return state.sources.some(source => {
-      if (!source.active || source.billId == null) return false;
-      const purpose = this.sourcePurpose(source);
-      if (!purpose) return true;
-      return purpose !== 'home' && !state.businesses.some(b => b.number === this.sourceBusinessNumber(source));
-    });
+    return state.sources.some(source => this.sourceNeedsAssignment(source));
+  }
+  sourceNeedsAssignment(source: SetupState['sources'][number]) {
+    const state = this.state();
+    if (!state || !source.active) return false;
+    if (source.billId == null) return true;
+    const purpose = this.sourcePurpose(source);
+    if (!purpose) return true;
+    return purpose !== 'home' && !state.businesses.some(b => b.number === this.sourceBusinessNumber(source));
   }
   incomplete() {
     if (!this.hasAiAccess()) {
@@ -2083,18 +2090,24 @@ export class SetupComponent implements OnDestroy {
       !this.hasConnectedMail()
     );
   }
+  assignmentBlocker(): string {
+    const state = this.state();
+    if (!state) return 'טוענים את פרטי ההגדרה.';
+    if (!this.status()?.connected) return 'כדי להתחיל סיווג, צריך לחבר חשבון בנק או כרטיס.';
+    if (state.accountsNeedSetup) return 'יש להשלים את הגדרת החשבונות לפני הסיווג.';
+    if (this.pendingIntroduction() || state.businessUnderstood === false || state.missing.length ||
+        this.status()?.businesses?.some(business => business.missing.length))
+      return 'יש לחזור לשלב ״העסק שלך״ ולהשלים את הפרטים החסרים.';
+    if (this.choosingSourceBusiness() !== null) return 'יש לבחור עסק לאמצעי התשלום.';
+    if (this.savingSourcePurpose().size) return 'שומרים את השיוך שבחרת.';
+    if (this.needsSourceAssignment()) return 'יש להשלים שיוך לכל אמצעי תשלום מחובר שמסומן ברשימה.';
+    return '';
+  }
   canEnable() {
-    if (this.needsBankReadiness() && this.step() === 1 &&
-        this.bankPullStatus() !== 'ready' && this.bankPullStatus() !== 'partial') return false;
-    if (this.state()?.accountsNeedSetup || this.bankWaiting() || this.pendingIntroduction() || this.choosingSourceBusiness() !== null || this.savingSourcePurpose().size) return false;
-    return (
-      this.state()?.businessUnderstood !== false &&
-      !!this.status()?.connected &&
-      !!this.state() &&
-      !this.state()!.missing.length &&
-      !this.needsSourceAssignment() &&
-      !this.status()?.businesses?.some((b) => b.missing.length)
-    );
+    if (this.assignmentBlocker()) return false;
+    if (this.needsBankReadiness() && this.step() === 1)
+      return this.bankPullStatus() === 'ready' || this.bankPullStatus() === 'partial';
+    return !this.bankWaiting();
   }
   readonly savingSourcePurpose = signal(new Map<number, 'business' | 'home' | 'mixed'>());
   private sourceAssignmentQueue?: Promise<void>;

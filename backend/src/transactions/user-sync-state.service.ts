@@ -137,7 +137,7 @@ export class UserSyncStateService {
       : { userId, sourceName: src.sourceId, sourceType: src.type === 'bank' ? SourceType.BANK_ACCOUNT : SourceType.CREDIT_CARD,
           connectionRole: src.connectionRole ?? 'primary' as ConnectionRole };
     const source = await repository.findOne({ where });
-    if (!source || source.userId !== userId || (src.connectionRole && src.connectionRole !== source.connectionRole) || (!src.sourceRecordId && source.sourceName !== src.sourceId) || source.sourceType !== (src.type === 'bank' ? SourceType.BANK_ACCOUNT : SourceType.CREDIT_CARD)) {
+    if (!source || source.providerDeletedAt || source.userId !== userId || (src.connectionRole && src.connectionRole !== source.connectionRole) || (!src.sourceRecordId && source.sourceName !== src.sourceId) || source.sourceType !== (src.type === 'bank' ? SourceType.BANK_ACCOUNT : SourceType.CREDIT_CARD)) {
       throw new BadRequestException('Source record not found for this user and payment source');
     }
     return source;
@@ -214,6 +214,7 @@ export class UserSyncStateService {
       const removed: number[] = [];
       let changed = false;
       for (const source of sources) {
+        if (source.providerDeletedAt) continue;
         const type: 'bank'|'card' = source.sourceType === SourceType.BANK_ACCOUNT ? 'bank' : 'card';
         const scope = verified.find(v=>v.type===type);
         if (!scope || scope.sources.includes(source.sourceName)) continue;
@@ -413,7 +414,7 @@ export class UserSyncStateService {
 
   async getSourceResults(userId: string): Promise<(UserSourceSyncState & { connectionRole: ConnectionRole })[]> {
     const rows = await this.sourceRepo.find({ where: { userId }, relations: ['source'] });
-    return rows.map(row => Object.assign(row, { connectionRole: row.source?.connectionRole ?? 'primary' as ConnectionRole }));
+    return rows.filter(row => !row.source?.providerDeletedAt).map(row => Object.assign(row, { connectionRole: row.source?.connectionRole ?? 'primary' as ConnectionRole }));
   }
 
   /**

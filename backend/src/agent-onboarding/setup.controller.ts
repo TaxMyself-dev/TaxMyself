@@ -243,11 +243,11 @@ export class SetupController {
     const bills = await this.db
       .getRepository(Bill)
       .find({ where: { userId: scope.owner }, order: { id: 'ASC' } });
-    const sources = await this.db.getRepository(Source).find({
+    const sources = (await this.db.getRepository(Source).find({
       where: { userId: scope.owner },
       relations: ['bill'],
       order: { id: 'ASC' },
-    });
+    })).filter(source => !source.providerDeletedAt);
     const activeRows = await this.db.query(
       'SELECT s.id FROM source s WHERE s.userId=? AND ' +
         ACTIVE_SETUP_SOURCE_SQL,
@@ -510,7 +510,7 @@ export class SetupController {
         businessNumber: scope.business,
       },
     });
-    if (!source || !bill)
+    if (!source || source.providerDeletedAt || !bill)
       throw new NotFoundException('החשבון או האמצעי אינם זמינים לעסק הזה');
     await this.domain.assertAiAccess(user);
     return this.transactions.addSourceToBill(
