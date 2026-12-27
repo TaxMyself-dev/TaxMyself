@@ -264,6 +264,51 @@ describe('home beta', () => {
     expect(linked.documented).toEqual(result.amounts);
     expect(linked.amounts).toEqual(linked.documented);
   });
+  const office = { ...payment.sub, name: 'הוצאות משרד', category: { name: 'עסק' },
+    account: { ...payment.sub.account, vatPercent: 100, taxPercent: 100 } };
+  const purchases = [23, 24].map(day => ({ ...missing, externalTransactionId: 'purchase-' + day,
+    transactionDate: '2026-11-' + day, amount: -349.95, currency: 'ILS', category: 'עסק', subCategory: office.name,
+    slim: { id: day, isRecognized: true }, sub: office }));
+  const pendingOffice = { ...doc, matchedTransactionId: null, date: '2026-11-23', amount: '349.95',
+    vat: '53.38', vatTaxableBase: '296.57', vatExemptAmount: '0', driveFileId: 'file', supplier: 'קרביץ' };
+  it('projects one pending document across two equal payments and replaces it on linking and approval', () => {
+    const amounts = { vat: 53.38, tax: 296.57 };
+    const before = project(purchases, [pendingOffice], true, new Map(), '2026-11', [office]);
+    expect(before).toMatchObject({ amounts, estimated: amounts, estimateCount: 1, excluded: 0,
+      estimateIds: ['purchase-23', 'purchase-24'], documented: { vat: null, tax: null } });
+    expect(before.categories[0].lines).toMatchObject([{source: 'estimate', amounts}]);
+    const linked = { ...pendingOffice, matchedTransactionId: 23 };
+    const paid = [{ ...purchases[0], slim: { ...purchases[0].slim, matchedDocumentId: 7 } }, purchases[1]];
+    for (const evidence of [linked, { ...linked, status: 'approved', confirmedExpenseId: 9,
+      expense: { id: 9, approvalStatus: 'APPROVED', documentVatAmount: 53.38, totalVatPayable: 53.38, totalTaxPayable: 296.57 } }]) {
+      expect(project(paid, [evidence])).toMatchObject({documented: amounts, estimated: amounts,
+        amounts: {vat: 106.76, tax: 593.14}, estimateIds: ['purchase-24'], estimateCount: 1});
+    }
+  });
+
+  it('uses actual pending document VAT, separates missing purchases and handles exemptions and zero', () => {
+    const different = { ...pendingOffice, vat: '18', vatTaxableBase: '100', vatExemptAmount: '231.95' };
+    expect(project([...purchases, missing], [different])).toMatchObject({
+      amounts: {vat: 27, tax: 386.45}, estimated: {vat: 27, tax: 386.45}, estimateCount: 2,
+    });
+    expect(project(purchases, [pendingOffice], false).estimated).toEqual({vat: null, tax: 349.95});
+    expect(project(purchases, [{...pendingOffice, documentType:'receipt', vat:null}]).estimated)
+      .toEqual({vat: 0, tax: 349.95});
+    expect(project(purchases, [{...pendingOffice, documentType:'invoice'}]).estimated)
+      .toEqual({vat: 53.38, tax: 0});
+  });
+
+  it('leaves competing, incomplete or inconsistent pending links unpriced', () => {
+    const rule = {category:'עסק', subCategory:office.name, vat:0, tax:100};
+    for (const view of [
+      project(purchases, [pendingOffice, {...pendingOffice, id:8}]),
+      project(purchases, [{...pendingOffice, vat:null}]),
+      project(purchases, [pendingOffice], true, new Map([['transaction:24', rule]])),
+      project([purchases[0], {...purchases[1], isLocked:true}], [pendingOffice]),
+      project([purchases[0], {...purchases[1], sub:null}], [pendingOffice]),
+    ]) expect(view).toMatchObject({estimated:{vat:null,tax:null}, estimateCount:0, estimateIds:[]});
+  });
+
   it('uses item rates, preserves agorot and skips incomplete links and missing FX', () => {
     const rules = new Map([['transaction:2', { category: 'transport', subCategory: 'fuel', vat: 25, tax: 34 }]]);
     expect(project([missing], [], true, rules).estimated).toEqual({ vat: 4.5, tax: 38.59 });

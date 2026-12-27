@@ -1,3 +1,4 @@
+import { matchesWebinarMerchant } from '../demo-data/onboarding/webinar-merchants';
 import { clarificationReply } from './clarification-reply';
 import type { OnboardingDemoKey } from '../demo-data/onboarding/access';
 import scenarios = require('../demo-data/onboarding/webinar.json');
@@ -19,9 +20,14 @@ const names: Record<string, string> = {
 };
 function subCategory(row: Fixture) {
   switch (row.merchant) {
-    case 'ביטוח בריאות': case 'מוזיקה': case 'טלפון אישי': case 'פז': case 'חניון העיר':
-      return { 'ביטוח בריאות': 'ביטוח בריאות', מוזיקה: 'שירותי סטרימינג',
-        'טלפון אישי': 'פלאפון', פז: 'דלק', 'חניון העיר': 'חניה' }[row.merchant];
+    case 'מגדל – ביטוח בריאות':
+    case 'הראל – ביטוח בריאות': return 'ביטוח בריאות';
+    case 'Apple Music':
+    case 'Spotify Premium': return 'שירותי סטרימינג';
+    case 'סלקום ישראל בע״מ':
+    case 'פלאפון תקשורת בע״מ': return 'פלאפון';
+    case 'פז': return 'דלק';
+    case 'חניון שער הנמל': return 'חניה';
     default: return names[row.category];
   }
 }
@@ -50,7 +56,8 @@ export function webinarDecision(
   const transactionId = cache.id;
   const unresolved = { transactionId, needsClarification: true };
   if (!row || !row.id.startsWith(key === 'exempt' ? 'AV' : 'TA') ||
-      row.amount >= 0 || Number(cache.amount) !== row.amount || row.merchant !== cache.merchantName ||
+      row.amount >= 0 || Number(cache.amount) !== row.amount ||
+      !matchesWebinarMerchant(row.id, row.merchant, cache.merchantName) ||
       row.source !== cache.paymentIdentifier || cache.currency !== 'ILS' || row.classification === 'ידני')
     return unresolved;
   let purpose = row.kind === 'פרטי' ? 'private' : 'business';

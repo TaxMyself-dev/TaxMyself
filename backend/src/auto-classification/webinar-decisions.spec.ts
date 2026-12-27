@@ -1,6 +1,7 @@
 import { SYSTEM_SUB_CATEGORIES } from '../bookkeeping/catalog.seed';
 import scenarios = require('../demo-data/onboarding/webinar.json');
 import { webinarDecision } from './webinar-decisions';
+import { businessPurchases, familyPurchases } from './webinar-audit.fixture';
 import { classificationWindow, classificationDateSql } from './classification-window';
 
 const catalog = SYSTEM_SUB_CATEGORIES.map((c, i) => ({
@@ -57,10 +58,24 @@ describe('webinar synthetic decisions', () => {
       const saved = webinarDecision(key, item, catalog, row.answer);
       expect([row.id, saved.result?.decision.purpose]).toEqual([row.id, row.kind === 'פרטי' ? 'private' : 'business']);
       expect(saved.result?.decision.classification?.status).toBe('selected');
+      const expected = Object.entries(row.kind === 'פרטי' ? familyPurchases : businessPurchases)
+        .find(([, merchants]) => merchants.includes(row.merchant))?.[0];
+      expect([row.id, catalog.find(c => c.id === saved.result?.decision.classification?.subCategoryId)?.name])
+        .toEqual([row.id, expected]);
     }
     expect(counts).toEqual(key === 'exempt'
-      ? { manual: 1, question: 2, automatic: 117 }
+      ? { manual: 0, question: 8, automatic: 112 }
       : { manual: 0, question: 9, automatic: 162 });
+  });
+
+  it('gives Amit eight distinct questions including both KSP payments, with no manual fallback', () => {
+    const decisions = scenarios[0].transactions.filter(row => row.amount < 0)
+      .map(row => webinarDecision('exempt', cache(row), catalog));
+    expect(decisions.some(d => d.needsClarification)).toBe(false);
+    const questions = decisions.map(d => d.result?.decision).filter(d => d?.purpose === 'clarify');
+    expect(questions).toHaveLength(8);
+    expect(new Set(questions.map(d => d.question?.trim()).filter(Boolean)).size).toBe(8);
+    expect(questions.filter(d => d.question.includes('KSP'))).toHaveLength(2);
   });
 
   it.each([false, true])('gives Tamar nine answerable bank questions with Max=%s', includeMax => {
@@ -74,7 +89,7 @@ describe('webinar synthetic decisions', () => {
   });
 
   it('classifies only explicitly dismissed webinar questions as private miscellaneous', () => {
-    const music = scenarios[1].transactions.filter(t => t.merchant === 'מוזיקה');
+    const music = scenarios[1].transactions.filter(t => t.merchant === 'Spotify Premium');
     const other = catalog.find(c => c.name === 'שונות');
     const asked = music.filter(t => t.classification === 'שאלת הבהרה');
     expect(asked).toHaveLength(2);
@@ -89,6 +104,19 @@ describe('webinar synthetic decisions', () => {
     const september = music.find(t => t.id === 'TA1-26');
     expect(webinarDecision('licensed', cache(september), catalog).result?.decision.classification.subCategoryId)
       .toBe(catalog.find(c => c.name === 'שירותי סטרימינג').id);
+  });
+
+  it.each(['exempt', 'licensed'] as const)('accepts only the exact previous merchant for an imported %s payment', key => {
+    const profile = scenarios[key === 'exempt' ? 0 : 1];
+    const row = profile.transactions.find(t => t.id === (key === 'exempt' ? 'AV1-10' : 'TA1-11'))!;
+    const current = webinarDecision(key, cache(row), catalog);
+    expect(current.result?.decision.purpose).toBe('business');
+    const previous = { ...cache(row), merchantName: 'חשמל בבית' };
+    expect(webinarDecision(key, previous, catalog)).toEqual(current);
+    for (const patch of [{ merchantName: 'מים בבית' }, { merchantName: 'חשמל בבית ' },
+      { merchantName: 'unknown' }, { amount: -1 }, { paymentIdentifier: 'other' }, { currency: 'USD' }]) {
+      expect(webinarDecision(key, { ...previous, ...patch }, catalog).needsClarification).toBe(true);
+    }
   });
 
   it('routes missing catalog, other owner, unknown row or changed purchase to clarification', () => {

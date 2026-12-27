@@ -135,8 +135,17 @@ separate source records with separate purpose choices. Max offers 9423.
 
 The three-month fixture includes one monthly bank fee per owner and a monthly
 sound editor for Amit. Each new charge has a matching synthetic document.
-Amit has 132 transactions and 42 documents, Tamar 186 and 54. A fresh rehearsal
+Amit has 132 transactions, eight questions and 40 documents. Tamar has 186
+transactions, nine questions and 52 documents. After the scripted answers
+and links, each has three uncovered business payments in the final month.
+One unmatched invoice per owner has no payment. A fresh rehearsal
 imports all rows. Do not replace an existing rehearsal without an explicit reset.
+
+The merchant names in webinar.json are simulated statement descriptions.
+Keep them aligned with document suppliers, webinar-audit.fixture.ts and any
+merchant-specific rules in webinar-decisions.ts and webinar-summary.ts.
+Name changes apply to fresh imports. For previously imported transactions the
+synthetic classifier also accepts the exact former name for that fixture ID.
 
 The webinar fixture stores agorot on 96 of Amit's purchases and income rows
 and 132 of Tamar's. Keep constant subscriptions stable, all candidate amounts

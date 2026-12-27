@@ -648,7 +648,11 @@ export class SetupComponent implements OnDestroy {
     }
 
     const groups = [...categories].map(([name, rows]) => ({
-      key: 'category:' + name, name, rows, categoryId: rows[0]?.categoryId, total: formatTotals(rows),
+      key: 'category:' + name,
+      name: name === businessDisplayNames.get('הנהלת חשבונות') &&
+        rows.every(row => row.category?.trim() === 'עסק' && row.subCategory?.trim() === 'הנהלת חשבונות')
+          ? 'הנהלת חשבונות' : name,
+      rows, categoryId: rows[0]?.categoryId, total: formatTotals(rows),
     }));
     const additionalGroups: typeof groups = [];
     for (const [label, name] of [['private', 'הוצאות פרטיות'], ['annual', 'לדוח השנתי בלבד'], ['clarification', 'נבדוק בהמשך']] as const) {

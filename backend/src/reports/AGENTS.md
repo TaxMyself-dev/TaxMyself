@@ -96,8 +96,12 @@ groups business payments by parent and subcategory. It uses posted expense snaps
 documents. Pending invoices contribute VAT, receipts contribute income-tax
 recognition, and combined or paired documents contribute both once. The yellow card adds a separate projection for missing business payments
 using the period VAT rate and effective recognition percentages. Pending manual
-or automatic match candidates reserve each possible payment. Only estimateIds
-contribute to the completion filter. Rejected items, missing FX and incomplete links stay
+or automatic match candidates reserve each possible payment. An unclassified
+pending document contributes once to completion and full potential when its
+eligible payments agree on the exact ILS amount and recognition to the agora.
+Use its document type and actual VAT. Competing documents or conflicting
+outcomes leave it unpriced. The completion filter uses all candidate estimateIds
+while estimateCount counts contributions. Rejected items, missing FX and incomplete links stay
 unpriced. Exempt profiles get income tax recognition only. Aggregates sum rounded lines.
 
 POST home-beta/classification-rule verifies business scope, eligibility and the

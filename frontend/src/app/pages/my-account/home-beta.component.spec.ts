@@ -752,6 +752,32 @@ describe('Home beta', () => {
       categories: [{ target: 'group', name: 'דלק', parent: 'תחבורה', subId: 6, gross: 118, amounts, lines: [line], editable: true, rule: rates }] };
   }
 
+  it('shows pending document potential once and keeps payment-only estimates out of the dialog', async () => {
+    const { f, overview, view, http } = setup();
+    const c = calculation();
+    const pending = { vat: 53.38, tax: 296.57 };
+    const category = c.categories[0];
+    overview.flush({ ...view, calculation: { ...c, documentOnly: true, estimateCount: 2,
+      documented: category.amounts, estimated: { vat: 62.38, tax: 351.07 }, amounts: { vat: 66.88, tax: 389.66 },
+      categories: [ { ...category, lines: [{ ...category.lines[0], source: 'document' }] },
+        { ...category, target: 'pending', amounts: pending, name: 'טרם סווג', lines: [
+          { ...category.lines[0], id: 'doc-44', target: 'doc-44', amounts: pending, documentName: 'קרביץ', rates: null },
+        ] } ],
+    } });
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const values = (selector: string) => Array.from(root.querySelectorAll(selector), el => el.textContent.replace(/[^0-9.]/g, ''));
+    expect(values('.potential .completion bdi')).toEqual(['62', '351']);
+    expect(values('.potential .full bdi')).toEqual(['67', '390']);
+    expect(root.querySelector<HTMLButtonElement>('.estimate-link button')!.disabled).toBeFalse();
+    root.querySelector<HTMLButtonElement>('.calculation-link button')!.click();
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    expect(values('.breakdown .total mark bdi')).toEqual(['57.88', '335.16']);
+    http.verify();
+  });
+
   it('keeps six-digit amounts on one line and filters only projected payments', () => {
     const { f, overview, view, http } = setup();
     overview.flush({ ...view, rows: [...view.rows, { ...view.rows[0], id: 'pending' }],
