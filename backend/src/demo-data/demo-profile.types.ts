@@ -32,7 +32,7 @@ export interface DemoProfile {
   email: string;
   password: string;
 
-  /** Grants the signed-in primary user access to the self-service reset endpoint. */
+  /** Legacy fixture metadata. No owner reset is authorized by this flag. */
   allowSelfReset?: boolean;
 
   /**
@@ -136,10 +136,8 @@ export interface DemoProfile {
   /**
    * When set, the seeder also provisions the primary user's Drive folders
    * (user root + business folder + inbox/processed) and uploads
-   * every file from `sourceDir` into the first business's inbox/. Same
-   * directory is re-uploaded by the `/demo-data/test-reset` endpoint after
-   * the inbox is wiped, so the demo user can re-run OCR end-to-end from
-   * a known starting state without admin intervention.
+   * every file from `sourceDir` into the first business's inbox/.
+   * Only an administrator can restart the demo from the application.
    *
    * `sourceDir` is resolved relative to the backend process CWD (`cwd` is
    * typically the repo root in dev and the dist/ dir in prod — the seeder

@@ -18,7 +18,7 @@
       @let previewCards = cards();
       <p class="summary">@if (ownerName.trim()) { <span class="greeting">{{ ownerName.trim() }}, </span> }{{ summaryText(current) }}@if (current.status === 'ready') {<br />הכול מדויק, או שיש משהו שתרצה לתקן?}</p>
       @if (previewCards.length) {
-        <dl class="cards">
+        <dl class="cards" [class.webinar]="webinar">
           @for (card of previewCards; track card.label) {
             <div [class.needs-clarification]="card.needsClarification">
               <dt>{{ card.label }}</dt>
@@ -26,6 +26,13 @@
             </div>
           }
         </dl>
+      }
+      @let examples = expenseExamples();
+      @if (examples.length) {
+        <section class="examples">
+          <strong>אילו הוצאות נחפש בתנועות שלך?</strong>
+          <ul>@for (example of examples; track example) { <li>{{example}}</li> }</ul>
+        </section>
       }
       @if (supported().length || disputed().length) {
         <details class="details">

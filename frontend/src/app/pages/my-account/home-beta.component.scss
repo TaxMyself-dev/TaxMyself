@@ -479,6 +479,25 @@ article i + h2 {
 }
 
 .home-actions { display: contents; }
+.missing-list article {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-block: 14px;
+  border-top: 1px solid #dde7e4;
+  > div { flex: 1 1 175px; min-width: 0; overflow-wrap: anywhere; }
+  small { display: block; margin-top: 4px; color: #526b68; }
+}
+.sample-receipt {
+  display: grid;
+  gap: 10px;
+  padding: 20px;
+  border: 1px dashed #9eb9b1;
+  border-radius: 12px;
+  background: white;
+  small { color: #526b68; }
+}
 
 .mobile-home {
   gap: 12px;

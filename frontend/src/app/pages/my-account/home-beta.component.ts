@@ -48,6 +48,8 @@ export interface Payment {
   annual: boolean;
   evidence: 'linked' | 'rejected' | 'missing' | 'not-required';
   canAttachDocument?: boolean;
+  webinarReceipt?: boolean;
+  statementName?: string;
   readOnlyReason?: 'reported' | 'locked' | 'approved' | null;
   taxPercent?: number | null;
   vatPercent?: number | null;
@@ -445,6 +447,8 @@ export class HomeBetaComponent {
       ? Math.sign(row.amount) * Math.abs(row.ils) : null;
   }
   openPayment(row:Payment, doc?:Evidence) {
+    this.completing.set(false);
+    this.sample.set(false);
     this.error.set('');
     this.documentDetail.set(null);
     this.picked.set([]);
@@ -455,6 +459,7 @@ export class HomeBetaComponent {
     this.comparing.set(doc??null);
   }
   closeDetail(){
+    this.sample.set(false);
     this.detail.set(null);
     this.picked.set([]);
     this.comparing.set(null);
@@ -482,7 +487,7 @@ export class HomeBetaComponent {
   }
   saveClassification(row:Payment, change:ClassificationChange){
     if(!row.editable || this.busy() || this.loading())return;
-    this.writes.next({path:'classify',body:{...this.params(),...change,id:row.id,name:row.name,billId:row.billId,
+    this.writes.next({path:'classify',body:{...this.params(),...change,id:row.id,name:row.statementName ?? row.name,billId:row.billId,
       expectedCategory:row.category??null,expectedSubCategory:row.subCategory??null,expectedDocument:row.documentId??null},
       done:()=>{this.closeDetail();this.message.set(change.targetBusiness ? 'הסיווג נשמר בעסק שנבחר.' : change.applyToMerchant?'כלל הסיווג נשמר.':'הסיווג נשמר לתנועה הזו בלבד.');}});
   }
@@ -555,8 +560,38 @@ export class HomeBetaComponent {
 
   private readonly injector = inject(Injector);
   private readonly transactionFilters = viewChild<ElementRef<HTMLElement>>('transactionFilters');
+  readonly webinarOwner = computed(() => isWebinarOwner(this.owner()));
+  readonly completing = signal(false);
+  readonly sample = signal(false);
+  readonly missingRows = computed(() => filterPayments(this.data()?.rows ?? [], 'missing'));
+
+  chooseMissing(row: Payment) {
+    this.openPayment(row);
+    if (row.webinarReceipt) this.sample.set(true);
+    else this.startComparison();
+  }
+
+  confirmSample(row: Payment) {
+    const view = this.data();
+    if (!this.webinarOwner() || !this.sample() || this.detail() !== row || !view?.expenses ||
+        view.mode === 'represented' || this.busy() || this.loading() ||
+        !this.missingRows().some(r => r.id === row.id && r.transactionId === row.transactionId && r.webinarReceipt)) return;
+    this.writes.next({
+      path: 'webinar-evidence',
+      body: {...this.params(), id: row.id, version: view.version},
+      done: ({documentId}) => {
+        this.closeDetail();
+        this.message.set('המסמך צורף להוצאה של ' + row.name + ' ומוכן להעברה לרואה החשבון.');
+        if (documentId) this.preview.set(documentId);
+      },
+    });
+  }
 
   showMissing() {
+    if (this.webinarOwner() && this.data()?.expenses && this.data()?.mode !== 'represented' && this.missingRows().length) {
+      this.completing.set(true);
+      return;
+    }
     this.tab.set('tx');
     this.search('');
     this.select('missing');
@@ -564,6 +599,7 @@ export class HomeBetaComponent {
 
   showEstimated() {
     this.showMissing();
+    if (this.completing()) return;
     if (!this.mobile()) {
       this.estimatesOnly.set(true);
       return;
@@ -601,7 +637,7 @@ export class HomeBetaComponent {
   private writes = new Subject<{
     path: string;
     body: object;
-    done: (response: { paired: number }) => void;
+    done: (response: { paired: number; documentId?: number }) => void;
     failureMessage?: string;
   }>();
   private downloads = new Subject<void>();
@@ -654,7 +690,7 @@ export class HomeBetaComponent {
           const context = this.context;
           this.busy.set(true);
           this.error.set('');
-          return this.http.post<{ paired: number }>(this.base + job.path, job.body).pipe(
+          return this.http.post<{ paired: number; documentId?: number }>(this.base + job.path, job.body).pipe(
             switchMap((response) => {
               if (context === this.context) {
                 job.done(response);
@@ -715,6 +751,7 @@ export class HomeBetaComponent {
         const changed = this.context !== next;
         if (changed) {
           this.context = next;
+          this.completing.set(false);
           this.data.set(null);
           this.error.set('');
           this.closeDetail();
@@ -845,7 +882,7 @@ export class HomeBetaComponent {
   attach(input: HTMLInputElement, row: Payment) {
     const file = input.files?.[0];
     input.value = '';
-    if (!file || this.busy() || !row.transactionId) return;
+    if (this.webinarOwner() || !file || this.busy() || !row.transactionId) return;
     if (file.size > 10 * 1024 * 1024) {
       this.error.set('אפשר להעלות קובץ עד 10MB');
       return;

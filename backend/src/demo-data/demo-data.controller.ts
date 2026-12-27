@@ -20,11 +20,8 @@ import {
   DemoResetResult,
   DemoScenarioResult,
   DemoSeedResult,
-  DemoTestResetResult,
   BillingQaScenarioState,
 } from './demo-data.service';
-import { canSelfResetDemoEmail } from './profiles';
-import { canRestartOnboardingDemo } from './onboarding/registration.fixture';
 
 @Controller('demo-data')
 @UseGuards(FirebaseAuthGuard)
@@ -119,36 +116,10 @@ export class DemoDataController {
     return this.service.applyBillingQaScenario(id, state);
   }
 
-  /**
-   * In-app reset triggered by a demo user from their own dashboard. NOT
-   * admin-gated — the caller's primary profile must explicitly opt into
-   * self-reset. Wipes Drive + DB state and
-   * re-uploads the sample files (see DemoDataService.testReset for the
-   * full purge list). Preserves the user identity so the session stays
-   * valid.
-   */
+  // Older clients may still show the retired dashboard button.
   @Post('test-reset')
-  @HttpCode(HttpStatus.OK)
-  async testReset(
-    @Req() request: AuthenticatedRequest,
-  ): Promise<DemoTestResetResult> {
-    console.log(`[test-reset][controller] ENTRY — POST /demo-data/test-reset received`);
-    const firebaseId = request.user?.firebaseId;
-    if (!firebaseId) {
-      console.log(`[test-reset][controller] REJECTED — no firebaseId on request`);
-      throw new ForbiddenException('לא אותחל משתמש');
-    }
-    console.log(`[test-reset][controller] firebaseId=${firebaseId.substring(0, 8)}...`);
-    const user = await this.usersService.findByFirebaseId(firebaseId);
-    if (canRestartOnboardingDemo(user)) return this.service.resetOnboardingDemo(request);
-    if (!canSelfResetDemoEmail(user?.email)) {
-      console.log(
-        `[test-reset][controller] REJECTED — email "${user?.email}" lacks self-reset capability`,
-      );
-      throw new ForbiddenException('איפוס עצמי זמין רק לסביבת הדמו המורשית');
-    }
-    console.log(`[test-reset][controller] AUTHORIZED email=${user?.email} — calling service.testReset`);
-    return this.service.testReset(firebaseId);
+  async testReset(@Req() _request: AuthenticatedRequest): Promise<never> {
+    throw new ForbiddenException('איפוס נתוני דמו זמין רק מפאנל הניהול');
   }
 
   private async assertDemoOwnerAdmin(request: AuthenticatedRequest): Promise<void> {

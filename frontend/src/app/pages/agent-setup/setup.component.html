@@ -83,7 +83,7 @@
       @case (0) {
         @if (understandingDialog()) {
           @if (data.businesses.length > 1) {<p class="lead">סיכום ההיכרות עם ״{{businessName()}}״</p>}
-          <app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>
+          <app-understanding-preview [webinar]="!!data.syntheticConnections" [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>
         } @else {
         @if (data.businesses.length > 1) {
           @if (introductionNotice()) {

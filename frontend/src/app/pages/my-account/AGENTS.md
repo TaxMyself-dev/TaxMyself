@@ -58,7 +58,8 @@ when they render no visible content.
   its generic expired-trial billing dialog so it cannot cover the authoritative
   payment-result banner or invite another payment. Ordinary expired-trial
   sessions without a return context keep the normal blocking dialog.
-- Demo users normally receive the same dashboard actions as regular users. The dedicated designer sandbox receives backend capability `canSelfResetDemoData` and alone sees the confirmed, loading-aware "איפוס נתוני הדמו" action; success reloads its seeded bills and pending transactions in place. During view-as, the action stays hidden and document creation remains blocked except when the real actor is an `ADMIN` and the backend marked the represented profile `isDemo=true`; admin access to real clients and non-admin access to demos remain view-only.
+- Demo owners cannot reset data from My account, even with an older capability flag. The admin panel owns resets. During view-as, document creation stays blocked except when the real actor is an `ADMIN` and the backend marked the represented profile `isDemo=true`. Admin access to real clients and non-admin access to demos remain view-only.
+- Webinar owners can open missing expenses from either dashboard prompt, compare existing evidence or confirm a prepared sample for a marked payment. The PDF opens after attachment and the overview refreshes. Other owners retain the regular filter and upload flow. Historical display aliases keep the statement name for classification.
 - Feature-gated navigation cards to `/doc-create` and `/transactions`, gated through `AccessService`/`AccessHandlerService`.
 
 ## Related topics

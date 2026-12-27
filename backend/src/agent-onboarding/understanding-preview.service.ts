@@ -456,15 +456,43 @@ export class UnderstandingPreviewService {
 // Never expose future transactions or the scenario answer key in the summary.
 function demoUnderstanding(input: UnderstandingInput): UnderstandingOutput {
   validateUnderstandingInput(input);
-  const facts: UnderstandingOutput['facts'] = input.sources
-    .filter(source => source.id === 'activity' || source.id === 'workplace')
-    .map(({ id, text }) => ({
-      id, dimension: id, value: text, origin: 'explicit', state: 'supported',
+  const dimensions: Record<string, string> = {
+    activity: 'activity', workplace: 'workplace', vehicle: 'resources', materials: 'resources',
+    employees: 'people', subcontractors: 'people', paidPremises: 'workplace',
+    businessTravelAbroad: 'work_mode', imports: 'resources',
+  };
+  const facts: UnderstandingOutput['facts'] = [];
+  for (const { id, text, kind } of input.sources) {
+    if (kind !== 'fixed_answer' || !dimensions[id]) continue;
+    let value = text;
+    if (id === 'subcontractors' && text.endsWith('? כן')) value = 'עבודה עם פרילנסרים או ספקי משנה';
+    if (id === 'subcontractors' && text.endsWith('? לא')) value = 'ללא פרילנסרים או ספקי משנה';
+    if (id === 'paidPremises' && text.endsWith('? כן')) value = 'מקום עבודה בתשלום';
+    if (id === 'paidPremises' && text.endsWith('? לא')) value = 'ללא מקום עבודה נוסף בתשלום';
+    facts.push({
+      id, dimension: dimensions[id], value: value.slice(0, 1000), origin: 'explicit', state: 'supported',
       evidence: [{ sourceId: id, quote: text }],
-    }));
+    });
+  }
   const story = input.sources.find(source => source.kind === 'narrative')?.text;
+  const correction = [...input.sources].reverse().find(source => source.kind === 'clarification')?.text;
+  const activity = facts.find(f => f.id === 'activity')?.value;
+  const workplace = facts.find(f => f.id === 'workplace')?.value;
+  const description = correction || story || [
+    'תחום הפעילות של העסק הוא ' + activity + '.',
+    workplace && !workplace.startsWith('אחר') ? 'העבודה מתבצעת ' + workplace + '.' : '',
+    facts.some(f => f.id === 'subcontractors' && f.value.startsWith('עבודה עם'))
+      ? 'חלק מהעבודה נעשה בשיתוף עם ספקים חיצוניים.' : '',
+  ].filter(Boolean).join(' ');
+  // Keep the signed description and its supporting facts within the approval limit.
+  const summary = description.slice(0, 900);
+  let remaining = 2900 - summary.length;
+  const supported = facts.filter(f => {
+    if (f.value.length + 1 > remaining) return false;
+    remaining -= f.value.length + 1;
+    return true;
+  });
   return {
-    status: 'ready', facts, question: null, issues: [], unknowns: [],
-    summary: story?.slice(0, 900) || 'פעילות העסק לפי הפרטים שמילאת בטופס ההיכרות.',
+    status: 'ready', facts: supported, question: null, issues: [], unknowns: [], summary,
   };
 }

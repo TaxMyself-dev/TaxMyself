@@ -2,8 +2,32 @@ import { ConflictException } from '@nestjs/common';
 import { VAT_RATES } from '../../enum';
 import { roundMoney } from '../../expenses/vat-breakdown';
 import type { DemoRecord } from './connection.service';
+import type { OnboardingDemoKey } from './access';
 import type { WaitingDocument, WaitingPayment } from './registration.fixture';
 import scenarios = require('./webinar.json');
+
+// These expenses deliberately have no mailbox receipt. Only an explicit
+// completion in the dashboard may create one.
+export function webinarMissingIds(key: OnboardingDemoKey) {
+  return new Set(scenarios[key === 'exempt' ? 0 : 1].transactions
+    .filter(t => t.kind === 'הוצאה עסקית' && t.amount < 0 && !t.document)
+    .map(t => t.id));
+}
+
+export function completionDocuments(root: DemoRecord, payments: WaitingPayment[]) {
+  const missing = webinarMissingIds(root.fixture_key);
+  return payments.filter(p => missing.has(p.fixtureId)).map(p => {
+    const fixtureId = 'UPLOAD-' + p.fixtureId;
+    const amount = Math.abs(p.amount);
+    return {
+      fixtureId, paymentFixtureId: p.fixtureId, supplier: p.merchantName,
+      documentDate: p.transactionDate, amount, currency: 'ILS' as const,
+      description: p.merchantName + ' — חשבונית מס קבלה',
+      contentIdentity: fixtureId + '-' + p.transactionDate,
+      breakdown: root.fixture_key === 'licensed' ? webinarVat(amount, p.transactionDate, false) : null,
+    };
+  });
+}
 
 // Fixture amounts include VAT. The simulated bank fee has no VAT component.
 function webinarVat(amount: number, date: string, fee: boolean) {

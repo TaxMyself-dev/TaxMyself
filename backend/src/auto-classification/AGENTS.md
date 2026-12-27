@@ -124,6 +124,11 @@ to an account by their UUID alone.
 
 ## Webinar onboarding (2026-12-24)
 
+For Tamar's three historical club payments, resolve the display label by verified
+owner, business, payment ID and exact alias. Only relabel a grouped question when
+every item is identified. Preserve source names, draft text, group versions,
+IDs and saved responses. The same alias applies to dashboard and setup results.
+
 The webinar bank fee resolves עמלות ודמי כרטיס under בנק, אשראי ותנועות
 because the same subcategory name also exists under עסק. Missing or ambiguous
 matches still require review. Amit's sound editor resolves to ספקים.
