@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: INTEGRATED locally — DEV reset verified, remote delivery pending. Consent issue still awaiting reproduction details.
+- Status: IN_PROGRESS — webinar ZIP follow-up. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -95,3 +95,11 @@ Isolated Linux socket MySQL suites unavailable on this Windows host. No producti
 ## DEV handoff
 
 Local main 58e92cffc. Angular 4200 and Nest 3000 responded, local API URL confirmed. Compiled webinar fixture contains 40 and 52 documents. The legacy CLI manifest was absent. Used the admin panel service resetProfile with the exact two onboarding keys on verified keepintax-dev only, no schema synchronization. Verified both synthetic owners before execution. Initial classification lock blocked the first attempt without changes. Waited for release and rechecked generations before retrying. Both generations advanced once. After reset both had zero bills, sources, cache and slim transactions, extracted documents, onboarding profiles, attempts, mailboxes and classification items. Banking disconnected. No new session was started. W5 notified to avoid another reset. No remote push or deployment. Slot remains reserved pending disposition.
+
+## W5 continuation — ZIP visibility and download for webinar demos
+
+Same reservation, owner and branch. Review only the new range after 987a4d35c5065f215715c18b470f7c197d4f421b. No conflicts found in active worktrees, local main 58e92cffc or upstream c2148ea0f for the affected dashboard, file and demo modules.
+
+- Keep the existing accountant ZIP control visible on desktop and mobile for authorized Tamar and Amit profiles even when there are no eligible files. In that case disable it, explain when it becomes available and do not start a download. Preserve normal users, represented users and existing access checks.
+- When eligible, reuse the existing ZIP and spreadsheet generation. Resolve only authorized collected synthetic documents for the same owner, business, reporting selection and current demo generation. Reject stale or mismatched identities and missing files without fallback to Drive. Preserve version checks, eligibility and normal file behavior.
+- Read applicable reports and demo instructions. Focused tests for archive contents, authorization, stale and empty states, no real provider calls for demos, normal path and responsive Angular rendering. No live accounts, reset, schema or data changes, integration, push or deployment. Return local commits, tests and risks for review.
