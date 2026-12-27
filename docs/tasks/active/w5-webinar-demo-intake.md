@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: IN_PROGRESS
+- Status: BLOCKED — awaiting reproduction details
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -16,3 +16,7 @@ Reproduce the first Connect now click during onboarding with synthetic demo data
 - First click shows required consent before provider navigation. Cancel stays on the current step. Accept opens the simulated provider once. Returning must not trigger a stale or duplicate prompt. Preserve existing consent rules and real banking behavior.
 - Focused Angular ChromeHeadless tests for first click, consent, simulated navigation and return. Verify test port availability, use existing UI controls and no new Ionic. Record repro, results, ports and remaining risks in the handoff.
 - No live banking, production, schema changes, integration, push or deployment. Local worker commits only. Manager owns shared documentation and review.
+
+## W5 handoff — no application changes
+
+Worker reports Angular ChromeHeadless synthetic Tamar flow 2/2 at two widths and 3/3 related consent, selection and return checks. One temporary timing check was corrected to wait for transition completion. Port 9955 closed. Ignored local fixtures only. Verified clean worker at 753f256f3. Consent visibility is independent of the step, which could explain persistence on back, not the original delay. No real browser session with this account was tested. Hold W5 pending affected browser, environment and exact click/return sequence. No integration.
