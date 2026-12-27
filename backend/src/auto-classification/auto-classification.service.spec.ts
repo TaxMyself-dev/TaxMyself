@@ -357,6 +357,19 @@ describe('standing-consent classifier', () => {
       existingRuleId: 7,
     });
   });
+  it('asks about a foreign SYSTEM private rule instead of ignoring it for a business bill', async () => {
+    const f = setup();
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation((sql, args) => sql.startsWith('SELECT s.id')
+      ? [{ id: 3, usageType: 'business' }] : query(sql, args));
+    f.processing.automaticRule.mockReturnValue({ id: 7, businessNumber: 'other',
+      updatedBySource: 'SYSTEM', privateOverride: true });
+    await f.service.process('owner', 1, 1);
+    expect(f.write).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("SET state='waiting'"),
+      expect.arrayContaining(['קיים כלל המשייך את התנועה לעסק אחר']));
+  });
   it('does not use a cross-business rule', async () => {
     const f = setup();
     f.processing.automaticRule.mockReturnValue({
@@ -1385,6 +1398,20 @@ describe('standing-consent classifier', () => {
       label: 'private', source: 'model', reason: 'software', question: null,
       modelPurpose: 'private', modelReason: 'software', rule: { id: 501, action: 'created' },
     });
+  });
+  it('routes a foreign SYSTEM private rule to individual clarification before bulk inference', async () => {
+    const f = progressive();
+    const bulk = jest.fn();
+    f.processing.automaticRule.mockReturnValue({ id: 7, businessNumber: 'other',
+      updatedBySource: 'SYSTEM', privateOverride: true });
+    const individual = jest.spyOn(f.service, 'process').mockResolvedValue('skip');
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows.slice(0, 1) }), bulkForAutomation: bulk,
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(individual).toHaveBeenCalledWith('owner', 1, 1, true, expect.any(Function));
+    expect(bulk).not.toHaveBeenCalled();
+    expect(f.committed).toEqual([]);
   });
   it('asks for the expense type instead of saving a private model override on a business account', async () => {
     const f = progressive();

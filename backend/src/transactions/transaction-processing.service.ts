@@ -533,9 +533,11 @@ export class TransactionProcessingService {
       const businessDefault = businessRows.has(tx);
       let matchedRule = canApplyRules ? this.matchRule(tx, userRules, businessDefault) : null;
       const systemDefault = businessDefault && matchedRule &&
-        (!matchedRule.businessNumber || matchedRule.businessNumber === tx.businessNumber) &&
         (matchedRule.updatedBySource ?? matchedRule.createdBySource) === 'SYSTEM';
-      if (systemDefault && matchedRule.privateOverride) matchedRule = null;
+      // A foreign SYSTEM rule must reach automation's cross-business clarification.
+      // Do not apply it here or resolve the destination catalog on its behalf.
+      if (systemDefault && (matchedRule.privateOverride ||
+          (matchedRule.businessNumber && matchedRule.businessNumber !== tx.businessNumber))) matchedRule = null;
       if (matchedRule) {
         matchedRule = { ...matchedRule, ...await effectiveLaw(matchedRule.businessNumber ?? tx.businessNumber ?? null, matchedRule) };
         // Recognition is independent of privacy. Resolve the effective ID
@@ -2025,18 +2027,21 @@ export class TransactionProcessingService {
 
     // Step 3: sort by score desc, then updatedAt desc (tie-breaker).
     scored.sort((a, b) => {
-      if (businessDefault) {
-        const manual = (r: ClassifiedTransactions) => Number((r.updatedBySource ?? r.createdBySource) === 'USER');
-        const priority = manual(b.rule) - manual(a.rule);
-        if (priority) return priority;
-      }
       if (b.score !== a.score) return b.score - a.score;
       const aTime = a.rule.updatedAt ? new Date(a.rule.updatedAt).getTime() : 0;
       const bTime = b.rule.updatedAt ? new Date(b.rule.updatedAt).getTime() : 0;
       return bTime - aTime;
     });
 
-    return scored[0].rule;
+    // A manually selected destination can override the Bill. Preserve the
+    // original winner across businesses, including a conflict for automation.
+    // USER priority is only a choice among rules for the current business.
+    const winner = scored[0].rule;
+    const local = (rule: ClassifiedTransactions) =>
+      !rule.businessNumber || rule.businessNumber === tx.businessNumber;
+    if (!businessDefault || !local(winner)) return winner;
+    return scored.find(({ rule }) => local(rule) &&
+      (rule.updatedBySource ?? rule.createdBySource) === 'USER')?.rule ?? winner;
   }
 
   private buildCacheRow(

@@ -162,7 +162,10 @@ rolls rule/slim/cache writes back together; no expense confirmation is performed
 ## Business account rule matching (KT-132)
 
 For new outgoing rows on an owned business Bill, prefer a matching rule last
-edited by the user. Skip SYSTEM private overrides and private catalog targets
+edited by the user within the current business (including an inherited null
+destination). Preserve the previous specificity winner when it routes to
+another business by manual choice. A foreign SYSTEM winner stays pending for
+automation to request clarification. Skip SYSTEM private overrides and private catalog targets
 so automation can assess the expense. Recognition percentages do not establish
 privacy. Keep the historical slim overlay first. Under the payment lock, reject
 automation after a manual decision, rejection, routing or lock.
