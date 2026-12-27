@@ -78,9 +78,15 @@ export class HomeCalculationComponent {
       key: k,
       title: k === 'vat' ? 'פוטנציאל קיזוז מע״מ' : 'פוטנציאל הוצאות מוכרות',
       titleCard: k === 'vat' ? 'קיזוז מע״מ' : 'הוצאה מוכרת למס הכנסה',
-      value: c.documentOnly ? c.documented[k] : c.amounts[k],
+      value: c.documentOnly ? this.documentTotal(c.categories, k) : c.amounts[k],
     }));
   });
+
+  // Include pending document lines, but not estimates for payments with no document.
+  private documentTotal(categories: Category[], field: keyof Amounts) {
+    const known = categories.map(category => category.amounts[field]).filter(value => value != null);
+    return known.length ? known.reduce((sum, value) => sum + Math.round(value * 100), 0) / 100 : null;
+  }
 
   commonRate(lines: Line[], field: keyof Amounts) {
     const rates = new Set(lines.filter(l => l.amounts[field] != null).map(l => l.rates?.[field]));

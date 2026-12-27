@@ -63,6 +63,35 @@ function documentedBase(doc: Document, needsVat: boolean) {
   return { amount: Number(doc.amount), vat: Number(doc.vat ?? 0) };
 }
 
+// An unclassified document can be projected once if every possible link
+// produces the same result. Never choose a payment or write a classification.
+function pendingAmounts(doc: Document, options: Row[], showVat: boolean,
+  resolve: (row: Row) => SubCategory, items: Map<string, ItemOverride>): Amounts | null {
+  const receipt = doc.documentType === ExtractedDocumentType.RECEIPT;
+  const invoice = doc.documentType === ExtractedDocumentType.INVOICE;
+  if (doc.category || doc.subCategory || doc.subCategoryId || doc.pairedWithDocumentId ||
+      (!receipt && !invoice && doc.documentType !== ExtractedDocumentType.TAX_INVOICE_RECEIPT)) return null;
+  const base = documentedBase(doc, showVat);
+  if (!base) return null;
+  let agreed: Amounts | null = null;
+  for (const row of options) {
+    if (!row.editable || !row.transactionId || row.currency !== 'ILS' ||
+        Math.round(-row.ils * 100) !== Math.round(base.amount * 100)) return null;
+    const sub = resolve(row);
+    if (!usableSub(sub)) return null;
+    const rule = matchingItem(items, 'transaction', row.transactionId, row.category, row.subCategory);
+    const vat = showVat && !receipt ? rule?.vat ?? row.vatPercent ?? sub.account.vatPercent : 0;
+    const tax = rule?.tax ?? row.taxPercent ?? sub.account.taxPercent;
+    if (!percent(vat) || !percent(tax)) return null;
+    const deductible = roundMoney(base.vat * Number(vat) / 100);
+    const amounts = { vat: showVat ? deductible : null,
+      tax: invoice ? 0 : roundMoney((base.amount - deductible) * Number(tax) / 100) };
+    if (agreed && (agreed.vat !== amounts.vat || agreed.tax !== amounts.tax)) return null;
+    agreed = amounts;
+  }
+  return agreed;
+}
+
 // Home-only projections. Never mutate catalog defaults, transactions, approvals or journals.
 export function calculateHome(
   payments: HomePayment[], rows: Row[], docs: Document[], period: string, showVat: boolean,
@@ -156,17 +185,6 @@ export function calculateHome(
     line.source = 'document';
   }
 
-  const categories = Array.from(groups, ([target, { name, parent, subId, lines }]) => {
-    const choice = choices.find(c => c.id === subId);
-    const gross = lines.every(l => l.gross != null)
-      ? lines.reduce((total, l) => total + Math.round(l.gross * 100), 0) / 100 : null;
-    return {
-      target, name, parent, subId, gross, lines, amounts: totals(lines),
-      rule: choice ? { vat: choice.vat, tax: choice.tax } : null,
-      editable: !!choice && lines.some(l => l.editable),
-    };
-  });
-  const all = categories.flatMap(c => c.lines);
   // Keep the rule editor document-based. A possible link reserves every
   // competing payment until the owner resolves the ambiguity.
   const candidates = docs.filter(d => !d.matchedTransactionId &&
@@ -174,6 +192,10 @@ export function calculateHome(
     (d.status === ExtractedDocStatus.PENDING_REVIEW || d.status === ExtractedDocStatus.APPROVED));
   const linked = new Set(docs.map(d => d.matchedTransactionId).filter(Boolean));
   const estimated: { id: string; amounts: Amounts }[] = [];
+  const options = new Map<number, Row[]>();
+  const competing = new Set<number>();
+  const resolve = (row: Row) => byName.get(pair(row.category, row.subCategory)) ??
+    (!catalog.length ? paymentById.get(row.id)?.sub : undefined);
   const seen = new Set<string>();
   const rate = VAT_RATES[Number(period.slice(0, 4))];
   for (const row of rows) {
@@ -181,11 +203,19 @@ export function calculateHome(
         row.ils >= 0 || seen.has(row.id) || (row.transactionId && linked.has(row.transactionId))) continue;
     const payment = paymentById.get(row.id);
     if (!payment || payment.slim?.matchedDocumentId) continue;
-    const possibleMatch = candidates.some(d =>
+    seen.add(row.id);
+    const matches = candidates.filter(d =>
       intakeStrength(d, payment) || (d.status === ExtractedDocStatus.PENDING_REVIEW &&
         !d.confirmedExpenseId && documentMatchesPayment(d, row)));
-    if (possibleMatch) continue;
-    const sub = byName.get(pair(row.category, row.subCategory)) ?? (!catalog.length ? payment.sub : undefined);
+    if (matches.length) {
+      for (const d of matches) {
+        if (matches.length > 1) competing.add(d.id);
+        if (!options.has(d.id)) options.set(d.id, []);
+        options.get(d.id).push(row);
+      }
+      continue;
+    }
+    const sub = resolve(row);
     if (!usableSub(sub)) continue;
     const rule = matchingItem(items, 'transaction', row.transactionId, row.category, row.subCategory);
     const vat = showVat ? rule?.vat ?? row.vatPercent ?? sub.account.vatPercent : 0;
@@ -197,11 +227,35 @@ export function calculateHome(
       vat: showVat ? deductible : null,
       tax: roundMoney((gross - deductible) * Number(tax) / 100),
     } });
-    seen.add(row.id);
   }
+  const estimateIds = estimated.map(e => e.id);
+  const pending: Line[] = [];
+  const categories = Array.from(groups, ([target, { name, parent, subId, lines }]) => {
+    for (const line of lines) {
+      const matches = options.get(line.documentId);
+      if (!matches || competing.has(line.documentId) || !draftDocs.has(line.documentId) ||
+          line.source !== 'unavailable' || !line.editable) continue;
+      const amounts = pendingAmounts(byId.get(line.documentId), matches, showVat, resolve, items);
+      if (!amounts) continue;
+      line.amounts = amounts;
+      line.source = 'estimate';
+      pending.push(line);
+      estimateIds.push(...matches.map(row => row.id));
+      options.delete(line.documentId);
+    }
+    const choice = choices.find(c => c.id === subId);
+    const gross = lines.every(l => l.gross != null)
+      ? lines.reduce((total, l) => total + Math.round(l.gross * 100), 0) / 100 : null;
+    return {
+      target, name, parent, subId, gross, lines, amounts: totals(lines),
+      rule: choice ? { vat: choice.vat, tax: choice.tax } : null,
+      editable: !!choice && lines.some(l => l.editable),
+    };
+  });
+  const all = categories.flatMap(c => c.lines);
   return {
     showVat, categories, choices, standalone, documentOnly: true, gross: all.every(l => l.gross != null) ? roundMoney(all.reduce((v,l)=>v+l.gross,0)) : null, amounts: totals([...all, ...estimated]), documented: totals(all.filter(l => l.source === 'document')),
-    estimateIds: estimated.map(e => e.id), estimated: totals(estimated), estimateCount: estimated.length,
+    estimateIds, estimated: totals([...estimated, ...pending]), estimateCount: estimated.length + pending.length,
     excluded: all.filter(l => l.amounts.tax == null || (showVat && l.amounts.vat == null)).length,
   };
 }
