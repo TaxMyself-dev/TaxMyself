@@ -60,22 +60,3 @@ const { presenting = false } = Astro.props;
 <script>
   import './funds.js';
 </script>
-<style>
-  .pensionTip .assumptions {
-    display: grid;
-    gap: 0.22em;
-    margin-top: clamp(14px, 2.5vh, 36px);
-    padding-top: clamp(10px, 1.5vh, 20px);
-    border-top: 1px solid #ccd8d3;
-    text-align: center;
-    text-wrap: balance;
-    line-height: 1.4;
-    font-size: clamp(15px, 1.05vw, 20px);
-  }
-  @media (min-width: 851px) and (max-height: 800px) {
-    .pensionTip.fund {
-      padding-block: 1.5vh;
-      gap: 1.15vh;
-    }
-  }
-</style>
