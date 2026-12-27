@@ -1112,3 +1112,4 @@ Local integration candidate 1f9c34e06 includes W5 through 987a4d35c and upstream
 Delivered b94e87f32 with verification notes in fdcec9408. Local and remote main verified at fdcec9408. No deployment. Keep W5 reserved for the live rehearsal. No reset requested in this delivery.
 W5 walkthrough 1fd7b712a verified for main. See w5-webinar-demo-intake for integration and DEV-only rehearsal handoff.
 Delivered W5 at f0ac66d35. Both DEV webinar owners reset and verified. Backend running directly without watch for rehearsal.
+KT-129 dashboard changes verified in 86a44740e. KT-130 design requires a fresh W3 chat after release under the new worker chat lifecycle.
