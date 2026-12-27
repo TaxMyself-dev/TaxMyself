@@ -1,6 +1,6 @@
 ## Purpose
 
-Billing accepts a current-owner, current-version BankingConsentNavigation via transient Router info after an explicit entry checkbox. Only the spouse choice is shown if offered. Direct entry, reload and hosted-card resume require fresh terms acceptance. Plan/card approval remains separate. The client sends explicit termsAcceptance with OPEN_BANKING_TERMS_VERSION only after confirmation. The server persists it before issuing a provider link and fails closed if the prepared additive table is absent. See docs/features/open-banking-terms.md for the separate schema activation gate, immutable document version and publication review.
+Billing accepts a current-owner, current-version BankingConsentNavigation via transient Router info after an explicit entry checkbox. With valid entry consent, continue directly using the primary identity. Direct entry, reload and hosted-card resume require fresh terms acceptance. Plan/card approval remains separate. The client sends explicit termsAcceptance with OPEN_BANKING_TERMS_VERSION only after confirmation. The server persists it before issuing a provider link and fails closed if the prepared additive table is absent. See docs/features/open-banking-terms.md for the separate schema activation gate, immutable document version and publication review.
 Local `npm run start:billing` serves port 4200 and the development API targets backend port 3000. CardCom local returns use 4200. Backend uses start:watch with PORT=3000; set it explicitly in the terminal if an inherited PORT would override the local env. Point ngrok at 3000.
 
 When the server returns TRIAL with skipTrialEnrollment=true, both onboarding and ordinary connections proceed directly to the connection flow. No plan, card or PREPARE is requested. Standard expiry still leads to plan selection and payment.
@@ -24,8 +24,7 @@ collapses to one centered column without changing checkout behavior.
   stage guidance (enrollment details, preparation, identity options, or consent
   link) and an allowlisted HTTP status only. Provider bodies, URLs and tokens
   are never rendered. Initial-detail retry resumes automatic connection for
-  ACTIVE/complimentary owners and eligible trials; identity-link errors keep the spouse choice open
-  for retry. Explicit cancellation retains return-to-origin behavior. Billing
+  ACTIVE/complimentary owners and eligible trials; identity-link errors keep retry available. Explicit cancellation retains return-to-origin behavior. Billing
   terms, card confirmation and server eligibility remain unchanged.
 - KT-053: /billing/open-banking when enrollment is required displays
   only server-eligible OPEN_BANKING plans, original trial end and the quoted
@@ -126,13 +125,13 @@ recovery, billing-state and admin-subscriptions spec includes.
 
 ## Optional spouse Feezback identity (2026-10-15)
 
-The existing primary identity remains Firebase UID + _sub. Only explicit checkbox selection creates a consent link for UID + _sub_spouse. The final enrollment redirect reads server connection-options and offers the unchecked choice if hasOpenBanking OR hasSpouseFeezbackIdentity. It also covers direct page navigation and saved-card resumes.
+New links use the primary Firebase UID + _sub. Enrollment still checks connection-options and owner continuity, but does not prompt for a spouse or request a spouse link. Existing spouse connections retain their sync and management behavior.
 
 Only a spouse data-ready webhook plus provider verification of a valid, unexpired consent linked to a source writes user.hasSpouseFeezbackIdentity=true. Profile writes and browser redirects cannot set it. The historical flag survives consent expiry. Known identities participate in discovery and sync; connection state is aggregated, with partial failures unable to clear prior state. Secondary source/normalized transaction identifiers have a deterministic _spouse suffix; retries resolve the corresponding SUB from that suffix. Primary identifiers are unchanged. No additional mapping table is used.
 
 Apply the appended user-column SQL in docs/redesign/cutover.sql before deployment. No production or live provider operations are part of validation.
 
-Active and complimentary owners automatically enter the existing Feezback connection flow on enrollment-page initialization, without an intermediate continue CTA. The spouse choice still applies when offered by the server; connection cancellation (including Escape), enrollment/link failures, and provider failure/TTL-expiry callbacks return to the originating internal URL. OpenBankingNavigationService remembers that URL per tab across provider/card redirects; successful provider return clears it. The external redirect replaces the enrollment entry in browser history.
+Active and complimentary owners automatically enter the existing Feezback connection flow on enrollment-page initialization, without an intermediate continue CTA. Connection cancellation (including Escape), enrollment/link failures, and provider failure/TTL-expiry callbacks return to the originating internal URL. OpenBankingNavigationService remembers that URL per tab across provider/card redirects; successful provider return clears it. The external redirect replaces the enrollment entry in browser history.
 
 Referral owners see every active referral plan on the plans page, including the
 basic downgrade and banking upgrade, independent of whether a bank is connected.

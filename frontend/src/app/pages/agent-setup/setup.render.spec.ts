@@ -448,6 +448,9 @@ describe("owner setup full page composition", () => {
     component.savingSourcePurpose.set(new Map([[7, 'home']]));
     fixture.detectChanges();
     expect(home.getAttribute('aria-pressed')).toBe('true');
+    expect(table.querySelectorAll('.source-purpose-choice .pi-spinner').length).toBe(1);
+    expect(home.querySelector('.pi-spinner')).not.toBeNull();
+    expect(home.getBoundingClientRect().width).toBeCloseTo(initialPosition.width, 0);
     expect(home.getBoundingClientRect().left).toBeCloseTo(initialPosition.left, 0);
     expect(home.getBoundingClientRect().top).toBeCloseTo(initialPosition.top, 0);
     component.savingSourcePurpose.set(new Map());

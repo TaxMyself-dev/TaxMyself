@@ -1192,6 +1192,8 @@ describe('Home beta', () => {
     overview.flush(data);
     f.detectChanges();
     const root:HTMLElement = f.nativeElement;
+    expect(root.querySelector('.payment')?.textContent).toContain('תחבורה · דלק');
+    expect(root.querySelector('.list-tabs')?.textContent).not.toContain('העלאת מסמך');
     const click=(selector:string)=>{root.querySelector<HTMLButtonElement>(selector)!.click();f.detectChanges()};
     click('.payment button');
     await f.whenStable();f.detectChanges();

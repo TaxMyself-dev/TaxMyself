@@ -41,8 +41,6 @@ export class OpenBankingPage implements OnInit {
   readonly error = signal('');
   readonly cardDialog = signal(false);
   readonly identityDialog = signal(false);
-  readonly spouseConnection = signal(false);
-  readonly offerSpouse = signal(false);
   readonly termsChecked = signal(false);
   readonly buttonColor = ButtonColor;
   readonly buttonSize = ButtonSize;
@@ -188,22 +186,17 @@ export class OpenBankingPage implements OnInit {
     this.termsChecked.set(false);
     this.consentOwnerId = null;
     if (!ownerId) { this.showFailure('connection-options'); return; }
-    let options: { offerSpouse: boolean };
-    try { options = await firstValueFrom(this.feezback.connectionOptions()); }
+    try { await firstValueFrom(this.feezback.connectionOptions()); }
     catch (error) { this.showFailure('connection-options', error); throw error; }
     if (this.auth?.getCurrentAuthUser()?.uid !== ownerId) {
       this.showFailure('connection-options'); return;
     }
     this.consentOwnerId = ownerId;
-    this.offerSpouse.set(options.offerSpouse);
-    this.spouseConnection.set(false);
     if (this.entryConsent?.ownerId === ownerId) {
       this.acceptedBeforeEntry.set(true);
       this.termsChecked.set(true);
-      if (!options.offerSpouse) {
-        await this.redirectToFeezback(false);
-        return;
-      }
+      await this.redirectToFeezback(false);
+      return;
     }
     this.identityDialog.set(true);
   }
@@ -214,7 +207,7 @@ export class OpenBankingPage implements OnInit {
       this.showFailure('consent-link'); return;
     }
     this.busy.set(true); this.error.set('');
-    try { await this.redirectToFeezback(this.offerSpouse() && this.spouseConnection()); this.identityDialog.set(false); }
+    try { await this.redirectToFeezback(false); this.identityDialog.set(false); }
     catch (error) { if (!this.error()) this.showFailure('consent-link', error); }
     finally { this.busy.set(false); }
   }
