@@ -1098,3 +1098,7 @@ node_modules/.bin/ng test --watch=false --browsers=BankingDesktop,BankingMobile 
 ## KT-128 — PUSHED
 
 W3 1654adcdb integrated in 3421f4595 with approved demo 47eb9b9d7 and remote 5fa4bd4c7. Isolated SQL, focused tests and print checks passed. Verified main and integration at aec303a73. W3 released clean, 0/0, reservation archived.
+
+## expense-webinar-preview — PUSHED, preview held
+
+Local and remote main verified at f0da675d0. Worker 44abece3c preserved by ancestry. W5 intake commits retained locally only. W3 remains reserved for the requested preview on 45687. No deployment.
