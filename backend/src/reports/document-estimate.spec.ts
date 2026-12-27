@@ -80,6 +80,25 @@ describe('document estimates', () => {
     expect(run(docs)[0]).toEqual(run([doc(1)])[0]);
     expect(run(docs)[3].reason).toBe('ממתין לסיווג');
   });
+  it.each([true, false])('assigns VAT once across windows, frozen first %s', first => {
+    const frozen = doc(first ? 1 : 2, { status: 'approved', invoiceNumber: '7', vatReportingDate: '2/2026',
+      expense: { ...snapshot, vatReportingDate: '2/2026' } });
+    const pending = doc(first ? 2 : 1, { invoiceNumber: '7' });
+    const docs = first ? [frozen, pending] : [pending, frozen];
+    const feb = { ...period, from: '2026-02-01', to: '2026-02-28', labels: ['2/2026'] };
+    const full = { ...sub, account: { ...sub.account, taxPercent: 100, vatPercent: 100 } };
+    const totals = (p: EstimatePeriod) => estimateTotals(expenseLines(docs, p, [full], new Map()));
+    expect(totals(period).current).toBe(0);
+    expect(totals(feb).current).toBe(18);
+    expect(totals({ ...period, to: feb.to, labels: [...period.labels, ...feb.labels] }).current).toBe(18);
+    expect(totals({ ...period, pnl: true }).expenses).toBe(100);
+    expect(totals({ ...feb, pnl: true }).expenses).toBe(0);
+  });
+  it('does not reserve the VAT period for an unusable frozen copy', () => {
+    const frozen = doc(1, { status: 'approved', invoiceNumber: '7',
+      expense: { ...snapshot, totalVatPayable: null, vatReportingDate: '2/2026' } });
+    expect(estimateTotals(run([frozen, doc(2, { invoiceNumber: '7' })])).current).toBe(9);
+  });
   it('filters VAT labels independently of annual dates', () => {
     const d = doc(1, { date: '2025-12-01', vatReportingDate: '1/2026' });
     expect(run([d])).toHaveLength(1);
@@ -125,14 +144,14 @@ describe('estimate authorization and read isolation', () => {
       vatReportingType: VATReportingType.MONTHLY_REPORT }) };
     const user = { findOne: jest.fn().mockResolvedValue({ index: 17, role: [UserRole.REGULAR] }) };
     const qb = { leftJoinAndMapOne: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(), getMany: jest.fn().mockResolvedValue([]) };
+      select: jest.fn().mockReturnThis(), andWhere: jest.fn().mockReturnThis(), getMany: jest.fn().mockResolvedValue([]) };
     const issuedDocs = { find: jest.fn().mockResolvedValue([]) };
     const repos = new Map<any, any>([[User,user], [Business,business], [Documents,issuedDocs],
       [ExtractedDocument, { createQueryBuilder: () => qb }], [Expense, { find: async () => [] }]]);
     const management = jest.fn().mockResolvedValue([]);
     const controller = new DocumentEstimateController({ query: management, getRepository: (entity: any) => repos.get(entity) } as any,
       { isRepresentedByAccountant: linked, expandPeriodLabelsInRange: () => period.labels } as any,
-      { hasModuleAccess: async () => true } as any, { getMergedExpenseCatalog: async () => [] } as any,
+      { hasModuleAccess: async () => true } as any, { getMergedExpenseCatalog: async () => [sub] } as any,
       { forUser: async () => ({}) } as any);
     return { controller, management, linked, user, business, qb, issuedDocs };
   }
@@ -141,6 +160,19 @@ describe('estimate authorization and read isolation', () => {
     expect(await controller.read(req, query)).toMatchObject({ mode: 'estimate', lines: [], totals: { vat: 0 } });
     expect(qb.where).toHaveBeenCalledWith(expect.any(String), { uid: 'owner', bn: 'one', userId: 17 });
     expect(issuedDocs.find).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ issuerBusinessNumber: 'one' }) }));
+  });
+  it('keeps February evidence for a January VAT label on a March copy within the same business', async () => {
+    const { controller, qb } = setup();
+    qb.getMany.mockResolvedValue([
+      doc(1, { invoiceNumber: '7', date: '2026-03-01', vatReportingDate: '1/2026' }),
+      doc(2, { invoiceNumber: '7', status: 'approved', date: '2026-02-01', vatReportingDate: '2/2026',
+        expense: { ...snapshot, date: '2026-02-01', vatReportingDate: '2/2026' } }),
+    ]);
+    expect(await controller.read(req, query)).toMatchObject({ totals: { current: 0 } });
+    expect(qb.where).toHaveBeenCalledWith('d.userId=:userId AND d.businessNumber=:bn AND d.deletedAt IS NULL',
+      { uid: 'owner', userId: 17, bn: 'one' });
+    expect(qb.andWhere).not.toHaveBeenCalled();
+    expect(qb.select).toHaveBeenCalledWith(expect.arrayContaining(['e.vatReportingDate', 'd.vatReportingDate', 'd.invoiceNumber']));
   });
   it('rejects a foreign business and exempt VAT request', async () => {
     const { controller, business } = setup();

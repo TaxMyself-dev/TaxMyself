@@ -82,10 +82,22 @@ export class DocumentEstimateController {
       .leftJoinAndMapOne('d.payment', SlimTransaction, 't',
         't.id=d.matchedTransactionId AND t.userId=:uid AND t.businessNumber=:bn')
       .where('d.userId=:userId AND d.businessNumber=:bn AND d.deletedAt IS NULL', { uid, userId, bn });
-    const bounds = { from: period.from, to: period.to, labels: period.labels, paired: ExtractedDocStatus.PAIRED };
-    // Earlier assets can still depreciate. The second part of a pair may have a different date.
-    query.andWhere(period.pnl ? '(COALESCE(e.date, d.date)<=:to OR d.status=:paired)' :
-      '(COALESCE(e.date, d.date) BETWEEN :from AND :to OR COALESCE(e.vatReportingDate, d.vatReportingDate) IN (:...labels) OR d.status=:paired)', bounds);
+    // VAT duplicates may span arbitrary reporting periods, including via intermediate
+    // copies. Keep the whole owner/business chain but omit OCR payloads and unrelated fields.
+    query.select([
+      'd.id', 'd.documentType', 'd.documentKind', 'd.status', 'd.date', 'd.vatReportingDate',
+      'd.driveFileId', 'd.driveFileMd5', 'd.driveFileName', 'd.subIndex', 'd.supplierId', 'd.supplier',
+      'd.invoiceNumber', 'd.pairedWithDocumentId', 'd.confirmedExpenseId', 'd.category', 'd.subCategory',
+      'd.subCategoryId', 'd.currency', 'd.fxRateToIls', 'd.amount', 'd.vat', 'd.vatTaxableBase', 'd.vatExemptAmount',
+      'e.id', 'e.date', 'e.vatReportingDate', 'e.supplier', 'e.subCategory', 'e.reportScope', 'e.approvalStatus',
+      'e.sum', 'e.totalVatPayable', 'e.totalTaxPayable', 'e.taxPercentSnapshot', 'e.isEquipmentSnapshot',
+      'e.reductionPercentSnapshot', 'e.activationDate', 'e.sectionNameSnapshot',
+      't.id', 't.isRejected', 't.category', 't.subCategory', 't.subCategoryId', 't.privateOverride',
+      't.reviewDisposition', 't.reportScope',
+    ]);
+    // P&L uses purchase dates, including older assets and the other half of a pair.
+    if (period.pnl) query.andWhere('(COALESCE(e.date, d.date)<=:to OR d.status=:paired)',
+      { to: period.to, paired: ExtractedDocStatus.PAIRED });
     const [docs, issued, catalog, files] = await Promise.all([
       query.getMany() as Promise<Evidence[]>,
       this.db.getRepository(Documents).find({ where: { issuerBusinessNumber: bn, docDate: Between(from, to) },

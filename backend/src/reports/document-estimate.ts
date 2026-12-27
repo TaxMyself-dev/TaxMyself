@@ -177,7 +177,7 @@ export function expenseLines(docs: Evidence[], period: EstimatePeriod, catalog: 
     const label = e?.vatReportingDate ?? d.vatReportingDate;
     const current = !period.pnl && label ? period.labels.includes(label) : inRange(date, period);
     const equipment = e ? e.isEquipmentSnapshot : sub?.account?.isEquipment;
-    if (!current && !(period.pnl && equipment && date && date < period.from)) continue;
+    if (period.pnl && !current && !(equipment && date < period.from)) continue;
     const line: EstimateLine = { kind: 'excluded', name: e?.supplier || d.supplier || d.driveFileName,
       date, number: d.invoiceNumber || '', category: e?.subCategory || sub?.name || d.subCategory || '',
       vat: 0, amount: 0, deductible: 0 };
@@ -232,7 +232,10 @@ export function expenseLines(docs: Evidence[], period: EstimatePeriod, catalog: 
           if (!current && !deductible) continue;
         }
       }
+      // A valid frozen copy owns the VAT period even outside this window.
+      // Invalid copies have already fallen through to the next candidate.
       seen.add(group(d.id));
+      if (!period.pnl && !current) continue;
       lines.push({ ...line, section: e?.sectionNameSnapshot ?? sub?.account?.section?.name, kind: values.equipment ? 'equipment' : 'expense', amount: current ? amount : 0,
         vat: current && !period.exempt ? Number(values.vat) : 0, deductible });
     } catch (error) {
