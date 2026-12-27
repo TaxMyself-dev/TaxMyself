@@ -44,6 +44,13 @@ describe('webinar chat facts from currently visible data', () => {
             },
       );
       expect(result.missingDocuments).toEqual([
+        ...(i ? [
+          { merchant: 'מוניות מפרץ חיפה', date: '2026-11-17', amount: 94.13 },
+          { merchant: 'ברק אקספרס שליחויות', date: '2026-11-19', amount: 72.48 },
+        ] : [
+          { merchant: 'פרטנר פייבר – אינטרנט', date: '2026-11-07', amount: 99.95 },
+          { merchant: 'RenderNest Cloud', date: '2026-11-14', amount: 780.46 },
+        ]),
         {
           merchant: i ? 'קרביץ' : 'KSP',
           date: '2026-11-24',
@@ -51,11 +58,11 @@ describe('webinar chat facts from currently visible data', () => {
         },
       ]);
       const pending = profile.transactions.findIndex(
-        (t) => t.kind === 'הוצאה עסקית' && !t.document,
+        (t) => t.id === (i ? 'TA3-19' : 'AV3-13'),
       );
       expect(pending).toBeGreaterThanOrEqual(0);
       evidence.get(pending).document = true;
-      expect(webinarSummary(rows, evidence).missingDocuments).toEqual([]);
+      expect(webinarSummary(rows, evidence).missingDocuments).toEqual(result.missingDocuments.slice(0, 2));
       evidence.get(pending).personal = true;
       expect(webinarSummary(rows, evidence).months[2]).toMatchObject({
         businessOut: i ? 10559.41 : 2872.82,

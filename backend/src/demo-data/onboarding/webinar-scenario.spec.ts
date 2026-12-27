@@ -44,10 +44,15 @@ describe('webinar date and input boundaries', () => {
         expect(t.amount.toString()).toMatch(/\.\d{2}$/);
       }
       expect(new Set(documents.map(d => d.id)).size).toBe(documents.length);
+      const missing = fixture_key === 'licensed'
+        ? ['TA3-15', 'TA3-17', 'TA3-19']
+        : ['AV3-08', 'AV3-11', 'AV3-13'];
+      const business = transactions.filter(t => t.kind === 'הוצאה עסקית');
+      expect(business.filter(t => !t.document).map(t => t.id)).toEqual(missing);
+      expect(business.filter(t => t.document)).toHaveLength(fixture_key === 'licensed' ? 51 : 39);
       for (const t of transactions) {
         const attached = documents.filter(d => d.target === t.id);
-        // Two identical Kravitz payments share one candidate receipt, assigned to TA3-18.
-        const covered = t.kind === 'הוצאה עסקית' && t.classification !== 'ידני' && t.id !== 'TA3-19';
+        const covered = t.kind === 'הוצאה עסקית' && !missing.includes(t.id);
         expect(attached.map(d => d.id)).toEqual(covered ? [t.document] : []);
         if (covered) expect(attached[0]).toMatchObject({
           supplier: t.merchant, amount: -t.amount, date: t.date, candidates: expect.arrayContaining([t.id]),

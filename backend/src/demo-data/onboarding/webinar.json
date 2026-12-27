@@ -856,9 +856,11 @@
         "account": "מעורב",
         "category": "תקשורת",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9412",
-        "document": null
+        "document": null,
+        "question": "האם הקו בסלקום משמש לעבודה מול לקוחות או לשיחות פרטיות?",
+        "answer": "קו פרטי"
       },
       {
         "id": "AV2-31",
@@ -973,9 +975,11 @@
         "account": "מעורב",
         "category": "פנאי",
         "recurring": "חודשי קבוע",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9412",
-        "document": null
+        "document": null,
+        "question": "המנוי ל־Apple Music משמש להאזנה אישית או לעבודה על סרטונים?",
+        "answer": "האזנה פרטית"
       },
       {
         "id": "AV2-34",
@@ -1168,9 +1172,11 @@
         "account": "מעורב",
         "category": "תחבורה",
         "recurring": "",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9412",
-        "document": null
+        "document": null,
+        "question": "האם הנסיעה ברכבת הייתה לפגישה עם לקוח או לנסיעה פרטית?",
+        "answer": "נסיעה פרטית"
       },
       {
         "id": "AV3-14",
@@ -1288,7 +1294,8 @@
         "classification": "שאלת הבהרה",
         "source": "9412",
         "answer": "קנייה לבית",
-        "document": null
+        "document": null,
+        "question": "מה קנית בסופר פארם, והאם הקנייה הייתה לבית או לעסק?"
       },
       {
         "id": "AV3-08",
@@ -1301,7 +1308,7 @@
         "recurring": "חודשי קבוע",
         "classification": "אוטומטי",
         "source": "9412",
-        "document": "AVD25"
+        "document": null
       },
       {
         "id": "AV3-20",
@@ -1457,7 +1464,7 @@
         "recurring": "חודשי משתנה",
         "classification": "אוטומטי",
         "source": "9412",
-        "document": "AVD28"
+        "document": null
       },
       {
         "id": "AV3-17",
@@ -1624,9 +1631,11 @@
         "account": "מעורב",
         "category": "ספרות וקריאה",
         "recurring": "",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9412",
-        "document": null
+        "document": null,
+        "question": "האם רכשת ספר מקצועי לעריכת וידאו או ספר לקריאה אישית?",
+        "answer": "ספר לקריאה פרטית"
       },
       {
         "id": "AV3-12",
@@ -1640,7 +1649,8 @@
         "classification": "שאלת הבהרה",
         "source": "9412",
         "answer": "כבל למסך בעמדת העריכה",
-        "document": "AVD29"
+        "document": "AVD29",
+        "question": "מה רכשת ב־KSP ב־23 בחודש, והאם זה ציוד לעסק?"
       },
       {
         "id": "AV3-24",
@@ -1664,9 +1674,11 @@
         "account": "מעורב",
         "category": "ציוד",
         "recurring": "",
-        "classification": "ידני",
+        "classification": "שאלת הבהרה",
         "source": "9412",
-        "document": null
+        "document": null,
+        "question": "למחרת חויבת שוב באותו סכום ב־KSP. מה נרכש הפעם ולמי?",
+        "answer": "מתאם נוסף לעמדת העריכה"
       },
       {
         "id": "AV3-37",
@@ -1677,9 +1689,11 @@
         "account": "מעורב",
         "category": "בית",
         "recurring": "",
-        "classification": "אוטומטי",
+        "classification": "שאלת הבהרה",
         "source": "9412",
-        "document": null
+        "document": null,
+        "question": "מה רכשת במקס סטוק, לצילומים או לבית?",
+        "answer": "כלי מטבח לבית"
       },
       {
         "id": "AV3-42",
@@ -2107,18 +2121,6 @@
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "AVD25",
-        "date": "2026-11-07",
-        "supplier": "פרטנר פייבר – אינטרנט",
-        "amount": 99.95,
-        "status": "אוטומטי",
-        "candidates": [
-          "AV3-08"
-        ],
-        "target": "AV3-08",
-        "type": "חשבונית וקבלה"
-      },
-      {
         "id": "AVD26",
         "date": "2026-11-08",
         "supplier": "מיכל גבע – הנהלת חשבונות",
@@ -2153,18 +2155,6 @@
         ],
         "target": "AV3-43",
         "type": "אישור חיוב עמלה"
-      },
-      {
-        "id": "AVD28",
-        "date": "2026-11-14",
-        "supplier": "RenderNest Cloud",
-        "amount": 780.46,
-        "status": "אוטומטי",
-        "candidates": [
-          "AV3-11"
-        ],
-        "target": "AV3-11",
-        "type": "חשבונית וקבלה"
       },
       {
         "id": "AVD33",
@@ -4389,7 +4379,7 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "TAD41"
+        "document": null
       },
       {
         "id": "TA3-33",
@@ -4469,7 +4459,7 @@
         "recurring": "",
         "classification": "אוטומטי",
         "source": "9421",
-        "document": "TAD43"
+        "document": null
       },
       {
         "id": "TA3-51",
@@ -5245,18 +5235,6 @@
         "type": "חשבונית וקבלה"
       },
       {
-        "id": "TAD41",
-        "date": "2026-11-17",
-        "supplier": "מוניות מפרץ חיפה",
-        "amount": 94.13,
-        "status": "אוטומטי",
-        "candidates": [
-          "TA3-15"
-        ],
-        "target": "TA3-15",
-        "type": "חשבונית וקבלה"
-      },
-      {
         "id": "TAD42",
         "date": "2026-11-18",
         "supplier": "יועצי נגישות כרמל",
@@ -5266,18 +5244,6 @@
           "TA3-16"
         ],
         "target": "TA3-16",
-        "type": "חשבונית וקבלה"
-      },
-      {
-        "id": "TAD43",
-        "date": "2026-11-19",
-        "supplier": "ברק אקספרס שליחויות",
-        "amount": 72.48,
-        "status": "אוטומטי",
-        "candidates": [
-          "TA3-17"
-        ],
-        "target": "TA3-17",
         "type": "חשבונית וקבלה"
       },
       {

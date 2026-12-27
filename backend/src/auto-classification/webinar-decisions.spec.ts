@@ -64,8 +64,18 @@ describe('webinar synthetic decisions', () => {
         .toEqual([row.id, expected]);
     }
     expect(counts).toEqual(key === 'exempt'
-      ? { manual: 1, question: 2, automatic: 117 }
+      ? { manual: 0, question: 8, automatic: 112 }
       : { manual: 0, question: 9, automatic: 162 });
+  });
+
+  it('gives Amit eight distinct questions including both KSP payments, with no manual fallback', () => {
+    const decisions = scenarios[0].transactions.filter(row => row.amount < 0)
+      .map(row => webinarDecision('exempt', cache(row), catalog));
+    expect(decisions.some(d => d.needsClarification)).toBe(false);
+    const questions = decisions.map(d => d.result?.decision).filter(d => d?.purpose === 'clarify');
+    expect(questions).toHaveLength(8);
+    expect(new Set(questions.map(d => d.question?.trim()).filter(Boolean)).size).toBe(8);
+    expect(questions.filter(d => d.question.includes('KSP'))).toHaveLength(2);
   });
 
   it.each([false, true])('gives Tamar nine answerable bank questions with Max=%s', includeMax => {
