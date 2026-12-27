@@ -1,3 +1,4 @@
+import { paymentProviderLabel } from '../../shared/payment-identity';
 import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { AutomationActivityService } from '../../services/automation-activity.service';
 import { WorkActivityComponent } from '../../components/work-activity/work-activity.component';
@@ -9,7 +10,8 @@ import { FormsModule } from '@angular/forms';
 import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
-import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, linkedSignal, output, signal, untracked, viewChild } from '@angular/core';
+import { isExemptBusinessType } from '../../shared/enums';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
@@ -47,6 +49,8 @@ export interface Payment {
   annual: boolean;
   evidence: 'linked' | 'rejected' | 'missing' | 'not-required';
   canAttachDocument?: boolean;
+  webinarReceipt?: boolean;
+  statementName?: string;
   readOnlyReason?: 'reported' | 'locked' | 'approved' | null;
   taxPercent?: number | null;
   vatPercent?: number | null;
@@ -55,12 +59,17 @@ export interface Payment {
   documentId: number | null;
   editable: boolean;
   billName: string;
+  account?: { id: number; name: string; usage: 'business' | 'mixed' | 'home' | 'unknown' } | null;
+  providerCode?: string | null;
+  lastFour?: string;
   billId: number | null;
   sourceRecordId: number | null;
   paymentIdentifier: string;
   sourceType: string;
 }
+type ListPayment = Payment & { standalone?: Evidence; method?: string };
 interface Evidence {
+  standaloneExpense?: boolean;
   ilsAmount?: number | null;
   type?: string;
   transactionId?: number | null;
@@ -97,6 +106,7 @@ interface HomeMailRun {
   documents: HomeMailDocument[];
 }
 interface Overview {
+  initialMonth?: string;
   mailRun?: HomeMailRun | null;
   calculation: Calculation | null;
   mode: Management;
@@ -105,6 +115,7 @@ interface Overview {
   expenses: boolean;
   documents: Evidence[];
   rows: Payment[];
+  hideUnassigned?: boolean;
   total: number | null;
   businessCount: number;
   linked: number;
@@ -120,8 +131,9 @@ interface Overview {
   lastSync: string | null;
   syncStatus: string;
 }
-export function periodFor(date: Date, offset = 0) {
-  const start = new Date(date.getFullYear(), 2 * (Math.floor(date.getMonth() / 2) + offset), 1);
+export function periodFor(date: Date, offset = 0, monthly = false) {
+  const step = monthly ? 1 : 2;
+  const start = new Date(date.getFullYear(), step * (Math.floor(date.getMonth() / step) + offset), 1);
   const month = start.getMonth(),
     year = start.getFullYear();
   const names = [
@@ -138,16 +150,20 @@ export function periodFor(date: Date, offset = 0) {
     'נובמבר',
     'דצמבר',
   ];
-  const key = year + '-' + String(month + 1).padStart(2, '0');
-  const end = new Date(year, month + 2, 0);
+  const yearMonth = year + '-' + String(month + 1).padStart(2, '0');
+  const end = new Date(year, month + step, 0);
   return {
-    key,
-    label: names[month] + '–' + names[month + 1] + ' ' + year,
-    startDate: key + '-01',
-    endDate: year + '-' + String(month + 2).padStart(2, '0') + '-' + end.getDate(),
+    key: monthly ? yearMonth.replace('-', 'M') : yearMonth,
+    label: (monthly ? names[month] : names[month] + '–' + names[month + 1]) + ' ' + year,
+    startDate: yearMonth + '-01',
+    endDate: year + '-' + String(month + step).padStart(2, '0') + '-' + end.getDate(),
   };
 }
-export function filterPayments(rows: Payment[], filter: Filter) {
+export function webinarPeriod(runMonth: string, monthly: boolean) {
+  const [year, month] = runMonth.split('-').map(Number);
+  return periodFor(new Date(year, month - 2, 1), 0, monthly);
+}
+export function filterPayments<T extends Payment>(rows: T[], filter: Filter) {
   if (filter === 'annual') return rows.filter(r => r.annual);
   return rows.filter(
     (r) => filter === 'all' || r.kind === filter || (r.kind === 'business' && r.evidence === filter)
@@ -215,9 +231,29 @@ export class HomeBetaComponent {
     () => this.businesses().find((b) => b.businessNumber ===
       (this.selected() || this.requestedQuestions() || this.onboardingBusiness())) || this.businesses()[0]
   );
-  readonly periods = Array.from({ length: 12 }, (_, i) => periodFor(new Date(), -i));
-  readonly period = signal(this.periods[0]);
+  private readonly monthly = computed(() => isExemptBusinessType(this.business()?.businessType));
+  readonly periods = computed(() => {
+    const monthly = this.monthly();
+    const now = new Date();
+    return Array.from({ length: monthly ? 24 : 12 }, (_, i) => periodFor(now, -i, monthly));
+  });
+  private readonly periodScope = computed(() => JSON.stringify([this.owner(), this.business()?.businessNumber, this.monthly()]));
+  private readonly webinarStart = linkedSignal(() => {
+    this.periodScope();
+    return isWebinarOwner(this.owner());
+  });
+  readonly period = linkedSignal(() => {
+    this.periodScope();
+    if (!isWebinarOwner(this.owner())) return this.periods()[0];
+    const month = new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Jerusalem'}).slice(0, 7);
+    return webinarPeriod(month, this.monthly());
+  });
   readonly data = signal<Overview | null>(null);
+  readonly showExport = computed(() => {
+    const view = this.data();
+    return !!view && view.mode !== 'represented' &&
+      (view.exportCount > 0 || (view.expenses && isWebinarOwner(this.owner())));
+  });
   readonly showInvitation = computed(() => !!this.business()?.businessNumber &&
     (!this.bankConnected() || this.data()?.connected === false));
   readonly continuationScope = computed(() => this.canConnect() && this.bankConnected() &&
@@ -331,7 +367,7 @@ export class HomeBetaComponent {
   readonly docLimit = signal(20);
   readonly documentDetail = signal<Evidence | null>(null);
   readonly tabs = computed(() => [
-    {value:'tx',label:'תנועות '+(this.data()?.rows.length ?? 0)},
+    {value:'tx',label:'תנועות '+this.searched().length},
     {value:'docs',label:'מסמכים '+(this.data()?.documents.length ?? 0)},
   ]);
   readonly docLabels: Record<string,string> = { invoice:'חשבונית מס', receipt:'קבלה', tax_invoice_receipt:'חשבונית מס־קבלה',
@@ -418,6 +454,8 @@ export class HomeBetaComponent {
       ? Math.sign(row.amount) * Math.abs(row.ils) : null;
   }
   openPayment(row:Payment, doc?:Evidence) {
+    this.completing.set(false);
+    this.sample.set(false);
     this.error.set('');
     this.documentDetail.set(null);
     this.picked.set([]);
@@ -428,6 +466,7 @@ export class HomeBetaComponent {
     this.comparing.set(doc??null);
   }
   closeDetail(){
+    this.sample.set(false);
     this.detail.set(null);
     this.picked.set([]);
     this.comparing.set(null);
@@ -455,7 +494,7 @@ export class HomeBetaComponent {
   }
   saveClassification(row:Payment, change:ClassificationChange){
     if(!row.editable || this.busy() || this.loading())return;
-    this.writes.next({path:'classify',body:{...this.params(),...change,id:row.id,name:row.name,billId:row.billId,
+    this.writes.next({path:'classify',body:{...this.params(),...change,id:row.id,name:row.statementName ?? row.name,billId:row.billId,
       expectedCategory:row.category??null,expectedSubCategory:row.subCategory??null,expectedDocument:row.documentId??null},
       done:()=>{this.closeDetail();this.message.set(change.targetBusiness ? 'הסיווג נשמר בעסק שנבחר.' : change.applyToMerchant?'כלל הסיווג נשמר.':'הסיווג נשמר לתנועה הזו בלבד.');}});
   }
@@ -475,13 +514,78 @@ export class HomeBetaComponent {
     annual: 'דוח שנתי',
     other: 'אחר',
   };
+  readonly accounts = computed(() => {
+    const bills = new Map<number, Payment['account']>();
+    for (const row of this.data()?.rows ?? []) {
+      if (row.account) bills.set(row.account.id, row.account);
+    }
+    return [...bills.values()].sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  });
+  readonly accountId = linkedSignal<Payment['account'][], number | null>({
+    source: this.accounts,
+    computation: (accounts, previous): number | null =>
+      accounts.some(a => a.id === previous?.value) ? previous.value : null,
+  });
+  readonly accountLabel = computed(() => this.accounts().find(a => a.id === this.accountId())?.name ?? 'כל החשבונות');
+  readonly accountMenu = computed<MenuButtonItem[]>(() => {
+    const usage = { business: 'בעיקר לעסק', mixed: 'גם וגם', home: 'בעיקר לפרטי', unknown: '' };
+    return [null, ...this.accounts()].map(account => {
+      const id = account?.id ?? null;
+      const hint = account && usage[account.usage];
+      return {
+        type: 'action', id: String(id), label: account ? account.name + (hint ? ' · ' + hint : '') : 'כל החשבונות',
+        icon: id === this.accountId() ? 'pi pi-check' : undefined,
+        action: () => this.chooseAccount(id),
+      };
+    });
+  });
+  chooseAccount(id: number | null) {
+    this.accountId.set(id);
+    this.select(this.filter());
+  }
+
+  // Keep the original overview and document collection intact for totals, matching and export.
+  private readonly listRows = computed<ListPayment[]>(() => {
+    const view = this.data();
+    if (!view) return [];
+    const linked = new Set<number>();
+    const rows: ListPayment[] = [];
+    for (const row of view.rows) {
+      if (row.documentId) linked.add(row.documentId);
+      row.documentIds?.forEach(id => linked.add(id));
+      if (view.hideUnassigned && !row.account) continue;
+      const label = paymentProviderLabel(row.providerCode) ||
+        (row.sourceType === 'CREDIT_CARD' ? 'כרטיס אשראי' : row.sourceType === 'BANK_ACCOUNT' ? 'חשבון בנק' : '');
+      const suffix = /^\d{4}$/.test(row.lastFour) ? ' \u2066••' + row.lastFour + '\u2069' : '';
+      rows.push({ ...row, method: label ? label + suffix : '' });
+    }
+    if (!view.expenses || !view.documents?.length) return rows;
+    const paymentCount = rows.length;
+    for (const doc of view.documents) {
+      if (!doc.standaloneExpense || doc.transactionId || linked.has(doc.id) || linked.has(doc.pairedId)) continue;
+      linked.add(doc.id);
+      rows.push({
+        id: 'document-' + doc.id, transactionId: null, standalone: doc, method: 'מסמך',
+        name: doc.name, date: doc.date, category: doc.category, subCategory: doc.subCategory,
+        amount: doc.amount == null ? null : -Math.abs(doc.amount), currency: doc.currency, ils: doc.ilsAmount,
+        kind: 'business', annual: false, evidence: 'linked', documentId: doc.id, editable: false,
+        billId: null, billName: '', sourceRecordId: null, paymentIdentifier: '', sourceType: 'DOCUMENT',
+      });
+    }
+    return rows.length === paymentCount ? rows : rows.sort((a,b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  });
+  openListRow(row: ListPayment) {
+    if (row.standalone) this.documentDetail.set(row.standalone);
+    else this.openPayment(row);
+  }
   private readonly searched = computed(() => {
-    const rows = this.data()?.rows ?? [];
+    const account = this.accountId();
+    const rows = this.listRows().filter(row => account == null || row.account?.id === account);
     const term = this.query().trim().toLowerCase().replace(/,/g, '');
     if (!term) return rows;
     return rows.filter(row => {
       const date = row.date?.slice(0, 10).split('-').reverse().join('.');
-      return [row.name, row.billName, row.category, row.subCategory, date, row.amount, row.currency,
+      return [row.name, row.method, row.account?.name ?? row.billName, row.category, row.subCategory, date, row.amount, row.currency,
         this.filterLabels[row.kind], row.annual ? this.filterLabels.annual : '']
         .some(value => String(value ?? '').toLowerCase().replace(/,/g, '').includes(term));
     });
@@ -528,15 +632,47 @@ export class HomeBetaComponent {
 
   private readonly injector = inject(Injector);
   private readonly transactionFilters = viewChild<ElementRef<HTMLElement>>('transactionFilters');
+  readonly webinarOwner = computed(() => isWebinarOwner(this.owner()));
+  readonly completing = signal(false);
+  readonly sample = signal(false);
+  readonly missingRows = computed(() => filterPayments(this.data()?.rows ?? [], 'missing'));
+
+  chooseMissing(row: Payment) {
+    this.openPayment(row);
+    if (row.webinarReceipt) this.sample.set(true);
+    else this.startComparison();
+  }
+
+  confirmSample(row: Payment) {
+    const view = this.data();
+    if (!this.webinarOwner() || !this.sample() || this.detail() !== row || !view?.expenses ||
+        view.mode === 'represented' || this.busy() || this.loading() ||
+        !this.missingRows().some(r => r.id === row.id && r.transactionId === row.transactionId && r.webinarReceipt)) return;
+    this.writes.next({
+      path: 'webinar-evidence',
+      body: {...this.params(), id: row.id, version: view.version},
+      done: ({documentId}) => {
+        this.closeDetail();
+        this.message.set('המסמך צורף להוצאה של ' + row.name + ' ומוכן להעברה לרואה החשבון.');
+        if (documentId) this.preview.set(documentId);
+      },
+    });
+  }
 
   showMissing() {
+    if (this.webinarOwner() && this.data()?.expenses && this.data()?.mode !== 'represented' && this.missingRows().length) {
+      this.completing.set(true);
+      return;
+    }
     this.tab.set('tx');
+    this.accountId.set(null);
     this.search('');
     this.select('missing');
   }
 
   showEstimated() {
     this.showMissing();
+    if (this.completing()) return;
     if (!this.mobile()) {
       this.estimatesOnly.set(true);
       return;
@@ -546,17 +682,23 @@ export class HomeBetaComponent {
       this.transactionFilters()?.nativeElement.scrollIntoView({ block: 'start' });
     }, { injector: this.injector });
   }
-  private readonly annualPeriods = [...new Set(this.periods.map(p => p.key.slice(0, 4)))].map(year => ({
-    key: year,
-    label: 'שנתי ' + year,
-    startDate: year + '-01-01',
-    endDate: year + '-12-31',
-  }));
-  readonly periodItems: MenuButtonItem[] = [...this.annualPeriods, ...this.periods].map((p) => ({
-    type: 'action',
-    label: p.label,
-    action: () => this.period.set(p),
-  }));
+  readonly periodItems = computed<MenuButtonItem[]>(() => {
+    const periods = this.periods();
+    const annual = [...new Set(periods.map(p => p.key.slice(0, 4)))].map(year => ({
+      key: year,
+      label: 'שנתי ' + year,
+      startDate: year + '-01-01',
+      endDate: year + '-12-31',
+    }));
+    return [...annual, ...periods].map(p => ({
+      type: 'action',
+      label: p.label,
+      action: () => {
+        this.webinarStart.set(false);
+        this.period.set(p);
+      },
+    }));
+  });
   readonly businessItems = computed<MenuButtonItem[]>(() =>
     this.businesses().map((b) => ({
       type: 'action',
@@ -568,7 +710,7 @@ export class HomeBetaComponent {
   private writes = new Subject<{
     path: string;
     body: object;
-    done: (response: { paired: number }) => void;
+    done: (response: { paired: number; documentId?: number }) => void;
     failureMessage?: string;
   }>();
   private downloads = new Subject<void>();
@@ -585,7 +727,8 @@ export class HomeBetaComponent {
           this.loading.set(true);
           if (!background) this.error.set('');
           const mailRuns = this.mailRunIds().join(',');
-          const params = { ...this.params(), ...(mailRuns ? { mailRuns } : {}) };
+          const params = { ...this.params(), ...(mailRuns ? { mailRuns } : {}),
+            ...(this.webinarStart() ? { webinarStart: '1' } : {}) };
           return this.http.get<Overview>(this.base + 'overview', { params }).pipe(
             catchError(() => {
               if (!background || !this.data())
@@ -598,6 +741,16 @@ export class HomeBetaComponent {
         takeUntilDestroyed()
       )
       .subscribe((value) => {
+        if (this.webinarStart()) {
+          this.webinarStart.set(false);
+          if (value.initialMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.initialMonth)) {
+            const target = webinarPeriod(value.initialMonth, this.monthly());
+            if (target.key !== this.period().key && this.periods().some(p => p.key === target.key)) {
+              this.period.set(target);
+              return;
+            }
+          }
+        }
         if (this.mobile() && value.banking && value.syncStatus !== this.data()?.syncStatus &&
             (value.syncStatus === 'failed' || value.syncStatus === 'partial_success')) {
           this.mobileWarning.emit();
@@ -610,7 +763,7 @@ export class HomeBetaComponent {
           const context = this.context;
           this.busy.set(true);
           this.error.set('');
-          return this.http.post<{ paired: number }>(this.base + job.path, job.body).pipe(
+          return this.http.post<{ paired: number; documentId?: number }>(this.base + job.path, job.body).pipe(
             switchMap((response) => {
               if (context === this.context) {
                 job.done(response);
@@ -636,13 +789,14 @@ export class HomeBetaComponent {
       .pipe(
         switchMap(() => {
           const params = { ...this.params(), version: this.data().version };
+          const filename = 'מסמכים ' + (params.period.length === 4 ? params.period : this.period().label) + '.zip';
           const context = this.context;
           this.busy.set(true);
           this.error.set('');
           return this.http.get(this.base + 'zip', { params, responseType: 'blob' }).pipe(
             switchMap((blob) => {
               if (context === this.context) {
-                this.files.downloadFile('KeepInTax-' + params.period + '.zip', blob);
+                this.files.downloadFile(filename, blob);
                 this.message.set('הקובץ הורד.');
               }
               return EMPTY;
@@ -670,6 +824,7 @@ export class HomeBetaComponent {
         const changed = this.context !== next;
         if (changed) {
           this.context = next;
+          this.completing.set(false);
           this.data.set(null);
           this.error.set('');
           this.closeDetail();
@@ -682,6 +837,7 @@ export class HomeBetaComponent {
           this.closeDocumentPreview();
           this.message.set('');
           this.searchOpen.set(false);
+          this.accountId.set(null);
           this.query.set('');
           this.select('all');
         }
@@ -800,7 +956,7 @@ export class HomeBetaComponent {
   attach(input: HTMLInputElement, row: Payment) {
     const file = input.files?.[0];
     input.value = '';
-    if (!file || this.busy() || !row.transactionId) return;
+    if (this.webinarOwner() || !file || this.busy() || !row.transactionId) return;
     if (file.size > 10 * 1024 * 1024) {
       this.error.set('אפשר להעלות קובץ עד 10MB');
       return;
@@ -823,6 +979,6 @@ export class HomeBetaComponent {
     this.writes.next({ path: 'classification-rule', body: { ...this.params(), ...rule }, done });
   }
   download() {
-    if (!this.busy()) this.downloads.next();
+    if (this.showExport() && this.data()?.exportCount && !this.loading() && !this.busy()) this.downloads.next();
   }
 }

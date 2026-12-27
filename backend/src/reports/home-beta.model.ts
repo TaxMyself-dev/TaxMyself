@@ -1,21 +1,27 @@
 import { BadRequestException } from '@nestjs/common';
 import { isCardFxFee } from '../transactions/utils/card-fx-fee';
+import { Bill } from '../transactions/bill.entity';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
 import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from '../documents/extracted-document.entity';
 import { ExpenseReportScope } from '../enum';
 
-export function homePeriod(key: string) {
+export function homePeriod(key: string, monthly = false) {
   if (typeof key === 'string' && /^20\d{2}$/.test(key))
     return { from: key + '-01-01', until: (Number(key) + 1) + '-01-01' };
-  if (typeof key !== 'string' || !/^20\d{2}-(01|03|05|07|09|11)$/.test(key))
+  // Keep the existing YYYY-MM keys unambiguous. YYYYMmm is a single month.
+  const format = monthly ? /^20\d{2}M(0[1-9]|1[0-2])$/ : /^20\d{2}-(01|03|05|07|09|11)$/;
+  if (typeof key !== 'string' || !format.test(key))
     throw new BadRequestException('תקופה לא תקינה');
-  const [year, month] = key.split('-').map(Number);
-  return { from: key + '-01', until: new Date(Date.UTC(year, month + 1, 1)).toISOString().slice(0, 10) };
+  const start = key.replace('M', '-');
+  const [year, month] = start.split('-').map(Number);
+  const until = new Date(Date.UTC(year, month - 1 + (monthly ? 1 : 2), 1));
+  return { from: start + '-01', until: until.toISOString().slice(0, 10) };
 }
 
 export type HomePayment = FullTransactionCache & {
+  homeBill?: Bill;
   slim?: SlimTransaction;
   sub?: SubCategory;
 };
@@ -94,7 +100,10 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       originalAmount: cardFxFee || c.originalAmount == null ? null : Number(c.originalAmount),
       originalCurrency: cardFxFee ? null : c.originalCurrency ?? null,
       cardFxFee,
-      billName: c.billName,
+      billName: c.homeBill?.billName ?? c.billName,
+      account: c.homeBill ? { id: c.homeBill.id, name: c.homeBill.billName, usage: c.homeBill.usageType } : null,
+      providerCode: c.source?.aspspCode,
+      lastFour: (c.source?.sourceName || c.paymentIdentifier)?.match(/(\d{4})(?!.*\d)/)?.[1],
       billId: c.billId,
       paymentIdentifier: c.paymentIdentifier,
       sourceRecordId: c.sourceRecordId,
@@ -148,6 +157,10 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       subCategory: d.subCategory,
       pairedId: partner(d)?.id ?? null,
       transactionId: d.matchedTransactionId ?? partner(d)?.matchedTransactionId ?? null,
+      standaloneExpense: d.documentKind === 'EXPENSE_INVOICE' &&
+        [ExtractedDocStatus.PENDING_REVIEW, ExtractedDocStatus.APPROVED].includes(d.status) &&
+        !d.matchedTransactionId && !partner(d)?.matchedTransactionId &&
+        (!d.pairedWithDocumentId || d.documentType === ExtractedDocumentType.INVOICE_RECEIPT_PAIR),
       linkable: d.status === ExtractedDocStatus.PENDING_REVIEW && !d.confirmedExpenseId &&
         !d.matchedTransactionId && !!d.driveFileId && d.documentKind === 'EXPENSE_INVOICE' &&
         [ExtractedDocumentType.RECEIPT, ExtractedDocumentType.INVOICE, ExtractedDocumentType.TAX_INVOICE_RECEIPT,

@@ -87,6 +87,17 @@ NeedsSync is behind with no unique commits. Candidate still requires the
 live checks below. Compare with task status for review/testing/queue stages.
 An absent owner is not proof that a developer has stopped working.
 
+## Chat changes on a fixed pair
+
+Apply the [worker chat lifecycle](WORKFLOW.md#worker-chat-lifecycle) on return.
+After verified delivery, release the old claim and archive the completed worker
+chat before opening the next one. Reuse the same slot, directory and fixed
+branch. Use the existing project in local mode and give the worker the exact
+checkout path. Do not create a worktree or switch the project default checkout.
+Require a new owner ID and fresh claim token even on the same pair. Keep the
+new chat idle until it verifies its own assignment. Record the transition in
+the task files without tokens. A restored old chat has no authority to edit.
+
 ## Claim and dispatch
 
 The primary manager or a designated task manager claims the pair before

@@ -4,7 +4,12 @@ import { homePeriod, summarizeHome, safeHomeFiles } from './home-beta.model';
 import { saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides, applyReviewOverrides } from './home-beta.overrides';
 import { calculateHome } from './home-beta.calculation';
-import { buildHomeZip } from './home-beta.zip';
+import { buildHomeZip, homeZipName } from './home-beta.zip';
+import AdmZip = require('adm-zip');
+import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/access';
+import { fileKey } from '../demo-data/onboarding/webinar-links';
+import { webinar } from '../demo-data/onboarding/webinar-scenario';
+import { syntheticReceiptPdf } from '../demo-data/onboarding/receipt-pdf';
 import { homePreparationOnly } from '../guards/home-preparation';
 import { DEMO_PROFILES } from '../demo-data/profiles';
 import { User } from '../users/user.entity';
@@ -17,6 +22,28 @@ const demo = { email: DEMO_PROFILES[0].email, role: ['REGULAR'] } as any;
 const ordinary = { email: 'ordinary@example.invalid', role: ['REGULAR'] } as any;
 const req = { user: { role: 'user', firebaseId: 'demo' } } as any;
 describe('home beta', () => {
+  it('projects the scoped Bill and masked digits independently of linked and standalone expenses', () => {
+    const bill = { id: 8, billName: 'סטודיו', usageType: 'business' };
+    const invoice = { documentKind: 'EXPENSE_INVOICE', status: 'pending_review' };
+    const view = summarizeHome([
+      { externalTransactionId: 'card', homeBill: bill, source: { sourceType: 'CREDIT_CARD', sourceName: '12345678', aspspCode: '10023' }, amount: -60 },
+      { externalTransactionId: 'bank', homeBill: bill, source: { sourceType: 'BANK_ACCOUNT', sourceName: '12341001-ILS' }, amount: -50 },
+      { externalTransactionId: 'other', billId: 9, amount: -10 },
+    ] as any, [
+      { ...invoice, id: 1 }, { ...invoice, id: 2, matchedTransactionId: 7 },
+      { ...invoice, id: 3, status: 'approved' }, { ...invoice, id: 4, status: 'rejected' },
+      { ...invoice, id: 5, documentKind: 'ANNUAL_DOCUMENT' },
+      { ...invoice, id: 6, pairedWithDocumentId: 7, documentType: 'invoice_receipt_pair' },
+      { ...invoice, id: 7, pairedWithDocumentId: 6, status: 'paired' },
+    ] as any);
+    expect(view.rows.map(r => r.account?.id)).toEqual([8, 8, undefined]);
+    expect(view.rows[0]).toMatchObject({ lastFour: '5678', providerCode: '10023',
+      account: { id: 8, name: 'סטודיו', usage: 'business' } });
+    expect(view.rows[1].lastFour).toBe('1001');
+    expect(view.documents.filter(d => d.standaloneExpense).map(d => d.id)).toEqual([1, 3, 6]);
+    expect(view.rows).toHaveLength(3);
+  });
+
   it('exposes a distinct shekel fee without its stale purchase currency', () => {
     const shared = { currency: 'ILS', originalAmount: 13.8, originalCurrency: 'EUR' };
     const overview = summarizeHome([
@@ -118,11 +145,32 @@ describe('home beta', () => {
       query: jest.fn().mockResolvedValue([]),
     };
     const controller = new HomeBetaController(db as any, null, null, null, null, null, null, null, null, null);
+    const business = {businessType: undefined as string};
     jest.spyOn(controller as any, 'scope').mockResolvedValue({
-      uid: 'demo', owner: { index: 1, hasOpenBanking: true }, business: {}, keys: ['demo', 1], banking: true, expenses: true,
+      uid: 'demo', owner: { index: 1, hasOpenBanking: true }, business, keys: ['demo', 1], banking: true, expenses: true,
     });
     await expect(controller.overview(req, '123', '2026-11')).resolves.toMatchObject({ linked: 1, missing: 0 });
     expect(docs.andWhere).toHaveBeenCalledWith(expect.stringContaining('OR d.id IN'), expect.objectContaining({ linkedIds: [7] }));
+    await expect(controller.overview(req, '123', '2026M11')).rejects.toMatchObject({status:400});
+    business.businessType = 'EXEMPT';
+    await expect(controller.overview(req, '123', '2026-11')).rejects.toMatchObject({status:400});
+    const range = {from:'2026-11-01', until:'2026-12-01'};
+    const snapshot = await (controller as any).read(req, '123', '2026M11');
+    expect(snapshot.range).toEqual(range);
+    expect(snapshot.result.linked).toBe(1);
+    expect(tx.andWhere).toHaveBeenCalledWith('c.transactionDate>=:from AND c.transactionDate<:until', range);
+    expect(docs.andWhere).toHaveBeenCalledWith(expect.stringContaining('d.date>=:from AND d.date<:until'),
+      expect.objectContaining({...range, linkedIds:[7]}));
+  });
+
+  it('separates exempt calendar months across leap days and year boundaries', () => {
+    expect(homePeriod('2024M01',true)).toEqual({from:'2024-01-01',until:'2024-02-01'});
+    expect(homePeriod('2024M02',true)).toEqual({from:'2024-02-01',until:'2024-03-01'});
+    expect(homePeriod('2026M12',true)).toEqual({from:'2026-12-01',until:'2027-01-01'});
+    expect(homePeriod('2026',true)).toEqual(homePeriod('2026'));
+    for (const key of ['2026M00','2026M13','2026M1','2026-01','2026M02 ']) {
+      expect(() => homePeriod(key,true)).toThrow();
+    }
   });
 
   it('uses the whole calendar year for annual dashboard selections', () => {
@@ -264,6 +312,51 @@ describe('home beta', () => {
     expect(linked.documented).toEqual(result.amounts);
     expect(linked.amounts).toEqual(linked.documented);
   });
+  const office = { ...payment.sub, name: 'הוצאות משרד', category: { name: 'עסק' },
+    account: { ...payment.sub.account, vatPercent: 100, taxPercent: 100 } };
+  const purchases = [23, 24].map(day => ({ ...missing, externalTransactionId: 'purchase-' + day,
+    transactionDate: '2026-11-' + day, amount: -349.95, currency: 'ILS', category: 'עסק', subCategory: office.name,
+    slim: { id: day, isRecognized: true }, sub: office }));
+  const pendingOffice = { ...doc, matchedTransactionId: null, date: '2026-11-23', amount: '349.95',
+    vat: '53.38', vatTaxableBase: '296.57', vatExemptAmount: '0', driveFileId: 'file', supplier: 'קרביץ' };
+  it('projects one pending document across two equal payments and replaces it on linking and approval', () => {
+    const amounts = { vat: 53.38, tax: 296.57 };
+    const before = project(purchases, [pendingOffice], true, new Map(), '2026-11', [office]);
+    expect(before).toMatchObject({ amounts, estimated: amounts, estimateCount: 1, excluded: 0,
+      estimateIds: ['purchase-23', 'purchase-24'], documented: { vat: null, tax: null } });
+    expect(before.categories[0].lines).toMatchObject([{source: 'estimate', amounts}]);
+    const linked = { ...pendingOffice, matchedTransactionId: 23 };
+    const paid = [{ ...purchases[0], slim: { ...purchases[0].slim, matchedDocumentId: 7 } }, purchases[1]];
+    for (const evidence of [linked, { ...linked, status: 'approved', confirmedExpenseId: 9,
+      expense: { id: 9, approvalStatus: 'APPROVED', documentVatAmount: 53.38, totalVatPayable: 53.38, totalTaxPayable: 296.57 } }]) {
+      expect(project(paid, [evidence])).toMatchObject({documented: amounts, estimated: amounts,
+        amounts: {vat: 106.76, tax: 593.14}, estimateIds: ['purchase-24'], estimateCount: 1});
+    }
+  });
+
+  it('uses actual pending document VAT, separates missing purchases and handles exemptions and zero', () => {
+    const different = { ...pendingOffice, vat: '18', vatTaxableBase: '100', vatExemptAmount: '231.95' };
+    expect(project([...purchases, missing], [different])).toMatchObject({
+      amounts: {vat: 27, tax: 386.45}, estimated: {vat: 27, tax: 386.45}, estimateCount: 2,
+    });
+    expect(project(purchases, [pendingOffice], false).estimated).toEqual({vat: null, tax: 349.95});
+    expect(project(purchases, [{...pendingOffice, documentType:'receipt', vat:null}]).estimated)
+      .toEqual({vat: 0, tax: 349.95});
+    expect(project(purchases, [{...pendingOffice, documentType:'invoice'}]).estimated)
+      .toEqual({vat: 53.38, tax: 0});
+  });
+
+  it('leaves competing, incomplete or inconsistent pending links unpriced', () => {
+    const rule = {category:'עסק', subCategory:office.name, vat:0, tax:100};
+    for (const view of [
+      project(purchases, [pendingOffice, {...pendingOffice, id:8}]),
+      project(purchases, [{...pendingOffice, vat:null}]),
+      project(purchases, [pendingOffice], true, new Map([['transaction:24', rule]])),
+      project([purchases[0], {...purchases[1], isLocked:true}], [pendingOffice]),
+      project([purchases[0], {...purchases[1], sub:null}], [pendingOffice]),
+    ]) expect(view).toMatchObject({estimated:{vat:null,tax:null}, estimateCount:0, estimateIds:[]});
+  });
+
   it('uses item rates, preserves agorot and skips incomplete links and missing FX', () => {
     const rules = new Map([['transaction:2', { category: 'transport', subCategory: 'fuel', vat: 25, tax: 34 }]]);
     expect(project([missing], [], true, rules).estimated).toEqual({ vat: 4.5, tax: 38.59 });
@@ -425,12 +518,13 @@ describe('home beta', () => {
     expect(matchPendingDocuments).not.toHaveBeenCalled();
   });
 
-  it('scopes matching to the displayed unresolved documents and payments', async () => {
+  it.each(['2026-11','2026M11'])('scopes matching to the displayed unresolved documents and payments in %s', async period => {
     const matchDocumentsForBusiness = jest.fn();
     const self: any = {
       matching: { matchDocumentsForBusiness },
       read: async () => ({
         ctx: { banking: true, expenses: true, uid: 'demo', owner: { index: 2 } },
+        range: homePeriod(period,period.includes('M')),
         eligible: [
           { id: 4, currency: 'ILS', status: 'pending_review' },
           { id: 7, status: 'approved' },
@@ -444,8 +538,10 @@ describe('home beta', () => {
         },
       }),
     };
-    await HomeBetaController.prototype.match.call(self, req, { business: 'a', period: '2026-11' });
-    expect(matchDocumentsForBusiness).toHaveBeenCalledWith('demo', 2, 'a', expect.anything(), {
+    await HomeBetaController.prototype.match.call(self, req, { business: 'a', period });
+    expect(matchDocumentsForBusiness).toHaveBeenCalledWith('demo', 2, 'a', {
+      from:new Date('2026-11-01'), to:new Date(period === '2026M11' ? '2026-11-30' : '2026-12-31'),
+    }, {
       documents: [4],
       transactions: [3],
     });
@@ -513,13 +609,135 @@ describe('home beta', () => {
     });
     expect(safeHomeFiles(docs, []).eligible).toEqual([]);
   });
-  it('downloads shared source files once and includes workbook in the zip', async () => {
+  it('downloads shared source files once and includes only documents in the zip', async () => {
     const download = jest.fn().mockResolvedValue({ buffer: Buffer.from('fixture'), filename: '../../x.pdf' });
     const doc = { driveFileId: 'file', supplier: '../store', id: 5, date: '2026-11-01' };
-    const bytes = await buildHomeZip([doc, { ...doc, id: 6 }] as any, [], download);
+    const bytes = await buildHomeZip([doc, { ...doc, id: 6 }] as any, download);
     expect(download).toHaveBeenCalledTimes(1);
     expect(bytes.subarray(0, 2).toString()).toBe('PK');
-    expect(bytes.includes(Buffer.from('ריכוז הוצאות.xlsx'))).toBe(true);
+    const entries = new AdmZip(bytes).getEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].entryName).toMatch(/^מסמכים ללא תנועה\/[^/]+\.pdf$/);
     expect(bytes.includes(Buffer.from('../store'))).toBe(false);
+  });
+});
+
+describe('dashboard ZIP', () => {
+  const previous = process.env.DB_DATABASE;
+  beforeAll(() => { process.env.DB_DATABASE = 'keepintax-dev'; });
+  afterAll(() => {
+    if (previous === undefined) delete process.env.DB_DATABASE;
+    else process.env.DB_DATABASE = previous;
+  });
+  function scenario(key: 'exempt' | 'licensed' = 'licensed') {
+    const uid = 'onboarding-demo-' + key + '-v1';
+    const identity = ONBOARDING_IDENTITIES[key];
+    const bn = identity.id;
+    const root = {
+      id: 'owner:' + uid, owner_uid: uid, fixture_key: key, business_number: bn, generation: 3,
+      payload: { syntheticOpenBanking: true, fixtureVersion: 1, webinarMonth:'2026-12', webinarGeneration:3 },
+    };
+    const fixtures = webinar(root).documents.slice(-2);
+    const selected = fixtures.map((d,i) => ({
+      id: i + 1, driveFileId: fileKey(root,d.fixtureId), supplier:d.supplier,
+      date:d.documentDate, matchedTransactionId: i ? null : 12,
+    }));
+    const ctx = {uid, owner:{email:identity.email}, represented:false, business:{businessType:key.toUpperCase()}};
+    const request = {user:{firebaseId:uid,actorFirebaseId:uid},isAdminImpersonation:false};
+    const manager = {
+      query: async (sql:string) => sql === 'SELECT DATABASE() db' ? [{db:'keepintax-dev'}] : [root],
+      findOne: async (entity:any) => entity === User ? {...identity, index:7, role:['REGULAR']}
+        : {businessNumber:bn, businessType:key.toUpperCase(), proprietorRole:'PRIMARY'},
+      find: jest.fn().mockResolvedValue(selected.map(d => ({...d}))),
+    };
+    const drive = jest.fn().mockResolvedValue({buffer:Buffer.from('original'),filename:'receipt.jpg'});
+    const controller = Object.assign(Object.create(HomeBetaController.prototype), {
+      db:{transaction: (work:any) => work(manager)}, files:{getExtractedDocumentFile:drive},
+      read: async (_request, _bn, period) => ({
+        ctx, eligible:selected, range:homePeriod(period,key === 'exempt'), result:{version:'current',rows:[]},
+      }),
+    });
+    const response = {attachment:jest.fn().mockReturnThis(),type:jest.fn().mockReturnThis(),send:jest.fn()};
+    const run = (version='current', business: string=bn, period=key === 'exempt' ? '2026M11' : '2026-11') =>
+      controller.export(request, business, period, version, response);
+    return {ctx, request, manager, selected, fixtures, drive, response, run, controller, root};
+  }
+
+  it('provides only the active webinar month on initial owner reads', async () => {
+    const {controller,request,root,ctx} = scenario('exempt');
+    const overview = (initial?:string) => controller.overview(request,root.business_number,'2026M11',undefined,initial);
+    root.payload.webinarMonth = '2025-07';
+    expect((await overview('1')).initialMonth).toBe('2025-07');
+    expect((await overview()).initialMonth).toBeUndefined();
+    root.generation++;
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-31T22:30:00Z'));
+    try {
+      expect((await overview('1')).initialMonth).toBe('2027-01');
+    } finally {
+      jest.useRealTimers();
+    }
+    ctx.uid = 'ordinary';
+    ctx.owner.email = ordinary.email;
+    expect(await overview('1')).toMatchObject({initialMonth: undefined, hideUnassigned: false});
+  });
+
+  it.each(['licensed','exempt'] as const)('exports only collected PDFs for %s without Drive', async key => {
+    const {run,drive,response,fixtures} = scenario(key);
+    await run();
+    expect(drive).not.toHaveBeenCalled();
+    expect(response.attachment).toHaveBeenCalledWith(key === 'exempt'
+      ? 'מסמכים נובמבר 2026.zip' : 'מסמכים נובמבר–דצמבר 2026.zip');
+    const entries = new AdmZip(response.send.mock.calls[0][0]).getEntries();
+    expect(entries).toHaveLength(2);
+    for (const [i, folder] of ['מסמכים משויכים','מסמכים ללא תנועה'].entries()) {
+      const entry = entries.find(e => e.entryName.startsWith(folder + '/'));
+      expect(entry.entryName).toMatch(/\.pdf$/);
+      expect(entry.getData().equals(await syntheticReceiptPdf(fixtures[i]))).toBe(true);
+    }
+  });
+
+  it('uses the original files for ordinary users and names the ZIP for the selected year', async () => {
+    const {ctx,request,run,drive,selected,response} = scenario();
+    ctx.uid = request.user.firebaseId = request.user.actorFirebaseId = 'ordinary';
+    selected[0].driveFileId = 'original-file';
+    selected.pop();
+    await run('current','123','2026');
+    expect(response.attachment).toHaveBeenCalledWith('מסמכים 2026.zip');
+    expect(homeZipName(homePeriod('2026-01'))).toBe('מסמכים ינואר–פברואר 2026.zip');
+    expect(drive).toHaveBeenCalledWith('ordinary','123',1);
+    const entries = new AdmZip(response.send.mock.calls[0][0]).getEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].entryName).toMatch(/^מסמכים משויכים\/.*\.jpg$/);
+    expect(entries[0].getData().toString()).toBe('original');
+  });
+
+  it('rejects stale, foreign and uncollected documents without falling back to Drive', async () => {
+    const {manager,run,selected,drive,response,request} = scenario();
+    const original = selected[0].driveFileId;
+    for (const key of [original.replace(':3:',':2:'),original.replace('licensed','exempt'),'another-file']) {
+      selected[0].driveFileId = key;
+      manager.find.mockResolvedValueOnce(selected);
+      await expect(run()).rejects.toMatchObject({status:409});
+    }
+    selected[0].driveFileId = original;
+    manager.find.mockResolvedValueOnce([]);
+    await expect(run()).rejects.toMatchObject({status:409});
+    await expect(run('current','wrong-business')).rejects.toMatchObject({status:403});
+    request.isAdminImpersonation = true;
+    await expect(run()).rejects.toMatchObject({status:403});
+    expect(drive).not.toHaveBeenCalled();
+    expect(response.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses represented, outdated and empty ZIP requests before loading files', async () => {
+    const {ctx,run,selected,manager,drive} = scenario();
+    ctx.represented = true;
+    await expect(run()).rejects.toMatchObject({status:403});
+    ctx.represented = false;
+    await expect(run('old')).rejects.toMatchObject({status:409});
+    selected.length = 0;
+    await expect(run()).rejects.toMatchObject({status:409});
+    expect(manager.find).not.toHaveBeenCalled();
+    expect(drive).not.toHaveBeenCalled();
   });
 });

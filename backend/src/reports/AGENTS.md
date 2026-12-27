@@ -83,9 +83,27 @@ Review approval confirmation: approveMatched and approveTxNoDoc update both Slim
 
 ## Home beta
 
+KT-130 exposes the current Bill (ID, name and usage) only through a join scoped
+to the payment owner and selected business. Provider code and last four digits
+describe the payment method independently of that Bill. Flag standalone pending
+or approved expense invoices for display only, excluding matched documents and
+the secondary half of a pair. Never add synthetic payments to the server's
+calculation, evidence checks or export scope.
+
+For verified webinar owners the overview marks eligible missing payments with
+`webinarReceipt`. POST `home-beta/webinar-evidence` requires the current business,
+period, payment ID and snapshot version. Under the owner lock it validates the
+purchase, creates one pending sample and links it atomically. It neither approves
+expenses nor posts journals. Real uploads stay unavailable to webinar owners.
+
 HomeBetaController enforces profile eligibility, ownership and module access.
-The overview reads a calendar pair (YYYY-MM, odd start month) or full
-calendar year (YYYY, January 1 through December 31) from cache and scoped evidence without
+The overview reads one calendar month for VAT-exempt businesses (e.g. 2026M02),
+a calendar pair for other businesses (YYYY-MM, odd start month), or a full
+calendar year for either (YYYY, January 1 through December 31). Verify the period
+against the scoped business type and share its exclusive upper bound across
+payments, documents, matching and ZIP naming. The optional webinarStart=1
+overview request reads the active rehearsal month through the verified owner.
+The dashboard reads from cache and scoped evidence without
 triggering inbox processing or posting. A separate opt-in registers the business.
 Manual matching passes an allowlist to MatchingService. Legacy report matching
 keeps its original open lower bound. Evidence upload reuses review linking.
@@ -96,8 +114,12 @@ groups business payments by parent and subcategory. It uses posted expense snaps
 documents. Pending invoices contribute VAT, receipts contribute income-tax
 recognition, and combined or paired documents contribute both once. The yellow card adds a separate projection for missing business payments
 using the period VAT rate and effective recognition percentages. Pending manual
-or automatic match candidates reserve each possible payment. Only estimateIds
-contribute to the completion filter. Rejected items, missing FX and incomplete links stay
+or automatic match candidates reserve each possible payment. An unclassified
+pending document contributes once to completion and full potential when its
+eligible payments agree on the exact ILS amount and recognition to the agora.
+Use its document type and actual VAT. Competing documents or conflicting
+outcomes leave it unpriced. The completion filter uses all candidate estimateIds
+while estimateCount counts contributions. Rejected items, missing FX and incomplete links stay
 unpriced. Exempt profiles get income tax recognition only. Aggregates sum rounded lines.
 
 POST home-beta/classification-rule verifies business scope, eligibility and the
@@ -115,8 +137,10 @@ The existing approval screen sends its displayed classification values.
 The earlier home_beta_estimate_rule table is retained for rollback only.
 Do not silently turn historical estimates into accounting instructions.
 
-The archive includes eligible pending and approved invoices, deduplicated by
-Drive file, plus an XLSX summary. Shared originals with ineligible sibling rows
+The period-named ZIP contains only eligible pending and approved invoice files,
+deduplicated by source file, in the linked and unlinked folders as applicable.
+Webinar users get locally rendered PDFs after owner and generation verification.
+Other accounts use Drive. Shared originals with ineligible sibling rows
 are withheld. Dashboard ZIP downloads exclude documentless payments and do not track delivery.
 Both eligible files of a reciprocal invoice/receipt pair may be downloaded.
 The dashboard document column shows the primary reciprocal link and supporting
@@ -151,3 +175,10 @@ honor VAT labels and count depreciation at year end via the pure schedule.
 Never call approval, OCR, workflow, ensureForReport or journal services here.
 The P&L screen is the annual view requested for this feature. Annual-only
 documents stay out of P&L. External sales are temporary UI input only.
+
+## KT-131 — external turnover
+
+Only VAT estimates add a fractional `vatRate` from the same annual VAT_RATES
+table used by SharedService. A missing year or different rates in the selected
+range returns null. Document totals remain available. P&L and official responses
+are unchanged. The estimate endpoint never receives the entered turnover.

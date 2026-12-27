@@ -1,4 +1,7 @@
 import { savedEmailPipelineState } from '../email-intake/email-pipeline.policy';
+import { onboardingDemoKey } from '../demo-data/onboarding/access';
+import { webinarZipDownload } from '../demo-data/onboarding/webinar-zip';
+import type { AuthenticatedRequest } from '../interfaces/authenticated-request.interface';
 import { DocumentDraftsService } from './document-drafts.service';
 
 import { DocumentEmailQueue } from './document-email-queue.service';
@@ -4183,7 +4186,7 @@ export class DocumentsService {
    * { movedFile: false } without DB churn.
    */
   /** Read through the system Drive credentials, scoped to the effective owner and business. */
-  async getExtractedDocumentFile(firebaseId: string, businessNumber: string, documentId: number) {
+  async getExtractedDocumentFile(firebaseId: string, businessNumber: string, documentId: number, request?: AuthenticatedRequest) {
     const user = await this.userRepo.findOne({ where: { firebaseId } });
     if (!user) throw new NotFoundException('User not found');
     await this.assertBusinessOwnership(firebaseId, businessNumber);
@@ -4191,6 +4194,12 @@ export class DocumentsService {
       where: { id: documentId, userId: user.index, businessNumber, deletedAt: IsNull() },
     });
     if (!doc?.driveFileId) throw new NotFoundException('Document file not found');
+    if (onboardingDemoKey(firebaseId)) {
+      if (request?.user?.firebaseId !== firebaseId) throw new ForbiddenException();
+      const download = await webinarZipDownload(this.dataSource, request, businessNumber, [doc]);
+      return {...await download(documentId), contentType: 'application/pdf'};
+    }
+    if (doc.driveFileId.startsWith('synthetic-onboarding:')) throw new ForbiddenException();
     return this.readDriveDocumentPreview(doc.driveFileId, doc.driveFileName);
   }
 

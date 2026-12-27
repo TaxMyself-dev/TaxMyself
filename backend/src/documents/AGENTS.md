@@ -152,7 +152,9 @@ Shared analysis queue: inbound AI entry points register durable work in `documen
 - `POST /documents/me/ocr-file` — stateless OCR of a single uploaded file on demand for form prefill; it is not a Drive-backed archive item and is outside the durable at-most-once claim boundary.
 - `GET /documents/me/catalog`, `GET /documents/me/review` — build the review UI's list of extracted/matched documents.
 - `GET /documents/me/extracted/:documentId/file` — read-only private file proxy.
-  Resolves the effective owner, verifies business ownership, and selects only a
+  Webinar owners receive a private PDF through the same current-generation
+  document check as ZIP. Synthetic keys never fall back to Drive.
+  The ordinary path resolves the effective owner, verifies business ownership and selects only a
   nondeleted extracted document in that owner/business scope before downloading
   via system Drive credentials. Returns non-cacheable bytes for review/edit
   previews without requiring the browser's Google account to have Drive access.

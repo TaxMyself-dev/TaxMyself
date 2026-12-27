@@ -477,10 +477,10 @@ suite('automatic classifier on disposable real MySQL', () => {
       expect(initial.importedCount).toBe(rows.length);
       expect(initial.pending).toBe(0);
       expect(initial.respondedOutgoingCount).toBe(rows.filter(row => row.amount < 0).length);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 117 : 163);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 112 : 163);
       expect((await db.getRepository(SlimTransaction).findOneBy({userId: uid, externalTransactionId: linked.id})).matchedDocumentId).toBe(43);
       const waiting = await db.query("SELECT id, external_id FROM agent_auto_items WHERE owner_uid=? AND state='waiting'", [uid]);
-      expect(waiting).toHaveLength(key === 'exempt' ? 3 : 8);
+      expect(waiting).toHaveLength(key === 'exempt' ? 8 : 9);
       for (const item of waiting) {
         const row = rows.find(t => t.id === item.external_id);
         if (row.answer) await service.reply(user, item.id, row.answer);
@@ -489,14 +489,14 @@ suite('automatic classifier on disposable real MySQL', () => {
       }
       await service.tick(uid);
       expect(await db.query("SELECT id FROM agent_auto_items WHERE state='waiting' OR state='pending'")).toEqual([]);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 120 : 171);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 120 : 172);
       expect(await db.getRepository(ClassifiedTransactions).count()).toBe(0);
       const stored = await db.getRepository(SlimTransaction).findBy({ userId: uid });
       const cache = await db.getRepository(FullTransactionCache).findBy({ userId: uid });
       expect(cache).toHaveLength(rows.length);
       const mismatches = [];
-      const clients = key === 'exempt' ? ['אורן מדיה','הפקות ברוש','ערוץ שביל','משכורת עמית – חצי משרה'] :
-        ['בוני הגליל','סטודיו קשת','מרכז אופק','מרפאת גפן','משפחת ארז'];
+      const clients = key === 'exempt' ? ['אורן מדיה בע״מ', 'משכורת – אולפני מפרץ בע״מ', 'ברוש הפקות וידאו בע״מ', 'שביל תוכן ודיגיטל'] :
+        ['בוני הגליל יזמות בע״מ', 'העברה מנועה ועידו ארז', 'סטודיו קשת עיצוב פנים', 'אופק מרכזים מסחריים בע״מ', 'מרפאת גפן בע״מ'];
       for (const month of ['09','10','11']) {
         expect(rows.filter(t => t.amount > 0 && t.date.slice(5,7) === month)
           .map(t => t.merchant).sort()).toEqual([...clients].sort());
@@ -514,7 +514,7 @@ suite('automatic classifier on disposable real MySQL', () => {
           expect(slim).toBeUndefined();
           expect(row.source).toBe(key === 'exempt' ? '99410001' : '99420001');
           if (personal) expect(row.amount).toBe(5300);
-          expect(personal).toBe(row.merchant === 'משכורת עמית – חצי משרה');
+          expect(personal).toBe(row.merchant === 'משכורת – אולפני מפרץ בע״מ');
           continue;
         }
         const expected = Object.entries(personal ? familyPurchases : businessPurchases)

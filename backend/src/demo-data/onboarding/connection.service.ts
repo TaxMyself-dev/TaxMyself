@@ -163,7 +163,7 @@ export class OnboardingDemoConnections {
       const meta = decodeDemoPayload(root);
       if(meta.webinarGeneration!==root.generation || !meta.webinarMonth){
         await m.query('UPDATE demo_connection_attempt SET payload=? WHERE id=? AND owner_uid=? AND generation=?',[
-          JSON.stringify({...meta,webinarGeneration:root.generation,webinarMonth:webinarMonth(root)}), root.id,root.owner_uid,root.generation]);
+          JSON.stringify({...meta,webinarGeneration:root.generation,webinarMonth:webinarMonth(root),webinarAmountVersion:2}), root.id,root.owner_uid,root.generation]);
       }
       const payload: DemoAttempt = {
         provider: body.provider,

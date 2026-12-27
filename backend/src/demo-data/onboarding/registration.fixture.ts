@@ -14,18 +14,8 @@ import {
   DemoTransactionTemplate,
 } from '../demo-profile.types';
 
-import { ONBOARDING_IDENTITIES, OnboardingDemoKey, onboardingEnabled } from './access';
+import { ONBOARDING_IDENTITIES, OnboardingDemoKey } from './access';
 export { ONBOARDING_IDENTITIES, OnboardingDemoKey } from './access';
-
-/** UI and dispatch eligibility. Writes still use the persisted owner capability. */
-export function canRestartOnboardingDemo(user: { firebaseId?: string; email?: string; id?: string } | null | undefined): boolean {
-  // Keep self-reset restricted to DEV. Production reset uses the existing admin action.
-  return onboardingEnabled() &&
-    process.env.DB_DATABASE === 'keepintax-dev' &&
-    Object.entries(ONBOARDING_IDENTITIES).some(([key, identity]) =>
-      user?.firebaseId === `onboarding-demo-${key}-v1` && user.email === identity.email && user.id === identity.id,
-    );
-}
 
 export const WEBINAR_NAMES = { licensed: 'תמר', exempt: 'עמית' } as const;
 

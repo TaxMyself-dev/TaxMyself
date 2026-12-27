@@ -58,7 +58,8 @@ when they render no visible content.
   its generic expired-trial billing dialog so it cannot cover the authoritative
   payment-result banner or invite another payment. Ordinary expired-trial
   sessions without a return context keep the normal blocking dialog.
-- Demo users normally receive the same dashboard actions as regular users. The dedicated designer sandbox receives backend capability `canSelfResetDemoData` and alone sees the confirmed, loading-aware "איפוס נתוני הדמו" action; success reloads its seeded bills and pending transactions in place. During view-as, the action stays hidden and document creation remains blocked except when the real actor is an `ADMIN` and the backend marked the represented profile `isDemo=true`; admin access to real clients and non-admin access to demos remain view-only.
+- Demo owners cannot reset data from My account, even with an older capability flag. The admin panel owns resets. During view-as, document creation stays blocked except when the real actor is an `ADMIN` and the backend marked the represented profile `isDemo=true`. Admin access to real clients and non-admin access to demos remain view-only.
+- Webinar owners can open missing expenses from either dashboard prompt, compare existing evidence or confirm a prepared sample for a marked payment. The PDF opens after attachment and the overview refreshes. Other owners retain the regular filter and upload flow. Historical display aliases keep the statement name for classification.
 - Feature-gated navigation cards to `/doc-create` and `/transactions`, gated through `AccessService`/`AccessHandlerService`.
 
 ## Related topics
@@ -113,10 +114,15 @@ dashboard markup is commented out and there is no switch. Overview reads
 retain the server eligibility rules. Connected users without overview access
 see a notice and a link to cash flow when permitted.
 HomeBetaComponent resets detail and package state on identity, business, period
-or banking changes. The initial period is the current Jan–Feb style pair. The
-menu offers a full calendar year for each year in the 12 pairs, using YYYY
-for annual requests and YYYY-MM for pairs. The
-filters only affect the displayed list. External users download a ZIP with no delivery state.
+or banking changes. Offer 24 single months (e.g. 2026M02) for VAT-exempt
+businesses and 12 calendar pairs (YYYY-MM) for others. Both menus also offer
+each calendar year (YYYY) once. Default to the current period. For the two
+webinar owners only, open the period containing the month before the active
+rehearsal month. Never override a manual selection on reload. The
+filters only affect the displayed list. Eligible users download a documents-only
+ZIP named for the selected reporting period, with no delivery state. On desktop
+and mobile the two webinar owners also see a disabled export with an explanation
+when there are no files. Keep exports hidden in represented mode.
 Document search filters by name, type, date or amount before pagination and
 updates the filter counts. It resets on scope changes independently of the
 transaction search.
@@ -141,7 +147,9 @@ or explicit annual routing, independently of income. Reset search on scope chang
 the full period totals even while a list filter is active. Omit the VAT
 metric, column and editor for exempt businesses. The yellow card rounds only
 for display. On mobile its completion action selects the standard missing filter and scrolls to it.
-On desktop it narrows missing rows to estimateIds until another filter is selected. The rule dialog retains document-only totals. Keep the calculation table
+On desktop it narrows missing rows to estimateIds until another filter is selected.
+The rule dialog totals its document categories, including a pending document
+estimate once and excluding estimates for payments with no document. Keep the calculation table
 inside the dialog. An absent number is unknown, never the same as zero.
 The editor distinguishes a business-wide subcategory default from an
 individual decision. Changing the default applies to open and future items
@@ -156,7 +164,33 @@ a complementary invoice/receipt pair. A paper declaration does not clear the hom
 On success reload the overview. Keep the dialog open and clear the editor.
 Destroy dialog state on owner, period or business change. No approval action.
 
+### Payment sources and account selection (KT-130)
+
+The transaction list groups payment methods by the selected business's Bill ID.
+Show the provider or method type and masked last four digits above the Bill name,
+including on phones. Never render raw payment identifiers. The single account
+menu lists distinct Bills in the period, independent of the transaction search
+and classification. A Bill's usage describes the account, not a row's kind.
+Reset the selection on scope change and when the Bill disappears. Search,
+account and kind narrow rows before pagination. Only list counters follow the
+selection. Keep summary, missing/estimate actions, document tab and ZIP on the
+original overview. Demo lists omit unassigned rows. All accounts includes each
+standalone expense once and opens its document detail instead of payment actions.
+
+### Document status on the dashboard
+
+Private payments display לא נדרש מסמך without a document and יש מסמך
+with a document ID or attachment IDs, including in All and on mobile.
+This is a display rule only. Preserve the evidence value, business-only
+missing filter, counters and accounting decisions.
+
 ### Disconnected home invitation
+
+On return from setup with onboarding=documents, wait for a verified owner
+profile before rendering HomeBeta. The route and cached flag alone cannot
+confirm a connection or disconnection. Recheck on cached return, cancel
+superseded requests and offer retry on failure. Keep represented views
+out of owner checks and avoid a second webinar profile request.
 
 For an owner with a business and no open banking connection, the invitation
 and labelled expense illustration replace the entire lower dashboard. Do not

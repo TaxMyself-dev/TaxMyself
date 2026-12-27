@@ -2,8 +2,40 @@ import { ConflictException } from '@nestjs/common';
 import { VAT_RATES } from '../../enum';
 import { roundMoney } from '../../expenses/vat-breakdown';
 import type { DemoRecord } from './connection.service';
+import type { OnboardingDemoKey } from './access';
 import type { WaitingDocument, WaitingPayment } from './registration.fixture';
 import scenarios = require('./webinar.json');
+
+// These expenses deliberately have no mailbox receipt. Only an explicit
+// completion in the dashboard may create one.
+export function webinarMissingIds(key: OnboardingDemoKey) {
+  return new Set(scenarios[key === 'exempt' ? 0 : 1].transactions
+    .filter(t => t.kind === 'הוצאה עסקית' && t.amount < 0 && !t.document)
+    .map(t => t.id));
+}
+
+export function completionDocuments(root: DemoRecord, payments: WaitingPayment[]) {
+  const missing = webinarMissingIds(root.fixture_key);
+  return payments.filter(p => missing.has(p.fixtureId)).map(p => {
+    const fixtureId = 'UPLOAD-' + p.fixtureId;
+    const amount = Math.abs(p.amount);
+    return {
+      fixtureId, paymentFixtureId: p.fixtureId, supplier: p.merchantName,
+      documentDate: p.transactionDate, amount, currency: 'ILS' as const,
+      description: p.merchantName + ' — חשבונית מס קבלה',
+      contentIdentity: fixtureId + '-' + p.transactionDate,
+      breakdown: root.fixture_key === 'licensed' ? webinarVat(amount, p.transactionDate, false) : null,
+    };
+  });
+}
+
+// Only for rendering an already imported file after the owner/file lookup.
+// Never offer this retired receipt in the mailbox or matching candidates.
+export function retiredReceipts(root: DemoRecord, payments: WaitingPayment[]): WaitingDocument[] {
+  return completionDocuments(root, payments.filter(p => p.fixtureId === 'TA3-63'))
+    .map(d => ({ ...d, fixtureId: 'TAD55', contentIdentity: 'TAD55-' + webinarMonth(root),
+      description: d.supplier + ' — חשבונית וקבלה' }));
+}
 
 // Fixture amounts include VAT. The simulated bank fee has no VAT component.
 function webinarVat(amount: number, date: string, fee: boolean) {
@@ -32,6 +64,10 @@ export function webinarMonth(root: DemoRecord, now = new Date()) {
 
 export function webinar(root: DemoRecord, month = webinarMonth(root)) {
   const sample = scenarios[root.fixture_key === 'exempt' ? 0 : 1];
+  // Keep the exact list and page offsets for existing or partly imported runs.
+  const meta = typeof root.payload === 'string' ? JSON.parse(root.payload) : root.payload;
+  const previous = meta?.webinarGeneration === root.generation && meta?.webinarMonth &&
+    meta.webinarAmountVersion == null;
   const [y, m] = month.split('-').map(Number);
   // All source dates fall on days 1–28, including in February.
   const shift = (date: string) =>
@@ -40,7 +76,7 @@ export function webinar(root: DemoRecord, month = webinarMonth(root)) {
     )
       .toISOString()
       .slice(0, 10);
-  const payments: WaitingPayment[] = sample.transactions.map((t): WaitingPayment => ({
+  const payments: WaitingPayment[] = sample.transactions.filter(t => !previous || t.id !== 'TA3-63').map((t): WaitingPayment => ({
     fixtureId: t.id,
     businessNumberRef: root.business_number,
     paymentIdentifier: t.source,

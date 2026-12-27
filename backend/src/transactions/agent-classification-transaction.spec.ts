@@ -28,6 +28,14 @@ describe('agent classification transaction boundary', () => {
     return { service, calls, transaction, cache };
   }
   afterEach(() => jest.restoreAllMocks());
+  it('protects a manual correction observed under the payment lock', async () => {
+    const f = setup();
+    Object.assign(f.cache, { classificationSource: 'USER', privateOverride: true });
+    const preflight = jest.fn();
+    await expect(f.service.classifyPendingForAgent('owner', 'tx', preflight, true, { oneTime: true }))
+      .rejects.toThrow('CLASSIFICATION_STALE');
+    expect(preflight).not.toHaveBeenCalled();
+  });
   it('locks the owner, cache and slim before preflight and uses classification-only on scoped repositories', async () => {
     const f = setup();
     const write = jest
@@ -317,6 +325,12 @@ describe('onboarding recurring rule matching', () => {
   const row = { billId: 7, merchantName: 'Vendor', note: 'Monthly plan', amount: -49.9, currency: 'ILS', transactionDate: '2026-12-15' };
   const rule = { id: 1, billId: 7, transactionName: 'Vendor', commentPattern: 'Monthly plan', commentMatchType: 'equals', minAbsSum: 49.9, maxAbsSum: 49.9, createdBySource: 'SYSTEM' };
 
+  it('prefers a user-edited matching rule over a more specific SYSTEM rule on a business account', () => {
+    const manual = { id: 2, billId: 7, transactionName: 'Vendor', createdBySource: 'SYSTEM',
+      updatedBySource: 'USER', privateOverride: true, minAbsSum: null, maxAbsSum: null };
+    expect(service.automaticRule(row as any, [rule, manual] as any, true)).toBe(manual);
+    expect(service.automaticRule(row as any, [rule, manual] as any)).toBe(rule);
+  });
   it('matches a subsequent month and rejects inexact charges', () => {
     expect(service.automaticRule(row as any, [rule as any])).toBe(rule);
     for (const change of [{ note: 'One-off' }, { amount: -50 }, { amount: 49.9 }, { billId: 8 }]) {

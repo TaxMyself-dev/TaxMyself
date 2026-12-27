@@ -39,6 +39,7 @@ export interface UnderstandingPreview {
 export class UnderstandingPreviewComponent implements OnChanges {
   @Input() profile: UnderstandingPreview | null = null;
   @Input() ownerName = "";
+  @Input() webinar = false;
   @Input() busy = false;
   @Input() reviewMode = false;
   @Output() confirm = new EventEmitter<void>();
@@ -87,6 +88,11 @@ export class UnderstandingPreviewComponent implements OnChanges {
       { label: "מקום העבודה", dimensions: ["workplace", "work_location"] },
       { label: "שימוש ברכב", dimensions: ["vehicle", "vehicle_use", "vehicleuse", "transport"] },
     ];
+    if (this.webinar) groups.push(
+      { label: "ספקים ופרילנסרים", dimensions: ["subcontractors"] },
+      { label: "ציוד וחומרי גלם", dimensions: ["materials"] },
+      { label: "עובדים", dimensions: ["employees"] },
+    );
     const known = this.supported();
     const cards = groups.flatMap(group => {
       const matches = (fact: UnderstandingPreview["facts"][number]) =>
@@ -96,7 +102,8 @@ export class UnderstandingPreviewComponent implements OnChanges {
       const needsClarification = profile.facts.some(fact => pending.has(fact.id) && matches(fact));
       const fact = known.find(matches);
       return needsClarification || fact ? [{
-        label: group.label, value: needsClarification ? "דרושה הבהרה" : fact!.value,
+        label: group.label, value: needsClarification ? "דרושה הבהרה" : this.webinar
+          ? fact!.value.replace(/^יש רכב; שימוש עיקרי: |^מוצרים וחומרי גלם: /, '') : fact!.value,
         needsClarification,
       }] : [];
     });
@@ -104,6 +111,16 @@ export class UnderstandingPreviewComponent implements OnChanges {
       cards.push({ label: "פרט נוסף", value: "דרושה הבהרה", needsClarification: true });
     }
     return cards;
+  }
+  expenseExamples() {
+    if (!this.webinar || this.profile?.status !== 'ready') return [];
+    const values = new Map(this.supported().map(fact => [fact.id, fact.value]));
+    const examples: string[] = [];
+    if (values.get('vehicle')?.startsWith('יש רכב')) examples.push('דלק, חניה וטיפולים לרכב');
+    if (values.get('subcontractors') === 'עבודה עם פרילנסרים או ספקי משנה') examples.push('תשלומים לספקי משנה');
+    if (values.get('paidPremises') === 'מקום עבודה בתשלום') examples.push('שכירות והחזקת משרד');
+    if (values.get('materials')?.startsWith('מוצרים וחומרי גלם: ')) examples.push('רכישות ציוד וחומרים');
+    return examples;
   }
   cancelCorrection() {
     if (this.busy) return;

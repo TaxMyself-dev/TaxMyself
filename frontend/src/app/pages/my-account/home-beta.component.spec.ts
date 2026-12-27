@@ -15,7 +15,7 @@ import { provideHttpClientTesting, HttpTestingController } from '@angular/common
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { GenericService } from '../../services/generic.service';
 import { FilesService } from '../../services/files.service';
-import { HomeBetaComponent, periodFor } from './home-beta.component';
+import { HomeBetaComponent, periodFor, webinarPeriod } from './home-beta.component';
 import { MyAccountPage } from './my-account.page';
 
 describe('Home beta', () => {
@@ -263,7 +263,7 @@ describe('Home beta', () => {
     page.authService.canAdminOperateViewingDemoUser = () => true;
     expect(MyAccountPage.prototype.canReadHomeOverview.call(page)).toBeTrue();
   });
-  function fixture(bankConnected = true, multipleBusinesses = false) {
+  function fixture(bankConnected = true, multipleBusinesses = false, businessType = 'LICENSED') {
     const files = { downloadFile: jasmine.createSpy() };
     const collection = { retainedMailRunIds: signal<string[]>([]), awaitingMailRun: signal(false), mailActive: signal(false), mailStartFailureMessage: signal<string | null>(null), jobs: signal<SetupCollectionJob[]>([]) };
     TestBed.configureTestingModule({
@@ -279,7 +279,7 @@ describe('Home beta', () => {
         {
           provide: GenericService,
           useValue: { businesses: () => [
-            { businessName: 'סטודיו', businessNumber: '123' },
+            { businessName: 'סטודיו', businessNumber: '123', businessType },
             ...(multipleBusinesses ? [{ businessName: 'עסק נוסף', businessNumber: '456' }] : []),
           ] },
         },
@@ -304,8 +304,69 @@ describe('Home beta', () => {
     http.expectNone(r => r.url.endsWith('/overview'));
     http.verify();
   });
-  function setup(multiple = false) {
-    const { f, http, files, collection } = fixture(true, multiple);
+  it('groups payment methods by account ID before search, counts and paging without changing the period', () => {
+    const {f, http, overview, view} = setup(true);
+    const home = f.componentInstance;
+    const root = f.nativeElement as HTMLElement;
+    const account = {id:1, name:'סטודיו', usage:'business'};
+    const doc = {id:7, standaloneExpense:true, date:'2026-11-12', name:'נייר', amount:28, currency:'ILS'};
+    const card = {...view.rows[0], account, providerCode:'10023', sourceType:'CREDIT_CARD',
+      lastFour:'1234', paymentIdentifier:'000011111234', documentIds:[9]};
+    overview.flush({...view, hideUnassigned:true, calculation:calculation(), rows:[
+      card, {...view.rows[1], account, sourceType:'BANK_ACCOUNT', providerCode:'10', lastFour:'5678'},
+      {...card, id:'c', account:{id:2, name:'סטודיו נוסף', usage:'mixed'}},
+      {...card, id:'hidden', account:null, name:'unassigned'},
+    ], documents:[doc, {...doc,id:8,transactionId:32}, {...doc,id:9}]});
+    f.detectChanges();
+    const summary = root.querySelector('.hero')!.textContent;
+    expect(home.visible().map(r=>r.id)).toEqual(['document-7','b','a','c']);
+    expect(root.textContent).not.toContain('000011111234');
+    expect(root.textContent).not.toContain('unassigned');
+    expect(root.querySelector('.payment-source').textContent).toContain('מסמך');
+    home.openListRow(home.visible()[0]);
+    expect(home.documentDetail()?.id).toBe(7);
+    home.documentDetail.set(null);
+    home.limit.set(40);
+    root.querySelector<HTMLButtonElement>('.account-picker button').click();
+    f.detectChanges();
+    document.querySelectorAll<HTMLButtonElement>('.home-period-menu [role=menuitem]')[1].click();
+    f.detectChanges();
+    expect(home.visible().map(r=>r.id)).toEqual(['b','a']);
+    expect(home.limit()).toBe(20);
+    expect(home.tabs()[0].label).toBe('תנועות 2');
+    expect(home.filters().map(x=>x.count).slice(0,3)).toEqual([2,1,1]);
+    expect(root.querySelector('.hero')!.textContent).toBe(summary);
+    expect(home.data().exportCount).toBe(1);
+    expect(home.data().rows.length).toBe(4);
+    expect(root.textContent).toContain('לא נדרש מסמך');
+    expect(root.textContent).toContain('בנק לאומי');
+    expect(root.textContent).toContain('כאל');
+    home.search('נייר');
+    expect(home.visible()).toEqual([]);
+    expect(home.tabs()[0].label).toBe('תנועות 0');
+    home.chooseAccount(null);
+    expect(home.visible()[0].standalone.id).toBe(7);
+    home.search('');
+    home.chooseAccount(2);
+    f.componentRef.setInput('mobile',true);
+    root.style.width='320px';
+    f.detectChanges();
+    expect(root.querySelector('.payment .payment-source').textContent).toContain('סטודיו נוסף');
+    expect(home.visible().map(r=>r.id)).toEqual(['c']);
+    home.selected.set('456');
+    f.detectChanges();
+    expect(home.accountId()).toBeNull();
+    http.expectOne(r=>r.params.get('business')==='456' && r.url.endsWith('/overview')).flush({...view,rows:[card]});
+    home.chooseAccount(1);
+    f.componentRef.setInput('owner','next');
+    f.detectChanges();
+    expect(home.accountId()).toBeNull();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    http.verify();
+  });
+
+  function setup(multiple = false, businessType = 'LICENSED') {
+    const { f, http, files, collection } = fixture(true, multiple, businessType);
     http.expectNone(r => r.method !== 'GET');
     const overview = http.expectOne((r) => r.url.endsWith('/overview') && r.params.get('business') === '123');
     const view = {
@@ -400,6 +461,50 @@ describe('Home beta', () => {
     expect(root.querySelector('.rematch')).toBeNull();
     f.componentInstance.rematch();
     http.expectNone(r => r.url.endsWith('/rematch'));
+    http.verify();
+  });
+
+  it('shows private document status on desktop and mobile in All and Private without changing filters', () => {
+    const { f, http, overview, view } = setup();
+    const privateRow = { ...view.rows[1], evidence: 'missing', subCategory: 'פנאי' };
+    overview.flush({ ...view, rows: [view.rows[0], privateRow,
+      { ...privateRow, id: 'c', documentId: 7, evidence: 'linked' },
+      { ...privateRow, id: 'd', documentIds: [8], evidence: 'linked' }] });
+    const home = f.componentInstance;
+    for (const mobile of [false, true]) {
+      f.componentRef.setInput('mobile', mobile);
+      for (const filter of ['all', 'private'] as const) {
+        home.select(filter);
+        f.detectChanges();
+        const payments = Array.from((f.nativeElement as HTMLElement).querySelectorAll('.payment'));
+        if (filter === 'all') expect(payments.shift().textContent).toContain(mobile ? 'ללא מסמך' : 'חסר מסמך');
+        expect(payments.length).toBe(3);
+        expect(payments[0].textContent).toContain('לא נדרש מסמך');
+        expect(payments[0].textContent).not.toContain('חסר מסמך');
+        expect(payments[0].textContent).toContain('פנאי');
+        for (const row of payments.slice(1)) expect(row.textContent).toContain('יש מסמך');
+        expect(home.filters().find(option => option.value === 'missing').count).toBe(1);
+        expect(home.data().rows[1].evidence).toBe('missing');
+      }
+    }
+    home.select('missing');
+    expect(home.visible().map(row => row.id)).toEqual(['a']);
+    http.verify();
+  });
+
+  it('cancels stale dashboard responses on business and owner switches', () => {
+    const { f, http, overview, view } = setup(true);
+    f.componentInstance.selected.set('456');
+    f.detectChanges();
+    expect(overview.cancelled).toBeTrue();
+    const second = http.expectOne(r => r.url.endsWith('/overview') && r.params.get('business') === '456');
+    f.componentRef.setInput('owner', 'other');
+    f.detectChanges();
+    expect(second.cancelled).toBeTrue();
+    expect(f.nativeElement.querySelector('.invitation')).toBeNull();
+    http.expectOne(r => r.url.endsWith('/overview')).flush(view);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.invitation')).toBeNull();
     http.verify();
   });
 
@@ -752,6 +857,32 @@ describe('Home beta', () => {
       categories: [{ target: 'group', name: 'דלק', parent: 'תחבורה', subId: 6, gross: 118, amounts, lines: [line], editable: true, rule: rates }] };
   }
 
+  it('shows pending document potential once and keeps payment-only estimates out of the dialog', async () => {
+    const { f, overview, view, http } = setup();
+    const c = calculation();
+    const pending = { vat: 53.38, tax: 296.57 };
+    const category = c.categories[0];
+    overview.flush({ ...view, calculation: { ...c, documentOnly: true, estimateCount: 2,
+      documented: category.amounts, estimated: { vat: 62.38, tax: 351.07 }, amounts: { vat: 66.88, tax: 389.66 },
+      categories: [ { ...category, lines: [{ ...category.lines[0], source: 'document' }] },
+        { ...category, target: 'pending', amounts: pending, name: 'טרם סווג', lines: [
+          { ...category.lines[0], id: 'doc-44', target: 'doc-44', amounts: pending, documentName: 'קרביץ', rates: null },
+        ] } ],
+    } });
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const values = (selector: string) => Array.from(root.querySelectorAll(selector), el => el.textContent.replace(/[^0-9.]/g, ''));
+    expect(values('.potential .completion bdi')).toEqual(['62', '351']);
+    expect(values('.potential .full bdi')).toEqual(['67', '390']);
+    expect(root.querySelector<HTMLButtonElement>('.estimate-link button')!.disabled).toBeFalse();
+    root.querySelector<HTMLButtonElement>('.calculation-link button')!.click();
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    expect(values('.breakdown .total mark bdi')).toEqual(['57.88', '335.16']);
+    http.verify();
+  });
+
   it('keeps six-digit amounts on one line and filters only projected payments', () => {
     const { f, overview, view, http } = setup();
     overview.flush({ ...view, rows: [...view.rows, { ...view.rows[0], id: 'pending' }],
@@ -971,7 +1102,7 @@ describe('Home beta', () => {
     f.detectChanges();
     expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
     const conflictRefresh = http.expectOne(r => r.url.endsWith('/overview'));
-    f.componentInstance.period.set(f.componentInstance.periods[1]);
+    f.componentInstance.period.set(f.componentInstance.periods()[1]);
     f.detectChanges();
     expect(conflictRefresh.cancelled).toBeTrue();
     expect(root.querySelector('.breakdown')).toBeNull();
@@ -1161,8 +1292,8 @@ describe('Home beta', () => {
     const { f, http, overview, view } = setup();
     const page = f.componentInstance;
     expect(page.period()).toEqual(periodFor(new Date()));
-    const years = [...new Set(page.periods.map(p => p.key.slice(0, 4)))];
-    const annual = page.periodItems.filter(item => item.type === 'action' && item.label.startsWith('שנתי '));
+    const years = [...new Set(page.periods().map(p => p.key.slice(0, 4)))];
+    const annual = page.periodItems().filter(item => item.type === 'action' && item.label.startsWith('שנתי '));
     expect(annual.length).toBe(years.length);
     const first = annual[0];
     if (first.type !== 'action') throw new Error('Expected an annual action');
@@ -1176,10 +1307,81 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  it('opens the webinar on the last completed month or its pair and respects manual changes', () => {
+    expect(webinarPeriod('2027-01', true).key).toBe('2026M12');
+    expect(webinarPeriod('2027-01', false).key).toBe('2026-11');
+    expect(webinarPeriod('2026-12', false).key).toBe('2026-11');
+    expect(webinarPeriod('2026-11', false).key).toBe('2026-09');
+    const {f,http,overview,view} = setup(false,'EXEMPT');
+    const page = f.componentInstance;
+    overview.flush(view);
+    f.componentRef.setInput('owner','onboarding-demo-exempt-v1');
+    f.detectChanges();
+    const pinned = periodFor(new Date(),-4,true).startDate.slice(0,7);
+    const target = webinarPeriod(pinned,true);
+    http.expectOne(r => r.params.get('webinarStart') === '1').flush({...view, initialMonth:pinned});
+    f.detectChanges();
+    expect(page.period()).toEqual(target);
+    http.expectOne(r => r.params.get('period') === target.key && !r.params.has('webinarStart')).flush(view);
+    const current = page.periodItems().find(i => i.type === 'action' && i.label === page.periods()[0].label);
+    if (current?.type !== 'action') throw new Error('Missing current month');
+    current.action!();
+    f.detectChanges();
+    http.expectOne(r => r.params.get('period') === page.periods()[0].key)
+      .flush({...view, initialMonth:pinned, rows:[], exportCount:0});
+    f.detectChanges();
+    expect(page.period()).toEqual(page.periods()[0]);
+    f.componentRef.setInput('owner','onboarding-demo-licensed-v1');
+    f.detectChanges();
+    const late = http.expectOne(r => r.params.get('webinarStart') === '1');
+    const annual = page.periodItems()[0];
+    if (annual.type !== 'action') throw new Error('Missing year');
+    annual.action!();
+    late.flush({...view,initialMonth:pinned});
+    f.detectChanges();
+    expect(page.period().label).toBe(annual.label);
+    http.expectOne(r => r.params.get('period') === page.period().key && !r.params.has('webinarStart')).flush(view);
+    f.componentRef.setInput('owner','ordinary');
+    f.detectChanges();
+    expect(page.period()).toEqual(page.periods()[0]);
+    http.expectOne(r => r.params.get('period') === page.period().key && !r.params.has('webinarStart')).flush(view);
+    http.verify();
+  });
+
+  it('offers only months and years for exempt businesses and switches periods with the business', () => {
+    expect(periodFor(new Date(2024, 1, 1), 0, true)).toEqual({
+      key:'2024M02', startDate:'2024-02-01', endDate:'2024-02-29', label:'פברואר 2024',
+    });
+    expect(periodFor(new Date(2026, 0, 2), -1, true).key).toBe('2025M12');
+    const {f,http,overview,view} = setup(true, 'EXEMPT');
+    const page = f.componentInstance;
+    expect(overview.request.params.get('period')).toBe(periodFor(new Date(), 0, true).key);
+    expect(page.periods().length).toBe(24);
+    expect(page.periodItems().some(i => i.type === 'action' && i.label.includes('–'))).toBeFalse();
+    const annual = page.periodItems()[0];
+    if (annual.type !== 'action') throw new Error('Missing year');
+    annual.action!();
+    f.detectChanges();
+    expect(overview.cancelled).toBeTrue();
+    const year = http.expectOne(r => r.url.endsWith('/overview') && r.params.get('period') === String(new Date().getFullYear()));
+    page.selected.set('456');
+    f.detectChanges();
+    expect(year.cancelled).toBeTrue();
+    expect(page.periods().length).toBe(12);
+    expect(page.period()).toEqual(periodFor(new Date()));
+    const pair = http.expectOne(r => r.params.get('business') === '456' && r.params.get('period') === page.period().key);
+    page.selected.set('123');
+    f.detectChanges();
+    expect(pair.cancelled).toBeTrue();
+    expect(page.period()).toEqual(periodFor(new Date(), 0, true));
+    http.expectOne(r => r.params.get('business') === '123' && r.params.get('period') === page.period().key).flush(view);
+    http.verify();
+  });
+
   it('clears stale details and cancels a late response on period change without enrolling', () => {
     const { f, http, overview, view } = setup();
     const page = f.componentInstance;
-    page.period.set(page.periods[1]);
+    page.period.set(page.periods()[1]);
     f.detectChanges();
     expect(overview.cancelled).toBeTrue();
     http.expectNone((r) => r.url.endsWith('/enter'));
@@ -1349,6 +1551,74 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  it('displays the updated club but sends the original statement name on classification', () => {
+    const {f,overview,view,http} = setup(true,'LICENSED');
+    const row = {...view.rows[0],id:'TA2-25',name:'גלי הכרמל – מועדון ספורט',
+      statementName:'פיט פלוס – כרמל',editable:true,billId:2};
+    overview.flush({...view,rows:[row]});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain(row.name);
+    expect(f.nativeElement.textContent).not.toContain(row.statementName);
+    f.componentInstance.saveClassification(row as any,{} as any);
+    const save=http.expectOne(r=>r.url.endsWith('/classify'));
+    expect(save.request.body).toEqual(jasmine.objectContaining({name:row.statementName,id:row.id}));
+    save.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    http.verify();
+  });
+
+  for (const [profile,mobile] of [['licensed',false],['exempt',true]] as const) {
+    it('opens missing webinar expenses and attaches only after confirmation for ' + profile, () => {
+      const {f,overview,view,http} = setup(true,profile.toUpperCase());
+      const page = f.componentInstance;
+      const row = {...view.rows[0],id:'expense',transactionId:51,editable:true,billId:2,
+        canAttachDocument:true,webinarReceipt:true,billName:'כרטיס',name:'מוניות מפרץ חיפה'};
+      const missing = {...view,rows:[row,view.rows[1]],version:'new'};
+      overview.flush(missing);
+      page.showMissing();
+      expect(page.completing()).toBeFalse();
+      f.componentRef.setInput('owner','onboarding-demo-' + profile + '-v1');
+      f.componentRef.setInput('mobile',mobile);
+      f.detectChanges();
+      http.expectOne(r=>r.url.endsWith('/overview')).flush(missing);
+      f.detectChanges();
+      const click = (selector:string) => {
+        const element = document.querySelector<HTMLButtonElement>(selector)!;
+        expect(element).withContext(selector).toBeTruthy();
+        element.click();
+        f.detectChanges();
+      };
+      click(mobile ? '.missing-line button' : '.completion button');
+      expect(document.querySelectorAll('.missing-list article').length).toBe(1);
+      click('.missing-list button');
+      expect(document.querySelector('.sample-receipt')?.textContent).toContain(row.name);
+      expect(document.querySelector('.comparison input[type="file"]')).toBeNull();
+      http.expectNone(r=>r.method==='POST');
+      page.closeDetail();
+      f.detectChanges();
+      page.showEstimated();
+      f.detectChanges();
+      click('.missing-list button');
+      click('.sample-receipt + app-p-button button');
+      page.confirmSample(page.detail());
+      const request = http.expectOne(r=>r.url.endsWith('/webinar-evidence'));
+      expect(request.request.body).toEqual({business:'123',period:page.period().key,id:'expense',version:'new'});
+      request.flush({ok:true,documentId:33});
+      http.expectOne(r=>r.url.endsWith('/overview')).flush({...view,rows:[{...row,evidence:'linked',documentId:33}],missing:0,linked:1});
+      f.detectChanges();
+      expect(page.missingRows().length).toBe(0);
+      expect(page.message()).toContain(row.name);
+      http.expectOne(r=>r.url.endsWith('/extracted/33/file')).flush(new Blob(['sample'],{type:'application/pdf'}));
+      page.closeDocumentPreview();
+      page.selected.set('456');
+      f.detectChanges();
+      expect(page.detail()).toBeNull();
+      expect(page.completing()).toBeFalse();
+      http.expectOne(r=>r.params.get('business')==='456').flush(view);
+      http.verify();
+    });
+  }
+
   it('offers only same-currency equal-amount candidates and sends a complementary pair after confirmation',()=>{
     const {f,overview,view,http}=setup();
     const invoice={id:11,name:'invoice',amount:118,currency:'ILS',type:'invoice',linkable:true};
@@ -1410,6 +1680,45 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  for (const [profile, mobile] of [['licensed', false], ['exempt', true]] as const) {
+    it('keeps the webinar ZIP visible until files arrive for ' + profile, () => {
+      const { f, http, overview, view, files } = setup(false, profile.toUpperCase());
+      const page = f.componentInstance;
+      const host = f.nativeElement as HTMLElement;
+      const button = () => host.querySelector<HTMLButtonElement>(mobile ? '.mobile-export button' : '.tools > app-p-button button');
+      f.componentRef.setInput('mobile', mobile);
+      overview.flush({...view, exportCount: 0});
+      f.detectChanges();
+      expect(button()).toBeNull();
+      const uid = 'onboarding-demo-' + profile + '-v1';
+      spyOn(TestBed.inject(MyAgentService), 'onboardingContext').and.returnValue(uid);
+      f.componentRef.setInput('owner', uid);
+      page.period.set(periodFor(new Date(2026, 11, 15), 0, profile === 'exempt'));
+      f.detectChanges();
+      http.expectOne(r => r.url.endsWith('/overview')).flush({...view, exportCount: 0});
+      f.detectChanges();
+      expect(button()?.disabled).toBeTrue();
+      expect(host.textContent).toContain('אין מסמכים מוכנים להורדה בתקופה זו');
+      button()!.click();
+      http.expectNone(r => r.url.endsWith('/zip'));
+      page.reload();
+      http.expectOne(r => r.url.endsWith('/overview')).flush({...view, version:'new'});
+      f.detectChanges();
+      expect(button()?.disabled).toBeFalse();
+      button()!.click();
+      const blob = new Blob(['test']);
+      http.expectOne(r => r.url.endsWith('/zip') && r.params.get('period') === (profile === 'exempt' ? '2026M12' : '2026-11') &&
+        r.params.get('version') === 'new').flush(blob);
+      expect(files.downloadFile).toHaveBeenCalledOnceWith(
+        profile === 'exempt' ? 'מסמכים דצמבר 2026.zip' : 'מסמכים נובמבר–דצמבר 2026.zip', blob);
+      page.reload();
+      http.expectOne(r => r.url.endsWith('/overview')).flush({...view, mode:'represented', exportCount:0});
+      f.detectChanges();
+      expect(button()).toBeNull();
+      http.verify();
+    });
+  }
+
   it('keeps the ZIP download free of delivery state', () => {
     const { f, http, overview, view, files } = setup();
     overview.flush(view);
@@ -1417,7 +1726,13 @@ describe('Home beta', () => {
     const page = f.componentInstance;
     page.download();
     http.expectOne((r) => r.url.endsWith('/zip')).flush(new Blob(['test']));
-    expect(files.downloadFile).toHaveBeenCalled();
+    expect(files.downloadFile).toHaveBeenCalledWith('מסמכים ' + page.period().label + '.zip', jasmine.any(Blob));
+    page.period.set({key:'2026',label:'שנתי 2026',startDate:'2026-01-01',endDate:'2026-12-31'});
+    f.detectChanges();
+    http.expectOne(r => r.url.endsWith('/overview')).flush(view);
+    page.download();
+    http.expectOne(r => r.url.endsWith('/zip') && r.params.get('period') === '2026').flush(new Blob(['year']));
+    expect(files.downloadFile).toHaveBeenCalledWith('מסמכים 2026.zip', jasmine.any(Blob));
     http.expectNone((r) => r.url.endsWith('/delivered'));
     f.detectChanges();
     expect(f.nativeElement.textContent).not.toContain('העברתי');

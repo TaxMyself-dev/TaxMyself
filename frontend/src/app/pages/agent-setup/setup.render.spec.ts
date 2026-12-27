@@ -376,6 +376,27 @@ describe("owner setup full page composition", () => {
     fixture.destroy();
   });
 
+  it('shortens only bookkeeping-only groups and keeps the group stable when an accountant joins', async () => {
+    const {fixture} = await openSetup();
+    const component = fixture.componentInstance;
+    const rows = [1, 2, 3].map(id => ({
+      id, category: 'עסק', subCategory: 'הנהלת חשבונות', merchantName: 'ספק', amount: -420, currency: 'ILS',
+    }));
+    component.results.set({rows});
+    const [group] = component.resultSummary().groups;
+    expect(group.name).toBe('הנהלת חשבונות');
+    expect(group.rows.length).toBe(3);
+    expect(group.total).toContain('1,260');
+    component.results.set({rows: [...rows, {...rows[0], id: 4, subCategory: 'רואה חשבון'}]});
+    const mixed = component.resultSummary().groups;
+    expect(mixed.length).toBe(1);
+    expect(mixed[0].key).toBe(group.key);
+    expect(mixed[0].name).toBe('הנהלת חשבונות וראיית חשבון');
+    expect(mixed[0].rows.length).toBe(4);
+    expect(mixed[0].total).toContain('1,680');
+    fixture.destroy();
+  });
+
   it('groups business aliases once and keeps the original classifications in the breakdown', async () => {
     const {fixture} = await openSetup();
     const component = fixture.componentInstance;

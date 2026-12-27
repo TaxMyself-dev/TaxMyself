@@ -40,6 +40,27 @@ describe("business understanding presentation", () => {
       providers: [provideNoopAnimations(), provideRouter([])],
     })
   );
+  it("shows webinar suppliers, vehicle use and relevant expense examples before expanding the details", () => {
+    const f = TestBed.createComponent(UnderstandingPreviewComponent);
+    const facts = [['activity','אדריכלות'], ['workplace','מהבית וגם ממשרד'],
+      ['vehicle','יש רכב; שימוש עיקרי: עסקי ופרטי'], ['materials','מוצרים וחומרי גלם: ציוד שרטוט'],
+      ['employees','אין עובדים נוספים'], ['subcontractors','עבודה עם פרילנסרים או ספקי משנה']]
+      .map(([id,value])=>({id,value,dimension:id === 'activity' ? id : 'resources',state:'supported',evidence:[{sourceId:id}]}));
+    f.componentRef.setInput('profile',{status:'ready',summary:'אדריכלות',facts,question:null,issues:[]});
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.examples')).toBeNull();
+    f.componentRef.setInput('webinar',true);
+    f.detectChanges();
+    const cards = f.nativeElement.querySelector('.cards');
+    expect(cards.querySelectorAll('dd').length).toBe(6);
+    expect(cards.textContent).toContain('עסקי ופרטי');
+    expect(cards.textContent).toContain('ספקי משנה');
+    expect(cards.textContent).toContain('ציוד שרטוט');
+    const examples = f.nativeElement.querySelector('.examples');
+    expect(examples.textContent).toContain('דלק');
+    expect(examples.textContent).not.toContain('שכירות');
+  });
+
   it("greets the current owner safely and falls back without a placeholder", () => {
     const f = TestBed.createComponent(UnderstandingPreviewComponent);
     f.componentRef.setInput("profile", {...data(), status: "ready", question: null, issues: []});

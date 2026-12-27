@@ -1,4 +1,3 @@
-import { canRestartOnboardingDemo } from '../demo-data/onboarding/registration.fixture';
 import { BadRequestException, ConflictException, forwardRef, HttpException, HttpStatus, Inject, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { Any, DataSource, EntityManager, Repository } from 'typeorm';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
@@ -16,7 +15,7 @@ import { Business } from 'src/business/business.entity';
 import { SettingDocuments } from 'src/documents/settingDocuments.entity';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { Delegation, DelegationStatus, DelegationScope } from '../delegation/delegation.entity';
-import { canSelfResetDemoEmail, isDemoEmail } from '../demo-data/profiles';
+import { isDemoEmail } from '../demo-data/profiles';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
 import { BillingService } from '../billing/services/billing.service';
 import { Subscription } from '../billing/entities/subscription.entity';
@@ -552,7 +551,7 @@ export class UsersService {
         // General demo identity and narrowly scoped demo capabilities are
         // intentionally separate. The frontend persists both on every sign-in.
         isDemo: isDemoEmail(user.email),
-        canSelfResetDemoData: canSelfResetDemoEmail(user.email) || canRestartOnboardingDemo(user),
+        canSelfResetDemoData: false,
       };
     } catch (error) {
       if (error instanceof NotFoundException) {

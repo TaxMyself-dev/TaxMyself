@@ -1098,3 +1098,25 @@ node_modules/.bin/ng test --watch=false --browsers=BankingDesktop,BankingMobile 
 ## KT-128 — PUSHED
 
 W3 1654adcdb integrated in 3421f4595 with approved demo 47eb9b9d7 and remote 5fa4bd4c7. Isolated SQL, focused tests and print checks passed. Verified main and integration at aec303a73. W3 released clean, 0/0, reservation archived.
+
+## expense-webinar-preview — PUSHED, preview held
+
+Local and remote main verified at f0da675d0. Worker 44abece3c preserved by ancestry. W5 intake commits retained locally only. W3 remains reserved for the requested preview on 45687. No deployment.
+
+## W5 — webinar demo
+
+Local integration candidate 1f9c34e06 includes W5 through 987a4d35c and upstream c2148ea0f. Keep W5 reserved for DEV reset verification. See [task record](../tasks/active/w5-webinar-demo-intake.md).
+
+## W5 — home ZIP and periods
+
+Delivered b94e87f32 with verification notes in fdcec9408. Local and remote main verified at fdcec9408. No deployment. Keep W5 reserved for the live rehearsal. No reset requested in this delivery.
+W5 walkthrough 1fd7b712a verified for main. See w5-webinar-demo-intake for integration and DEV-only rehearsal handoff.
+Delivered W5 at f0ac66d35. Both DEV webinar owners reset and verified. Backend running directly without watch for rehearsal.
+KT-129 dashboard changes verified in 86a44740e. KT-130 design requires a fresh W3 chat after release under the new worker chat lifecycle.
+KT-129 and chat workflow verified at 8cbec22f0. Old W3 chat archived. KT-130 reserved for 01a2b797-e3ea-7022-a0ed-cf18770b8509 for design only.
+KT-130 visual hold lifted by Elazar after reviewing W3 at 09c19f806. Authorized merge and push to main.
+KT-130 verified in 9605a98ba after explicit visual approval. KT-132 is separate. KT-131 remains queued.
+KT-130 delivered f74e4bc230887cd9209753b6b0dd249df0689a2d. Fresh W3 worker 01a2b7f0-18b0-7ce1-8dd2-92213fd9b8f9 assigned KT-132 per latest request. KT-131 remains queued.
+KT-132 delivered cf9cfcce735c24c7c8ba100febb9ead2391c33c9. KT-131 final design approved. W3 assigned to 01a2b817-0e7f-7c93-af1b-925e00e3ac54 for implementation only.
+KT-131 — PUSHED and CLOSED. Verified main and integration at ca21510e3b1bb9d23911c8f3add263c5ca8c9d57. Preview stopped, W3 clean 0/0, released and chat archived. No deployment.
+KT-133 — PUSHED and CLOSED. Main and remote verified dd447e73a. W3 released and archived. 16 follow-up tests passed. DEV owner generation 19, import not started. Verified compiled scenario with actual owner configuration read-only. TA3-63 once, 2026-11-28, business charge 3000 on 99420001, no matching document among 52. No live import or deployment.

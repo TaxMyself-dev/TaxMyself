@@ -249,6 +249,24 @@ article i + h2 {
   font-size: 18px;
   overflow-wrap: anywhere;
 }
+.transaction-grid {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.6fr) minmax(0, 1.3fr) minmax(0, 1.15fr) minmax(80px, 1fr) 44px;
+}
+.payment-source {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: #204f56;
+  svg { flex: none; margin-top: 2px; }
+  small { display: block; }
+}
+.filters.transaction-filters {
+  flex-wrap: nowrap;
+  app-segmented-control { flex: 1; min-width: 0; }
+  .account-picker { margin-inline-start: auto; max-width: 44%; }
+  app-menu-button { min-width: 0; overflow-wrap: anywhere; }
+}
+.mobile-home .payment-source { margin-top: 5px; font-size: 14px; }
 .payment.document {
   grid-template-columns: minmax(0, 2fr) minmax(0, 2.6fr) minmax(80px, 1fr) 44px;
 }
@@ -446,6 +464,8 @@ article i + h2 {
   .payment > :nth-child(3) {
     grid-area: 2/2;
   }
+  .transaction-grid > bdi:nth-child(5) { grid-area: 1 / 2; }
+  .transaction-grid > :nth-child(4) { grid-area: 3 / 1; }
   .payment.document > bdi,
   .payment > :nth-child(4) {
     grid-area: 1/2;
@@ -479,6 +499,25 @@ article i + h2 {
 }
 
 .home-actions { display: contents; }
+.missing-list article {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-block: 14px;
+  border-top: 1px solid #dde7e4;
+  > div { flex: 1 1 175px; min-width: 0; overflow-wrap: anywhere; }
+  small { display: block; margin-top: 4px; color: #526b68; }
+}
+.sample-receipt {
+  display: grid;
+  gap: 10px;
+  padding: 20px;
+  border: 1px dashed #9eb9b1;
+  border-radius: 12px;
+  background: white;
+  small { color: #526b68; }
+}
 
 .mobile-home {
   gap: 12px;

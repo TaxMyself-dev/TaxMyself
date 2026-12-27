@@ -196,20 +196,6 @@ export class AdminPanelService {
       {},
     );
   }
-
-  /**
-   * In-app reset for the signed-in demo user. Backs the "אפס נתוני בדיקה"
-   * button on the dashboard — wipes Drive files + OCR/expense/transaction
-   * derived rows and re-uploads the canned sample PDFs in one shot. The
-   * backend gates this on the profile's explicit self-reset capability;
-   * the frontend mirrors that with `userData.canSelfResetDemoData`.
-   */
-  resetDemoTestData(): Observable<DemoTestResetResult> {
-    return this.http.post<DemoTestResetResult>(
-      `${environment.apiUrl}demo-data/test-reset`,
-      {},
-    );
-  }
 }
 
 export interface AdminTaxBusiness {
@@ -409,24 +395,6 @@ export interface DemoSeedResult {
 export interface DemoResetResult {
   existed: boolean;
   deletedRows: Record<string, number>;
-}
-
-export interface DemoTestResetResult {
-  restartOnboarding?: boolean;
-  filesDeleted: number;
-  dbRowsReset: Record<string, number>;
-  filesUploaded: number;
-  /** Inbox-folder metadata for profiles that opted into Drive sample
-   *  uploads via `seedDriveFiles`. `needsManualUpload` is true when the
-   *  Drive service-account hit its quota wall — in that case the toast
-   *  should prompt the admin to drag the sample PDFs into `inboxFolderUrl`
-   *  themselves. */
-  driveInbox?: {
-    inboxFolderId: string;
-    inboxFolderUrl: string;
-    filesUploaded: number;
-    needsManualUpload: boolean;
-  };
 }
 
 export interface DriveSyncResult {

@@ -1,5 +1,4 @@
 import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
-import { SetupCollectionService } from '../agent-setup/setup-collection.service';
 import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { SubscriptionHistoryNoticeComponent } from '../../components/subscription-history-notice.component';
 import { TrialHistoryNoticeComponent } from 'src/app/components/trial-history-notice.component';
@@ -19,7 +18,7 @@ import { AvatarGroupModule } from 'primeng/avatargroup';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { DialogService } from 'primeng/dynamicdialog';
 import { isEqual } from 'lodash';
-import { catchError, EMPTY, filter, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError, timer } from 'rxjs';
+import { catchError, distinctUntilChanged, EMPTY, filter, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError, timer } from 'rxjs';
 import { AccountAssociationDialogComponent } from 'src/app/components/account-association-dialog/account-association-dialog.component';
 import { AddBillComponent } from 'src/app/components/add-bill/add-bill.component';
 import { AddCategoryComponent } from 'src/app/components/add-category/add-category.component';
@@ -37,7 +36,7 @@ import { BusinessStatus, TransactionsOutcomesColumns } from 'src/app/shared/enum
 import { IMobileCardConfig, IItemNavigate, IRowDataTable, ISelectItem, ITransactionData, IUserData } from 'src/app/shared/interface';
 import { SharedModule } from 'src/app/shared/shared.module';
 import { buildTransactionColumns } from 'src/app/shared/transaction-columns.config';
-import { captureSetupBankReturn, clearOwnerSetupReturn, ownerSetupReturn } from '../../services/owner-setup-return';
+import { captureSetupBankReturn, ownerSetupReturn } from '../../services/owner-setup-return';
 import { AgentConsentComponent } from '../../components/my-agent/agent-consent.component';
 import { TransactionsService } from '../transactions/transactions.page.service';
 import { OpenBankingNavigationService } from 'src/app/services/open-banking-navigation.service';
@@ -48,7 +47,6 @@ import { BillingStateService } from 'src/app/services/billing-state.service';
 import { AccessService, FeatureState } from 'src/app/services/access.service';
 import { AccessHandlerService } from 'src/app/services/access-handler.service';
 import { AppFeature, ModuleName } from 'src/app/shared/access-control';
-import { AdminPanelService } from 'src/app/services/admin-panel.service';
 import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice/direct-card-notice.component';
 
 @Component({
@@ -127,7 +125,6 @@ export class MyAccountPage implements OnInit {
   private readonly accessService = inject(AccessService);
   private readonly accessHandlerService = inject(AccessHandlerService);
   private readonly clientPanelService = inject(ClientPanelService);
-  private readonly adminPanelService = inject(AdminPanelService);
 
   readonly access = {
     createDocumentRecommended: computed(() => this.accessService.getFeatureState(AppFeature.DOC_CREATE_BUTTON_RECOMMENDED_PIVOT)),
@@ -177,7 +174,6 @@ export class MyAccountPage implements OnInit {
   isLoadingFeezback = signal<boolean>(false);
   isLoadingUserAccounts = signal<boolean>(false);
   userData: IUserData;
-  readonly isResettingDemoData = signal(false);
   transToClassify: Observable<ITransactionData[]>;
   private readonly transactionRows = new ReplaySubject<ITransactionData[]>(1);
   private transactionRead?: Subscription;
@@ -461,49 +457,6 @@ export class MyAccountPage implements OnInit {
     return this.clientPanelService.getSelectedClientId() != null;
   }
 
-  private readonly setupCollection = inject(SetupCollectionService);
-
-  resetDemoData(): void {
-    if (!this.userData?.canSelfResetDemoData || this.isDelegatedClientView() || this.isResettingDemoData()) return;
-    if (!window.confirm('לאפס את סביבת הדמו? כל השינויים שביצעת בנתוני הדמו יימחקו.')) return;
-
-    this.isResettingDemoData.set(true);
-    this.adminPanelService.resetDemoTestData()
-      .pipe(finalize(() => this.isResettingDemoData.set(false)))
-      .subscribe({
-        next: (result) => {
-          if (result.restartOnboarding) {
-            const owner = this.authService.getCurrentAuthUser()?.uid;
-            if (owner) {
-              clearOwnerSetupReturn(owner);
-              this.setupCollection.resetForOwner(owner);
-            }
-            void this.router.navigateByUrl('/agent/setup', { replaceUrl: true });
-            return;
-          }
-          this.messageService.add({
-            severity: 'success',
-            summary: 'סביבת הדמו אופסה',
-            detail: 'נתוני הבנקאות הוחזרו לנקודת ההתחלה.',
-            life: 4000,
-            key: 'br',
-          });
-          this.transactionService.getAllBills();
-          this.getTransToClassify();
-          this.startSyncStatusPolling();
-        },
-        error: (error) => {
-          this.messageService.add({
-            severity: 'error',
-            summary: 'האיפוס נכשל',
-            detail: error?.error?.message ?? 'לא הצלחנו לאפס את סביבת הדמו. נסי שוב.',
-            life: 5000,
-            key: 'br',
-          });
-        },
-      });
-  }
-
   // ─── Column definitions: derived from shared config ───────────────────────
   fieldsNamesExpenses = computed(() =>
     buildTransactionColumns({
@@ -584,28 +537,75 @@ export class MyAccountPage implements OnInit {
     });
   }
 
+  // Setup can finish before this tab's cached banking flag catches up. The
+  // route only requests verification. It is never proof of a connection.
+  readonly setupCheck = signal<'idle' | 'loading' | 'failed'>('idle');
+  private setupOwner?: string;
+  private setupRequest?: Subscription;
+
+  private watchSetupReturn(): void {
+    this.route.queryParamMap.pipe(
+      map(params => params.get('onboarding') === 'documents' ? params.get('businessNumber') ?? '' : null),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(business => this.checkSetupProfile(business !== null));
+  }
+
+  checkSetupProfile(arrival = this.route.snapshot.queryParamMap.get('onboarding') === 'documents'): void {
+    this.setupRequest?.unsubscribe();
+    this.setupOwner = undefined;
+    this.setupCheck.set('idle');
+    const owner = this.userData?.firebaseId;
+    if (!arrival || !owner || !this.directNoticeActive() || this.isDelegatedClientView() ||
+        this.authService.isViewingAsClient() || this.authService.getCurrentAuthUser()?.uid !== owner) return;
+
+    this.setupOwner = owner;
+    this.setupCheck.set('loading');
+    this.setupRequest = this.authService.refreshOwnerProfile().pipe(
+      take(1), catchError(() => of(null)), takeUntilDestroyed(this.destroyRef),
+    ).subscribe(profile => {
+      // AuthService publishes validated updates before returning the profile.
+      // A newer owner update can also supersede this request.
+      if (this.setupOwner !== owner) return;
+      if (this.userData?.firebaseId !== owner || this.authService.getCurrentAuthUser()?.uid !== owner ||
+          this.isDelegatedClientView() || this.authService.isViewingAsClient()) {
+        this.setupOwner = undefined;
+        this.setupCheck.set('idle');
+        return;
+      }
+      if (!profile) this.setupCheck.set('failed');
+    });
+  }
+
   private observeOwnerProfile(): void {
     this.authService.ownerProfileUpdates$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(profile => {
       if (profile && !this.isDelegatedClientView() && !this.authService.isViewingAsClient() &&
         this.authService.getCurrentAuthUser()?.uid === profile.firebaseId) {
         this.userData = profile;
         this.hasOpenBanking.set(!!profile.hasOpenBanking);
+        if (this.setupOwner) {
+          this.setupOwner = undefined;
+          this.setupCheck.set('idle');
+        }
         if (this.transToClassify) this.getTransToClassify();
       }
     });
   }
 
   ionViewWillEnter(): void {
+    const returning = !this.directNoticeActive();
     this.directNoticeActive.set(true);
     this.directNoticeRefresh.update(value => value + 1);
     // Ionic may retain this page while Settings updates the owner's profile.
     const profile = this.authService.getUserDataFromLocalStorage();
     if (profile) { this.userData = profile; this.hasOpenBanking.set(!!profile.hasOpenBanking); }
+    if (returning) this.checkSetupProfile();
     if (this.transToClassify) this.getTransToClassify();
   }
 
   ionViewWillLeave(): void {
     this.directNoticeActive.set(false);
+    this.checkSetupProfile(false);
   }
 
   private readonly bankingTracePage = Math.random().toString(36).slice(2, 12);
@@ -654,11 +654,14 @@ export class MyAccountPage implements OnInit {
 
     this.transactionService.getAllBills();
     this.accountsList = this.transactionService.accountsList;
+    this.watchSetupReturn();
 
     if (isWebinarOwner(this.userData?.firebaseId)) {
       // Re-read the true connection state after a synthetic consent or reset.
       // Do not start a live sync or a post-login Feezback fallback.
-      this.authService.refreshOwnerProfile().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe();
+      if (this.route.snapshot.queryParamMap.get('onboarding') !== 'documents') {
+        this.authService.refreshOwnerProfile().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe();
+      }
       return;
     }
     if (this.hasOpenBanking()) {

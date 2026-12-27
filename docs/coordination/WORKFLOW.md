@@ -72,6 +72,30 @@ Broad rules for an entire shell, arbitrary scripts, destructive commands,
 production access, credentials, live external callbacks, or force-pushes are
 forbidden. They are not a workaround for approval friction.
 
+## Worker chat lifecycle
+
+Keep the primary manager chat. Give each distinct feature or independently
+deliverable task a fresh worker chat. Research, approved implementation,
+review and corrections for one task can stay together. Queue the next task
+in its own record, even when it concerns the same screen. Do not start it in
+the outgoing chat or use a fork carrying the previous history.
+
+1. Record the handoff, verification, outstanding decisions and delivered SHA.
+   Complete Phase D and the pool return checks before retiring a coding worker.
+   For research-only work record the accepted deliverable and disposition.
+   Keep unfinished, blocked or explicitly retained work reserved and unarchived.
+2. After the worker confirms it stopped, verify release and archive the finished
+   worker chat in the app. Preserve its history and the task record. If an app
+   action is unavailable, record the pending step and report it accurately.
+3. Open a fresh local chat in the same project with a title containing the slot,
+   task ID and short title. If an ID is needed before claiming, send a wait-only
+   prompt. Follow Phase A and the pool procedure with the new chat as owner.
+   Never let two chats act on one reservation.
+4. Give the new worker a concise brief with the task record, relevant decisions,
+   dependencies, acceptance criteria, test scope and approval boundaries.
+   Include only the new claim details privately. Confirm receipt and report the
+   new chat title and task ID to Elazar. A design-only brief stops at review.
+
 ## Phase A — intake and dispatch
 
 1. Write acceptance criteria before opening a worker. Create one task file from

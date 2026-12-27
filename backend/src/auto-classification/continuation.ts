@@ -162,13 +162,13 @@ function groupVersion(group: Item[]) {
   return group.length === 1 ? version(group[0]) : fingerprint(group.map(version));
 }
 
-function groupQuestion(group: Item[]) {
+function groupQuestion(group: Item[], merchant = group[0].merchant) {
   const [row] = group;
   if (group.length === 1) return row.question;
   const questions = [...new Set(group.map((item) => item.question.trim()))];
   return questions.length === 1
-    ? `לגבי ${group.length} התנועות של ${row.merchant}: ${questions[0]}`
-    : `מה מטרת ${group.length} התנועות של ${row.merchant}, והאם הן עסקיות או פרטיות?`;
+    ? `לגבי ${group.length} התנועות של ${merchant}: ${questions[0]}`
+    : `מה מטרת ${group.length} התנועות של ${merchant}, והאם הן עסקיות או פרטיות?`;
 }
 
 // Only committed items participate. A run survives restarts and remains traceable
@@ -218,7 +218,7 @@ function transactionDetails(row: Item) {
   };
 }
 
-export function overview(rows: Item[], details: boolean) {
+export function overview(rows: Item[], details: boolean, display?: (ids: string[], name: string) => string) {
   const open = rows.filter(waiting);
   const newest = rows.reduce<Item | undefined>(
     (latest, row) =>
@@ -263,10 +263,11 @@ export function overview(rows: Item[], details: boolean) {
     items: details
       ? questions.slice(0, 300).map((group) => {
           const [row] = group;
+          const merchant = display?.(group.map(item => item.id), row.merchant) ?? row.merchant;
           return {
             version: groupVersion(group),
-            question: groupQuestion(group),
-            merchant: row.merchant,
+            question: groupQuestion(group, merchant),
+            merchant,
             ...transactionDetails(row),
             transactions: group.length > 1 ? group.map(transactionDetails) : undefined,
             draft: progress(row).draft || '',

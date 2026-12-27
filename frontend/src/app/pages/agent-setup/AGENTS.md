@@ -9,6 +9,9 @@ webinar owners. Keep the category for vehicle, household and other groups. For
 עסק, use the subcategory with the aliases in businessDisplayNames. Both catalog
 paths for עמלות ודמי כרטיס share a label. Group only when presenting results,
 preserving the original subcategory on each transaction and existing totals.
+Show הנהלת חשבונות when every row in the combined accounting group belongs
+to עסק / הנהלת חשבונות. Keep the same group key and use the combined heading
+when רואה חשבון appears.
 
 The banking checkbox includes a link labelled תנאי השימוש to the single local /assets/legal/open-banking-terms-v1.html document in a separate tab. Opening it does not accept or start the connection. Automatic-classification wording remains specific to setup. The publication candidate and immutable version are described in docs/features/open-banking-terms.md; backend activation requires separately approved/applied acceptance SQL.
 
@@ -85,6 +88,10 @@ This presentation choice grants no access, connection, consent or automation.
 Other entry points retain their existing step selection.
 
 ## Webinar collection
+
+The webinar business summary uses supported answers about activity, workplace,
+vehicle use, suppliers, materials and employees. Possible expenses are examples
+derived from those answers. Keep future transactions and fixture answers private.
 
 The connected step uses a single success heading and lead. Each returned
 source, including a card bundled by the demo bank, retains its own purpose row.

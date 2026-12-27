@@ -52,7 +52,8 @@ function resolveReferences(raw: unknown, entry: BulkEntry, grounded: boolean) {
     const decision = raw as { profileEvidence: unknown; purchaseEvidence: unknown };
     const profileEvidence = decision.profileEvidence === null ? null : resolve(decision.profileEvidence);
     const purchaseEvidence = decision.purchaseEvidence === null ? null : resolve(decision.purchaseEvidence);
-    if ((profileEvidence && !profileEvidence.sourceId.startsWith('profile:')) ||
+    if ((profileEvidence && !profileEvidence.sourceId.startsWith('profile:') &&
+        !(entry.input.businessDefault && profileEvidence.sourceId === 'account')) ||
         (purchaseEvidence && !['transaction', 'answer'].includes(purchaseEvidence.sourceId)))
       throw Error('UNGROUNDED_PREVIEW_EVIDENCE');
     return { ...raw, profileEvidence, purchaseEvidence };
@@ -85,6 +86,7 @@ export function bulkInput(entries: readonly BulkEntry[], references = false) {
       const sources = input.sources.filter(source => !source.id.startsWith('profile:'));
       return {
         id, amount: input.amount, currency: input.currency,
+        ...(input.businessDefault && { businessDefault: true }),
         ...(input.annualRouting && { businessCreditCard: input.annualRouting.businessCreditCard }),
         sources: references ? citedSources(sources, String(id)) : sources,
         ...(references && input.answerContext && { answerContext: input.answerContext }),
@@ -228,7 +230,7 @@ export function groundedBulkSchema(input: PurposeInput, ids: number[], reference
     type: 'object', additionalProperties: false, required: ['sourceId', 'quote'],
     properties: { sourceId: { type: 'string', enum: sources }, quote: { type: 'string' } },
   });
-  const profileIds = profileOf(input).map(s => s.id);
+  const profileIds = [...profileOf(input).map(s => s.id), 'account'];
   const profile = citation(profileIds);
   const purchase = citation(['transaction', 'answer']);
   const nil = { type: 'null' };
@@ -292,7 +294,8 @@ function validateGroundedDecision(raw: unknown, input: PurposeInput) {
   const { purpose, status, subCategoryId, reason, profileEvidence, purchaseEvidence, question } = value;
   if (
     (purpose === 'business'
-      ? typeof profileEvidence?.sourceId !== 'string' || !profileEvidence.sourceId.startsWith('profile:')
+      ? typeof profileEvidence?.sourceId !== 'string' || (!profileEvidence.sourceId.startsWith('profile:') &&
+        !(input.businessDefault && profileEvidence.sourceId === 'account'))
       : profileEvidence !== null) ||
     (purpose === 'clarify' ? purchaseEvidence !== null : !['transaction', 'answer'].includes(purchaseEvidence?.sourceId ?? '')) ||
     status !== (subCategoryId !== null ? 'selected' : question !== null ? 'clarify' : 'unavailable') ||
@@ -377,7 +380,7 @@ export function bulkInstructions(input: PurposeInput, compact: boolean | 'ground
     '\nFor an outgoing BANK_ACCOUNT transaction whose merchant is the card issuer, treat it as a monthly card settlement by default and select purpose private and catalog subcategory חיוב אשראי חודשי even for an explicitly business account. This bank entry settles card activity already represented by the individual card transactions. Do not ask whether the underlying purchases were business or private. A card name or description indicating a debit/direct card or immediate payment overrides that default. Understand the meaning of variants such as לאומי דביט, כרטיס דיירקט and כרטיס בחיוב מיידי. Classify an identifiable individual purchase by its purpose and category, otherwise ask for clarification. Explicit loan or early repayment descriptions should be classified according to the described operation. CREDIT_CARD indicates card-feed activity.' +
     '\nWhen a transaction includes evidence sources with group: IDs, they describe other charges from the same merchant and payment account. Return one decision that fits the whole group. Ask for clarification if the evidence supports incompatible classifications.' +
     (compact === 'grounded'
-      ? '\nUse explicit status selected, clarify, or unavailable. For business, cite one exact short quote from this business profile in profileEvidence and one short exact quote from this transaction or answer in purchaseEvidence. For private or mixed, cite the transaction or answer in purchaseEvidence and set profileEvidence to null. An account purpose alone is not a purchase quote. When you cannot ground the purpose, use purpose:clarify, status:clarify, null evidence and subCategoryId, and ask one question about the missing fact. When the purpose is grounded but category is unclear, retain the grounded purpose and its evidence, use status:clarify, subCategoryId:null and ask the one category question. Transfers, deposits, and loan repayments require a focused question if their nature or use is unknown. For bank card settlements follow the monthly card rule above. A generic provident-fund deposit label does not establish pension or training-fund subtype. Do not infer the item from the merchant alone when the category needs more detail; for example a restaurant charge does not establish delivery. A reference number or payment method does not identify the purchase.'
+      ? '\nUse explicit status selected, clarify, or unavailable. For business, cite one exact short quote from this business profile (or the account usage for businessDefault) in profileEvidence and one short exact quote from this transaction or answer in purchaseEvidence. For private or mixed, cite the transaction or answer in purchaseEvidence and set profileEvidence to null. An account purpose alone is not a purchase quote. When you cannot ground the purpose, use purpose:clarify, status:clarify, null evidence and subCategoryId, and ask one question about the missing fact. When the purpose is grounded but category is unclear, retain the grounded purpose and its evidence, use status:clarify, subCategoryId:null and ask the one category question. Transfers, deposits, and loan repayments require a focused question if their nature or use is unknown. For bank card settlements follow the monthly card rule above. A generic provident-fund deposit label does not establish pension or training-fund subtype. Do not infer the item from the merchant alone when the category needs more detail; for example a restaurant charge does not establish delivery. A reference number or payment method does not identify the purchase.'
       : '') +
     (references
       ? '\nReturn citations only as provided excerpt ref strings. Pick the relevant original excerpt from this row or the shared profile. In grounded responses, profileEvidence and purchaseEvidence each hold a ref or null. Prior dialogue in answerContext is context only; cite the saved answer from the answer source. Ask a focused question if available excerpts cannot support a classification.'
