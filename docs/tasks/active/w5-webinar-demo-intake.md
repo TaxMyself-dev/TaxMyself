@@ -109,3 +109,9 @@ Same reservation, owner and branch. Review only the new range after 987a4d35c506
 Separate local commit after the ZIP work. For demo and regular users on home-beta, show monthly and annual periods only for the active exempt business. Preserve existing two-month and annual behavior for others and the accessible history. Use an unambiguous period selection and verified business type. Keep displayed dates, payment and document filtering, related actions, matching, archive contents and filename consistent. Do not alter other reports, recognition, access policies or data.
 
 Check adjacent months including even months, year rollover, annual selection, date boundaries, business changes in both directions, stale responses and ZIP naming/content. No reset, integration, push or deployment.
+
+## W5 local ZIP handoff and initial demo period
+
+2914a5af5 passed git show --check. Worker reports 7 backend and 5 browser checks passed. ZIP review pending together with period changes.
+
+Manager coordinated demo-only initial selection to match generated dates. Use the last completed month relative to the saved active generation webinarMonth, falling back to the demo Jerusalem clock before initialization. Amit selects that month. Tamar selects its containing two-month period. Preserve a manual selection through delayed responses and refreshes. Regular users retain current-period defaults. Keep eligibility checks and disabled state when empty. Check both month parities, year rollover, prior generation context, business switching and archive period. No data changes or delivery authorized.
