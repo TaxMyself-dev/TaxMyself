@@ -175,6 +175,16 @@ describe('estimate authorization and read isolation', () => {
       { forUser: async () => ({}) } as any);
     return { controller, management, linked, user, business, qb, issuedDocs, files };
   }
+  it.each([
+    ['2024-01-01', '2024-02-29', 0.17],
+    ['2025-12-01', '2026-01-31', 0.18],
+    ['2024-12-01', '2025-01-31', null],
+    ['2000-01-01', '2000-01-31', null],
+  ] as const)('returns a single configured estimate rate for %s through %s or null', async (from, to, vatRate) => {
+    const { controller } = setup();
+    expect(await controller.read(req, { ...query, from, to })).toMatchObject({ mode: 'estimate', vatRate });
+    expect(await controller.read(req, { ...query, from, to, kind: 'pnl' })).not.toHaveProperty('vatRate');
+  });
   it('only reads scoped sources, including when no bank is connected', async () => {
     const { controller, qb, issuedDocs } = setup();
     expect(await controller.read(req, query)).toMatchObject({ mode: 'estimate', lines: [], totals: { vat: 0 } });

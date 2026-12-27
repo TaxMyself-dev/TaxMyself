@@ -175,3 +175,10 @@ honor VAT labels and count depreciation at year end via the pure schedule.
 Never call approval, OCR, workflow, ensureForReport or journal services here.
 The P&L screen is the annual view requested for this feature. Annual-only
 documents stay out of P&L. External sales are temporary UI input only.
+
+## KT-131 — external turnover
+
+Only VAT estimates add a fractional `vatRate` from the same annual VAT_RATES
+table used by SharedService. A missing year or different rates in the selected
+range returns null. Document totals remain available. P&L and official responses
+are unchanged. The estimate endpoint never receives the entered turnover.

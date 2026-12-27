@@ -1,70 +1,66 @@
 @let report = data();
 @let totals = summary();
+@let label = report.pnl ? 'מחזור לפני מע״מ' : 'מחזור חייב לפני מע״מ';
 <section dir="rtl" aria-label="אומדן הדוח">
   <header>
-    <h2>הדוח שלך לפני בדיקת רואה החשבון</h2>
-    <p>הנתונים מבוססים על ההכנסות וההוצאות המתועדות במערכת ונועדו להשוואה מול הדוח של רואה החשבון.</p>
-    <small>אומדן {{ report.pnl ? 'רווח והפסד' : 'מע״מ' }} · עסק {{ business() }} ·
-      {{ report.from | date:'dd/MM/yyyy' }} עד {{ report.to | date:'dd/MM/yyyy' }}</small>
+    <h2>דוח {{ report.pnl ? 'רווח והפסד' : 'מע״מ' }} <span>אומדן בלבד</span></h2>
+    <p>{{ period() }}</p>
+    <small class="print-only">עסק {{ business() }}</small>
   </header>
-  <aside>
-    @if (!editing()) {
-      <app-p-button buttonText="הוספת הכנסות חיצוניות" (onButtonClicked)="editing.set(true)" />
-    } @else {
-      <p>יש להזין רק הכנסות שאינן מופיעות במסמכי ההכנסה שלך במערכת, כדי למנוע חישוב כפול.</p>
-      <small>הסכומים משמשים לאומדן הנוכחי בלבד ולא יישמרו.</small>
-      <div class="fields">
-        @for (field of fields; track field.key) {
-          @if (!report.pnl || field.key === 'net') {
-            <app-input-text [parentForm]="form" [controlName]="field.key" type="number" [step]="0.01" [min]="0"
-              [labelText]="report.pnl ? 'הכנסות חיצוניות ללא מע״מ' : field.label" />
-          }
-        }
-      </div>
-      <app-p-button buttonText="ניקוי הכנסות חיצוניות" variant="text" (onButtonClicked)="clear()" />
+  <dl>
+    @if (hasIncome()) {
+      <div><dt>הכנסות מהמערכת לפני מע״מ:</dt><dd>{{ totals.income | number:'1.2-2' }}</dd></div>
     }
-    @if (report.pnl && totals.total >= 0 && totals.total < 120000) {
-      <app-p-button [buttonText]="totals.flat ? 'חזרה לחישוב לפי מסמכים' : 'חישוב לעוסק זעיר'" (onButtonClicked)="flat.set(!flat())" />
-    }
-  </aside>
-  @if (!hasIncome() && !totals.external) {
-    <p role="status">אין מסמכי הכנסה לתקופה זו. האומדן חלקי.</p>
-  }
-  @if (form.invalid) { <p role="alert">יש להזין סכום חיובי עם עד שתי ספרות אחרי הנקודה.</p> }
-  @else if (totals.missingVat) { <p role="status">יש להשלים את סכום מע״מ העסקאות החיצוניות כדי לחשב את האומדן.</p> }
-  @else if (!report.lines.length && !totals.external && !totals.output) {
-    <p>לא נמצאו מסמכים לתקופה זו.</p>
-  } @else {
-    <dl>
-      <div><dt>הכנסות ממסמכים לפני מע״מ</dt><dd>{{ totals.income | currency:'ILS' }}</dd></div>
-      @if (totals.external || totals.output !== report.totals.output) {
-        <div><dt>הכנסות חיצוניות בהזנה ידנית</dt><dd>{{ totals.external | currency:'ILS' }}</dd></div>
-        <div><dt>סך הכנסות לפני מע״מ</dt><dd>{{ totals.total | currency:'ILS' }}</dd></div>
+    <div class="turnover">
+      <dt><label for="net">{{ label }}:</label><small>רק הכנסות מחוץ למערכת</small></dt>
+      <dd>
+        <span class="entry">
+          <span aria-hidden="true">₪</span>
+          <app-input-text [parentForm]="form" controlName="net" type="number" [step]="0.01" [min]="0"
+            [max]="999999999.99" placeholder="0.00" autocomplete="off"
+            errorText="יש להזין סכום מ־0 עד 999,999,999.99 עם עד שתי ספרות אחרי הנקודה." />
+        </span>
+        <span class="print-only">{{ totals.external | number:'1.2-2' }}</span>
+      </dd>
+    </div>
+    @if (totals.missingRate) {
+      <p role="alert">אין שיעור מע״מ אחיד וידוע לתקופה. יש לבחור תקופה עם שיעור אחד או למחוק את התוספת.</p>
+    } @else if (form.valid) {
+      @if (hasIncome()) {
+        <div><dt>סה״כ הכנסות לפני מע״מ:</dt><dd>{{ totals.total | number:'1.2-2' }}</dd></div>
       }
       @if (report.pnl) {
         @if (totals.flat) {
-          <div><dt>ניכוי משוער לעוסק זעיר (30%)</dt><dd>{{ totals.expense | currency:'ILS' }}</dd></div>
+          <div><dt>ניכוי משוער לעוסק זעיר (30%):</dt><dd>{{ totals.expense | number:'1.2-2' }}</dd></div>
         } @else {
           @for (section of sections(); track section.name) {
-            <div><dt>{{ section.name }}</dt><dd>{{ section.amount | currency:'ILS' }}</dd></div>
+            <div><dt>{{ section.name }}:</dt><dd>{{ section.amount | number:'1.2-2' }}</dd></div>
           }
-        <div><dt>הוצאות שוטפות מוכרות משוערות</dt><dd>{{ totals.expenses | currency:'ILS' }}</dd></div>
-        <div><dt>פחת מוכר משוער</dt><dd>{{ totals.depreciation | currency:'ILS' }}</dd></div>
+          <div><dt>הוצאות שוטפות מוכרות משוערות:</dt><dd>{{ totals.expenses | number:'1.2-2' }}</dd></div>
+          <div><dt>פחת מוכר משוער:</dt><dd>{{ totals.depreciation | number:'1.2-2' }}</dd></div>
         }
-        <div><dt>{{ totals.profit < 0 ? 'הפסד עסקי משוער' : 'רווח עסקי משוער' }}</dt>
-          <dd>{{ (totals.profit < 0 ? -totals.profit : totals.profit) | currency:'ILS' }}</dd></div>
+        <div class="result" aria-live="polite"><dt>{{ totals.profit < 0 ? 'הפסד עסקי משוער' : 'רווח עסקי משוער' }}:</dt>
+          <dd>{{ (totals.profit < 0 ? -totals.profit : totals.profit) | number:'1.2-2' }}</dd></div>
       } @else {
-        @if (totals.manualVat) {
-          <div><dt>מע״מ עסקאות ממסמכים</dt><dd>{{ report.totals.output | currency:'ILS' }}</dd></div>
-          <div><dt>מע״מ עסקאות בהזנה ידנית</dt><dd>{{ totals.manualVat | currency:'ILS' }}</dd></div>
+        <div><dt>{{ hasIncome() ? 'סה״כ מע״מ עסקאות' : 'סה״כ מע״מ' }}:</dt><dd>{{ totals.output | number:'1.2-2' }}</dd></div>
+        @if (!hasIncome()) {
+          <div><dt>עסקאות פטורות או בשיעור אפס:</dt><dd>0.00</dd></div>
         }
-        <div><dt>מע״מ עסקאות</dt><dd>{{ totals.output | currency:'ILS' }}</dd></div>
-        <div><dt>מע״מ תשומות שוטפות</dt><dd>{{ totals.current | currency:'ILS' }}</dd></div>
-        <div><dt>מע״מ תשומות ציוד</dt><dd>{{ totals.equipment | currency:'ILS' }}</dd></div>
-        <div><dt>{{ totals.vat < 0 ? 'מע״מ משוער להחזר' : 'מע״מ משוער לתשלום' }}</dt>
-          <dd>{{ (totals.vat < 0 ? -totals.vat : totals.vat) | currency:'ILS' }}</dd></div>
+        <div><dt>תשומות ציוד:</dt><dd>{{ totals.equipment | number:'1.2-2' }}</dd></div>
+        <div><dt>תשומות אחרות:</dt><dd>{{ totals.current | number:'1.2-2' }}</dd></div>
+        <div class="result" aria-live="polite"><dt>{{ totals.vat < 0 ? 'סה״כ משוער להחזר' : 'סה״כ משוער לתשלום' }}:</dt>
+          <dd>{{ (totals.vat < 0 ? -totals.vat : totals.vat) | number:'1.2-2' }}</dd></div>
       }
-    </dl>
+    }
+  </dl>
+  <small>הסכום שהוזן משמש לאומדן בלבד ולא יישמר.</small>
+  @if (report.pnl && totals.total >= 0 && totals.total < 120000) {
+    <app-p-button [buttonSize]="buttonSize.AUTO" variant="text"
+      [buttonText]="totals.flat ? 'חזרה לחישוב לפי מסמכים' : 'חישוב לעוסק זעיר'" (onButtonClicked)="flat.set(!flat())" />
+  }
+  <app-p-button buttonText="שמור כ־PDF" [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.BLACK"
+    [disabled]="form.invalid || totals.missingRate" (onButtonClicked)="print()" />
+  @if (report.lines.length) {
     <h3>פירוט המסמכים באומדן</h3>
     @if (totals.flat) { <p>בחישוב לעוסק זעיר הניכוי מחליף את ההוצאות והפחת המפורטים כאן.</p> }
     @for (group of groups(); track group.kind) {
@@ -86,6 +82,5 @@
         }
       }
     }
-    <app-p-button buttonText="הדפסה או שמירת אומדן כ־PDF" (onButtonClicked)="print()" />
   }
 </section>

@@ -20,3 +20,15 @@ The page wrapper uses its parent's available width (100%), not viewport width
 (100vw), so opening or resizing the AI side panel reflows the page inside the
 routed content area. This is a presentation invariant; accounting, data and
 authorization behavior are unchanged.
+
+## KT-131 — DocumentEstimateComponent
+
+VAT and P&L pages use this component only for estimate responses. Show a single
+temporary pre-VAT external amount. Clear it on input changes or by deleting the
+value. Show system and combined income only when there is income evidence,
+including zero-VAT income and offsetting credits. Preserve issued VAT and add
+only VAT on the taxable external amount at the returned period rate. If the
+rate is absent or ambiguous, block the adjusted result and print until cleared.
+P&L uses the combined amount for the existing flat deduction option.
+Print the entered amount as text with the estimate label via window.print().
+Never send the amount to a service or store it across report contexts.
