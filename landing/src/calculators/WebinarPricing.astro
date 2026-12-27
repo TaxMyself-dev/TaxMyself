@@ -1,42 +1,61 @@
 ---
 const plans = [
-  { name: 'Start', price: 69, webinarPrice: 49 },
-  { name: 'Smart', price: 109, webinarPrice: 79 },
-  { name: 'Pro', price: 169, webinarPrice: 119 },
+  { name: 'BASIC', price: 25, webinarPrice: null },
+  { name: 'START', price: 69, webinarPrice: 39 },
+  { name: 'SMART', price: 109, webinarPrice: 59 },
+  { name: 'PRO', price: 169, webinarPrice: 89 },
 ];
-const discount = 30;
+const discount = Math.max(...plans.map(({ price, webinarPrice }) => Math.floor(100 * (price - (webinarPrice ?? price)) / price)));
 ---
 <section class="slide pricing-slide" data-slide="15" hidden aria-labelledby="pricingTitle">
   <div class="wrap">
     <h2 id="pricingTitle">בחרו את התוכנית שמתאימה לכם</h2>
     <section aria-label="תוכניות המנוי">
-      <article class="start" data-price={plans[0].price}>
-        <div><h3 dir="ltr"><span>KeepInTax</span> Start</h3></div><div class="prices"></div><dl
+      <article class="basic" data-price={plans[0].price}>
+        <div><h3 dir="ltr"><span>KeepInTax</span> BASIC</h3></div>
+        <div class="prices"></div>
+        <dl class="limits"></dl>
+        <ul class="highlights">
+          <li>הפקת חשבוניות וקבלות</li>
+          <li class="excluded">ללא בנקאות פתוחה</li>
+          <li class="excluded">ללא מעקב אחר הכנסות והוצאות</li>
+          <li class="excluded">ללא AI</li>
+        </ul><button>לבחירה ב־BASIC</button>
+      </article>
+      <article class="start" data-price={plans[1].price}>
+        <div><h3 dir="ltr"><span>KeepInTax</span> START</h3></div><div class="prices"></div><dl
           class="limits"
         >
         </dl>
         <ul class="highlights">
-          <li>בנקאות פתוחה לחשבון בנק אחד</li><li>חיבור כרטיס אשראי אחד</li>
-          <li>מעקב אחר הכנסות והוצאות</li><li class="excluded">ללא הפקת חשבוניות וקבלות</li>
-        </ul><button>לבחירה ב־Start</button>
+          <li>הפקת חשבוניות וקבלות</li>
+          <li>בנקאות פתוחה לחשבון בנק אחד</li>
+          <li>מעקב אחר הכנסות והוצאות</li>
+          <li class="excluded">ללא AI</li>
+        </ul><button>לבחירה ב־START</button>
       </article>
-      <article class="smart" data-price={plans[1].price}>
-        <div><h3 dir="ltr"><span>KeepInTax</span> Smart</h3><em>מומלץ</em></div><div class="prices"></div><dl
+      <article class="smart" data-price={plans[2].price}>
+        <div><h3 dir="ltr"><span>KeepInTax</span> SMART</h3><em>מומלץ</em></div><div class="prices"></div><dl
           class="limits"
         >
         </dl>
         <ul class="highlights">
-          <li>חיבור בנקים וכרטיסי אשראי ללא הגבלה</li><li>הפקת חשבוניות וקבלות</li>
-          <li>איסוף חשבוניות אוטומטי מהמייל</li><li>התאמת חשבוניות לתנועות בעזרת AI</li>
-        </ul><button>לבחירה ב־Smart</button>
+          <li>הפקת חשבוניות וקבלות</li>
+          <li>בנקאות פתוחה</li>
+          <li>מעקב אחר הכנסות והוצאות</li>
+          <li><bdi>Chat AI</bdi></li>
+        </ul><button>לבחירה ב־SMART</button>
       </article>
-      <article class="pro" data-price={plans[2].price}>
-        <div><h3 dir="ltr"><span>KeepInTax</span> Pro</h3></div><div class="prices"></div><dl class="limits">
-        </dl>
+      <article class="pro" data-price={plans[3].price}>
+        <div><h3 dir="ltr"><span>KeepInTax</span> PRO</h3></div>
+        <div class="prices"></div>
+        <dl class="limits"></dl>
         <ul class="highlights">
-          <li>כל היכולות של Smart</li><li>חיבור בנקים וכרטיסי אשראי ללא הגבלה</li>
-          <li>הפקת חשבוניות וקבלות</li><li>מכסות מוגדלות להפקה ולפענוח</li>
-        </ul><button>לבחירה ב־Pro</button>
+          <li>הפקת קבלות ומסמכים</li>
+          <li>כל היכולות של SMART</li>
+          <li>מכסות מוגדלות להפקה ולפענוח</li>
+          <li><bdi>Chat AI</bdi></li>
+        </ul><button>לבחירה ב־PRO</button>
       </article>
     </section>
     <aside aria-label="ייצוג מלא">
@@ -49,19 +68,19 @@ const discount = 30;
     <details>
       <summary>להשוואה המלאה</summary>
       <table>
-        <tr><th>בחבילה</th><th>Start</th><th>Smart</th><th>Pro</th></tr>
-        <tr><th>עסקים</th><td>1</td><td>2</td><td>4</td></tr>
-        <tr><th>מסמכים להפקה בחודש</th><td>—</td><td>100</td><td>500</td></tr>
-        <tr><th>חשבוניות לפענוח בחודש</th><td>100</td><td>300</td><td>800</td></tr>
-        <tr><th>חשבונות בנק בבנקאות פתוחה</th><td>1</td><td>ללא הגבלה</td><td>ללא הגבלה</td></tr>
-        <tr><th>כרטיסי אשראי</th><td>1</td><td>ללא הגבלה</td><td>ללא הגבלה</td></tr>
-        <tr><th>הפקת חשבוניות וקבלות</th><td>לא</td><td>כן</td><td>כן</td></tr>
-        <tr><th>ניהול הכנסות והוצאות</th><td>כן</td><td>כן</td><td>כן</td></tr><tr
-          ><th>העלאה ידנית ופענוח חשבוניות</th><td>כן</td><td>כן</td><td>כן</td></tr
-        ><tr><th>איסוף חשבוניות מהמייל</th><td>—</td><td>כן</td><td>כן</td></tr>
-        <tr><th>התאמות אוטומטיות ו־AI</th><td>—</td><td>כן</td><td>כן</td></tr>
-        <tr><th>הכנת דוחות מע״מ והגשה עצמאית לעוסק מורשה</th><td>—</td><td>כן</td><td>כן</td></tr
-        ><tr><th>מענה מקצועי לשאלות שוטפות</th><td>—</td><td>כן</td><td>כן</td></tr>
+        <tr><th>בחבילה</th><th>BASIC</th><th>START</th><th>SMART</th><th>PRO</th></tr>
+        <tr><th>עסקים</th><td>1</td><td>1</td><td>2</td><td>4</td></tr>
+        <tr><th>מסמכים להפקה בחודש</th><td>70</td><td>70</td><td>150</td><td>500</td></tr>
+        <tr><th>חשבוניות לפענוח בחודש</th><td>0</td><td>100</td><td>300</td><td>800</td></tr>
+        <tr><th>חשבונות בנק בבנקאות פתוחה</th><td>—</td><td>1</td><td>כן</td><td>ללא הגבלה</td></tr>
+        <tr><th>כרטיסי אשראי</th><td>—</td><td>כן</td><td>כן</td><td>ללא הגבלה</td></tr>
+        <tr><th>הפקת חשבוניות וקבלות</th><td>כן</td><td>כן</td><td>כן</td><td>כן</td></tr>
+        <tr><th>ניהול הכנסות והוצאות</th><td>לא</td><td>כן</td><td>כן</td><td>כן</td></tr><tr
+          ><th>העלאה ידנית ופענוח חשבוניות</th><td>לא</td><td>כן</td><td>כן</td><td>כן</td></tr
+        ><tr><th>איסוף חשבוניות מהמייל</th><td>—</td><td>—</td><td>כן</td><td>כן</td></tr>
+        <tr><th>התאמות אוטומטיות ו־AI</th><td>—</td><td>—</td><td>כן</td><td>כן</td></tr>
+        <tr><th>הכנת דוחות מע״מ והגשה עצמאית לעוסק מורשה</th><td>—</td><td>—</td><td>כן</td><td>כן</td></tr
+        ><tr><th>מענה מקצועי לשאלות שוטפות</th><td>—</td><td>—</td><td>כן</td><td>כן</td></tr>
       </table>
       <p>המכסות החודשיות משותפות לכל העסקים בחשבון. ייעוץ פרטני ומקרים מורכבים בתשלום נוסף ובאישור מראש.</p>
     </details>
@@ -80,18 +99,24 @@ const discount = 30;
 <section class="slide hero webinar-offer" data-slide="16" hidden aria-labelledby="offerTitle">
   <div>
     <p class="eyebrow">הטבה ייחודית למשתתפי הוובינר</p>
-    <h2 id="offerTitle">חודש חינם <span class="highlight">וכ־<bdi dir="ltr">{discount}%</bdi> הנחה לשנה</span></h2>
+    <h2 id="offerTitle">חודש חינם <span class="highlight">ועד <bdi dir="ltr">{discount}%</bdi> הנחה לשנה</span></h2>
     <div class="offer-grid">
       {plans.map(({ name, price, webinarPrice }) => (
-        <div class="offer-plan">
+        <div class="offer-plan" data-plan={name.toLowerCase()}>
           <h3 dir="ltr">KeepInTax <strong>{name}</strong></h3>
-          <del dir="ltr" aria-label={`מחיר רגיל ${price} שקלים`}>₪ {price}</del>
-          <strong class="deal" dir="ltr">₪ {webinarPrice}</strong>
+          <div class="offer-price">
+            {webinarPrice === null ? (
+              <span class="regular-label">מחיר רגיל</span>
+            ) : (
+              <del dir="ltr" aria-label={`מחיר רגיל ${price} שקלים`}>₪ {price}</del>
+            )}
+            <strong class="deal" dir="ltr">₪ {webinarPrice ?? price}</strong>
+          </div>
         </div>
       ))}
     </div>
-    <p class="offer-note">המחירים לחודש, לפני מע״מ</p>
-    <p class="deadline">ל־25 המצטרפים הראשונים עד <bdi dir="ltr">31.12.2026</bdi></p>
+    <p class="offer-note">המחירים לחודש, לפני מע״מ · ההטבה אינה חלה על <bdi>BASIC</bdi></p>
+    <p class="deadline">ל־15 המשתתפים הראשונים עד <bdi dir="ltr">31.12.2026</bdi></p>
     <a class="offer-contact" href="https://wa.me/972552610838" target="_blank" rel="noopener noreferrer">
       כתבו לנו בוואטסאפ <bdi dir="ltr">055-261-0838</bdi>
     </a>
@@ -101,20 +126,20 @@ const discount = 30;
   import './webinar-pricing.js';
 </script>
 <style>
-  .start li.excluded:before { content: '×'; color: #ffb5a9; }
+  .basic li.excluded:before, .start li.excluded:before { content: '×'; color: #ffb5a9; }
   .webinar-offer h2 {
     color: white;
-    font-size: clamp(32px, min(5.2vw, 8vh), 76px);
+    font-size: clamp(32px, min(4.6vw, 6.6vh), 62px);
     line-height: 1.3;
     margin: 0;
   }
   .webinar-offer .highlight { white-space: nowrap; }
   .offer-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    width: min(1020px, 100%);
-    margin: 4vh auto 2vh;
-    gap: 1.5vw;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: min(1300px, 94vw);
+    margin: 2.5vh auto 1.2vh;
+    gap: 1vw;
   }
   .offer-plan {
     display: grid;
@@ -122,11 +147,18 @@ const discount = 30;
     align-items: center;
     background: #203758;
     border-radius: 22px;
-    padding: 3vh 1vw;
-    gap: 1.6vh;
+    padding: 1.8vh 0.9vw;
+    gap: 0.8vh;
     color: white;
   }
-  .offer-plan:nth-child(2) { background: #e3ff47; color: #101938; }
+  .offer-price { display: flex; flex-direction: row-reverse; align-items: center; gap: 18px; }
+  .offer-plan .limits { width: 100%; margin: 4px 0; padding: 1vh 0; border-color: #869aa365; }
+  .offer-plan:not([data-plan="smart"]) .limits :global(dt) { color: #d2daea; }
+  .offer-plan:not([data-plan="smart"]) li:before { color: #83ebcc; }
+  .offer-plan:not([data-plan="smart"]) li.excluded:before { content: '×'; color: #ffb5a9; }
+  .offer-plan ul { margin: 0 auto; font-size: clamp(14px, 1.16vw, 17px); }
+  .offer-plan li { padding-block: clamp(1px, 0.32vh, 4px); }
+  .offer-plan[data-plan="smart"] { background: #e3ff47; color: #101938; }
   .offer-plan h3 { font-size: clamp(20px, 2vw, 30px); font-weight: 400; color: inherit; }
   .offer-plan del { position: relative; font-size: clamp(21px, 2.1vw, 32px); text-decoration: none; }
   .offer-plan del:before, .offer-plan del:after {
@@ -134,8 +166,8 @@ const discount = 30;
     border-radius: 3px; background: #ff897a; transform: rotate(16deg);
   }
   .offer-plan del:after { transform: rotate(-16deg); }
-  .offer-plan:nth-child(2) del:before, .offer-plan:nth-child(2) del:after { background: #bd3c32; }
-  .deal { font-size: clamp(40px, min(6vw, 10vh), 88px); line-height: 1; font-weight: 900; }
+  .offer-plan[data-plan="smart"] del:before, .offer-plan[data-plan="smart"] del:after { background: #bd3c32; }
+  .deal { font-size: clamp(40px, min(4.2vw, 7vh), 64px); line-height: 1; font-weight: 900; }
   .offer-note { margin: 0; color: #d7dfef; font-size: clamp(15px, 1.35vw, 21px); }
   .offer-contact {
     display: inline-flex;
@@ -145,7 +177,7 @@ const discount = 30;
     gap: 0.5em;
     color: var(--navy);
     background: var(--lime);
-    margin-top: 2vh;
+    margin-top: 1.4vh;
     padding: 0.5em 1.1em;
     border-radius: 2em;
     text-decoration: none;
@@ -153,10 +185,14 @@ const discount = 30;
     font-weight: bold;
   }
   .offer-contact:hover, .offer-contact:focus-visible { background: var(--mint); }
-  .deadline { font-size: clamp(19px, 2vw, 30px); color: #58e3bd; margin: 3vh 0 0; font-weight: 700; }
+  .deadline { font-size: clamp(19px, 2vw, 30px); color: #58e3bd; margin: 1.4vh 0 0; font-weight: 700; }
+  .regular-label { font-size: 17px; color: #d7dfef; }
+  @media (max-width: 1100px) {
+    .offer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(800px, 92vw); }
+  }
   @media (max-width: 650px) {
     .offer-grid { grid-template-columns: 1fr; gap: 10px; }
-    .offer-plan { grid-template-columns: 1.3fr 1fr 1fr; padding: 15px 6px; gap: 4px; }
+    .offer-plan { grid-template-columns: 1fr; padding: 15px; gap: 4px; }
     .offer-plan h3 { font-size: 17px; }
     .deal { font-size: 30px; }
   }
@@ -168,7 +204,7 @@ const discount = 30;
     font-size: 17px;
   }
   .wrap {
-    max-width: 1080px;
+    max-width: 1300px;
     margin: auto;
   }
   h2 {
@@ -217,7 +253,7 @@ const discount = 30;
   }
   section section {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 18px;
     margin-top: 24px;
   }
@@ -230,8 +266,9 @@ const discount = 30;
     border: 1px solid transparent;
     border-radius: 22px;
     box-shadow: 0 6px 24px #15244205;
-    padding: 24px 22px 20px;
+    padding: 24px 14px 20px;
   }
+  .basic,
   .start,
   .pro {
     background: #203758;
@@ -275,10 +312,12 @@ const discount = 30;
     margin-inline-start: 5px;
     font-size: 16px;
   }
+  .basic .limits :global(dt),
   .start .limits :global(dt),
   .pro .limits :global(dt) {
     color: #d2daea;
   }
+  .basic li:before,
   .start li:before,
   .pro li:before {
     color: #83ebcc;
@@ -342,6 +381,7 @@ const discount = 30;
   button:hover {
     box-shadow: 0 0 0 2px #53ceaf;
   }
+  .basic button,
   .start button,
   .pro button {
     border-color: white;
@@ -351,6 +391,7 @@ const discount = 30;
     color: white;
   }
   .wrap > details {
+    overflow-x: auto;
     margin-top: 12px;
   }
   footer,
@@ -422,13 +463,14 @@ const discount = 30;
       padding-block: 8px;
     }
   }
+  @media (max-width: 1100px) {
+    section section { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
+  }
   @media (max-width: 960px) {
     article {
       padding-inline: 11px;
     }
-    section section {
-      gap: 12px;
-    }
+
     ul {
       font-size: 15px;
     }
