@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, ForbiddenException, Get, Header, Query, Req, UseGuards } from '@nestjs/common';
-import { Between, DataSource, IsNull, LessThanOrEqual, Not } from 'typeorm';
+import { Between, DataSource, IsNull, Not } from 'typeorm';
 import { BillingService } from '../billing/services/billing.service';
 import { CatalogContextService } from '../bookkeeping/catalog-context.service';
 import { CatalogService } from '../bookkeeping/catalog.service';
@@ -82,7 +82,7 @@ export class DocumentEstimateController {
       .leftJoinAndMapOne('d.payment', SlimTransaction, 't',
         't.id=d.matchedTransactionId AND t.userId=:uid AND t.businessNumber=:bn')
       .where('d.userId=:userId AND d.businessNumber=:bn AND d.deletedAt IS NULL', { uid, userId, bn });
-    // VAT duplicates may span arbitrary reporting periods, including via intermediate
+    // Duplicates in either report may span arbitrary reporting periods, including via intermediate
     // copies. Keep the whole owner/business chain but omit OCR payloads and unrelated fields.
     query.select([
       'd.id', 'd.documentType', 'd.documentKind', 'd.status', 'd.date', 'd.vatReportingDate',
@@ -95,18 +95,22 @@ export class DocumentEstimateController {
       't.id', 't.isRejected', 't.category', 't.subCategory', 't.subCategoryId', 't.privateOverride',
       't.reviewDisposition', 't.reportScope',
     ]);
-    // P&L uses purchase dates, including older assets and the other half of a pair.
-    if (period.pnl) query.andWhere('(COALESCE(e.date, d.date)<=:to OR d.status=:paired)',
-      { to: period.to, paired: ExtractedDocStatus.PAIRED });
     const [docs, issued, catalog, files] = await Promise.all([
       query.getMany() as Promise<Evidence[]>,
       this.db.getRepository(Documents).find({ where: { issuerBusinessNumber: bn, docDate: Between(from, to) },
         select: ['id','docDate','docType','docStatus','isCancelled','docNumber','branchCode','recipientName','sumAftDisBefVAT','vatSum'] }),
       this.catalog.getMergedExpenseCatalog(context),
       this.db.getRepository(Expense).find({ where: { userId: uid, businessNumber: bn, sourceDocumentId: IsNull(),
-        file: Not(IsNull()), ...(period.pnl ? { date: LessThanOrEqual(to) } : {}) } }),
+        file: Not('') },
+        select: ['id', 'file', 'date', 'vatReportingDate', 'supplier', 'subCategory', 'reportScope', 'approvalStatus',
+          'sum', 'totalVatPayable', 'totalTaxPayable', 'taxPercentSnapshot', 'isEquipmentSnapshot',
+          'reductionPercentSnapshot', 'activationDate', 'sectionNameSnapshot'] }),
     ]);
-    const items = await loadItemOverrides(this.db, uid, bn, docs.flatMap(d => d.payment ? [d.payment.id] : []), docs.map(d => d.id));
+    // Posted expenses use frozen amounts, never live classification overrides.
+    const pending = docs.filter(d => !d.expense && !d.confirmedExpenseId &&
+      (d.status === ExtractedDocStatus.PENDING_REVIEW || d.status === ExtractedDocStatus.ATTACHED));
+    const items = await loadItemOverrides(this.db, uid, bn,
+      pending.flatMap(d => d.payment && !d.payment.isRejected ? [d.payment.id] : []), pending.map(d => d.id));
     // A manually attached expense is evidence too. A bare bank row or a declaration alone is not.
     const linked = new Set(docs.map(d => d.confirmedExpenseId));
     for (const e of files) {

@@ -94,6 +94,25 @@ describe('document estimates', () => {
     expect(totals({ ...period, pnl: true }).expenses).toBe(100);
     expect(totals({ ...feb, pnl: true }).expenses).toBe(0);
   });
+  it.each([[1, 1], [1, 3], [2, 1], [2, 3]])('assigns P&L by posted month %i, posted ID %i through a bridge', (month, id) => {
+    const date = '2026-0' + month + '-01';
+    const other = month === 1 ? '2026-02-01' : '2026-01-01';
+    const posted = doc(id, { status: 'approved', date, invoiceNumber: '7',
+      expense: { ...snapshot, date, vatReportingDate: '3/2026' } });
+    const bridge = doc(2, { date: '2026-03-01', invoiceNumber: '7', driveFileMd5: 'same' });
+    const copy = doc(4 - id, { date: other, driveFileMd5: 'same' });
+    const docs = id === 1 ? [posted, bridge, copy] : [copy, bridge, posted];
+    const full = { ...sub, account: { ...sub.account, taxPercent: 100, vatPercent: 100 } };
+    const expenses = (from: string, to: string) => estimateTotals(expenseLines(docs,
+      { ...year, from, to }, [full], new Map())).expenses;
+    expect([expenses(period.from, period.to), expenses('2026-02-01', '2026-02-28'),
+      expenses(period.from, '2026-02-28')]).toEqual(month === 1 ? [100, 0, 100] : [0, 100, 100]);
+  });
+  it('falls back to January when a February asset fails validation', () => {
+    const bad = doc(1, { invoiceNumber: '7', expense: { ...snapshot, date: '2026-02-01',
+      isEquipmentSnapshot: true, reductionPercentSnapshot: 10, activationDate: '2026-01-01' } });
+    expect(estimateTotals(run([bad, doc(2, { invoiceNumber: '7' })], { ...period, pnl: true })).expenses).toBe(54.5);
+  });
   it('does not reserve the VAT period for an unusable frozen copy', () => {
     const frozen = doc(1, { status: 'approved', invoiceNumber: '7',
       expense: { ...snapshot, totalVatPayable: null, vatReportingDate: '2/2026' } });
@@ -146,14 +165,15 @@ describe('estimate authorization and read isolation', () => {
     const qb = { leftJoinAndMapOne: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(),
       select: jest.fn().mockReturnThis(), andWhere: jest.fn().mockReturnThis(), getMany: jest.fn().mockResolvedValue([]) };
     const issuedDocs = { find: jest.fn().mockResolvedValue([]) };
+    const files = { find: jest.fn().mockResolvedValue([]) };
     const repos = new Map<any, any>([[User,user], [Business,business], [Documents,issuedDocs],
-      [ExtractedDocument, { createQueryBuilder: () => qb }], [Expense, { find: async () => [] }]]);
+      [ExtractedDocument, { createQueryBuilder: () => qb }], [Expense, files]]);
     const management = jest.fn().mockResolvedValue([]);
     const controller = new DocumentEstimateController({ query: management, getRepository: (entity: any) => repos.get(entity) } as any,
       { isRepresentedByAccountant: linked, expandPeriodLabelsInRange: () => period.labels } as any,
       { hasModuleAccess: async () => true } as any, { getMergedExpenseCatalog: async () => [sub] } as any,
       { forUser: async () => ({}) } as any);
-    return { controller, management, linked, user, business, qb, issuedDocs };
+    return { controller, management, linked, user, business, qb, issuedDocs, files };
   }
   it('only reads scoped sources, including when no bank is connected', async () => {
     const { controller, qb, issuedDocs } = setup();
@@ -173,6 +193,23 @@ describe('estimate authorization and read isolation', () => {
       { uid: 'owner', userId: 17, bn: 'one' });
     expect(qb.andWhere).not.toHaveBeenCalled();
     expect(qb.select).toHaveBeenCalledWith(expect.arrayContaining(['e.vatReportingDate', 'd.vatReportingDate', 'd.invoiceNumber']));
+  });
+  it.each([true, false])('reads both sides of the P&L cutoff, February posted %s', async later => {
+    const { controller, qb, files, management } = setup();
+    const date = later ? '2026-02-01' : period.from;
+    const posted = doc(2, { invoiceNumber: '7', status: 'approved', date, expense: { ...snapshot, date } });
+    const copy = doc(1, { invoiceNumber: '7', date: later ? period.from : '2026-02-01' });
+    qb.getMany.mockResolvedValue(later ? [copy, posted] : [posted, copy]);
+    expect(await controller.read(req, { ...query, kind: 'pnl' })).toMatchObject({ totals: { expenses: later ? 0 : 100 } });
+    expect(qb.where).toHaveBeenCalledWith('d.userId=:userId AND d.businessNumber=:bn AND d.deletedAt IS NULL',
+      { uid: 'owner', userId: 17, bn: 'one' });
+    expect(qb.andWhere).not.toHaveBeenCalled();
+    expect(files.find).toHaveBeenCalledWith({
+      where: { userId: 'owner', businessNumber: 'one', sourceDocumentId: expect.anything(), file: expect.anything() },
+      select: expect.arrayContaining(['id', 'file', 'date', 'activationDate', 'totalTaxPayable']),
+    });
+    expect(management).toHaveBeenCalledWith(expect.stringContaining('home_beta_item_override'),
+      ['owner', 'one', [-1], [1]]);
   });
   it('rejects a foreign business and exempt VAT request', async () => {
     const { controller, business } = setup();
