@@ -132,3 +132,6 @@ Approved for W5 local implementation only. Reuse server-side owner, business, ac
 
 ### Admin-only demo reset
 Elazar requested removal of self-reset for every demo profile. Remove dashboard control and client call, stop granting canSelfResetDemoData, reject direct test-reset requests including older clients. Preserve admin profile reset and its ownership checks, internal reset services and DEV tooling. Verify with mocks only, including old client flags and authorized admin dispatch. No actual reset. Sample document attachment requires explicit confirmation for a predefined missing expense in the verified scenario.
+
+### Tamar merchant display
+Rename פיט פלוס – כרמל to גלי הכרמל – מועדון ספורט for TA1-25, TA2-25 and TA3-25 only. Preserve exact prior aliases per transaction including the separate AV1/2/3-18 mapping. Check fresh and cached synthetic display, decisions, links, home actions and audit compatibility. Update rehearsal instructions. No persisted data changes, reimport, reset, classification or amount changes.
