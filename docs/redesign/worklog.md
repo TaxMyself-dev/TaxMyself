@@ -2889,3 +2889,7 @@ VAT and P&L use read-only estimates for external or undecided unrepresented owne
 ## W5 — pending document contribution on the home dashboard
 
 Local candidate 1f9c34e06. A pending document lacking classification contributes once when eligible payment candidates agree on its recognized amounts. The detail uses document category totals. No changes to official approval, matching, journal or reporting state. No schema changes.
+
+## W5 — dashboard periods and document ZIP
+
+Home uses monthly and annual periods for exempt profiles, preserving two-month and annual periods for others. Read, matching and ZIP share the verified range. Authorized ZIP exports contain documents only. Synthetic PDFs require an active demo identity and generation. No changes to accounting recognition or official reports.

@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: IN_PROGRESS — home-beta documents-only ZIP for all eligible users and demo button visibility. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
+- Status: VERIFIED — integrated ZIP and periods, pending delivery check. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -115,3 +115,9 @@ Check adjacent months including even months, year rollover, annual selection, da
 2914a5af5 passed git show --check. Worker reports 7 backend and 5 browser checks passed. ZIP review pending together with period changes.
 
 Manager coordinated demo-only initial selection to match generated dates. Use the last completed month relative to the saved active generation webinarMonth, falling back to the demo Jerusalem clock before initialization. Amit selects that month. Tamar selects its containing two-month period. Preserve a manual selection through delayed responses and refreshes. Regular users retain current-period defaults. Keep eligibility checks and disabled state when empty. Check both month parities, year rollover, prior generation context, business switching and archive period. No data changes or delivery authorized.
+
+## W5 integrated verification — b94e87f32
+
+Elazar authorized main push. Preserved upstream 6c585a868 including classification totals and grouped clarifications, local main 58e92cffc and W5 through 2914a5af5 and 094ce2c47. Reviewed the automatic setup component and test merges. Main launch script, serve options, local environment, process overrides and listeners verified before integration: 4200 frontend, 3000 backend, http://localhost:3000/ API. No new Ionic or whitespace issues.
+Integrated checks passed: 25 focused ts-jest tests for home periods, ZIP, estimates and webinar decisions, plus 14 ChromeHeadless tests covering Angular templates, mobile and desktop behavior, onboarding groups, manual period choice and business switching. Other tests filtered out. Worker confirmed the final webinarStart test passed.
+No live demo session, reset, real file retrieval, schema change or deployment. Retain W5 for user review.

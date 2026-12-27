@@ -1106,3 +1106,7 @@ Local and remote main verified at f0da675d0. Worker 44abece3c preserved by ances
 ## W5 — webinar demo
 
 Local integration candidate 1f9c34e06 includes W5 through 987a4d35c and upstream c2148ea0f. Keep W5 reserved for DEV reset verification. See [task record](../tasks/active/w5-webinar-demo-intake.md).
+
+## W5 — home ZIP and periods
+
+Verified combined candidate b94e87f32 for main delivery. Keep W5 reserved for the live rehearsal. No reset requested in this delivery.
