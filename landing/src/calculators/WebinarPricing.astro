@@ -92,6 +92,9 @@ const discount = 30;
     </div>
     <p class="offer-note">המחירים לחודש, לפני מע״מ</p>
     <p class="deadline">ל־25 המצטרפים הראשונים עד <bdi dir="ltr">31.12.2026</bdi></p>
+    <a class="offer-contact" href="https://wa.me/972552610838" target="_blank" rel="noopener noreferrer">
+      כתבו לנו בוואטסאפ <bdi dir="ltr">055-261-0838</bdi>
+    </a>
   </div>
 </section>
 <script>
@@ -134,6 +137,22 @@ const discount = 30;
   .offer-plan:nth-child(2) del:before, .offer-plan:nth-child(2) del:after { background: #bd3c32; }
   .deal { font-size: clamp(40px, min(6vw, 10vh), 88px); line-height: 1; font-weight: 900; }
   .offer-note { margin: 0; color: #d7dfef; font-size: clamp(15px, 1.35vw, 21px); }
+  .offer-contact {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5em;
+    color: var(--navy);
+    background: var(--lime);
+    margin-top: 2vh;
+    padding: 0.5em 1.1em;
+    border-radius: 2em;
+    text-decoration: none;
+    font-size: clamp(18px, 1.7vw, 28px);
+    font-weight: bold;
+  }
+  .offer-contact:hover, .offer-contact:focus-visible { background: var(--mint); }
   .deadline { font-size: clamp(19px, 2vw, 30px); color: #58e3bd; margin: 3vh 0 0; font-weight: 700; }
   @media (max-width: 650px) {
     .offer-grid { grid-template-columns: 1fr; gap: 10px; }
