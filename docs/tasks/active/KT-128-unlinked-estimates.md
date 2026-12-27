@@ -1,9 +1,9 @@
 # KT-128 - VAT and P&L estimates for owners without a linked accountant
 
-- Status: MANAGER_REVIEW
+- Status: VERIFIED
 - Manager: primary integration manager. Sole worker: W3, owner 01a2b428-3fc4-7822-8edb-d1e03f487807.
 - Allocation: RESERVED W3, 10e1, eharel-branch-2. No servers allocated.
-- Base: 511e0c4586e16aefb9de0d222e364ed6a5c9dba4 (origin/main). Exclude unpushed local demo changes.
+- Base: 511e0c4586e16aefb9de0d222e364ed6a5c9dba4 (origin/main). Original exclusion of local demo superseded by explicit delivery approval below.
 - Scope: existing VAT (vat-report-journal) and profit and loss (pnl-report-journal) screens, their existing period selectors, supporting calculations, details, exports and tests. Leave the annual-report wizard and navigation unchanged. No new screens or reports, Ionic, AI comparisons, production access, deployment, push or merge.
 - Elazar's direct W3 clarifications supersede the initial brief and the intake scope note. The manual income decision is resolved for temporary input only. The W3 owner and original base remain unchanged.
 
@@ -46,3 +46,11 @@ W3 reported initial backend checks passed. Exact commands, results, local SHAs, 
 - WORKER_COMPLETE → MANAGER_REVIEW. Clean W3 retained for approval. Reviewed 511e0c458..1654adcdb, four commits. Full git diff --check clean. Worker reports 34/34 focused Jest checks, earlier Angular ChromeHeadless 25/25 unchanged. No server left by worker.
 - Manager ran 48 synthetic assertions against expenseLines/estimateTotals, varying posted month and ID order with and without a March duplicate bridge. January / February / combined P&L deductible 100/0/100 and 0/100/100 in reverse. February VAT label stayed 0/18/18. Cross-period double count resolved in these cases.
 - Both reports validate the authoritative copy before period exclusion. Narrower projections and restricted overrides still read business-scoped historical evidence. Before release, measure query cost with representative isolated fixtures and check actual ORM results, business switching and PDF pagination. No live database, production, integration, push or deployment. Shared redesign worklog deferred to integration per workflow.
+
+## Integrated verification on 3421f4595
+
+Elazar approved normal main push including local dashboard demo change 47eb9b9d7. Preserved remote banking change 5fa4bd4c7 and W3 tip 1654adcdb. Before merging, verified main start script, serve config, ignored overrides, environment, process ports and backend PORT. Effective frontend 4200, backend 3000, API http://localhost:3000/. No new Ionic. Git diff --check passed.
+
+- Server TypeScript build config noEmit and focused Jest 34/34 passed. ChromeHeadless 77/77 including report templates, switching businesses with delayed responses, demo dashboard, and two temporary print fixtures. Temporary Karma middleware failed on first startup, corrected locally before tests ran. Inspected responsive component captures, 360 and 1200 widths. Chrome A4 PDF text checks found all 75 unique identifiers exactly once per report over five pages each.
+- Isolated temporary MariaDB 11.4.5 over named pipe, networking disabled. Used TypeORM and controller reads against synthetic tables based on entity metadata, mocked billing, representation lookup, calendar and catalog. Verified separate businesses, foreign access rejection, self and represented modes. January expense 100 and February VAT 18 stayed in the correct months with an imported duplicate. Added 5,000 historical documents. Controller reads took 999–1941 ms locally, with identical results. History size remains a scaling risk.
+- No authenticated end-to-end session, production access, deployment or app schema changes. Temporary fixture schema does not reproduce production indexes or latency. Existing remote banking SQL is independent of KT-128.

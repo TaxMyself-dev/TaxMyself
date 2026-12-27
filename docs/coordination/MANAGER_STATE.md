@@ -1094,3 +1094,7 @@ From frontend on Node 20.20.2, the temporary config inherited karma.onboarding-b
 ```sh
 node_modules/.bin/ng test --watch=false --browsers=BankingDesktop,BankingMobile --karma-config=/tmp/kit-feezback-link-karma.cjs --progress=false --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.component.spec.ts
 ```
+
+## KT-128 — verified
+
+W3 1654adcdb integrated in 3421f4595 with approved demo 47eb9b9d7 and remote 5fa4bd4c7. Isolated SQL, focused tests and print checks passed. Release reservation only after verified push.
