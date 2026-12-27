@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: MANAGER_REVIEW — local demo changes reviewed, pending integration approval. Consent issue still awaiting reproduction details.
+- Status: VERIFIED — local main integration approved. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -85,3 +85,9 @@ Independently compared all 318 fixture rows against the base by ID, date, amount
 - Amit: 8 questions including two KSP purchases, 40 documents, 39/42 covered. AV3-08, AV3-11 and AV3-13 missing, 1041.36 ILS.
 
 All six missing expenses are in the last scenario month. Updated walkthrough agrees. Fresh synthetic import required. No reset, integration, push or deployment. Keep W5 reserved.
+
+## Local integration — 1f9c34e06
+
+Elazar requested all W5 changes on main and a DEV-only reset of both webinar profiles after integration. Kept the six remote updates through c2148ea0f. Verified pre-merge start script, serve options, environment, running processes and local PORT. Main frontend 4200, API http://localhost:3000/, backend 3000. No local overrides staged. Reviewed merged setup result grouping and progress. No new Ionic. Git diff --check clean.
+Integrated TypeScript noEmit, 31 focused Jest tests in six suites including guarded reset, and 8 focused ChromeHeadless tests with Angular templates passed. Other tests were filtered out. git diff --check clean.
+Isolated Linux socket MySQL suites unavailable on this Windows host. No production, deployment or schema changes. W5 reserved until reset verified.

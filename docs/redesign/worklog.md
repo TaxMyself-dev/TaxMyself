@@ -2885,3 +2885,7 @@ Linked Feezback and floated the explanation over the bank card without shifting 
 ## KT-128 — document estimates for unlinked owners
 
 VAT and P&L use read-only estimates for external or undecided unrepresented owners. Resolve duplicate source groups before period filtering. Keep temporary external income in the component. No journal entries or reporting state changes. Verified on 3421f4595 with isolated database and browser fixtures. No cutover SQL for this feature.
+
+## W5 — pending document contribution on the home dashboard
+
+Local candidate 1f9c34e06. A pending document lacking classification contributes once when eligible payment candidates agree on its recognized amounts. The detail uses document category totals. No changes to official approval, matching, journal or reporting state. No schema changes.

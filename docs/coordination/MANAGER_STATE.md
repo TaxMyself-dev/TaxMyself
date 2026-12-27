@@ -1102,3 +1102,7 @@ W3 1654adcdb integrated in 3421f4595 with approved demo 47eb9b9d7 and remote 5fa
 ## expense-webinar-preview — PUSHED, preview held
 
 Local and remote main verified at f0da675d0. Worker 44abece3c preserved by ancestry. W5 intake commits retained locally only. W3 remains reserved for the requested preview on 45687. No deployment.
+
+## W5 — webinar demo
+
+Local integration candidate 1f9c34e06 includes W5 through 987a4d35c and upstream c2148ea0f. Keep W5 reserved for DEV reset verification. See [task record](../tasks/active/w5-webinar-demo-intake.md).
