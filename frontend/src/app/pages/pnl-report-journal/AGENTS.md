@@ -34,3 +34,14 @@ and clearing stale rendered results when the filter changes. The combined
 `tsconfig.main-remote-reconcile.spec.json` also includes VAT defaults, queue
 polling and the document-allocation tests; its Karma configuration uses port
 9879 to avoid interfering with another worktree's test server.
+
+## KT-128 — unlinked-owner estimates
+
+The existing VAT and P&L pages resolve report mode before preview, OCR or
+journal requests, including review-return links. Explicit self-management,
+represented clients, delegates and administrators retain the regular flow.
+External-accountant and undecided owners see a read-only document estimate.
+Manual external income belongs only to this view and is cleared when the
+filters change. Print uses the browser's print/PDF dialog with the estimate
+label. Never persist the inputs or pass them into an official export.
+The separate annual questionnaire is unchanged.

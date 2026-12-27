@@ -2881,3 +2881,7 @@ document tabs alongside the owner-scoped continuation flow. No schema change.
 ## Open banking help — 2026-12-25
 
 Linked Feezback and floated the explanation over the bank card without shifting it. Four focused desktop/mobile checks passed on e26bd3fb. Local only.
+
+## KT-128 — document estimates for unlinked owners
+
+VAT and P&L use read-only estimates for external or undecided unrepresented owners. Resolve duplicate source groups before period filtering. Keep temporary external income in the component. No journal entries or reporting state changes. Verified on 3421f4595 with isolated database and browser fixtures. No cutover SQL for this feature.

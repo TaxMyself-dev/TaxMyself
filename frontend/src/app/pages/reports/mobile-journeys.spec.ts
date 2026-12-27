@@ -17,6 +17,7 @@ import { DepreciationReportService } from '../depreciation-report/depreciation-r
 import { PnLReportJournalPage } from '../pnl-report-journal/pnl-report-journal.page';
 import { PnLReportJournalPageModule } from '../pnl-report-journal/pnl-report-journal.module';
 import { PnLReportJournalService } from '../pnl-report-journal/pnl-report-journal.service';
+import { DocumentEstimateService } from '../reports/document-estimate.component';
 import { VatReportJournalPage } from '../vat-report-journal/vat-report-journal.page';
 import { VatReportJournalPageModule } from '../vat-report-journal/vat-report-journal.module';
 import { VatReportJournalService } from '../vat-report-journal/vat-report-journal.service';
@@ -215,6 +216,7 @@ function registerCases(mobile: boolean) {
           imports: [module, NoopAnimationsModule],
           providers: [
             provideRouter([]),
+            { provide: DocumentEstimateService, useValue: { read: () => of({ mode: 'official' }) } },
             provideHttpClient(),
             provideHttpClientTesting(),
             providePrimeNG({ theme: { preset: Aura } }),

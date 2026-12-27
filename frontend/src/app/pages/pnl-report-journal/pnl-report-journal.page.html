@@ -49,7 +49,12 @@
       (apply)="onSubmit($event)">
     </app-filter-tab>
 
-    @if (inboxProcessingState() !== 'idle') {
+    @if (estimate.data(); as result) {
+    <app-document-estimate [data]="result" [business]="businessNumber()" />
+  } @else if (estimate.failed()) {
+    <p role="alert">טעינת הדוח נכשלה. אפשר לנסות שוב באמצעות בחירת התקופה.</p>
+  } @else {
+  @if (inboxProcessingState() !== 'idle') {
       <div class="inbox-processing-banner" [class.inbox-processing-banner--failed]="inboxProcessingState() === 'failed'" aria-live="polite">
         <div class="inbox-processing-banner__content">
           @if (inboxProcessingState() === 'processing') {
@@ -146,6 +151,7 @@
         }
       </div>
     </ng-container>
+    }
   </div>
 
 <!-- In-flight loader for the previewCheck + prompt window (and for the

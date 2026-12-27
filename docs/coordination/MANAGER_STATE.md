@@ -2,7 +2,7 @@
 
 ## Landing SEO and regular prices
 
-See [landing-seo-he](../tasks/active/landing-seo-he.md). W2 d3b4a29fd delivered and verified on main at c25d93b45. The updated remote base already included demo 9aa5572cf. W2 held for separate Hosting handoff.
+See [landing-seo-he](../tasks/archive/landing-seo-he.md). W2 d3b4a29fd delivered and verified on main at c25d93b45. The updated remote base already included demo 9aa5572cf. Hosting handoff completed. W2 returned and reassigned to [offline diagnostics](../tasks/active/diagnostics-mock-stage1.md).
 
 
 ## Angular classification icons and admin tabs — 2026-12-26
@@ -1094,3 +1094,7 @@ From frontend on Node 20.20.2, the temporary config inherited karma.onboarding-b
 ```sh
 node_modules/.bin/ng test --watch=false --browsers=BankingDesktop,BankingMobile --karma-config=/tmp/kit-feezback-link-karma.cjs --progress=false --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.component.spec.ts
 ```
+
+## KT-128 — PUSHED
+
+W3 1654adcdb integrated in 3421f4595 with approved demo 47eb9b9d7 and remote 5fa4bd4c7. Isolated SQL, focused tests and print checks passed. Verified main and integration at aec303a73. W3 released clean, 0/0, reservation archived.

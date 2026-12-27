@@ -3636,3 +3636,6 @@ ALTER TABLE user_sync_state ADD COLUMN onboardingPull JSON NULL;
 
 -- First explicit owner classification start. Existing owners default to false.
 ALTER TABLE agent_auto_preferences ADD COLUMN classification_started BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Apply before deploying the Feezback source lifecycle change.
+ALTER TABLE source ADD COLUMN providerDeletedAt DATETIME(3) NULL;

@@ -241,6 +241,12 @@
                           </button>
                         }
                       </div>
+                      @if (failedBankSourceIds().includes(source.id)) {
+                        <small class="source-saving">משיכת התנועות מאמצעי זה נכשלה.</small>
+                      }
+                      @if (sourceNeedsAssignment(source) && !savingSource(source.id)) {
+                        <small class="source-saving">יש לבחור שימוש לאמצעי התשלום כדי להתחיל סיווג.</small>
+                      }
                       @if (savingSource(source.id)) { <small class="source-saving" role="status">שומרים שיוך…</small> }
                     } @else {
                       <app-p-button buttonText="נסה לחבר מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="reconnectSource(source.id)" />
@@ -476,26 +482,37 @@
       }
       @if (!understandingDialog()) {
         @if (step() !== 2) {
-          @if (step() === 1 && needsBankReadiness() && (status()?.connected || bankWaiting())) {
-            @let pull = bankPullStatus();
-            @if (pull !== 'ready') {
-              <div class="bank-pull-status" [class.bank-pull-warning]="pull !== 'waiting'" role="status">
-                @switch (pull) {
-                  @case ('waiting') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מושכים את התנועות מהבנק. זה עשוי לקחת כמה שניות. }
-                  @case ('partial') { משיכה חלקית. חלק מהתנועות לא התקבלו. אפשר להמשיך לסיווג. }
-                  @case ('empty') { המשיכה הסתיימה בלי תנועות זמינות לסיווג. }
-                  @case ('stalled') { משיכת התנועות עדיין לא הושלמה. }
-                  @case ('failed') { משיכת התנועות לא הושלמה. }
+          @if (step() === 1 && (assignmentBlocker() || (needsBankReadiness() && (status()?.connected || bankWaiting()) && bankPullStatus() !== 'ready'))) {
+            <div class="bank-action-feedback">
+              @if (step() === 1 && assignmentBlocker(); as blocker) {
+                <p class="bank-pull-status bank-pull-warning" role="status">{{ blocker }}</p>
+              }
+              @if (step() === 1 && needsBankReadiness() && (status()?.connected || bankWaiting())) {
+                @let pull = bankPullStatus();
+                @if (pull !== 'ready') {
+                  <div class="bank-pull-status" [class.bank-pull-warning]="pull !== 'waiting'" role="status">
+                    @switch (pull) {
+                      @case ('waiting') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מושכים את התנועות מהבנק. זה עשוי לקחת כמה שניות. }
+                      @case ('partial') {
+                        @if (bankConnectionPending()) { חיבור נוסף עדיין ממתין. אפשר לסווג את התנועות שכבר התקבלו. }
+                        @else { חלק מהתנועות לא התקבלו. אפשר לסווג את התנועות הזמינות. }
+                      }
+                      @case ('empty') { המשיכה הסתיימה בלי תנועות זמינות לסיווג. }
+                      @case ('stalled') { משיכת התנועות עדיין לא הושלמה. }
+                      @case ('failed') { משיכת התנועות לא הושלמה. }
+                      @case ('unavailable') { לא הצלחנו לבדוק אם התנועות מוכנות לסיווג. }
+                    }
+                    @if ((pull === 'failed' || pull === 'empty' || pull === 'stalled' || pull === 'unavailable' || (pull === 'partial' && failedBankSourceIds().length > 0)) && status()?.connected && !bankWaiting()) {
+                      <app-p-button class="retry-bank-pull" buttonText="נסה שוב" variant="text"
+                        [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO"
+                        [disabled]="busy() || processing()" (onButtonClicked)="retryBankPull()" />
+                    }
+                  </div>
                 }
-                @if ((pull === 'failed' || pull === 'empty' || pull === 'stalled') && status()?.connected && !bankWaiting()) {
-                  <app-p-button class="retry-bank-pull" buttonText="נסה שוב" variant="text"
-                    [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO"
-                    [disabled]="busy() || processing()" (onButtonClicked)="retryBankPull()" />
-                }
-              </div>
-            }
+              }
+            </div>
           }
-          <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':hasAiAccess()?'לשלב הבא':'השלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && (processing() || !canEnable()))" (onButtonClicked)="next()" />
+          <app-p-button [buttonText]="step()===1?(bankPullStatus()==='partial'?'סווג תנועות זמינות':'התחל סיווג'):step()===3?'להמשך לחיבור המייל':hasAiAccess()?'לשלב הבא':'השלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && (processing() || !canEnable()))" (onButtonClicked)="next()" />
         } @else {
           <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state() || !hasConnectedMail()" (onButtonClicked)="finish()" />
         }

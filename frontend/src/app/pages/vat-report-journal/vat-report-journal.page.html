@@ -55,6 +55,11 @@
     </h2>
   }
 
+  @if (estimate.data(); as result) {
+    <app-document-estimate [data]="result" [business]="businessNumber()" />
+  } @else if (estimate.failed()) {
+    <p role="alert">טעינת הדוח נכשלה. אפשר לנסות שוב באמצעות בחירת התקופה.</p>
+  } @else {
   @if (inboxProcessingState() !== 'idle') {
     <div class="inbox-processing-banner" [class.inbox-processing-banner--failed]="inboxProcessingState() === 'failed'" aria-live="polite">
       <div class="inbox-processing-banner__content">
@@ -141,6 +146,7 @@
     </app-generic-table>
   }
 
+  }
 </div>
 
 <!-- In-flight loader. Visible while the submit pipeline is working —

@@ -354,6 +354,22 @@ export class AutoClassificationService {
     const webinar = onboardingDemoKey(user.firebaseId) && await verifiedDemoOwner(this.db, user.firebaseId, onboardingBusiness);
     const nextScan = webinar ? 'DATE_ADD(NOW(3),INTERVAL 3 MINUTE)' : 'NOW(3)';
     const update = async (db: DataSource | EntityManager) => {
+      if (explicit) {
+        await db.getRepository(User).findOne({
+          where: { firebaseId: user.firebaseId }, lock: { mode: 'pessimistic_write' },
+        });
+        const unassigned = await db.query(
+          `SELECT s.id FROM source s LEFT JOIN bill b ON b.id=s.billId AND b.userId=s.userId
+           WHERE s.userId=? AND ${ACTIVE_SETUP_SOURCE_SQL}
+             AND (b.id IS NULL OR b.usageType NOT IN ('home','mixed','business')
+               OR (b.usageType <> 'home' AND NOT EXISTS (
+                 SELECT 1 FROM business work WHERE work.firebaseId=s.userId AND work.businessNumber=b.businessNumber
+               )))
+           LIMIT 1`,
+          [user.firebaseId],
+        );
+        if (unassigned.length) throw new ConflictException('יש לשייך את כל אמצעי התשלום המחוברים לפני הפעלת הסיווג');
+      }
       const result = await db.query(
         'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=' + nextScan +
           (explicit ? ',classification_started=true' : '') +
@@ -1277,7 +1293,9 @@ export class AutoClassificationService {
   async onboardingBankReadiness(user: AgentHarnessUser) {
     await this.check(user);
     if (!(await this.connected(user.firebaseId))) return { status: 'waiting' as const };
-    return { status: (await this.readOnboardingBankReadiness(user.firebaseId)).status };
+    const { status, failedSourceIds, connectionPending } = await this.readOnboardingBankReadiness(user.firebaseId);
+    return { status, ...(failedSourceIds?.length ? { failedSourceIds } : {}),
+      ...(connectionPending ? { connectionPending } : {}) };
   }
 
   async retryOnboardingBank(user: AgentHarnessUser, banking: FeezbackService) {
@@ -1288,7 +1306,7 @@ export class AutoClassificationService {
     const before = await repository.findOne({ where: { userId: owner } });
     if (before?.fullProcessStatus === 'running') return { status: 'waiting' as const };
     const previous = await this.readOnboardingBankReadiness(owner);
-    if (previous.status === 'ready' || previous.status === 'partial') return { status: previous.status };
+    if (previous.status === 'ready') return { status: previous.status };
 
     const verified = await banking.refreshUserSources(owner, 'permissions-refresh');
     if (!verified.complete || !verified.hasOpenBanking) return { status: 'failed' as const };
@@ -1308,7 +1326,7 @@ export class AutoClassificationService {
       if (!cleared.affected) return { status: 'waiting' as const };
     }
     const current = await this.readOnboardingBankReadiness(owner);
-    if (current.status !== 'failed' && current.status !== 'empty') return { status: current.status };
+    if (!['failed', 'empty', 'partial'].includes(current.status)) return { status: current.status };
     await banking.retryOnboardingTransactions(owner, after?.fullRunId ?? null);
     return this.onboardingBankReadiness(user);
   }
@@ -1325,12 +1343,12 @@ export class AutoClassificationService {
     return checkedRange(range);
   }
 
-  private async readOnboardingBankReadiness(owner: string): Promise<{ status: 'waiting' | 'ready' | 'partial' | 'empty' | 'failed'; window?: OnboardingRange }> {
+  private async readOnboardingBankReadiness(owner: string): Promise<{ status: 'waiting' | 'ready' | 'partial' | 'empty' | 'failed'; window?: OnboardingRange; failedSourceIds?: number[]; connectionPending?: boolean }> {
     const state = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
-    if (state?.lastConsentInitiatedAt && onboardingBankDataPending(owner)) return { status: 'waiting' };
     if (state?.fullProcessStatus === 'running') return { status: 'waiting' };
-    if (state?.lastConsentInitiatedAt &&
-        (!state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt)) {
+    const connectionPending = !!state?.lastConsentInitiatedAt &&
+      (onboardingBankDataPending(owner) || !state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt);
+    if (connectionPending && (state?.fullProcessStatus !== 'completed' || !state.fullRunId)) {
       // Give the data-ready webhook time to claim the pull after source discovery.
       const refreshedAt = state.lastSourcesRefreshAt;
       const canRetry = refreshedAt && refreshedAt >= state.lastConsentInitiatedAt &&
@@ -1340,17 +1358,21 @@ export class AutoClassificationService {
     if (!state || state.fullProcessStatus === 'empty' || state.fullProcessStatus === 'failed' ||
         state.fullSkipReason || !state.fullRunId) return { status: 'failed' };
 
-    const active = (await this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner } }))
-      .filter(source => source.consentId?.trim());
-    if (!active.length || active.some(source => source.resultRunId !== state.fullRunId)) return { status: 'failed' };
+    const active = (await this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner }, relations: ['source'] }))
+      .filter(source => source.consentId?.trim() && !source.source?.providerDeletedAt);
+    if (!active.length) return { status: 'failed' };
+    const imported = active.filter(source => source.resultRunId === state.fullRunId &&
+      (source.status === 'success' || source.status === 'skipped_direct'));
+    if (!imported.length) return { status: connectionPending ? 'waiting' : 'failed' };
     const demo = await verifiedDemoOwner(this.db, owner);
     const window = demo ? classificationWindow(demo) : this.pullWindow(owner, state);
     const coverage = fullSyncCoverage(state);
-    const complete = state.fullResultStatus === 'success' && coverage &&
-      active.every(source => source.status === 'success' || source.status === 'skipped_direct');
-    if (!complete && state.fullResultStatus !== 'partial_success') return { status: 'failed' };
+    if (state.fullResultStatus !== 'partial_success' && !(state.fullResultStatus === 'success' && coverage))
+      return { status: 'failed' };
+    const complete = !connectionPending && state.fullResultStatus === 'success' &&
+      imported.length === active.length;
 
-    const currentSources = active.map(source => source.sourceRecordId);
+    const currentSources = imported.map(source => source.sourceRecordId);
     const available = await this.db.query(
       `SELECT 1 FROM full_transactions_cache c
         WHERE c.userId=? AND c.sourceRecordId IN (?) AND c.amount<0
@@ -1364,7 +1386,9 @@ export class AutoClassificationService {
         latest.onboardingPull?.runId !== state.onboardingPull?.runId ||
         latest.onboardingPull?.from !== state.onboardingPull?.from || latest.onboardingPull?.to !== state.onboardingPull?.to ||
         Number(latest.lastConsentInitiatedAt ?? 0) !== Number(state.lastConsentInitiatedAt ?? 0)) return { status: 'waiting' };
-    return { status: complete ? 'ready' : 'partial', window };
+    return { status: complete ? 'ready' : 'partial', window, connectionPending,
+      failedSourceIds: active.filter(source => source.resultRunId === state.fullRunId && source.status === 'failed')
+        .map(source => source.sourceRecordId) };
   }
 
   async resetOnboardingDemo(user: AgentHarnessUser, business: string) {

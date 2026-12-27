@@ -267,9 +267,6 @@ export class HomeBetaComponent {
   readonly webinar = computed(() => isWebinarOwner(this.owner()) && this.agent.onboardingContext() === this.owner());
   readonly demoMail = computed(() => this.webinar() ? this.mailJobs().find(j => !!j.demoAttemptId && j.state === 'running')
     ?? this.mailJobs().find(j => !!j.demoAttemptId) : undefined);
-  reviewDemoDocuments() {
-    if (this.webinar()) void this.router.navigate(['/settings'], {queryParams:{section:'permissions'}});
-  }
   readonly mailImportStatus = computed(() => {
     if (this.agent.onboardingContext() !== this.owner()) return null;
     if (!this.showMailOutcome() && !this.mailImportActive()) return null;

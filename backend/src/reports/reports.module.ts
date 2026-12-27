@@ -19,6 +19,7 @@ import { Delegation } from 'src/delegation/delegation.entity';
 //Controllers
 import { TransactionsModule } from '../transactions/transactions.module';
 import { HomeBetaController } from './home-beta.controller';
+import { DocumentEstimateController } from './document-estimate.controller';
 import { ReportsController } from './reports.controller';
 //Services
 import { ReportsService } from './reports.service';
@@ -60,7 +61,7 @@ import { AdminGuard } from '../guards/admin.guard';
     BillingModule,
     DepreciationModule,
   ],
-  controllers: [ReportsController, HomeBetaController],
+  controllers: [ReportsController, HomeBetaController, DocumentEstimateController],
   providers: [
     ReportsService,
     ReportReviewService,

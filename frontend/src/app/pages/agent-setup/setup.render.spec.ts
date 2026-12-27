@@ -751,11 +751,20 @@ describe("owner setup full page composition", () => {
     await Promise.resolve();
     fixture.detectChanges();
     await new Promise(resolve => setTimeout(resolve, 0));
-    http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'ready'});
+    http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'partial', connectionPending:true});
+    fixture.detectChanges();
+    expect(modal.textContent).toContain('חיבור נוסף עדיין ממתין');
+    expect(component.canEnable()).toBeTrue();
+    const assigned = component.state()!;
+    component.state.set({ ...assigned, unassigned: [999] });
+    fixture.detectChanges();
+    expect(modal.textContent).toContain('יש להשלים שיוך');
+    expect(component.canEnable()).toBeFalse();
+    component.state.set(assigned);
     fixture.detectChanges();
     spyOn(component,'saveProfile').and.resolveTo();
     const start = Array.from(modal.querySelectorAll('button')).find(
-      button => button.textContent?.trim() === 'התחל סיווג',
+      button => button.textContent?.trim() === 'סווג תנועות זמינות',
     )!;
     expect(start.disabled).toBeFalse();
     start.click();

@@ -1,9 +1,9 @@
 # Hebrew SEO for six public landing pages
 
-- Status: PUSHED
+- Status: CLOSED
 - Task manager: primary integration manager
 - Worker and reservation owner: webinar chat 01a2843f-b382-7001-a24a-5f69b0b3572a
-- Allocation: RESERVED W2, eharel-branch-1
+- Allocation: RELEASED W2, eharel-branch-1
 - Base: 0b55cd1abc3266723c4de2ddc2a4d1e2c6652843
 - Initial SEO scope: landing/ only. Use קיפאינטקס, search and sharing titles and descriptions for six public pages, and accurate WebSite, Organization and FAQ structured data matching visible content. Preserve layout, calculations and private webinar boundaries.
 - Worker verifies reservation and clean base before applying its patch. Check landing build, rendered metadata and structured data, focused calculator and public/private regression checks. No server allocated.
@@ -46,3 +46,4 @@
 - VERIFIED → PUSHED. Refreshed base 471c547a1 already contained demo 9aa5572cf. Main ports rechecked at 4200 and 3000 with API http://localhost:3000/. Merged the remote history without rewriting. Only landing and task/manager documentation changed against that base.
 - The landing tree and webinar test input were identical to the integrated build above. Reused its passing checks. git diff --check passed. Verified c25d93b45d7a265af488cb74c8e7d93b81f07b6c on local main, origin/main and both integration refs after normal atomic push. No divergence.
 - W2 held for webinar chat handoff through separate Hosting review. No deployment or Google indexing action by the integration manager.
+- Hosting handoff completed. W2 returned clean and synchronized. See 2026.md.

@@ -614,7 +614,7 @@ describe('standing-consent classifier', () => {
   it('blocks onboarding until the pull is terminal and admits a partial pull with persisted transactions', async () => {
     const f = setup(), owner = 'prefetch-dispatch-owner';
     const pin = { from: '2025-10-01', to: '2025-12-31' };
-    const stage = { onboardingPull: { ...pin, runId: 'current' }, fullProcessStatus: 'running', fullResultStatus: 'none', fullRunId: 'current',
+    const stage = { lastConsentInitiatedAt: null as Date | null, fullStartedAt: new Date('2025-12-31T10:00:00Z'), onboardingPull: { ...pin, runId: 'current' }, fullProcessStatus: 'running', fullResultStatus: 'none', fullRunId: 'current',
       fullCoverageRunId: null as string | null, fullCoverageFrom: pin.from, fullCoverageTo: pin.to };
     const rows = [{ consentId: 'verified', status: 'success', resultRunId: 'previous', sourceRecordId: 7 }];
     let available = false;
@@ -652,14 +652,23 @@ describe('standing-consent classifier', () => {
     stage.fullResultStatus = 'partial_success';
     await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
 
+    stage.lastConsentInitiatedAt = new Date('2025-12-31T11:00:00Z');
+    rows.push({ consentId: 'newly-connected', status: 'not_synced', resultRunId: 'previous', sourceRecordId: 9 });
+    await expect(f.service.onboardingBankReadiness(autoIdentity(owner))).resolves.toMatchObject({
+      status: 'partial', failedSourceIds: [8], connectionPending: true,
+    });
+    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('SELECT 1 FROM full_transactions_cache'),
+      [owner, [7], pin.from, pin.to]);
+
     readSyncState.mockResolvedValueOnce(stage).mockResolvedValueOnce({
       ...stage, onboardingPull: { ...stage.onboardingPull, from: '2025-11-01' },
     });
     await expect(dispatch()).rejects.toBeInstanceOf(ConflictException);
     readSyncState.mockRejectedValueOnce(new Error('sync state unavailable'));
     await expect(dispatch()).rejects.toThrow('sync state unavailable');
-    expect(start).toHaveBeenCalledTimes(2);
-    expect(start.mock.calls.map(args => args[3])).toEqual([pin, pin]);
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(start.mock.calls.map(args => args[3])).toEqual([pin, pin, pin]);
     expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('SELECT 1 FROM full_transactions_cache'),
       [owner, [7, 8], pin.from, pin.to]);
   });
@@ -775,8 +784,10 @@ describe('standing-consent classifier', () => {
     jest.spyOn(f.service as any, 'readOnboardingBankReadiness').mockResolvedValue({ status:'ready', window:onboardingWindow() });
     const wake = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
     let fail = true;
+    let unassigned = true;
     const receipts = [];
     f.db.query.mockImplementation(async (sql, args) => {
+      if (sql.includes('LEFT JOIN bill b ON b.id=s.billId')) return unassigned ? [{ id: 7 }] : [];
       if (sql.startsWith('UPDATE agent_auto_preferences')) {
         expect(sql).toContain('SET scan_cursor=0,next_scan_at=NOW(3),classification_started=true WHERE');
         return { affectedRows: 1 };
@@ -787,12 +798,15 @@ describe('standing-consent classifier', () => {
       }
       return [];
     });
+    await expect(f.service.startOnboarding(user, 'biz', id)).rejects.toThrow('לשייך');
+    expect(wake).not.toHaveBeenCalled();
+    unassigned = false;
     await expect(f.service.startOnboarding(user, 'biz', id)).rejects.toThrow('audit unavailable');
     expect(wake).not.toHaveBeenCalled();
     fail = false;
     await f.service.startOnboarding(user, 'biz', id);
     expect(receipts).toEqual([['owner', id, 'biz', 'queued', null, null]]);
-    expect(f.db.transaction).toHaveBeenCalledTimes(2);
+    expect(f.db.transaction).toHaveBeenCalledTimes(3);
     expect(wake).toHaveBeenCalledWith('owner');
   });
 
