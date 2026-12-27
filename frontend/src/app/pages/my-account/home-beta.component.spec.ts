@@ -414,7 +414,7 @@ describe('Home beta', () => {
     expect(page.checkNewHomeCache()).toBeUndefined();
   });
 
-  it('renders mail batch counts and links the owner to the settings review', () => {
+  it('renders demo mail batch counts and progress without a review button', () => {
     const {f, http, overview, view, collection} = setup();
     overview.flush(view);
     spyOn(TestBed.inject(GenericService), 'businesses').and.returnValue([
@@ -432,9 +432,10 @@ describe('Home beta', () => {
     expect(f.nativeElement.querySelector('.mail-import-status').textContent).toContain('12 מתוך 30');
     expect(f.nativeElement.textContent).toContain('תמר — אדריכלות');
     expect(f.nativeElement.textContent).not.toContain('(הדגמה)');
-    const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);
-    f.nativeElement.querySelector('.mail-import button').click();
-    expect(navigate).toHaveBeenCalledWith(['/settings'],{queryParams:{section:'permissions'}});
+    const progress = f.nativeElement.querySelector('.mail-import progress') as HTMLProgressElement;
+    expect(progress.value).toBe(12);
+    expect(progress.max).toBe(30);
+    expect(f.nativeElement.querySelector('.mail-import button')).toBeNull();
     f.destroy();
   });
 
