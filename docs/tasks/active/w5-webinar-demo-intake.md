@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: IN_PROGRESS — webinar transaction realism review. Consent issue still awaiting reproduction details.
+- Status: IN_PROGRESS — demo clarification questions and missing documents. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -66,3 +66,11 @@ Use the existing estimate source for an eligible unclassified pending document w
 - 2b344c655 implements the dashboard contribution and detail for all users. Worker reports 8/8 focused Jest and 3/3 ChromeHeadless passes with a disabled-form warning. 92953bc1b covers previous statement names for document matching, 5/5 focused checks reported. Manager inspected changes and verified diff --check. No integration or deployment.
 - Elazar requested a realism review of all 318 synthetic transactions. Verified 132 distinct AV rows for Amit and 186 distinct TA rows for Tamar. Both currently repeat the same cellular and internet providers for three months. Differentiate plausible provider names and spending patterns between personas without changing amounts, dates, IDs, categories, classification behavior or expected matches. Preserve believable recurrences within each profile. Review every row, change only those that need it.
 - Keep supplier names, descriptions, demo guidance and fixtures consistent. Preserve exact original and intermediate names per ID in classification and document matching. Reject unrelated names. Compare all 318 rows before and after, verify matching and recurring charges for both profiles with focused tests. Isolate in a separate commit. No database edits, resets, production, push or deployment.
+
+## Realism handoff and new demo requirements
+
+At 0471ff0ca the worker reports 18/18 Jest checks. Manager compared webinar.json to 753f256f3. Only merchant names on 262 of 318 transactions and supplier names on 54 of 96 documents changed cumulatively. The latest commit alone changed 173 and 29 respectively. Diff whitespace check clean.
+
+Elazar requested exactly 9 clarification questions for Tamar and 8 for Amit, plus several genuinely missing business documents for each. The 0471ff0ca fixture has 9 and 2 respectively, with 54 documents for Tamar and 42 for Amit. Keep Tamar at 9 and add 6 to Amit. Verify actual prompts in the complete demo flow as well as fixture counts.
+
+For new synthetic imports only, omit selected straightforward documents and clear their references. Keep all 318 payments, amounts, dates and intended classifications after clarification. Preserve the ambiguous TAD44 and AVD29 examples separately. Check missing expenses have no remaining matching candidate and are visible in the demonstrated period. No exact missing-document count was specified. Record final counts and IDs per persona, update dependent expectations and the walkthrough, and run focused checks for questions, document links and completion. No reset of existing accounts, DB changes, production, integration or push.
