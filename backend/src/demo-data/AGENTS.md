@@ -141,8 +141,8 @@ imports all rows. Do not replace an existing rehearsal without an explicit reset
 The merchant names in webinar.json are simulated statement descriptions.
 Keep them aligned with document suppliers, webinar-audit.fixture.ts and any
 merchant-specific rules in webinar-decisions.ts and webinar-summary.ts.
-Name changes apply to fresh imports. Finish existing rehearsals on the matching
-fixture version because the synthetic classifier checks the exact merchant name.
+Name changes apply to fresh imports. For previously imported transactions the
+synthetic classifier also accepts the exact former name for that fixture ID.
 
 The webinar fixture stores agorot on 96 of Amit's purchases and income rows
 and 132 of Tamar's. Keep constant subscriptions stable, all candidate amounts

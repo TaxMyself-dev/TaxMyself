@@ -96,6 +96,19 @@ describe('webinar synthetic decisions', () => {
       .toBe(catalog.find(c => c.name === 'שירותי סטרימינג').id);
   });
 
+  it.each(['exempt', 'licensed'] as const)('accepts only the exact previous merchant for an imported %s payment', key => {
+    const profile = scenarios[key === 'exempt' ? 0 : 1];
+    const row = profile.transactions.find(t => t.id === (key === 'exempt' ? 'AV1-10' : 'TA1-11'))!;
+    const current = webinarDecision(key, cache(row), catalog);
+    expect(current.result?.decision.purpose).toBe('business');
+    const previous = { ...cache(row), merchantName: 'חשמל בבית' };
+    expect(webinarDecision(key, previous, catalog)).toEqual(current);
+    for (const patch of [{ merchantName: 'מים בבית' }, { merchantName: 'חשמל בבית ' },
+      { merchantName: 'unknown' }, { amount: -1 }, { paymentIdentifier: 'other' }, { currency: 'USD' }]) {
+      expect(webinarDecision(key, { ...previous, ...patch }, catalog).needsClarification).toBe(true);
+    }
+  });
+
   it('routes missing catalog, other owner, unknown row or changed purchase to clarification', () => {
     const row = cache(scenarios[0].transactions[0]);
     expect(webinarDecision('exempt', row, []).needsClarification).toBe(true);
