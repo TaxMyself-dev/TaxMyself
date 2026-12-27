@@ -47,6 +47,23 @@ export class AddCategoryComponent implements OnInit {
   subCategoryMode = input<boolean>(false);
   categoryName = input<string>('');
   rowData = input<IRowDataTable>();
+  continuation = input<{ business: string; category: string; name: string }>();
+  created = output<{ category: string; name: string; id: number; ready: boolean }>();
+  existingMode = signal(false);
+  categoryLoadFailed = signal(false);
+
+  switchMode() {
+    this.existingMode.update(value => !value);
+    const category = this.mainForm.get('categoryName')!;
+    category.setValue(this.existingMode() ? null : this.continuation()?.category || '');
+  }
+
+  private reportCreated(rows: { id: number; subCategoryName: string; approvalStatus: string }[], category: string) {
+    if (!this.continuation()) return;
+    const row = rows?.[0];
+    if (row?.id) this.created.emit({ category: category.trim(), id: row.id, name: row.subCategoryName,
+      ready: row.approvalStatus === 'APPROVED' });
+  }
 
   readonly businessOptions = this.genericService.businessSelectItems;
 
@@ -97,7 +114,7 @@ export class AddCategoryComponent implements OnInit {
     effect(() => {
       const options = this.businessOptions();
       const control = this.mainForm.get('businessNumber')!;
-      const showBusiness = !this.subCategoryMode() && options.length > 1;
+      const showBusiness = !this.continuation() && !this.subCategoryMode() && options.length > 1;
       control.setValidators(showBusiness ? Validators.required : null);
       if (showBusiness && !options.some(option => option.value === control.value)) {
         const row = this.rowData();
@@ -120,7 +137,18 @@ export class AddCategoryComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.categoryList = this.transactionService.categories;
+    const context = this.continuation();
+    if (context) {
+      this.mainForm.patchValue({ categoryName: context.category, subCategories: [{ subCategoryName: context.name }] });
+      this.transactionService.getClassificationCategories(context.business, true).subscribe({
+        next: items => {
+          this.categoryList.set(items);
+          if (context.category && this.mainForm.get('categoryName')?.value === context.category &&
+            items.some(i => i.value === context.category)) this.existingMode.set(true);
+        },
+        error: () => this.categoryLoadFailed.set(true),
+      });
+    } else this.categoryList = this.transactionService.categories;
     if (!this.incomeMode()) {
       this.loadHasAccountant();
     }
@@ -254,14 +282,14 @@ export class AddCategoryComponent implements OnInit {
       isExpense: formValue.isExpense,
       subCategories: (formValue.subCategories ?? []).map((row: any) => this.toSubCategoryDto(row)),
     };
-    if (!this.subCategoryMode() && formValue.defaultRecognitionType) {
+    if (!this.subCategoryMode() && !this.existingMode() && formValue.defaultRecognitionType) {
       payload.defaultRecognitionType = formValue.defaultRecognitionType;
     }
     return payload;
   }
 
   addSwitch(): void {
-    if (this.subCategoryMode()) {
+    if (this.subCategoryMode() || this.existingMode()) {
       this.addSubCategory();
     } else {
       this.addCategory();
@@ -270,8 +298,8 @@ export class AddCategoryComponent implements OnInit {
 
   addSubCategory(): void {
     const options = this.businessOptions();
-    const target = options.length === 1 ? options[0].value : this.rowData()?.['__businessNumberRaw'];
-    if (!target || !options.some(option => String(option.value) === String(target))) return;
+    const target = this.continuation()?.business ?? (options.length === 1 ? options[0].value : this.rowData()?.['__businessNumberRaw']);
+    if (!target || (!this.continuation() && !options.some(option => String(option.value) === String(target)))) return;
     this.isLoading.set(true);
     const payload = this.buildPayload();
 
@@ -293,7 +321,8 @@ export class AddCategoryComponent implements OnInit {
         }),
         finalize(() => this.isLoading.set(false))
       )
-      .subscribe(() => {
+      .subscribe(rows => {
+        this.reportCreated(rows, payload.categoryName);
         this.visibleChange.emit({ visible: false, data: true });
         this.messageService.add({
           severity: 'success',
@@ -308,7 +337,7 @@ export class AddCategoryComponent implements OnInit {
   addCategory(): void {
     if (this.mainForm.invalid) return;
     const options = this.businessOptions();
-    const businessNumber = options.length === 1 ? options[0].value : this.mainForm.get('businessNumber')?.value;
+    const businessNumber = this.continuation()?.business ?? (options.length === 1 ? options[0].value : this.mainForm.get('businessNumber')?.value);
     this.isLoading.set(true);
     const payload = this.buildPayload();
 
@@ -330,7 +359,8 @@ export class AddCategoryComponent implements OnInit {
         }),
         finalize(() => this.isLoading.set(false))
       )
-      .subscribe(() => {
+      .subscribe(rows => {
+        this.reportCreated(rows, payload.categoryName);
         this.visibleChange.emit({ visible: false, data: true });
         this.messageService.add({
           severity: 'success',

@@ -1,3 +1,10 @@
+import { of } from 'rxjs';
+import { signal } from '@angular/core';
+import { By } from '@angular/platform-browser';
+import { MessageService } from 'primeng/api';
+import { GenericService } from '../../services/generic.service';
+import { MyPermissionsService } from '../../services/my-permissions.service';
+import { AddCategoryComponent } from '../../components/add-category/add-category.component';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
@@ -39,7 +46,13 @@ describe('home clarification dialog', () => {
         provideNoopAnimations(),
         provideRouter([]),
         { provide: MyAgentService, useValue: agent },
-        { provide: TransactionsService, useValue: { notifyClassificationChanged: changed } },
+        MessageService,
+        { provide: GenericService, useValue: { businessSelectItems: signal([{ name: 'עסק', value: '123' }]) } },
+        { provide: MyPermissionsService, useValue: { getMyPermissions: () => of([]) } },
+        { provide: TransactionsService, useValue: { notifyClassificationChanged: changed,
+          getClassificationCategories: () => of([]),
+          addCategory: () => of([{ id: 5, subCategoryName: 'השכרת אולפן', approvalStatus: 'APPROVED' }]),
+        } },
       ],
     });
     const f = TestBed.createComponent(ContinuationComponent);
@@ -61,6 +74,67 @@ describe('home clarification dialog', () => {
     tick(0);
     return { f, c, request, http, changed, agent };
   }
+  it('keeps the split notice and answer when folded, restores the original rule preference on undo', fakeAsync(() => {
+    const { f, c, request, http } = setup();
+    c.current.transactions = [question('a'), question('b'), question('c')];
+    c.inputText('ציוד לעסק');
+    c.split('b');
+    expect(c.answered).toBe(0);
+    const reply = c.separateFor('b')!;
+    c.inputText('פרטי', reply);
+    c.toggleRow('b');
+    f.detectChanges();
+    const root: HTMLElement = f.nativeElement;
+    expect(root.querySelector('.preview')?.textContent).toContain('פרטי');
+    c.expanded.set(false);
+    f.detectChanges();
+    expect(root.querySelector('.split-note')?.textContent).toContain('2 מתוך 3');
+    expect(root.querySelector('.split-note button')).toBeNull();
+    expect(root.querySelector<HTMLInputElement>('#continuation-once')?.disabled).toBeTrue();
+    tick(601);
+    const draft = request('draft');
+    expect(draft.request.body.separate).toEqual([{ id: 'b', draft: 'פרטי' }]);
+    draft.flush({version:'v2'});
+    flushMicrotasks();
+    c.join('b');
+    f.detectChanges();
+    flushMicrotasks();
+    f.detectChanges();
+    expect(root.querySelector('.split-note')).toBeNull();
+    expect(root.querySelector<HTMLInputElement>('#continuation-once')?.checked).toBeFalse();
+    c.setOnce(true);
+    c.split('a');
+    c.join('a');
+    expect(c.current.oneTime).toBeTrue();
+    f.destroy();
+    http.verify();
+  }));
+
+  it('reviews a category request and binds the drawer selection only to the initiating row', fakeAsync(() => {
+    const { f, c, http } = setup();
+    c.current.transactions = [question('a'), question('b')];
+    c.inputText('פרטי');
+    c.split('b');
+    const reply = c.separateFor('b')!;
+    c.inputText('צור קטגוריה הפקות ותת־קטגוריה השכרת אולפן וסווג לשם', reply);
+    c.move(1);
+    expect(c.drawer?.category).toBe('הפקות');
+    expect(c.drawer?.name).toBe('השכרת אולפן');
+    f.detectChanges();
+    tick(0);
+    const drawer = f.debugElement.query(By.directive(AddCategoryComponent)).componentInstance as AddCategoryComponent;
+    expect(drawer.mainForm.valid).toBeTrue();
+    drawer.addSwitch();
+    f.detectChanges();
+    tick(0);
+    expect(c.drawer).toBeUndefined();
+    expect(c.current.pick).toBeUndefined();
+    expect(reply.pick?.id).toBe(5);
+    expect(c.current.draft).toBe('פרטי');
+    f.destroy();
+    http.verify();
+  }));
+
   it('collapses only the ordinary clarification prompt on mobile', fakeAsync(() => {
     const { f, c, http } = setup({count: 15, batch: null});
     f.componentRef.setInput('compact', true);

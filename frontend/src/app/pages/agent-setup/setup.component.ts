@@ -1,4 +1,4 @@
-import { categoryAppearance, SetupCategoryIconComponent } from './setup-category-icon.component';
+import { chartColors, SetupCategoryIconComponent } from './setup-category-icon.component';
 import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
 import { returnScreens, welcomeBenefits } from './setup-welcome';
 import { ONBOARDING_RESUME_NAV_SOURCE } from '../agent-onboarding/onboarding-navigation';
@@ -682,6 +682,13 @@ export class SetupComponent implements OnDestroy {
     return id == null ? null : this.resultSummary().classified.find(row => row.id === id);
   });
   private readonly awaitingLanding = computed(() => new Set(this.cardQueue().slice(this.landed() ? 1 : 0)));
+  readonly currentCardColor = computed(() => {
+    for (const business of this.businessResults()) {
+      const target = business.chart.groups.find(group => group.target);
+      if (target) return target.color;
+    }
+    return undefined;
+  });
   readonly additionalResults = computed(() => this.displayGroups(this.resultSummary().additionalGroups));
 
   // Keep the authoritative totals and progress independent of the card animation.
@@ -774,6 +781,7 @@ export class SetupComponent implements OnDestroy {
   }
 
   private chart(categories: ReturnType<SetupComponent['displayGroups']>) {
+    const colors = chartColors(categories);
     const values = categories.map(group => group.rows.reduce((sum, row) => {
       if (row.ilsAmount == null && row.currency && row.currency !== 'ILS') return sum;
       const amount = Number(row.ilsAmount ?? row.amount);
@@ -785,7 +793,7 @@ export class SetupComponent implements OnDestroy {
       const percentage = total ? values[index] / total * 100 : 0;
       const start = offset;
       offset += percentage;
-      return { ...group, percentage, start, end: offset, color: categoryAppearance(group.name, group.categoryId).color };
+      return { ...group, percentage, start, end: offset, color: colors.get(group.name)! };
     });
     const stops = groups.filter(group => group.percentage > 0)
       .map(group => `${group.color} ${group.start}% ${group.end}%`);

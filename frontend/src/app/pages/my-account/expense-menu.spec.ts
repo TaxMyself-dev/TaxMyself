@@ -17,7 +17,7 @@ import { BankingToastContentComponent } from '../../components/open-banking-mana
     <p-toast position="bottom-right" key="banking">
       <ng-template pTemplate="message" let-message><app-banking-toast-content [message]="message" /></ng-template>
     </p-toast>
-    <app-menu-button style="position:fixed;right:12px;top:28vh" buttonText="הוספת הוצאה"
+    <app-menu-button style="position:fixed;right:12px;top:28vh" icon="pi pi-plus" ariaLabel="הוספת הוצאה / מסמך" title="הוספת הוצאה / מסמך"
       popupClass="home-expense-menu" keepOpenOn="p-toast[key=banking] .p-toast-close-button"
       [items]="items" [positions]="[
         {originX:'start',originY:'bottom',overlayX:'start',overlayY:'top',offsetY:8},

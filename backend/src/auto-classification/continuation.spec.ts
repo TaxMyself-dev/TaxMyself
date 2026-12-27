@@ -115,9 +115,41 @@ describe('home continuation', () => {
     for (const item of rows.slice(0, 3)) {
       expect(item).toMatchObject({ state: 'pending', answer: 'ציוד לעסק' });
       expect(item.progress.previous).toContain('ציוד לעסק');
+      expect(item.progress.ruleMode).toBe('normal');
     }
     expect(rows.slice(3).every((item) => item.state === 'waiting')).toBe(true);
     expect(overview(rows, false)).toMatchObject({ count: 3, batch: { pending: 3 } });
+  });
+
+  it('restores collapsed split answers, validates membership and forces every split row to one-time', async () => {
+    const rows = [row('1'), row('2'), row('3')];
+    const db = fixture(rows);
+    const [q] = overview(rows, true).items;
+    const change = { id: q.id, version: q.version, cursor: q.id, draft: 'עסקי' };
+    for (const ids of [['other'], ['2', '2'], ['1','2','3']]) {
+      await expect(saveDraft(db, 'owner', 'biz', { ...change,
+        separate: ids.map(id => ({ id, draft: 'פרטי' })) })).rejects.toThrow();
+    }
+    const pick = { id: 5, name: 'אולפן', category: 'הפקות' };
+    const saved = await saveDraft(db, 'owner', 'biz', { ...change, separate: [{ id: '2', draft: '', pick }] });
+    const [restored] = overview(rows, true).items;
+    expect(restored.separate).toEqual([{ id: '2', draft: '', pick }]);
+    const body = { items: [{ id: q.id, version: saved.version }] };
+    await expect(queueAnswers(db, 'owner', 'biz', body, false, async () => [])).rejects.toThrow('CATEGORY_NOT_READY');
+    await queueAnswers(db, 'owner', 'biz', body, false, async () => [{ id: 5, name: pick.name, category: { name: pick.category } }]);
+    expect(rows.map(r => r.answer)).toEqual(['עסקי', 'הפקות / אולפן', 'עסקי']);
+    expect(rows.map(r => r.progress.ruleMode)).toEqual(['once','once','once']);
+    expect(rows.map(r => r.progress.targetId)).toEqual([undefined,5,undefined]);
+  });
+
+  it('keeps incomplete splits as drafts without sending a partial group', async () => {
+    const rows = [row('1'), row('2')];
+    const db = fixture(rows);
+    const [q] = overview(rows, true).items;
+    const saved = await saveDraft(db, 'owner', 'biz', { ...q, cursor: q.id, draft: 'עסקי',
+      separate: [{ id: '2', draft: '' }] });
+    expect(overview(rows, true).drafts).toBe(0);
+    await expect(queueAnswers(db, 'owner', 'biz', { items: [{ id: q.id, ...saved }] })).rejects.toThrow('Missing draft');
   });
 
   it('rejects a stale group when another transaction joins after the draft is saved', async () => {

@@ -8,7 +8,7 @@ describe('LoginPage submission guards', () => {
   beforeEach(() => {
     page = Object.create(LoginPage.prototype);
     page.loginForm = new FormGroup({userName: new FormControl('', Validators.required), password: new FormControl('', Validators.required)});
-    page.isLoading = signal(false);
+    page.pendingLogin = signal<'password' | 'google' | 'mfa' | null>(null);
     offlineCheck = jasmine.createSpy('blockIfOffline').and.returnValue(true);
     (page as any).blockIfOffline = offlineCheck;
   });
@@ -19,8 +19,10 @@ describe('LoginPage submission guards', () => {
   });
   it('rejects another submission while login is running', () => {
     page.loginForm.setValue({userName: 'test@example.com', password: 'pass1234'});
-    page.isLoading.set(true);
+    page.pendingLogin.set('google');
     page.login();
+    page.pendingLogin.set('password');
+    page.googleSignIn();
     expect(offlineCheck).not.toHaveBeenCalled();
   });
   it('allows valid credentials to reach the existing login flow', () => {
@@ -45,7 +47,7 @@ describe('LoginPage background Enter shortcut', () => {
       userName: new FormControl('test@example.com', [Validators.required, Validators.email]),
       password: new FormControl('pass1234', Validators.required),
     });
-    page.isLoading = signal(false);
+    page.pendingLogin = signal<'password' | 'google' | 'mfa' | null>(null);
     page.isLoadingStateResetPassword = signal(false);
     page.showModal = signal(false);
     page.mfaChallenge = signal(false);
@@ -105,9 +107,9 @@ describe('LoginPage background Enter shortcut', () => {
   });
 
   it('does not submit while login or password-reset delivery is running', () => {
-    page.isLoading.set(true);
+    page.pendingLogin.set('google');
     enter();
-    page.isLoading.set(false);
+    page.pendingLogin.set(null);
     page.isLoadingStateResetPassword.set(true);
     enter();
     expect(login).not.toHaveBeenCalled();

@@ -199,6 +199,8 @@ article i + h2 {
 .legend span:nth-child(3):before {
   background: #ff985d;
 }
+.progress .no-document,
+.legend .no-document:before { background: #175cd3; }
 .legend span:before {
   content: '';
   display: inline-block;
@@ -259,6 +261,8 @@ article i + h2 {
   text-align: left;
   font-weight: 700;
 }
+.expense-add { flex: none; justify-self: end; }
+.transaction-search .expense-add, .list-tabs .expense-add { margin-inline-start: auto; }
 .transaction-search {
   display: flex;
   align-items: center;

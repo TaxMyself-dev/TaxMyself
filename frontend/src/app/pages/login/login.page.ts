@@ -41,7 +41,8 @@ export class LoginPage implements OnInit {
   readonly ButtonClass = ButtonClass;
   readonly formTypes = FormTypes;
 
-  isLoading = signal(false);
+  pendingLogin = signal<'password' | 'google' | 'mfa' | null>(null);
+  isLoading() { return this.pendingLogin() !== null; }
   isLoadingStateResetPassword = signal(false);
   userEmailForReset: string = "";
   loginForm: FormGroup;
@@ -141,7 +142,7 @@ export class LoginPage implements OnInit {
       return false;
     }
     this.authService.error.set('offline');
-    this.isLoading.set(false);
+    this.pendingLogin.set(null);
     return true;
   }
 
@@ -243,7 +244,7 @@ export class LoginPage implements OnInit {
       return;
     }
 
-    this.isLoading.set(true);
+    this.pendingLogin.set('password');
     this.authService.error.set(null);
     const formData = this.loginForm.value;
     try {
@@ -262,7 +263,7 @@ export class LoginPage implements OnInit {
       this.authService.handleErrorLogin(err?.code);
       console.error('❌ Firebase login error:', err);
     } finally {
-      this.isLoading.set(false);
+      this.pendingLogin.set(null);
     }
   }
 
@@ -387,7 +388,7 @@ export class LoginPage implements OnInit {
       return;
     }
 
-    this.isLoading.set(true);
+    this.pendingLogin.set('google');
     this.authService.error.set(null);
     try {
       const provider = new GoogleAuthProvider();
@@ -411,7 +412,7 @@ export class LoginPage implements OnInit {
           this.authService.error.set('error');
       }
     } finally {
-      this.isLoading.set(false);
+      this.pendingLogin.set(null);
     }
   }
 
@@ -424,7 +425,7 @@ export class LoginPage implements OnInit {
     ) {
       return;
     }
-    this.isLoading.set(true);
+    this.pendingLogin.set('mfa');
     this.mfaError.set(null);
     try {
       await this.mfa.resolveSmsSignIn(
@@ -443,7 +444,7 @@ export class LoginPage implements OnInit {
       console.error('MFA verification failed', error);
       this.mfaError.set('הקוד שהוזן אינו תקין. המתינו לקוד הבא ונסו שוב.');
     } finally {
-      this.isLoading.set(false);
+      this.pendingLogin.set(null);
     }
   }
 
@@ -454,7 +455,7 @@ export class LoginPage implements OnInit {
 
   async sendMfaSmsCode(): Promise<void> {
     if (!this.mfaResolver || this.isLoading()) return;
-    this.isLoading.set(true);
+    this.pendingLogin.set('mfa');
     this.mfaError.set(null);
     try {
       this.clearMfaRecaptcha();
@@ -473,7 +474,7 @@ export class LoginPage implements OnInit {
       );
       this.clearMfaRecaptcha();
     } finally {
-      this.isLoading.set(false);
+      this.pendingLogin.set(null);
     }
   }
 

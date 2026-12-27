@@ -89,13 +89,40 @@ export function categoryAppearance(category = '', categoryId?: number, subCatego
   return { icon, color };
 }
 
+// Reserve preferred colours before assigning alternatives. A custom tag must
+// not take a catalog colour just because its transaction arrived first.
+export function chartColors(groups: readonly {name: string; categoryId?: number}[]) {
+  const choices = groups.map(({name, categoryId}) => ({
+    name, ...categoryAppearance(name, categoryId),
+  })).sort((a, b) => Number(a.icon === 'tag') - Number(b.icon === 'tag') ||
+    a.name.localeCompare(b.name, 'he'));
+  const colors = new Map<string, string>();
+  const used = new Set<string>();
+  const collisions: string[] = [];
+  for (const {name, color} of choices) {
+    if (used.has(color)) collisions.push(name);
+    else {
+      colors.set(name, color);
+      used.add(color);
+    }
+  }
+  const available = [palette.mint, palette.gold, palette.sky, palette.aqua, palette.lime,
+    palette.pine, palette.denim, palette.teal, palette.slate].filter(color => !used.has(color));
+  // Spread extra custom categories around the hue circle after the brand palette.
+  collisions.forEach((name, index) => {
+    const hue = ((index - available.length) * 137.508 + 12) % 360;
+    colors.set(name, available[index] ?? `hsl(${hue.toFixed(2)} 56% 39%)`);
+  });
+  return colors;
+}
+
 @Component({
   selector: 'app-setup-category-icon',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     'aria-hidden': 'true', '[attr.data-icon]': 'appearance().icon',
-    '[style.color]': 'appearance().color',
+    '[style.color]': 'color()',
     '[class.light-swatch]': 'lightSwatch()',
   },
   styles: [`
@@ -117,6 +144,8 @@ export class SetupCategoryIconComponent {
   readonly subCategory = input<string>();
   protected readonly appearance = computed(() =>
     categoryAppearance(this.category(), this.categoryId(), this.subCategory()));
-  protected readonly lightSwatch = computed(() => lightColors.has(this.appearance().color));
+  readonly chartColor = input<string>();
+  protected readonly color = computed(() => this.chartColor() ?? this.appearance().color);
+  protected readonly lightSwatch = computed(() => lightColors.has(this.color()));
   protected readonly paths = paths;
 }

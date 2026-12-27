@@ -1,4 +1,4 @@
-import { categoryAppearance } from './setup-category-icon.component';
+import { categoryAppearance, chartColors } from './setup-category-icon.component';
 
 describe('Onboarding category icons', () => {
   it('uses the same eight distinct category colours for cards and groups', () => {
@@ -20,6 +20,20 @@ describe('Onboarding category icons', () => {
       colors.add(group.color);
     }
     expect(colors.size).toBe(examples.length);
+  });
+
+  it('reserves catalog colours when tax categories share the bank colour', () => {
+    const groups = ['דיור והוצאות הבית', 'מקדמות מס הכנסה', 'גביית מע״מ',
+      'החזרי מס ודוח שנתי', 'רכב ותחבורה', 'בנק, אשראי ותנועות'].map(name => ({name, categoryId: 8}));
+    const colors = chartColors(groups);
+    expect(new Set(colors.values()).size).toBe(6);
+    expect(colors.get(groups[5].name)).toBe(categoryAppearance(groups[5].name).color);
+    expect(chartColors([...groups].reverse())).toEqual(colors);
+  });
+
+  it('keeps custom groups distinct beyond the palette even under one parent', () => {
+    const groups = Array.from({length: 25}, (_, i) => ({name: 'מותאם ' + i, categoryId: 8}));
+    expect(new Set(chartColors(groups).values()).size).toBe(groups.length);
   });
 
   it('matches custom names, legacy business subcategories and utilities', () => {

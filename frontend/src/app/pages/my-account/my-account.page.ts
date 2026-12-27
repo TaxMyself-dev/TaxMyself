@@ -26,9 +26,7 @@ import { AddCategoryComponent } from 'src/app/components/add-category/add-catego
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
 import { ClassifyTranComponent } from 'src/app/components/classify-tran/classify-tran.component';
-import { ConnectedPosition } from '@angular/cdk/overlay';
 import { MannualExpenseComponent } from 'src/app/components/mannual-expense/mannual-expense.component';
-import { MenuButtonComponent } from 'src/app/components/menu-button/menu-button.component';
 import { MenuButtonItem } from 'src/app/components/menu-button/menu-button.model';
 import { QuickUploadDriveDialogComponent } from 'src/app/components/quick-upload-drive-dialog/quick-upload-drive-dialog.component';
 import { AuthService } from 'src/app/services/auth.service';
@@ -66,7 +64,6 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
     AvatarModule,
     AvatarGroupModule,
     ButtonComponent,
-    MenuButtonComponent,
     AccountAssociationDialogComponent,
     AddBillComponent,
     ClassifyTranComponent,
@@ -1674,12 +1671,6 @@ export class MyAccountPage implements OnInit {
       action: () => this.openExpenseCamera(),
     }] : []),
   ]);
-
-  readonly addExpenseMenuPositions: ConnectedPosition[] = [
-    { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 8 },
-    { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 8 },
-    { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -8 },
-  ];
 
   openMannualExpenses(): void {
     const result = this.accessHandlerService.handleFeatureAccess(AppFeature.ADD_EXPENSE_BUTTON);

@@ -12,7 +12,7 @@ for (const slug of ['expense', 'national-insurance', 'study-fund', 'pension']) {
 }
 for (const file of readdirSync(dist, { recursive: true })) {
   if (/\.(html|js|xml)$/.test(file)) {
-    assert.doesNotMatch(read(join(dist, file)), /webinarTitle|thanksTitle|\/webinar\/2026/);
+    assert.doesNotMatch(read(join(dist, file)), /webinarTitle|thanksTitle|972552610838|כבר מתחילים|\/webinar\/2026/);
   }
 }
 const html = read('../backend/src/assets/webinars/2026.html');
@@ -31,4 +31,11 @@ assert.deepEqual(titles, [
 assert.deepEqual([...html.matchAll(/data-goto="(\d+)"/g)].map(([, index]) => titles[Number(index)]),
   ['tipsTitle', 'expenseBasicsTitle', 'journeyTitle', 'solutionTitle', 'pricingTitle']);
 assert.match(html.slice(slides[14].index, slides[15].index), /href="https:\/\/app\.keepintax\.co\.il\/login"/);
+assert.match(html.slice(slides[0].index, slides[1].index), /כבר מתחילים\.\.\./);
+assert.match(html.slice(slides[16].index, slides[17].index), /href="https:\/\/wa\.me\/972552610838"/);
+for (const calculator of [html.slice(slides[12].index, slides[13].index), read('dist/calculators/expense/index.html')]) {
+  assert.match(calculator, /לפי הכנסה/);
+  assert.match(calculator, /בחירה ידנית/);
+  assert.match(calculator, /אומדן להמחשה בלבד ללא התחשבות בנקודות זיכוי/);
+}
 console.log('Four public calculators and a separate 18-slide private deck verified.');

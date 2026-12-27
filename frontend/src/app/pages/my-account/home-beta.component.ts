@@ -2,6 +2,7 @@ import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-conn
 import { AutomationActivityService } from '../../services/automation-activity.service';
 import { WorkActivityComponent } from '../../components/work-activity/work-activity.component';
 import { ContinuationComponent } from './continuation.component';
+import { ConnectedPosition } from '@angular/cdk/overlay';
 import { CommonModule } from '@angular/common';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
 import { FormsModule } from '@angular/forms';
@@ -184,13 +185,19 @@ export class HomeBetaComponent {
   private readonly requestedQuestions = toSignal(this.route.queryParamMap.pipe(map(p => p.get('activityQuestions'))));
   private base = environment.apiUrl + 'home-beta/';
   readonly connect = output<void>();
-  readonly upload = output<{ businessNumber: string; businessName?: string }>();
   readonly associate = output<IRowDataTable>();
   readonly refreshKey = input(0);
   readonly owner = input.required<string>();
   readonly bankConnected = input.required<boolean>();
   readonly canReadOverview = input(true);
   readonly canConnect = input(true);
+  readonly addExpenseMenuPositions: ConnectedPosition[] = [
+    { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 8 },
+    { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 8 },
+    { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -8 },
+  ];
+
+  readonly expenseItems = input<MenuButtonItem[]>([]);
   readonly mobile = input(false);
   readonly searchOpen = signal(false);
   readonly mobileWarning = output<void>();
@@ -391,6 +398,13 @@ export class HomeBetaComponent {
     const docIls = doc.currency === 'ILS' ? doc.amount : doc.ilsAmount;
     return docIls != null && row.ils != null && Math.abs(cents(docIls) - cents(row.ils)) <= 100;
   }
+  classificationLabel(row: Payment) {
+    const category = row.category?.trim();
+    const subCategory = row.subCategory?.trim();
+    return category && subCategory && category !== subCategory
+      ? category + ' · ' + subCategory : subCategory || category;
+  }
+
   paymentCurrency(row: Payment): string {
     return row.originalAmount != null && row.originalCurrency && row.originalCurrency !== 'ILS'
       ? row.originalCurrency : row.currency;

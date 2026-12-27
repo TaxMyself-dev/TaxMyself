@@ -56,12 +56,37 @@ Unknown and skipped onboarding answers do not authorize automation.
 Explicit not-applicable answers use onboarding's allowed answer state.
 
 Background runs classify outgoing, unclassified, unconfirmed, unlocked
-transactions only. A background classification always creates a permanent
-merchant/account rule by default, using existing matching/precedence and
-effective catalog accounting values. The background path never creates a
-one-time classification, replaces an existing rule or a manual decision,
-approves an expense, changes accounting law, or writes a journal.
-One-time choices remain on the existing individual chat approval card.
+transactions only. Eligible recurring purchases use existing merchant/account
+matching, precedence and catalog accounting values. The worker preserves existing
+rules and manual decisions. It never approves expenses, changes accounting law
+or writes journals.
+
+### Supplier clarification replies
+
+One shared reply covers all listed transactions by default. A separate reply
+belongs to its transaction ID. Folding the editor preserves it, while canceling
+the separation returns that row to the shared reply. A passive count remains
+visible while split. At least one row stays shared. Incomplete splits can be
+saved and resumed, but cannot be submitted.
+
+The draft endpoint accepts optional `oneTime`, `pick` (id, category, name)
+and `separate` (id, draft, optional pick) fields. They live in the existing
+private continuation JSON and participate in optimistic concurrency. Submission
+checks current group membership and the effective business catalog, then queues
+the exact reply and rule scope for each row. Splitting forces all rows to
+one-time even if the client omits the checkbox. Clearing the last split restores
+the user's checkbox preference. Ordinary unsplit answers can use the recurring
+rule path. Older queued replies without an explicit scope keep their prior
+batch behavior. Demo, debit, dismissal and uncertainty safeguards still apply.
+
+The standard expense drawer saves one new subcategory in the current business,
+under a new or existing category. The category is saved immediately and remains
+available independently of draft submission or rule scope. Hebrew creation
+requests in typed or transcribed text can prefill the drawer using local phrase
+matching. The user reviews the name and accounting settings before creation.
+An explicit selection is checked against the effective catalog again at write
+time. A missing accounting mapping blocks submission until resolved or removed.
+No migration or provider schema change is required.
 
 Existing matching rules run before model analysis. Legacy rules without a
 subcategory ID resolve their exact effective category/subcategory names.
