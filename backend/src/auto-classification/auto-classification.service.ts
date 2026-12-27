@@ -2,6 +2,7 @@ import { beginActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { clarificationReply, dismissalReason, miscellaneousId } from './clarification-reply';
 import { webinarDecision } from './webinar-decisions';
+import { webinarDisplayLabels } from '../demo-data/onboarding/webinar-merchants';
 import { checkedRange, classificationWindow, OnboardingRange, rangeSql } from './classification-window';
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
 import { transactionImports } from '../feezback/transaction-imports';
@@ -543,8 +544,11 @@ export class AutoClassificationService {
     const analysis = this.onboardingAnalyses.get(JSON.stringify([owner, business]));
     const [pref] = await this.db.query(
       'SELECT enabled,last_error FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true', [owner]);
+    const rows = await readItems(this.db, owner, business);
+    const labels = details && onboardingDemoKey(owner) === 'licensed'
+      ? await webinarDisplayLabels(this.db, owner, business, rows.map(row => row.merchant)) : undefined;
     return {
-      ...overview(await readItems(this.db, owner, business), details),
+      ...overview(rows, details, labels?.group),
       active: analysis?.status === 'running' || !!analysis?.saving,
       paused: !pref?.enabled,
     };
@@ -1534,16 +1538,21 @@ export class AutoClassificationService {
         dateFilter,
       [...respondedIds, user.firebaseId, business],
     );
+    const labels = demo?.key === 'licensed'
+      ? await webinarDisplayLabels(this.db, user.firebaseId, business,
+          [...recognized, ...decisions, ...importedRows].map(row => row.merchantName))
+      : undefined;
+    const sorted = decisions.sort((a, b) => b.id - a.id);
     return {
-      rows: recognized,
+      rows: labels ? recognized.map(labels.payment) : recognized,
       vatRatesByYear: VAT_RATES,
       window,
-      importedRows,
+      importedRows: labels ? importedRows.map(labels.payment) : importedRows,
       importedCount: Number(imports?.count ?? 0),
       importedOutgoingCount: Number(imports?.outgoingCount ?? 0),
       classificationOutgoingCount: Number(imports?.classificationOutgoingCount ?? 0),
       respondedOutgoingCount: Number(imports?.respondedOutgoingCount ?? 0),
-      decisions: decisions.sort((a, b) => b.id - a.id),
+      decisions: labels ? sorted.map(labels.payment) : sorted,
       analysis: analysisResult,
       counts,
       pending: Number(pending.count),
