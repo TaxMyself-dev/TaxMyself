@@ -37,7 +37,7 @@ export function webinarSummary(
     item.net += value;
     const info = evidence.get(row.id);
     if (value >= 0) {
-      if (row.merchant === 'משכורת עמית – חצי משרה') item.householdIn += value;
+      if (row.merchant === 'משכורת עמית – חצי משרה' || row.merchant === 'משכורת – אולפני מפרץ בע״מ') item.householdIn += value;
       else item.businessIn += value;
     } else if (row.state === 'unclassified') item.unclassifiedOut -= value;
     else if (info?.personal) item.householdOut -= value;
@@ -50,6 +50,11 @@ export function webinarSummary(
           'Artlist',
           'גיבוי ענן', // Existing webinar imports
           'CloudNest Backup',
+          'Dropbox Plus',
+          'Dropbox Business',
+          'Adobe After Effects',
+          'Autodesk AutoCAD',
+          'Trimble SketchUp Pro',
           'AutoCAD',
           'SketchUp',
           'Adobe Acrobat',

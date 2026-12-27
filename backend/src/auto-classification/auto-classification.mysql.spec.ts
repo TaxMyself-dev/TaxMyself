@@ -495,8 +495,8 @@ suite('automatic classifier on disposable real MySQL', () => {
       const cache = await db.getRepository(FullTransactionCache).findBy({ userId: uid });
       expect(cache).toHaveLength(rows.length);
       const mismatches = [];
-      const clients = key === 'exempt' ? ['אורן מדיה','הפקות ברוש','ערוץ שביל','משכורת עמית – חצי משרה'] :
-        ['בוני הגליל','סטודיו קשת','מרכז אופק','מרפאת גפן','משפחת ארז'];
+      const clients = key === 'exempt' ? ['אורן מדיה בע״מ', 'משכורת – אולפני מפרץ בע״מ', 'ברוש הפקות וידאו בע״מ', 'שביל תוכן ודיגיטל'] :
+        ['בוני הגליל יזמות בע״מ', 'העברה מנועה ועידו ארז', 'סטודיו קשת עיצוב פנים', 'אופק מרכזים מסחריים בע״מ', 'מרפאת גפן בע״מ'];
       for (const month of ['09','10','11']) {
         expect(rows.filter(t => t.amount > 0 && t.date.slice(5,7) === month)
           .map(t => t.merchant).sort()).toEqual([...clients].sort());
@@ -514,7 +514,7 @@ suite('automatic classifier on disposable real MySQL', () => {
           expect(slim).toBeUndefined();
           expect(row.source).toBe(key === 'exempt' ? '99410001' : '99420001');
           if (personal) expect(row.amount).toBe(5300);
-          expect(personal).toBe(row.merchant === 'משכורת עמית – חצי משרה');
+          expect(personal).toBe(row.merchant === 'משכורת – אולפני מפרץ בע״מ');
           continue;
         }
         const expected = Object.entries(personal ? familyPurchases : businessPurchases)

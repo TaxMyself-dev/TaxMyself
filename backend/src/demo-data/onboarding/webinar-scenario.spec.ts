@@ -3,6 +3,19 @@ import { validateVatBreakdown } from '../../expenses/vat-breakdown';
 import { webinar, webinarMonth, batch } from './webinar-scenario';
 import { webinarSources } from './registration.fixture';
 describe('webinar date and input boundaries', () => {
+  it('keeps distinct mobile and internet bills across all three months for each owner', () => {
+    const providers = [
+      ['סלקום ישראל בע״מ', 'פרטנר פייבר – אינטרנט'],
+      ['פלאפון תקשורת בע״מ', 'בזק – אינטרנט Bfiber'],
+    ];
+    scenarios.forEach((profile, index) => {
+      const bills = profile.transactions.filter(t => t.category === 'תקשורת');
+      const [mobile, internet] = providers[index];
+      expect(bills.filter(t => t.kind === 'פרטי').map(t => t.merchant)).toEqual(Array(3).fill(mobile));
+      expect(bills.filter(t => t.kind === 'הוצאה עסקית').map(t => t.merchant)).toEqual(Array(3).fill(internet));
+    });
+  });
+
   it('bundles only Tamar’s business card with its bank account', () => {
     const sources = webinarSources('licensed');
     expect(sources.filter(s => s.includedWithAccount)).toEqual([

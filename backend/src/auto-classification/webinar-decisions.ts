@@ -20,9 +20,12 @@ const names: Record<string, string> = {
 };
 function subCategory(row: Fixture) {
   switch (row.merchant) {
+    case 'מגדל – ביטוח בריאות':
     case 'הראל – ביטוח בריאות': return 'ביטוח בריאות';
+    case 'Apple Music':
     case 'Spotify Premium': return 'שירותי סטרימינג';
-    case 'פלאפון תקשורת': return 'פלאפון';
+    case 'סלקום ישראל בע״מ':
+    case 'פלאפון תקשורת בע״מ': return 'פלאפון';
     case 'פז': return 'דלק';
     case 'חניון שער הנמל': return 'חניה';
     default: return names[row.category];
