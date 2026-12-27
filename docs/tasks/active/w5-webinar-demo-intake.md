@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: VERIFIED — walkthrough approved for push and one DEV reset per webinar owner. Previous scope PUSHED — ZIP and periods verified on local and remote main at fdcec9408. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
+- Status: PUSHED — walkthrough delivered and both DEV owners reset once. Previous scope PUSHED — ZIP and periods verified on local and remote main at fdcec9408. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -144,3 +144,6 @@ Worker reported focused mocked Jest and ChromeHeadless checks passed. No live DB
 
 ## Approved delivery — 1fd7b712a
 Elazar authorized push then one admin reset per verified webinar owner in keepintax-dev. W5 commits c111329ac and 00434ee89 merged over fdcec9408. Main launch script, environment, overrides, actual listeners 4200/3000 and served http://localhost:3000/ API verified before integration. No port config override. Code identical to reviewed merge preview. No new Ionic. Combined Jest 4/4 (group IDs, outcomes and cached labels) and Angular ChromeHeadless 5/5 on 9955 (setup, questions, aliases, bookkeeping labels and profile). Reactive form disabled warning. No other tests selected. Keep W5 for rehearsal. No production deployment.
+
+## Rehearsal handoff
+Verified local main, origin/main and integration at f0ac66d35. Angular 4200 served webinar-evidence. Nest 3000 ran updated dist/main directly after watch restarted repeatedly. Both HTTP 200. DEV admin resetProfile only on verified keepintax-dev after push. Licensed generation 15 to 16, exempt 9 to 10. Confirmed zero bills, sources, cache, slim rows, extracted documents, banking connection, setup profiles, attempts/mailboxes and classification items for each. No login, flow start or deployment. Do not repeat reset. W5 notified.
