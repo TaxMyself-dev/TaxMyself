@@ -129,7 +129,7 @@ describe('FeezbackService — Direct/Debit card handling', () => {
 
       expect(sourceRepository.query).toHaveBeenCalledWith(
         expect.any(String),
-        [USER, '9999', SourceType.CREDIT_CARD, false, 'primary', expect.any(Date), '12002'],
+        [USER, '9999', SourceType.CREDIT_CARD, false, 'primary', expect.any(Date), '12002', false],
       );
       expect(consentApi.getCardTransactions).toHaveBeenCalledWith(
         SUB, 'consent-1', 'card-credit', 'booked', undefined, undefined,
@@ -183,7 +183,7 @@ describe('FeezbackService — Direct/Debit card handling', () => {
       ]);
 
       const [sql, params] = sourceRepository.query.mock.calls[0];
-      expect(params).toEqual([USER, '1234567', SourceType.BANK_ACCOUNT, null, 'primary', expect.any(Date), null]);
+      expect(params).toEqual([USER, '1234567', SourceType.BANK_ACCOUNT, null, 'primary', expect.any(Date), null, false]);
       // The SQL-side guarantee: a NULL incoming value never overwrites a stored one.
       expect(sql).toContain('COALESCE(VALUES(`isDirect`), `isDirect`)');
     });

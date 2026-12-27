@@ -105,7 +105,7 @@ describe('owner onboarding bank recovery', () => {
       fullCoverageRunId: state.fullRunId, fullCoverageFrom: range.from, fullCoverageTo: range.to,
     });
     rows.forEach(row => { row.resultRunId = state.fullRunId; });
-    expect(await controller.onboardingBankReadiness(request)).toEqual({ status: 'waiting' });
+    expect(await controller.onboardingBankReadiness(request)).toEqual({ status: 'partial', connectionPending: true });
     expect(await controller.retryOnboardingBank(request)).toEqual({ status: 'ready' });
     expect(bank.refreshUserSources).toHaveBeenCalledWith('owner', 'permissions-refresh');
     expect(bank.pullExpectedIdentitySources).not.toHaveBeenCalled();

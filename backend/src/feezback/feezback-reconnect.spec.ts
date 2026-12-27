@@ -138,7 +138,7 @@ describe('Feezback reconnection preserves permanent sources', () => {
     const disconnection = new FeezbackDisconnectionService(api, userRepo, sourceRepo, sync, { cleanup: jest.fn().mockResolvedValue({ deleted: 0, full: false }) } as any);
     await disconnection.disconnect(uid, {scope:'all'});
     expect(user).toMatchObject({ hasOpenBanking: false, hasSpouseFeezbackIdentity: false });
-    expect(progress.update).toHaveBeenCalledWith({ userId: uid }, { lastConsentInitiatedAt: null });
+    expect(progress.update).toHaveBeenCalledWith({ userId: uid }, { lastConsentInitiatedAt: null, onboardingPull: null });
     expect(accounts).toEqual(original);
     expect(await service.getConnectionOptions(uid)).toEqual({ offerSpouse: false });
 
@@ -207,7 +207,7 @@ describe('Feezback reconnection preserves permanent sources', () => {
       expect([null, true, false]).toContain(params[3]);
       expect(params).toEqual([
         uid, expect.any(String), expect.any(String), params[3],
-        expect.stringMatching(/^(primary|spouse)$/), expect.any(Date), null,
+        expect.stringMatching(/^(primary|spouse)$/), expect.any(Date), null, true,
       ]);
     }
   });

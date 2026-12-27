@@ -6,6 +6,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import * as request from 'supertest';
 import { AutoClassificationController } from './auto-classification.controller';
 import { AutoClassificationService } from './auto-classification.service';
+import { FeezbackService } from '../feezback/feezback.service';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { Delegation } from '../delegation/delegation.entity';
 import { User } from '../users/user.entity';
@@ -44,6 +45,7 @@ describe('automatic classification HTTP authorization', () => {
           },
         },
         { provide: AutoClassificationService, useValue: service },
+        { provide: FeezbackService, useValue: {} },
         {
           provide: getRepositoryToken(Delegation),
           useValue: {
@@ -81,7 +83,7 @@ describe('automatic classification HTTP authorization', () => {
     await app.init();
   });
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
   beforeEach(() => write.mockClear());
   it('rejects an anonymous opt-in', async () => {
