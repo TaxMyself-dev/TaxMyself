@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: IN_PROGRESS — results label for all users and demo transaction names. Consent issue still awaiting reproduction details.
+- Status: MANAGER_REVIEW — results label for all users and demo transaction names. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -42,3 +42,9 @@ Owner reports 16/18 covered, two missing documents totaling ILS 699.90 versus ze
 Worker reports 11 focused scenario/decision checks, two summary checks and two ChromeHeadless group checks passed. Manager verified clean commit check, bookkeeping-only label with stable mixed group, and JSON differences limited to 178 merchant and 40 supplier fields (38 prior names). Compatibility review pending for previously imported names in webinarDecision. No reset. Demo guide corrections pending separately.
 
 TA3-18 and TA3-19 each cost ILS 349.95 on Nov 23 and 24. TAD44 is a candidate for both. Missing gross is 699.90 but possibleMatch excludes both from incremental estimates, returning null, not a rounded zero. Confirmed in fixture, home-beta calculation, existing ambiguity test and missingTotal. Demo target is Nov 23, leaving Nov 24 for follow-up. No live verification or dashboard changes. No integration.
+
+## WORKER_COMPLETE — local review accepted for names, labels and guide
+
+W5 clean at b5f598e22 on 753f256f3. Reviewed 5187006e8, f86794782 (exact prior names) and b5f598e22 (walkthrough). Manager compared all 178 ID/name pairs to the original fixture, exact match with no extra entries. The guard retains profile, amount, payment source and currency checks. Full diff --check clean. Walkthrough reflects the TAD44 choice and remaining unlinked purchase.
+
+Worker reports decisions 9, summaries 2 across separate runs, scenarios 4 and Angular groups 2 passing. No live account or database verification. Prior imports retain old display names, no automatic reset. Consent issue remains unreproduced. W5 held for disposition. No merge, push or deployment.
