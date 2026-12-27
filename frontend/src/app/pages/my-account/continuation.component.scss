@@ -92,7 +92,7 @@ progress::-webkit-progress-value {
   border-radius: 16px;
   font-size: 21px;
 }
-.payment bdi {
+.payment .line > bdi {
   font-weight: bold;
   white-space: nowrap;
 }

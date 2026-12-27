@@ -1,0 +1,1 @@
+ALTER TABLE source ADD COLUMN providerDeletedAt DATETIME(3) NULL;

@@ -239,21 +239,26 @@ lock. Approved batches continue without interval gaps, stopping on no work, erro
 after the deadline). The 15-second dispatcher remains recovery; busy/foreign-lock
 requests remain recoverable through persisted preferences. Legacy inference is unchanged.
 
-Approved automation reads/results/pending counts cover the current Jerusalem month
-and two previous months through today. Filter before LIMIT300 and recheck dates at
-write time. Existing classified history is retained. Batch model sizes stay18/54.
-New DEV timing runs use that rolling window; previously persisted runs retain their
-frozen dates. No model/profile/map preparation optimizations belong to this step.
+Explicit onboarding classification uses the bank pull's requested dates. For a
+normal pull these cover the current Jerusalem month and two previous months
+through the request day, intersected with the billing import allowance.
+The sync claim records this range and its run ID in user_sync_state.onboardingPull.
+A partial result retains the range. Reusing a successful broader pull pins only
+the requested subset after checking coverage and active sources. Login syncs
+preserve the pin. New consent clears it and a newly claimed onboarding retry
+replaces it. A legacy row without a pin uses the onboarding calendar at sync
+start, narrowed by verified coverage when available. Demo and DEV experiment
+runs retain their own calendars.
 
-Bank classification can reuse today's complete successful full pull only with a
-server-issued matching-run range proof covering the entire required window AND a
-successful current-run outcome for each active source. The proof is a bounded
-24-hour process cache populated only after full sync completion; restart or another
-replica loses the optimization and falls back to a pull. No database coverage is
-invented from transaction date extrema or a generic success flag. Partial, stale,
-missing-source/range and experiment states keep their existing pull path. Bank
-ingestion window itself is unchanged outside the separately bounded DEV experiment.
-No schema migration, production operation, main integration or push.
+The server passes the readiness range to the explicit worker. Candidate reads
+and model revalidation filter before LIMIT 300. The same inclusive date bounds
+apply to rule and model writes, live decisions, saved results and counters.
+Each business remains independently scoped. Ordinary automation and home
+continuation still have access to eligible older transactions. A range does
+not identify only newly inserted rows, and previous decisions remain intact.
+
+Before upgrading an existing database, apply the standalone onboardingPull
+ALTER in docs/redesign/cutover.sql once. Do not replay the historical file.
 
 When a classification action starts/reuses an unfinished real bank pull, collection
 polling wakes classification once on successful/partial completion, including the
@@ -353,7 +358,7 @@ The expense and deduction cards share the same recognized rows. During explicit 
 
 While waiting for the first result, the screen shows the progress bar without placeholder transactions. Previously saved results remain visible during a new run.
 
-The results step shows the number of imported outgoing transactions above the classification progress bar. The bar displays a percentage when available. Successful analysis reaches 100% at server-confirmed completion, including outcomes that require clarification. Completed decisions appear in the category breakdown while writes are pending. During that time the bar shows a spinner and “הסיווג הושלם, מתבצעת שמירה”. During analysis the existing saved results remain visible, and recognized totals continue to use saved results. An incomplete analysis retains the partial-results status.
+The results step shows the number of imported outgoing transactions above the classification progress bar. For an explicit classification run, the bar counts only previously open transactions selected for that run in the active business. Each saved classification or actionable clarification advances the bar, including classifications saved by applying an existing rule. Previously classified transactions remain in the period summary. Successful analysis reaches 100% once all selected outcomes have been saved. Completed decisions appear in the category breakdown while writes are pending. At 100% the spinner stops and the progress bar can be dismissed. Background writes do not block mailbox navigation. During analysis the existing saved results remain visible, and recognized totals continue to use saved results. An incomplete analysis retains the partial-results status.
 
 On return from banking with automation already enabled or a prior classification request, check current results for the selected business. Reuse saved results when there are imported outgoing transactions and no pending work. An active analysis or save continues without another dispatch. A failed refresh leaves the user on the banking step so they can retry. A completed historical analysis does not wait for a new rendering milestone. Bank import coverage is evaluated independently from classification progress.
 
@@ -361,8 +366,12 @@ Failed or missing model decisions and unavailable categories become clarificatio
 
 Explicit onboarding publishes validated model labels to the one-second result
 poll as groups return. Its read-only card displays labeled results only. It
-shows completion after rendering the latest available result from the final
-analysis payload, with partial results indicated when a group or row failed.
+freezes the animation queue at server-confirmed completion with at most five
+one-second cards including the active card. Later results go directly to the
+breakdown. The green completion message appears when the queue drains, without
+waiting for persistence. Failed or partial results keep their separate status.
+The completion rendering milestone measures the visible result, independently
+of the worker finish time.
 The worker defers classification and outcome writes until all admitted groups
 finish, including later pages of the existing 300-row batch window. Existing
 write-time checks still run. Quota and activity-map operations retain their
@@ -420,8 +429,9 @@ five. Each business has a bill named for the business and a separate
 `חשבון מעורב <business>`. One `הבית של <first name>` serves the owner. A new home
 uses the primary business as its required storage key. An existing owned home can
 keep its original key. The client submits that bill's actual business number.
-Selecting business or mixed requires choosing the business for multi-business
-owners. A private source does not preselect a business for a new mixed assignment.
+For owners with multiple businesses, selecting business or mixed opens a business
+picker. Choosing a business immediately submits the assignment. The saved business
+label opens the picker again for editing.
 
 The read endpoint reports accountsNeedSetup without writing. Preparing defaults
 on entry or resume reuses typed bills, normalizes their names and consolidates
@@ -475,3 +485,18 @@ fresh successful bank pull has outgoing transactions and all businesses have
 complete persisted results. A pending, failed, incomplete or still-saving run
 cannot qualify. The check never dispatches classification. Provider callbacks,
 saved introduction and mail positions retain precedence.
+
+### Deleted sources and partial imports
+
+Apply `backend/scripts/migrations/2026-12-27_source_provider_deleted_at.sql` before
+deploying this version. Discovery ignores explicitly deleted resources on insert
+and marks an existing matching source so it is omitted from payment assignment,
+Open Banking lists and operational pulls. This marker preserves the source ID
+and existing transactions. A pending consent delays absence-based reconciliation
+but does not delay an explicit deletion. The next provider refresh applies the
+marker to existing records.
+
+A completed import can enable classification from its successful sources while
+another connection is pending or a different source failed. Missing assignment
+for an active source still blocks classification. The assignment screen shows
+these conditions separately and offers a manual retry for failed pulls.

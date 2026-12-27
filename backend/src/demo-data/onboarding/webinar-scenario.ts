@@ -1,7 +1,22 @@
 import { ConflictException } from '@nestjs/common';
+import { VAT_RATES } from '../../enum';
+import { roundMoney } from '../../expenses/vat-breakdown';
 import type { DemoRecord } from './connection.service';
 import type { WaitingDocument, WaitingPayment } from './registration.fixture';
 import scenarios = require('./webinar.json');
+
+// Fixture amounts include VAT. The simulated bank fee has no VAT component.
+function webinarVat(amount: number, date: string, fee: boolean) {
+  const rate = fee ? 0 : VAT_RATES[Number(date.slice(0, 4))];
+  if (rate == null) return null;
+  const net = roundMoney(amount / (1 + rate));
+  return {
+    amountBeforeVat: net.toFixed(2),
+    vat: roundMoney(amount - net).toFixed(2),
+    vatTaxableBase: (fee ? 0 : net).toFixed(2),
+    vatExemptAmount: (fee ? net : 0).toFixed(2),
+  };
+}
 
 // Persist the month on the locked owner row so a refresh across midnight,
 // another mailbox or a later source selection cannot change the run's dates.
@@ -25,7 +40,7 @@ export function webinar(root: DemoRecord, month = webinarMonth(root)) {
     )
       .toISOString()
       .slice(0, 10);
-  const payments: WaitingPayment[] = sample.transactions.map((t) => ({
+  const payments: WaitingPayment[] = sample.transactions.map((t): WaitingPayment => ({
     fixtureId: t.id,
     businessNumberRef: root.business_number,
     paymentIdentifier: t.source,
@@ -41,6 +56,9 @@ export function webinar(root: DemoRecord, month = webinarMonth(root)) {
         supplier: d.supplier,
         paymentFixtureId: d.target,
         documentDate: shift(d.date),
+        breakdown: root.fixture_key === 'licensed'
+          ? webinarVat(d.amount, shift(d.date), d.type === 'אישור חיוב עמלה')
+          : null,
         amount: d.amount,
         currency: 'ILS' as const,
         description: d.supplier + ' — ' + d.type,

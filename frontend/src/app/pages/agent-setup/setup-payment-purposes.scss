@@ -54,7 +54,7 @@
   cursor: pointer;
 }
 .source-purpose-choice[aria-pressed="true"] { background: #363636; color: white; }
-.source-purpose-choice:disabled { opacity:.65; }
+.source-saving { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .payment-purpose-table .editing-source > * { border-end-start-radius:0; border-end-end-radius:0; border-bottom:0; }
 .payment-purpose-table .payment-editor > td { border-start-start-radius:0; border-start-end-radius:0; border-inline:1px solid #ebebeb; border-top:0; position:relative; top:-8px; }
 [payment-business] i { font-size:10px; }

@@ -14,7 +14,7 @@ describe('Webinar connection settings', () => {
   const current = { synthetic:true, businessNumber:'fixture', attempts:[
     {provider:'bank',authorization:'verified',selection:['9423']},
     {provider:'bank',authorization:'canceled',selection:['9412']},
-  ], mailboxes:[{provider:'outlook',mailboxKey:'primary',id:'box'}] };
+  ], mailboxes:[{provider:'gmail',mailboxKey:'primary',id:'box'}] };
   const row = { id:'AD44', supplier:'KSP', date:'2026-11-23', amount:349, status:'review', candidates:[
     {id:'a', date:'2026-11-23', amount:-349, merchant:'KSP'},
     {id:'b', date:'2026-11-24', amount:-349, merchant:'KSP'},
@@ -45,11 +45,22 @@ describe('Webinar connection settings', () => {
     connection.flush({id:'new'});flushMicrotasks();
     expect(navigate).toHaveBeenCalledWith('/agent/demo-connection/new');
   }));
+  it('offers Gmail with Outlook disabled before mail connection', fakeAsync(() => {
+    const f = TestBed.createComponent(WebinarConnectionsComponent);
+    f.detectChanges();
+    request('connections').flush({ ...current, mailboxes: [] });
+    flushMicrotasks();
+    f.detectChanges();
+    const buttons = Array.from<HTMLButtonElement>(f.nativeElement.querySelectorAll('button'));
+    expect(buttons.find(b => b.textContent.includes('Gmail'))?.disabled).toBeFalse();
+    expect(buttons.find(b => b.textContent.includes('Outlook'))?.disabled).toBeTrue();
+  }));
   it('matches one of two candidates using the server generation then rereads authoritative results', fakeAsync(()=>{
     const f=TestBed.createComponent(WebinarConnectionsComponent);f.detectChanges();
     request('connections').flush(current);flushMicrotasks();
     request('documents').flush({generation:7,documents:[row]});flushMicrotasks();f.detectChanges();
-    expect(f.nativeElement.textContent).toContain('Outlook');
+    expect(f.nativeElement.textContent).toContain('תיבת Gmail מחוברת');
+    expect(f.nativeElement.textContent).not.toContain('Outlook');
     const buttons = Array.from<HTMLButtonElement>(f.nativeElement.querySelectorAll('button'));
     const pick = buttons.find(b=>b.textContent.includes('23.11.2026'));
     expect(pick).toBeDefined();pick!.click();

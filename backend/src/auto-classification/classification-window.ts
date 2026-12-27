@@ -15,6 +15,20 @@ export function classificationWindow(demo?: { webinarMonth?: string }) {
 }
 export function classificationDateSql(demo?: { webinarMonth?: string }) {
   if (!demo) return onboardingDateSql();
-  const { from, to } = classificationWindow(demo);
+  return rangeSql(classificationWindow(demo));
+}
+
+export type OnboardingRange = ReturnType<typeof onboardingWindow>;
+
+export function checkedRange({ from, to }: OnboardingRange): OnboardingRange {
+  const valid = (day: string) => typeof day === 'string' && /^20\d{2}-\d{2}-\d{2}$/.test(day) &&
+    Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+  if (!valid(from) || !valid(to) || from > to)
+    throw new ConflictException('INVALID_ONBOARDING_RANGE');
+  return { from, to };
+}
+
+export function rangeSql(range: OnboardingRange) {
+  const { from, to } = checkedRange(range);
   return ` AND c.transactionDate >= '${from}' AND c.transactionDate < DATE_ADD('${to}', INTERVAL 1 DAY) `;
 }

@@ -8,7 +8,7 @@ import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
 import { SetupCollectionService } from '../agent-setup/setup-collection.service';
-import { DemoAttempt, DemoConnections, isWebinarOwner, OnboardingDemoConnector } from './onboarding-demo-connector.service';
+import { DemoConnections, isWebinarOwner, OnboardingDemoConnector } from './onboarding-demo-connector.service';
 
 interface DocumentRow {
   id: string;
@@ -38,14 +38,15 @@ interface Review { documents: DocumentRow[]; generation: number }
         } @empty { <p>טרם חוברו מקורות.</p> }
         <app-p-button [buttonText]="sources().length ? 'חיבור מקור נוסף' : 'חיבור בנק וכרטיסים'" [disabled]="locked()" (onButtonClicked)="connect('bank')" />
       } @else {
-        <h3>חיבור תיבות מייל</h3>
-        @for (box of data.mailboxes; track box.id) {
-          <p><i class="pi pi-check-circle"></i> {{box.provider === 'gmail' ? 'Gmail' : 'Outlook'}} · {{box.mailboxKey === 'primary' ? 'תיבה ראשית' : 'תיבה נוספת'}} מחוברת</p>
-        } @empty { <p>טרם חוברו תיבות מייל.</p> }
-        <div class="actions">
-          <app-p-button buttonText="חיבור Gmail" [buttonColor]="color.BLACK" [disabled]="locked()" (onButtonClicked)="connect('gmail')" />
-          <app-p-button buttonText="חיבור Outlook" [buttonColor]="color.BLACK" [disabled]="locked()" (onButtonClicked)="connect('outlook')" />
-        </div>
+        <h3>חיבור תיבת מייל</h3>
+        @if (data.mailboxes.length) {
+          <p><i class="pi pi-check-circle"></i> תיבת Gmail מחוברת</p>
+        } @else {
+          <div class="actions">
+            <app-p-button buttonText="חיבור Gmail" [buttonColor]="color.BLACK" [disabled]="locked()" (onButtonClicked)="connect('gmail')" />
+            <app-p-button buttonText="חיבור Outlook" [buttonColor]="color.BLACK" [disabled]="true" />
+          </div>
+        }
       }
       @if (bank() ? sources().length : data.mailboxes.length) {
         <app-p-button [buttonText]="bank() ? 'איסוף תנועות' : 'איסוף מסמכים'" [buttonSize]="size.AUTO"
@@ -157,7 +158,7 @@ export class WebinarConnectionsComponent {
     }
   }
 
-  async connect(provider: DemoAttempt['provider']) {
+  async connect(provider: 'bank' | 'gmail') {
     const data = this.connections(), owner = this.agent.context(), serial = this.serial;
     if (this.locked() || !data || !isWebinarOwner(owner)) return;
     this.busy.set(true);

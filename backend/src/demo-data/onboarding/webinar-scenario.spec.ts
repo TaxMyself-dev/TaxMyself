@@ -1,4 +1,5 @@
 import scenarios = require('./webinar.json');
+import { validateVatBreakdown } from '../../expenses/vat-breakdown';
 import { webinar, webinarMonth, batch } from './webinar-scenario';
 import { webinarSources } from './registration.fixture';
 describe('webinar date and input boundaries', () => {
@@ -32,7 +33,8 @@ describe('webinar date and input boundaries', () => {
       expect(new Set(documents.map(d => d.id)).size).toBe(documents.length);
       for (const t of transactions) {
         const attached = documents.filter(d => d.target === t.id);
-        const covered = t.kind === 'הוצאה עסקית' && t.classification !== 'ידני';
+        // Two identical Kravitz payments share one candidate receipt, assigned to TA3-18.
+        const covered = t.kind === 'הוצאה עסקית' && t.classification !== 'ידני' && t.id !== 'TA3-19';
         expect(attached.map(d => d.id)).toEqual(covered ? [t.document] : []);
         if (covered) expect(attached[0]).toMatchObject({
           supplier: t.merchant, amount: -t.amount, date: t.date, candidates: expect.arrayContaining([t.id]),
@@ -75,6 +77,16 @@ describe('webinar date and input boundaries', () => {
         );
       }
       for (const d of f.documents) {
+        if (fixture_key === 'licensed') {
+          const { vat, amountBeforeVat, vatTaxableBase, vatExemptAmount } = d.breakdown!;
+          expect(Math.round((Number(vat) + Number(amountBeforeVat)) * 100)).toBe(Math.round(d.amount * 100));
+          validateVatBreakdown(d.amount, {
+            documentVatAmount: Number(vat), vatTaxableBase: Number(vatTaxableBase),
+            vatExemptAmount: Number(vatExemptAmount),
+          });
+          if (d.supplier === 'עמלת ניהול חשבון') expect(vat).toBe('0.00');
+          else expect(Number(vat)).toBeGreaterThan(0);
+        } else expect(d.breakdown).toBeNull();
         for (const id of d.candidates)
           expect(f.payments.find((p) => p.fixtureId === id)?.amount).toBe(
             -d.amount,

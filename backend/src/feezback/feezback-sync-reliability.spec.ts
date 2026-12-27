@@ -143,6 +143,7 @@ describe('Open banking reliability regression', () => {
     service.onboardingPullWindow = new AsyncLocalStorage();
     service.userSyncStateService = {
       getSyncState: jest.fn().mockResolvedValue(null),
+      pinCoveredOnboarding: jest.fn().mockResolvedValue(true),
       getSourceResults: jest.fn().mockResolvedValue([{ consentId: 'verified', status: 'success', resultRunId: 'recent' }]),
     };
     const owner = 'prefetch-range-test';
@@ -163,6 +164,7 @@ describe('Open banking reliability regression', () => {
     });
     await service.prefetchOnboardingTransactions(owner);
     expect(service.triggerFullSync).toHaveBeenCalledTimes(1);
+    expect(service.userSyncStateService.pinCoveredOnboarding).toHaveBeenCalledWith(owner, 'recent', expected);
   });
 
   it('signals only after the import commits, skipping restored rows and failed commits', async () => {
@@ -265,6 +267,35 @@ describe('Open banking reliability regression', () => {
     expect(processing.process).not.toHaveBeenCalled();
     expect(sync.recordSourcesRefreshResult).toHaveBeenCalledWith('owner',expect.any(Date),expect.objectContaining({complete:false,failureReason:expect.stringMatching(/^OB-01\|/)}));
   });
+  it('marks a deleted source without inserting it or waiting for another consent', async () => {
+    const api = {
+      getUserConsents: jest.fn(async sub => ({ consents: sub.endsWith('_spouse') ? [] : [
+        { resourceId: 'valid', consentStatus: 'valid' },
+        { resourceId: 'pending', consentStatus: 'received' },
+      ] })),
+      getUserAccounts: jest.fn().mockResolvedValue({ accounts: [] }),
+      getUserCards: jest.fn().mockResolvedValue({ cards: [
+        { maskedPan: '****6518', resourceId: 'deleted-card', consentId: 'valid', status: 'deleted', aspspCode: '12002' },
+        { maskedPan: '****2057', resourceId: 'active-card', consentId: 'valid', status: 'enabled', aspspCode: '12002' },
+      ] }),
+    };
+    const sync = { upsertSourceConsents: jest.fn(), reconcileSourceConsents: jest.fn(),
+      recordSourcesRefreshResult: jest.fn().mockResolvedValue(true) };
+    const sourceRepo = { find: jest.fn().mockResolvedValue([]), query: jest.fn() };
+    const service = new FeezbackService({} as any, { getTppId: () => 'tpp' } as any, api as any,
+      {} as any, {} as any, sync as any, { findOne: jest.fn().mockResolvedValue({ firebaseId: 'owner' }) } as any,
+      sourceRepo as any, {} as any, {} as any);
+    await expect(service.refreshUserSources('owner', 'permissions-refresh')).resolves.toMatchObject({
+      complete: true, hasOpenBanking: true,
+    });
+    const inserts = sourceRepo.query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO source'));
+    expect(inserts.map(([, params]) => params[1])).toEqual(['2057']);
+    expect(sourceRepo.query).toHaveBeenCalledWith(expect.stringContaining('SET s.providerDeletedAt=?'),
+      expect.arrayContaining(['owner', 'primary', 'deleted-card', '6518']));
+    expect(sync.reconcileSourceConsents).not.toHaveBeenCalledWith('owner', 'primary', expect.anything(),
+      expect.any(Date), expect.anything());
+  });
+
   it('marks a full pull partial when the provider succeeds but 37 transactions cannot be saved', async () => {
     jest.spyOn(console,'log').mockImplementation(()=>{});
     const service=Object.create(FeezbackService.prototype) as any;

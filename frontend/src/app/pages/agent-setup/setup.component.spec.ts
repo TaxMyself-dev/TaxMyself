@@ -767,7 +767,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(fixture.nativeElement.querySelector('.bank-pull-warning').textContent).toContain('משיכה חלקית');
     start.click();
     await Promise.resolve();
-    expect(dispatch).toHaveBeenCalledOnceWith(true);
+    expect(dispatch).toHaveBeenCalledTimes(1);
     expect(move).toHaveBeenCalledOnceWith(3);
   });
   for (const account of [null, {provider:"GOOGLE",connected:false}, {provider:"MICROSOFT",connected:true,remoteDisconnectPending:true},
@@ -1085,13 +1085,15 @@ describe("owner setup state and tenant boundaries", () => {
     const mailStep = document.querySelector(".steps .step.active");
     expect(mailStep?.getAttribute("aria-current")).toBe("step");
     expect(mailStep?.previousElementSibling?.querySelector('img[src$="step-done.svg"]')).toBeTruthy();
-    const connecting = component.connectMail("MICROSOFT");
-    expect(component.mailConnecting()).toBe("MICROSOFT");
+    await component.connectMail("MICROSOFT");
+    expect(begin).not.toHaveBeenCalled();
+    const connecting = component.connectMail("GOOGLE");
+    expect(component.mailConnecting()).toBe("GOOGLE");
     await component.connectMail("GOOGLE");
     await connecting;
     expect(component.mailConnecting()).toBeNull();
     expect(begin).toHaveBeenCalledTimes(1);
-    expect(begin).toHaveBeenCalledWith("outlook", "onboarding", "biz");
+    expect(begin).toHaveBeenCalledWith("gmail", "onboarding", "biz");
     expect(navigate).toHaveBeenCalledWith(
       "/agent/demo-connection/mail-attempt"
     );
@@ -1656,6 +1658,47 @@ describe("owner setup state and tenant boundaries", () => {
     (component as any).dirty=false;component.busy.set(false);component.classificationRequested.set(true);
     component.results.set({pending:18,counts:[],rows:[]});
   }
+  it('freezes five cards at completion and opens mail while writes continue', fakeAsync(() => {
+    readyPolling();
+    component['stopPolling']();
+    spyOn(component, 'saveProfile').and.resolveTo();
+    const rows = Array.from({length: 15}, (_, i) => ({
+      id: i + 1, merchantName: 'ספק ' + i, amount: -10, currency: 'ILS', label: 'private',
+    }));
+    const poll = (count: number, status = 'complete', runId = 'first') => {
+      component.results.set({analysis: {runId, status, saving: status === 'complete'},
+        decisions: rows.slice(0, count), rows: [], pending: 30});
+      fixture.detectChanges();
+    };
+    poll(8, 'running');
+    const first = component.currentCard()?.id;
+    poll(9);
+    expect(component.resultProgress()?.percent).toBe(100);
+    expect(component.currentCard()?.id).toBe(first);
+    for (let i = 0; i < 5; i++) {
+      expect(component.currentCard()).toBeTruthy();
+      poll(10 + i);
+      expect(component.additionalResults()[0].rows.some(row => row.id === 10 + i)).toBeTrue();
+      tick(1000);
+    }
+    poll(15);
+    expect(component.currentCard()).toBeNull();
+    expect(component.additionalResults()[0].rows.length).toBe(15);
+    expect(component.classificationActive()).toBeTrue();
+    void component.next();
+    flushMicrotasks();
+    expect(component.step()).toBe(2);
+    expect(component.classificationSaving()).toBeTrue();
+    fixture.detectChanges();
+    component.step.set(3);
+    poll(15);
+    expect(component.currentCard()).toBeNull();
+    poll(15, 'running', 'second');
+    component.results.update(r => ({...r, decisions: [...rows, {...rows[0], id: 16}]}));
+    fixture.detectChanges();
+    expect(component.currentCard()?.id).toBe(16);
+    tick(1000);
+  }));
   it('reads only results every second while active, then reads only results on the results screen',fakeAsync(()=>{
     readyPolling();let pending=18;
     const results=spyOn(component,'readResults').and.callFake(async()=>{component.results.set({pending,counts:[],rows:[]});});
@@ -1948,7 +1991,7 @@ describe("owner setup state and tenant boundaries", () => {
       await Promise.resolve();
       await Promise.resolve();
       const request = http.expectOne(environment.apiUrl + 'api/agent-automation/onboarding/start');
-      expect(request.request.body).toEqual({businessNumber:'biz'});
+      expect(request.request.body).toEqual({businessNumber:'biz',classificationRunId:jasmine.any(String)});
       request.flush({queued:true, bankImportIncomplete:incomplete});
       await Promise.all([pending, duplicate]);
       fixture.detectChanges();

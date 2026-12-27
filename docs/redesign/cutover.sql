@@ -3630,3 +3630,12 @@ CREATE TABLE IF NOT EXISTS open_banking_terms_acceptance (
 -- Fresh installation uses docs/features/open-banking-terms.sql directly.
 -- Do not rerun the historical cutover merely for this rename.
 RENAME TABLE open_banking_terms_acceptance TO terms_acceptance;
+
+-- Onboarding classification range. Apply once before deploying the backend.
+ALTER TABLE user_sync_state ADD COLUMN onboardingPull JSON NULL;
+
+-- First explicit owner classification start. Existing owners default to false.
+ALTER TABLE agent_auto_preferences ADD COLUMN classification_started BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Apply before deploying the Feezback source lifecycle change.
+ALTER TABLE source ADD COLUMN providerDeletedAt DATETIME(3) NULL;

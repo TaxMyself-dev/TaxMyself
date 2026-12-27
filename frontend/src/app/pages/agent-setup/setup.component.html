@@ -237,7 +237,13 @@
                             (click)="option.value === 'home' ? setSourcePurpose(source.id, 'home') : chooseSourceBusiness(source, option.value)">{{option.label}}</button>
                         }
                       </div>
-                      @if (savingSource(source.id)) { <small role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> שומרים שיוך…</small> }
+                      @if (failedBankSourceIds().includes(source.id)) {
+                        <small class="source-saving">משיכת התנועות מאמצעי זה נכשלה.</small>
+                      }
+                      @if (sourceNeedsAssignment(source) && !savingSource(source.id)) {
+                        <small class="source-saving">יש לבחור שימוש לאמצעי התשלום כדי להתחיל סיווג.</small>
+                      }
+                      @if (savingSource(source.id)) { <small class="source-saving" role="status">שומרים שיוך…</small> }
                     } @else {
                       <app-p-button buttonText="נסה לחבר מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="reconnectSource(source.id)" />
                     }
@@ -248,10 +254,9 @@
                           <div class="business-select-size">
                             @for (item of data.businesses; track item.number) {<span aria-hidden="true">{{item.name}}</span>}
                             <app-input-select [parentForm]="sourceBusinessForm" controlName="number" ariaLabel="לאיזה עסק לשייך?" placeholder="בחירת עסק"
-                              [items]="businessOptions()" [showClear]="false" [disabled]="busy()" />
+                              [items]="businessOptions()" [showClear]="false" [disabled]="busy()"
+                              (onChangeInputSelect)="assignSelectedSourceBusiness(source.id, $event)" />
                           </div>
-                          <app-p-button buttonText="אישור" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy() || !sourceBusinessForm.controls.number.value" (onButtonClicked)="assignSelectedSourceBusiness(source.id, sourceBusinessForm.controls.number.value)" />
-                          <app-p-button buttonText="ביטול" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choosingSourceBusiness.set(null)" />
                         </div>
                   </td></tr>
                 }
@@ -266,8 +271,8 @@
         </section>
       }
       @case (2) {
-        <div class="mail-step-content">
-          <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{hasConnectedMail() ? 'התיבה מחוברת. אפשר לסיים את ההיכרות ולהתחיל לחפש מסמכים.' : 'כדי להשלים את ההיכרות צריך לחבר לפחות תיבת Gmail או Outlook אחת.'}}</p>
+        <div class="mail-step-content" [class.single-gmail]="data.syntheticConnections">
+          <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{hasConnectedMail() ? 'התיבה מחוברת. אפשר לסיים את ההיכרות ולהתחיל לחפש מסמכים.' : data.syntheticConnections ? 'כדי להשלים את ההיכרות צריך לחבר תיבת Gmail.' : 'כדי להשלים את ההיכרות צריך לחבר לפחות תיבת Gmail או Outlook אחת.'}}</p>
           @if (mailConnectionFeedback(); as feedback) {
             <p class="notice" role="status">{{ feedback }}</p>
           }
@@ -280,8 +285,13 @@
                 <small>הבחירה תחול גם על העלאה ישירה ל־Drive.</small>
               </div>
             }
-            <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
-          <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
+            @if (!data.syntheticConnections || !hasConnectedMail()) {
+              <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" />
+                <app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="!!data.syntheticConnections || busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" />
+              </div>
+            }
+          </div></div>
+          <p class="muted">איסוף המסמכים יתחיל בסיום ההגדרה.</p>
         </div>
         @if (state(); as setup) {
           <app-setup-document-channels [businessNumber]="mailBusiness() || ''" [businessName]="businessName(mailBusiness())" />
@@ -304,35 +314,34 @@
           </p>
         }
         <section class="classification-card" aria-label="תוצאות הסיווג">
-          @if (results()) {
-          @let waitingForFirst = active && !summary.classified.length;
+          @if (results() || active) {
           @for (business of businessResults(); track business.number) {
           <div class="result-totals">
             <div class="classification-total">
               <p>הוצאות שזיהינו כקשורות לעסק@if (multiple) { ״{{business.name}}״}</p>
-              <strong><bdi>{{waitingForFirst ? '—' : business.summary.total}}</bdi></strong>
-              <p>@if (waitingForFirst) {ממתינים לסיווג ראשון} @else { {{business.summary.count}} הוצאות · סיווג ראשוני }</p>
+              <strong><bdi>{{business.summary.total}}</bdi></strong>
+              <p>{{business.summary.count}} הוצאות · סיווג ראשוני</p>
             </div>
             @let deduction = business.deduction;
             <div class="classification-total savings-total">
               <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}@if (multiple) { לעסק ״{{business.name}}״}</p>
-              <strong><bdi>{{waitingForFirst ? '—' : deduction.total}}</bdi></strong>
+              <strong><bdi>{{deduction.total}}</bdi></strong>
               @if (!deduction.exempt) { <p>אומדן לפני בדיקת מסמכים</p> }
             </div>
           </div>
           }
           }
           @if (demoBank()?.state === 'failed') {
-            <app-p-button buttonText="ניסיון נוסף לאיסוף התנועות" [buttonSize]="S.AUTO" [buttonColor]="C.WHITE_BORDER"
-              [disabled]="processing()" (onButtonClicked)="collectAndClassify(true)" />
+            <app-p-button buttonText="התחל סיווג" [buttonSize]="S.AUTO" [buttonColor]="C.WHITE_BORDER"
+              [disabled]="processing()" (onButtonClicked)="collectAndClassify()" />
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @let saving = classificationSaving() && finishedProgress;
-          @if (active || saving || finishedProgress || (!results() && !error())) {
-            <app-setup-result-progress data-result-progress [saving]="saving" [progress]="progress" [finished]="finishedProgress"
+          @if (active || finishedProgress || (analysis()?.progress && analysis()?.saving) || (!results() && !error())) {
+            <app-setup-result-progress data-result-progress [progress]="progress" [finished]="finishedProgress"
               [loading]="!results() && !classificationRequested()" />
           }
+          <div class="ticket-window" [class.expanded]="!!currentCard() || (active && summary.classified.length > 0)">
           @if (currentCard(); as card) {
             <div class="result-stage" [style.--card-cycle]="cardDuration + 'ms'" role="region" aria-label="סיווג תנועה">
               @for (row of [card]; track row.id) {
@@ -362,11 +371,13 @@
                 <bdi class="result-flight" aria-hidden="true">{{resultAmount(row)}}</bdi>
               }
             </div>
-          } @else if (active && summary.classified.length) {
+          } @else if (active && summary.classified.length && !data.syntheticConnections) {
             <div class="result-stage" aria-hidden="true">
               <div class="result-ticket result-wait"><i class="pi pi-sparkles"></i>ממתינים לתנועה הבאה…</div>
             </div>
-          } @else if (results() && !active && !summary.classified.length) {
+          }
+          </div>
+          @if (results() && !active && !summary.classified.length) {
             <p>עדיין אין תוצאות סיווג להצגה.</p>
           }
           @if (summary.groups.length || summary.additionalGroups.length) {
@@ -428,7 +439,7 @@
                   @if (analysis()?.incomplete || results()?.otherIncomplete || (progress && progress.percent < 100)) {
                     מוצגות תוצאות הסיווג שהתקבלו עד כה.
                   } @else {
-                    סיימנו לבדוק את התנועות.
+                    <span class="classification-success"><i class="pi pi-check-circle" aria-hidden="true"></i> סיימנו לסווג את ההוצאות שלך</span>
                   }
                 </span>
               }
@@ -467,25 +478,37 @@
       }
       @if (!understandingDialog()) {
         @if (step() !== 2) {
-          @if (step() === 1 && needsBankReadiness() && (status()?.connected || bankWaiting())) {
-            @let pull = bankPullStatus();
-            @if (pull !== 'ready') {
-              <div class="bank-pull-status" [class.bank-pull-warning]="pull !== 'waiting'" role="status">
-                @switch (pull) {
-                  @case ('waiting') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מושכים את התנועות מהבנק. זה עשוי לקחת כמה שניות. }
-                  @case ('partial') { משיכה חלקית. חלק מהתנועות לא התקבלו. אפשר להמשיך לסיווג. }
-                  @case ('empty') { המשיכה הסתיימה בלי תנועות זמינות לסיווג. }
-                  @case ('failed') { משיכת התנועות לא הושלמה. }
+          @if (step() === 1 && (assignmentBlocker() || (needsBankReadiness() && (status()?.connected || bankWaiting()) && bankPullStatus() !== 'ready'))) {
+            <div class="bank-action-feedback">
+              @if (step() === 1 && assignmentBlocker(); as blocker) {
+                <p class="bank-pull-status bank-pull-warning" role="status">{{ blocker }}</p>
+              }
+              @if (step() === 1 && needsBankReadiness() && (status()?.connected || bankWaiting())) {
+                @let pull = bankPullStatus();
+                @if (pull !== 'ready') {
+                  <div class="bank-pull-status" [class.bank-pull-warning]="pull !== 'waiting'" role="status">
+                    @switch (pull) {
+                      @case ('waiting') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מושכים את התנועות מהבנק. זה עשוי לקחת כמה שניות. }
+                      @case ('partial') {
+                        @if (bankConnectionPending()) { חיבור נוסף עדיין ממתין. אפשר לסווג את התנועות שכבר התקבלו. }
+                        @else { חלק מהתנועות לא התקבלו. אפשר לסווג את התנועות הזמינות. }
+                      }
+                      @case ('empty') { המשיכה הסתיימה בלי תנועות זמינות לסיווג. }
+                      @case ('stalled') { משיכת התנועות עדיין לא הושלמה. }
+                      @case ('failed') { משיכת התנועות לא הושלמה. }
+                      @case ('unavailable') { לא הצלחנו לבדוק אם התנועות מוכנות לסיווג. }
+                    }
+                    @if ((pull === 'failed' || pull === 'empty' || pull === 'stalled' || pull === 'unavailable' || (pull === 'partial' && failedBankSourceIds().length > 0)) && status()?.connected && !bankWaiting()) {
+                      <app-p-button class="retry-bank-pull" buttonText="נסה שוב" variant="text"
+                        [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO"
+                        [disabled]="busy() || processing()" (onButtonClicked)="retryBankPull()" />
+                    }
+                  </div>
                 }
-                @if ((pull === 'failed' || pull === 'empty') && status()?.connected && !bankWaiting()) {
-                  <app-p-button class="retry-bank-pull" buttonText="משיכה חוזרת" variant="text"
-                    [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO"
-                    [disabled]="busy() || processing()" (onButtonClicked)="retryBankPull()" />
-                }
-              </div>
-            }
+              }
+            </div>
           }
-          <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':hasAiAccess()?'לשלב הבא':'השלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && (processing() || !canEnable()))" (onButtonClicked)="next()" />
+          <app-p-button [buttonText]="step()===1?(bankPullStatus()==='partial'?'סווג תנועות זמינות':'התחל סיווג'):step()===3?'להמשך לחיבור המייל':hasAiAccess()?'לשלב הבא':'השלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && (processing() || !canEnable()))" (onButtonClicked)="next()" />
         } @else {
           <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state() || !hasConnectedMail()" (onButtonClicked)="finish()" />
         }

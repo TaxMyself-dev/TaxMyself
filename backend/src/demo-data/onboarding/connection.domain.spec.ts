@@ -8,6 +8,7 @@ import {
 } from './connection.domain';
 import { ONBOARDING_IDENTITIES } from './registration.fixture';
 import { syntheticReceiptPdf } from './receipt-pdf';
+import { webinar } from './webinar-scenario';
 import { waitingOnboardingFixture } from './registration.fixture';
 
 const environment = {
@@ -74,9 +75,10 @@ describe('synthetic connection policy', () => {
     expect(() => assertGeneration(2, 2)).not.toThrow();
   });
   it('validates providers, origins and provider outcomes', () => {
-    for (const provider of ['bank', 'gmail', 'outlook'])
+    for (const provider of ['bank', 'gmail'])
       for (const origin of ['settings', 'onboarding'])
         expect(() => validateStart(provider, origin)).not.toThrow();
+    expect(() => validateStart('outlook', 'settings')).toThrow();
     expect(() => validateStart('real-provider', 'onboarding')).toThrow();
     expect(() => validateStart('bank', 'https://evil.invalid')).toThrow();
     expect(() => validateOutcome('pending', 'bank')).not.toThrow();
@@ -97,6 +99,13 @@ describe('synthetic connection policy', () => {
       b = await syntheticReceiptPdf(document);
     expect(a.subarray(0, 5).toString()).toBe('%PDF-');
     expect(a.equals(b)).toBe(true);
+  });
+  it('renders the licensed webinar breakdown consistently for both mailboxes', async () => {
+    const doc = webinar({ fixture_key: 'licensed', business_number: 'demo' } as any, '2026-12').documents[0];
+    expect(doc.breakdown).toMatchObject({ vat: '282.20', amountBeforeVat: '1567.80' });
+    const first = await syntheticReceiptPdf(doc);
+    expect(first.equals(await syntheticReceiptPdf(doc))).toBe(true);
+    expect(first.equals(await syntheticReceiptPdf({ ...doc, breakdown: null }))).toBe(false);
   });
   it.each([
     ['exempt', 'another-firebase-uid', ONBOARDING_IDENTITIES.exempt.email],

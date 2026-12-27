@@ -8,9 +8,13 @@ function validConsentIds(consents: any[], now: Date): Set<string> {
   }).map(consent => consent.resourceId));
 }
 
+export function providerSourceDeleted(source: { status?: unknown }): boolean {
+  return String(source.status ?? '').trim().toLowerCase() === 'deleted';
+}
+
 export function validConnectedSources(consents: any[], sources: any[], now = new Date()): any[] {
   const valid = validConsentIds(consents, now);
-  return sources.filter(source => source.resourceId &&
+  return sources.filter(source => source.resourceId && !providerSourceDeleted(source) &&
     (!source.consentStatus || String(source.consentStatus).toLowerCase() === 'valid') &&
     [source.consentId, ...(source.relatedConsents ?? []).map((c: any) => c.resourceId)]
       .some(id => id && valid.has(id)));

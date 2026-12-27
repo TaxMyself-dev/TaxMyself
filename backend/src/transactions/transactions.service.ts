@@ -207,7 +207,7 @@ export class TransactionsService {
       const candidates = await sources.find({ where: sourceRecordId ? { userId, id: sourceRecordId, sourceName } : { userId, sourceName, sourceType } });
       if (candidates.length > 1) throw new BadRequestException('Select a unique sourceRecordId');
       const existing = candidates[0];
-      if (!existing) {
+      if (!existing || existing.providerDeletedAt) {
         throw new NotFoundException(
           `אמצעי התשלום "${sourceName}" לא נמצא בטבלת המקורות (source). ` +
             'רק מקורות שכבר קיימים במערכת (למשל לאחר סנכרון בנקאות פתוחה) ניתן לשייך לחשבון.',
@@ -260,7 +260,7 @@ export class TransactionsService {
       return [];
     }
 
-    sources.push(...bill.sources.map(source => source.sourceName));
+    sources.push(...bill.sources.filter(source => !source.providerDeletedAt).map(source => source.sourceName));
 
     return sources;
   }
@@ -300,7 +300,7 @@ export class TransactionsService {
       this.sourceRepo.find({ where: { userId }, relations: ['bill'] }),
     ]);
     const byId = new Map(syncStates.map(state => [state.sourceRecordId, state]));
-    return sourceRows.map(source => ({
+    return sourceRows.filter(source => !source.providerDeletedAt).map(source => ({
       sourceRecordId: source.id, sourceName: source.sourceName,
       sourceType: source.sourceType, connectionRole: source.connectionRole,
       billName: source.bill?.billName ?? null, hasConsent: !!byId.get(source.id)?.consentId,

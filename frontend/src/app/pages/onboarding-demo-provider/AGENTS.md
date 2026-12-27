@@ -13,7 +13,11 @@ labels. Approval adds both source IDs to the selection. Replacing the account
 selection removes its bundled card while preserving separate Max selections.
 Only independent cards appear under Max. Return after server verification.
 
-Gmail and Outlook share a centered, scrollable panel with black action buttons.
+The routed page fills the workspace and centers a scrollable Gmail panel.
+The Google account screen shows one masked identity. Continue opens consent,
+and only approval submits the primary mailbox key. Actions use black buttons.
+Approval shows a centered connecting panel until both four seconds and server
+verification have completed. Settings displays Outlook disabled beside Gmail.
 The app shell gives the mail flow the available height below navigation.
 No simulated failure menu is exposed during mailbox selection or consent.
 Masked mailbox labels are display-only. The API receives the original mailbox

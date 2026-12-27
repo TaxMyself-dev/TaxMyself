@@ -15,6 +15,11 @@ describe('verified Feezback connection', () => {
     for (const validUntil of ['2020-01-01', 'invalid']) expect(validConnectedSources([{ ...consent, validUntil }], [source], now)).toEqual([]);
     expect(validConnectedSources([consent], [{ ...source, consentId: 'other' }], now)).toEqual([]);
   });
+  it('excludes a deleted resource even when its consent remains valid', () => {
+    const deleted = { resourceId: 'card1', status: 'deleted', consentId: 'c1', consentStatus: 'valid' };
+    expect(validConnectedSources([consent], [deleted], now)).toEqual([]);
+    expect(connectedSourcesWithCurrentConsent([consent], [deleted, source], now)).toEqual([source]);
+  });
   it('keeps another valid connection when one consent was revoked', () => {
     expect(validConnectedSources([{ ...consent, consentStatus: 'revoked' }, { ...consent, resourceId: 'c2' }],
       [source, { resourceId: 'card1', relatedConsents: [{ resourceId: 'c2' }] }], now)).toHaveLength(1);

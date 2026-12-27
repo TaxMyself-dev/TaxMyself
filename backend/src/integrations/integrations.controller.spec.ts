@@ -9,6 +9,17 @@ describe('Mailbox owner-only controller', () => {
     controller = new IntegrationsController(connections, {} as any, {} as any, {} as any, {} as any);
   });
 
+  it('routes only owner onboarding requests to automatic mailbox reuse', async () => {
+    const sync = { startOnboardingImport:jest.fn(), startRecentImport:jest.fn() };
+    const api = new IntegrationsController(connections, {} as any, {} as any, {} as any, sync as any);
+    const user = {firebaseId:'owner'};
+    await api.recentMailboxImport({user} as any, 7, 'onboarding');
+    await api.recentMailboxImport({user} as any, 7);
+    expect(sync.startOnboardingImport).toHaveBeenCalledWith('owner',7);
+    expect(sync.startRecentImport).toHaveBeenCalledWith('owner',7);
+    expect(() => api.recentMailboxImport({user,isDelegatedAccess:true} as any,7,'onboarding')).toThrow('owner');
+    expect(sync.startOnboardingImport).toHaveBeenCalledTimes(1);
+  });
   it('creates Outlook connections only for owners and validates reconnect IDs', async () => {
     await controller.connectOutlook({user:{firebaseId:'owner'}} as any,'42');
     expect(connections.connect).toHaveBeenCalledWith('owner',42,undefined,'MICROSOFT');

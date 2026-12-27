@@ -31,6 +31,19 @@ describe('UserSyncStateService — skipped_direct handling', () => {
     return { service, repo, sourceRepo };
   }
 
+  it('pins the requested window on claim, preserves it for a login and clears it on new consent', async () => {
+    const { service, repo } = makeService();
+    const range = { from: '2026-11-15', to: '2026-12-31' };
+    const claim = await service.markSyncRunning(USER, 'manual', range);
+    expect(repo.update.mock.calls[0][1]).toMatchObject({
+      fullRunId: claim.runId, onboardingPull: { ...range, runId: claim.runId },
+    });
+    await service.markSyncRunning(USER, 'login');
+    expect(repo.update.mock.calls[1][1]).not.toHaveProperty('onboardingPull');
+    await service.markConsentInitiated(USER);
+    expect(repo.upsert.mock.calls[0][0]).toMatchObject({ userId: USER, onboardingPull: null });
+  });
+
   describe('upsertSourceConsents', () => {
     it('creates a NEW direct card as pending ordinary import', async () => {
       const { service, sourceRepo } = makeService();

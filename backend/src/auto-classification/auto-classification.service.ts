@@ -1,10 +1,12 @@
 import { beginActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
+import { clarificationReply, dismissalReason, miscellaneousId } from './clarification-reply';
 import { webinarDecision } from './webinar-decisions';
-import { classificationDateSql, classificationWindow } from './classification-window';
+import { checkedRange, classificationWindow, OnboardingRange, rangeSql } from './classification-window';
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
 import { transactionImports } from '../feezback/transaction-imports';
 import { Subscription } from 'rxjs';
+import type { FeezbackService } from '../feezback/feezback.service';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankDataPending, onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
@@ -24,7 +26,6 @@ import {
   experimentWindow,
   experimentRun,
   changeExperiment,
-  experimentDateSql,
   experimentIncludes,
   experimentClassificationReady,
   experimentSample,
@@ -121,6 +122,7 @@ interface OnboardingRecurringRule {
 }
 
 interface DeferredOnboardingAnalysis {
+  window: OnboardingRange;
   runId: string;
   status: 'running' | 'complete' | 'failed';
   saving: boolean;
@@ -129,6 +131,7 @@ interface DeferredOnboardingAnalysis {
   more?: boolean;
   incomplete?: boolean;
   visited: Set<number>;
+  progress: { total: number; completed: number };
   recurring?: Map<string, OnboardingRecurringRule>;
   ruleClaims?: OnboardingRuleClaims;
   writes: (() => Promise<unknown>)[];
@@ -282,7 +285,7 @@ export class AutoClassificationService {
     );
     return {
       available: true,
-      enabled: !!prefs[0]?.enabled,
+      enabled: !!prefs[0]?.enabled && Number(prefs[0]?.classification_started) === 1,
       connected: await this.connected(owner),
       businesses: readiness,
       unlinked,
@@ -345,15 +348,36 @@ export class AutoClassificationService {
     );
     return { ok: true };
   }
-  async start(user: AgentHarnessUser, onboardingBusiness?: string, telemetry?: ClassificationTelemetry) {
+  async start(user: AgentHarnessUser, onboardingBusiness?: string, telemetry?: ClassificationTelemetry, window?: OnboardingRange) {
     await this.check(user);
+    const explicit = !!onboardingBusiness && !!telemetry;
+    const webinar = onboardingDemoKey(user.firebaseId) && await verifiedDemoOwner(this.db, user.firebaseId, onboardingBusiness);
+    const nextScan = webinar ? 'DATE_ADD(NOW(3),INTERVAL 3 MINUTE)' : 'NOW(3)';
     const update = async (db: DataSource | EntityManager) => {
+      if (explicit) {
+        await db.getRepository(User).findOne({
+          where: { firebaseId: user.firebaseId }, lock: { mode: 'pessimistic_write' },
+        });
+        const unassigned = await db.query(
+          `SELECT s.id FROM source s LEFT JOIN bill b ON b.id=s.billId AND b.userId=s.userId
+           WHERE s.userId=? AND ${ACTIVE_SETUP_SOURCE_SQL}
+             AND (b.id IS NULL OR b.usageType NOT IN ('home','mixed','business')
+               OR (b.usageType <> 'home' AND NOT EXISTS (
+                 SELECT 1 FROM business work WHERE work.firebaseId=s.userId AND work.businessNumber=b.businessNumber
+               )))
+           LIMIT 1`,
+          [user.firebaseId],
+        );
+        if (unassigned.length) throw new ConflictException('יש לשייך את כל אמצעי התשלום המחוברים לפני הפעלת הסיווג');
+      }
       const result = await db.query(
-        'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=NOW(3) WHERE owner_uid=? AND enabled=true',
+        'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=' + nextScan +
+          (explicit ? ',classification_started=true' : '') +
+          ' WHERE owner_uid=? AND enabled=true' + (explicit ? '' : ' AND classification_started=true'),
         [user.firebaseId],
       );
       if (!result.affectedRows)
-        throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
+        throw new ConflictException('יש ללחוץ על ״התחל סיווג״ בתהליך ההיכרות ולוודא שהסיווג האוטומטי פעיל');
       if (onboardingBusiness && telemetry) {
         await appendClassificationAudit(db, {
           owner: user.firebaseId, runId: telemetry.runId, business: onboardingBusiness, event: 'queued',
@@ -362,12 +386,14 @@ export class AutoClassificationService {
     };
     if (onboardingBusiness && telemetry) await this.db.transaction(update);
     else await update(this.db);
-    if (onboardingBusiness) {
+    if (onboardingBusiness && !onboardingDemoKey(user.firebaseId) && !experimentRun(user.firebaseId)) {
       const trace = telemetry ?? new ClassificationTelemetry('explicit');
       const previous = this.initialOnboardingDispatches.get(user.firebaseId);
       const key = JSON.stringify([user.firebaseId, onboardingBusiness]);
       const analysis: DeferredOnboardingAnalysis = {
+        window: window ?? onboardingWindow(),
         runId: trace.runId, status: 'running', saving: false, rows: new Map(), visited: new Set(), writes: [],
+        progress: { total: 0, completed: 0 },
       };
       this.onboardingAnalyses.delete(key);
       this.onboardingAnalyses.set(key, analysis);
@@ -383,7 +409,12 @@ export class AutoClassificationService {
       }
     }
     // Start the requested owner now; the interval remains restart/retry recovery.
-    void this.tick(user.firebaseId).catch(() =>
+    if (webinar) {
+      // The importing server owns the matching fixture revision. Keep its wakeup
+      // even when another local run is still draining.
+      this.continuationWakeups.add(user.firebaseId);
+      this.dispatchContinuation();
+    } else void this.tick(user.firebaseId).catch(() =>
       this.logger.warn('AUTO_CLASSIFICATION_DISPATCH_FAILED'),
     );
     return {
@@ -511,7 +542,7 @@ export class AutoClassificationService {
     const owner = user.firebaseId;
     const analysis = this.onboardingAnalyses.get(JSON.stringify([owner, business]));
     const [pref] = await this.db.query(
-      'SELECT enabled,last_error FROM agent_auto_preferences WHERE owner_uid=?', [owner]);
+      'SELECT enabled,last_error FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true', [owner]);
     return {
       ...overview(await readItems(this.db, owner, business), details),
       active: analysis?.status === 'running' || !!analysis?.saving,
@@ -530,7 +561,7 @@ export class AutoClassificationService {
         if (!account?.hasOpenBanking) throw new ForbiddenException('BANKING_REQUIRED');
         if (action === 'draft') return saveDraft(manager, owner, business, body as Change);
         const [pref] = await manager.query(
-          'SELECT enabled FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE', [owner]);
+          'SELECT enabled FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE', [owner]);
         const [approved] = await manager.query(
           "SELECT f.id FROM agent_onboarding_profiles p JOIN agent_onboarding_facts f ON f.profile_id=p.id WHERE p.owner_uid=? AND p.scope_key=? AND f.status='active' AND f.value_text IS NOT NULL AND f.statement LIKE ? LIMIT 1 FOR UPDATE",
           [owner, business, APPROVED_BUSINESS_PREFIX + '%']);
@@ -570,11 +601,11 @@ export class AutoClassificationService {
         lock: { mode: 'pessimistic_write' },
       });
       const [pref] = await manager.query(
-        'SELECT enabled FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE',
+        'SELECT enabled FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE',
         [user.firebaseId],
       );
       if (!pref?.enabled)
-        throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
+        throw new ConflictException('יש ללחוץ על ״התחל סיווג״ בתהליך ההיכרות ולוודא שהסיווג האוטומטי פעיל');
       const result = await manager.query(
         `UPDATE agent_auto_items SET display_json=JSON_REMOVE(display_json,'$.continuation'),answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('waiting','failed') AND ${visibleOutcome()}`,
         [answer.trim(), id, user.firebaseId],
@@ -615,7 +646,9 @@ export class AutoClassificationService {
       locked =
         Number(
           (
-            await runner.query('SELECT GET_LOCK(?,0) AS acquired', [lockName])
+            await runner.query(onboardingDemoKey(requestedOwner)
+              ? 'SELECT GET_LOCK(?,120) AS acquired'
+              : 'SELECT GET_LOCK(?,0) AS acquired', [lockName])
           )[0]?.acquired,
         ) === 1;
       if (!locked) return;
@@ -629,18 +662,18 @@ export class AutoClassificationService {
         return;
       const prefs = requestedOwner
         ? await this.db.query(
-            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND owner_uid=? LIMIT 1',
+            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND classification_started=true AND owner_uid=? LIMIT 1',
             [requestedOwner],
           )
         : timingOwners
         ? await this.db.query(
-            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND next_scan_at<=NOW(3) AND owner_uid IN (' +
+            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND classification_started=true AND next_scan_at<=NOW(3) AND owner_uid IN (' +
               timingOwners.map(() => '?').join(',') +
               ') ORDER BY next_scan_at,owner_uid LIMIT 1',
             timingOwners,
           )
         : await this.db.query(
-            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND next_scan_at<=NOW(3) ORDER BY next_scan_at,owner_uid LIMIT 1',
+            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND classification_started=true AND next_scan_at<=NOW(3) ORDER BY next_scan_at,owner_uid LIMIT 1',
           );
       if (!prefs.length) return;
       const pref = prefs[0],
@@ -717,6 +750,7 @@ export class AutoClassificationService {
                       try { await write(); }
                       catch { classificationTelemetry()?.count('write_errors'); }
                     }
+                    analysis.incomplete ||= analysis.progress.completed < analysis.progress.total;
                   }
                 } catch (error) {
                   if (analysis) analysis.status = 'failed';
@@ -854,6 +888,7 @@ export class AutoClassificationService {
     consentVersion: number,
     ruleOnly = false,
     onSaved?: () => void,
+    onboardingRange?: OnboardingRange,
   ): Promise<'model' | 'skip'> {
     if (onboardingDemoKey(owner)) return 'skip';
     const user = autoIdentity(owner);
@@ -864,6 +899,7 @@ export class AutoClassificationService {
     if (
       !cache?.businessNumber ||
       !cache.billId ||
+      (onboardingRange && !transactionWithinWindow(cache.transactionDate, onboardingRange)) ||
       !experimentClassificationReady(owner, cache.businessNumber) ||
       !experimentIncludes(owner, cache.transactionDate)
     )
@@ -873,7 +909,7 @@ export class AutoClassificationService {
     const profile = await this.profile(owner, business);
     if (profile.missing.length) return 'skip';
     const source = await this.db.query(
-      'SELECT s.id,s.sourceName,s.sourceType,s.connectionRole,b.usageType FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=?',
+      'SELECT s.id,s.sourceName,s.sourceType,s.connectionRole,b.usageType FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? AND EXISTS (SELECT 1 FROM agent_auto_preferences pref WHERE pref.owner_uid=s.userId AND pref.classification_started=true)',
       [cache.sourceRecordId, owner, cache.billId, business],
     );
     if (!source.length) return 'skip';
@@ -927,24 +963,31 @@ export class AutoClassificationService {
       await askOrFinish('המידע דורש בדיקה לפני יצירת כלל קבוע', 'אפשר לבדוק ולסווג את התנועה בצ׳אט.');
       return 'skip';
     }
-    const rule = this.processing.automaticRule(cache, rules);
-    if (!rule && ruleOnly) return 'skip';
+    const reply = clarificationReply(item.answer);
+    const dismissed = reply === 'dismiss';
+    const otherId = dismissed ? miscellaneousId(catalog) : undefined;
+    if (reply === 'unsure' || (dismissed && !otherId)) {
+      await this.issue(item.id, 'נדרשת הבהרה נוספת', item.question || defaultQuestion, audit);
+      return 'skip';
+    }
+    const rule = dismissed ? undefined : this.processing.automaticRule(cache, rules);
+    if (!rule && !dismissed && ruleOnly) return 'skip';
     if (rule?.businessNumber && rule.businessNumber !== business) {
       await askOrFinish('קיים כלל המשייך את התנועה לעסק אחר', 'יש לבדוק את שיוך העסק בצ׳אט.');
       return 'skip';
     }
     let chosen =
-      rule?.subCategoryId ??
+      otherId ?? rule?.subCategoryId ??
       (rule
         ? catalog.find(
             (c) =>
               c.category.name === rule.category && c.name === rule.subCategory,
           )?.id
         : undefined);
-    let reason = rule ? 'הוחל כלל סיווג קיים בהתאם לתנאים שלו.' : '';
+    let reason = dismissed ? dismissalReason : rule ? 'הוחל כלל סיווג קיים בהתאם לתנאים שלו.' : '';
     let usedModel = false;
     try {
-      if (!rule) {
+      if (!rule && !dismissed) {
         usedModel = true;
         const history = await this.db.query(
           `SELECT s.category,s.subCategory,c.merchantName AS merchant,c.transactionDate AS date,s.classificationSource AS source
@@ -987,11 +1030,15 @@ export class AutoClassificationService {
             throw error;
           }
         };
+        const [permission] = await this.db.query(
+          'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true', [owner],
+        );
+        if (!permission?.enabled || Number(permission.version) !== consentVersion) return 'skip';
         let result = await attempt();
         if (!result && !item.answer) {
           await this.check(user);
           const [pref] = await this.db.query(
-            'SELECT * FROM agent_auto_preferences WHERE owner_uid=?', [owner],
+            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true', [owner],
           );
           if (!pref?.enabled || Number(pref.version) !== consentVersion) return 'skip';
           result = await attempt();
@@ -1020,13 +1067,13 @@ export class AutoClassificationService {
       // Prepare still uses a signed snapshot for eligibility/display, but this separate
       // standing-consent boundary does NOT pretend a chat card was approved.
       const dto = JSON.parse(JSON.parse(prepared.proposal).payload).dto;
-      if (rule?.privateOverride) dto.privateOverride = true;
+      if (dismissed || rule?.privateOverride) dto.privateOverride = true;
       await this.processing.classifyPendingForAgent(
         owner,
         cache.externalTransactionId,
         async (current, slim, manager) => {
           const [pref] = await manager.query(
-            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE',
+            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE',
             [owner],
           );
           const ownerRow = await manager.getRepository(User).findOne({
@@ -1066,6 +1113,7 @@ export class AutoClassificationService {
             (linked.usageType || 'unknown') !==
               (source[0].usageType || 'unknown') ||
             fingerprint(current) !== fingerprint(cache) ||
+            (onboardingRange && !transactionWithinWindow(current.transactionDate, onboardingRange)) ||
             slim ||
             current.confirmed ||
             current.isLocked ||
@@ -1096,15 +1144,15 @@ export class AutoClassificationService {
               ...audit, outcome: 'classified', subCategoryId: target.id,
               decision: {
                 label: target.isPrivate || dto.privateOverride ? 'private' : 'business',
-                source: usedModel ? 'model' : 'rule', reason, question: null,
+                source: dismissed ? 'system' : usedModel ? 'model' : 'rule', reason, question: null,
                 ...(usedModel ? { modelReason: reason } : {}),
                 rule: appliedRule,
               },
             }),
           };
         },
-        false,
-        { existingRuleId: rule?.id },
+        dismissed,
+        dismissed ? { oneTime: true } : { existingRuleId: rule?.id },
       );
       onSaved?.();
       classificationTelemetry()?.count('classified');
@@ -1120,7 +1168,7 @@ export class AutoClassificationService {
         return usedModel ? 'model' : 'skip';
       }
       await this.db.query(
-        `UPDATE agent_auto_items SET state='waiting',reason=?,question=?,retry_at=NULL,read_at=NULL,updated_at=NOW(3) WHERE id=? AND state IN ('pending','retry')`,
+        `UPDATE agent_auto_items SET state='waiting',reason=?,question=?,retry_at=NULL,read_at=NULL,updated_at=NOW(3) WHERE id=? AND state IN ('pending','retry') AND EXISTS (SELECT 1 FROM agent_auto_preferences p WHERE p.owner_uid=agent_auto_items.owner_uid AND p.classification_started=true)`,
         [
           permanent
             ? 'הנתונים או ההרשאה השתנו. לא בוצע סיווג.'
@@ -1147,7 +1195,7 @@ export class AutoClassificationService {
         (exhausted
           ? "UPDATE agent_auto_items SET state='resolved',reason=?,question=?,read_at=NOW(3),retry_at=NULL,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.clarificationKind','unclassified','$.onboardingModelLabel',NULL),"
           : "UPDATE agent_auto_items SET state='waiting',reason=?,question=?,read_at=NULL,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel','clarification','$.clarificationKind','question'),") +
-          "updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('pending','retry')",
+          "updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('pending','retry') AND EXISTS (SELECT 1 FROM agent_auto_preferences p WHERE p.owner_uid=agent_auto_items.owner_uid AND p.classification_started=true)",
         [reason, question, id, audit.owner],
       );
       if (result.affectedRows !== 1) return;
@@ -1188,10 +1236,21 @@ export class AutoClassificationService {
         'INSERT INTO agent_auto_preferences(owner_uid,enabled,version,notice_seen) VALUES (?,true,1,true) ON DUPLICATE KEY UPDATE version=IF(enabled,version,version+1),enabled=true,notice_seen=true,scan_cursor=0,next_scan_at=NOW(3),last_error=NULL',
         [user.firebaseId],
       );
+      // A demo imports multiple pages after consent. Reserve the first pass
+      // for the explicit dispatch after all selected sources have arrived.
+      if (onboardingDemoKey(user.firebaseId)) {
+        await verifiedDemoOwner(manager, user.firebaseId, business);
+        await manager.query(
+          'UPDATE agent_auto_preferences SET next_scan_at=DATE_ADD(NOW(3),INTERVAL 3 MINUTE) WHERE owner_uid=? AND enabled=true',
+          [user.firebaseId],
+        );
+      }
     });
     return { authorized: true };
   }
   async startOnboarding(user: AgentHarnessUser, business: string, runId?: string, requestId?: string) {
+    if (typeof runId !== 'string' || !CLASSIFICATION_RUN_ID.test(runId))
+      throw new BadRequestException('נדרשת לחיצה על התחל סיווג');
     const telemetry = new ClassificationTelemetry('explicit', runId);
     const owner = user.firebaseId;
     const audit = { owner, runId: telemetry.runId };
@@ -1203,12 +1262,16 @@ export class AutoClassificationService {
       if (!(await this.connected(owner))) {
         throw new ConflictException('נדרש חיבור פעיל לבנקאות פתוחה');
       }
-      const readiness = await this.readOnboardingBankReadiness(owner);
-      if (readiness !== 'ready' && readiness !== 'partial')
+      // Synthetic and development imports have their own readiness checks in the worker.
+      const isolated = await verifiedDemoOwner(this.db, owner, business) || experimentRun(owner);
+      const readiness = isolated
+        ? { status: 'ready', window: this.pullWindow(owner) }
+        : await this.readOnboardingBankReadiness(owner);
+      if (!readiness.window)
         throw new ConflictException('משיכת תנועות הבנק טרם הושלמה או שאין תנועות זמינות לסיווג');
       releaseOnboardingClassification(owner);
-      const dispatch = await this.start(user, business, telemetry);
-      const completeImport = readiness === 'ready';
+      const dispatch = await this.start(user, business, telemetry, readiness.window);
+      const completeImport = readiness.status === 'ready';
       emitClassification({ event: 'onboarding_start_ack', runId: telemetry.runId, requestId, bankImportIncomplete: !completeImport });
       return { ...dispatch, bankImportIncomplete: !completeImport, classificationRunId: telemetry.runId };
     } catch (error) {
@@ -1224,40 +1287,102 @@ export class AutoClassificationService {
   async onboardingBankReadiness(user: AgentHarnessUser) {
     await this.check(user);
     if (!(await this.connected(user.firebaseId))) return { status: 'waiting' as const };
-    return { status: await this.readOnboardingBankReadiness(user.firebaseId) };
+    const { status, failedSourceIds, connectionPending } = await this.readOnboardingBankReadiness(user.firebaseId);
+    return { status, ...(failedSourceIds?.length ? { failedSourceIds } : {}),
+      ...(connectionPending ? { connectionPending } : {}) };
   }
 
-  private async readOnboardingBankReadiness(owner: string): Promise<'waiting' | 'ready' | 'partial' | 'empty' | 'failed'> {
-    if (onboardingBankDataPending(owner)) return 'waiting';
-    const state = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
-    if (state?.fullProcessStatus === 'running') return 'waiting';
-    if (state?.lastConsentInitiatedAt &&
-        (!state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt)) return 'waiting';
-    if (!state || state.fullProcessStatus === 'empty' || state.fullProcessStatus === 'failed' ||
-        state.fullSkipReason || !state.fullRunId) return 'failed';
+  async retryOnboardingBank(user: AgentHarnessUser, banking: FeezbackService) {
+    await this.check(user);
+    const owner = user.firebaseId;
+    if (!(await this.connected(owner))) return { status: 'waiting' as const };
+    const repository = this.db.getRepository(UserSyncState);
+    const before = await repository.findOne({ where: { userId: owner } });
+    if (before?.fullProcessStatus === 'running') return { status: 'waiting' as const };
+    const previous = await this.readOnboardingBankReadiness(owner);
+    if (previous.status === 'ready') return { status: previous.status };
 
-    const active = (await this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner } }))
-      .filter(source => source.consentId?.trim());
-    if (!active.length || active.some(source => source.resultRunId !== state.fullRunId)) return 'failed';
-    const window = onboardingWindow();
+    const verified = await banking.refreshUserSources(owner, 'permissions-refresh');
+    if (!verified.complete || !verified.hasOpenBanking) return { status: 'failed' as const };
+    const after = await repository.findOne({ where: { userId: owner } });
+    if (after?.fullProcessStatus === 'running' ||
+        Number(after?.lastConsentInitiatedAt ?? 0) !== Number(before?.lastConsentInitiatedAt ?? 0)) {
+      return { status: 'waiting' as const };
+    }
+    const consent = before?.lastConsentInitiatedAt;
+    if (consent) {
+      // This retry verified the current sources. Retire only the consent marker
+      // it observed and preserve the existing run and its pinned range.
+      const cleared = await repository.update(
+        { userId: owner, lastConsentInitiatedAt: consent },
+        { lastConsentInitiatedAt: null },
+      );
+      if (!cleared.affected) return { status: 'waiting' as const };
+    }
+    const current = await this.readOnboardingBankReadiness(owner);
+    if (!['failed', 'empty', 'partial'].includes(current.status)) return { status: current.status };
+    await banking.retryOnboardingTransactions(owner, after?.fullRunId ?? null);
+    return this.onboardingBankReadiness(user);
+  }
+
+  private pullWindow(owner: string, state?: UserSyncState | null): OnboardingRange {
+    const experiment = experimentWindow(owner);
+    if (experiment) return checkedRange(experiment);
+    if (state?.onboardingPull) return checkedRange(state.onboardingPull);
+    // Pre-migration imports have no pin. Never widen to a paid history sync.
+    const range = onboardingWindow(state?.fullStartedAt ?? new Date());
     const coverage = fullSyncCoverage(state);
-    const complete = state.fullResultStatus === 'success' && coverage &&
-      active.every(source => source.status === 'success' || source.status === 'skipped_direct');
-    if (!complete && state.fullResultStatus !== 'partial_success') return 'failed';
+    if (coverage && coverage.from > range.from) range.from = coverage.from;
+    if (coverage && coverage.to < range.to) range.to = coverage.to;
+    return checkedRange(range);
+  }
 
-    const currentSources = active.map(source => source.sourceRecordId);
+  private async readOnboardingBankReadiness(owner: string): Promise<{ status: 'waiting' | 'ready' | 'partial' | 'empty' | 'failed'; window?: OnboardingRange; failedSourceIds?: number[]; connectionPending?: boolean }> {
+    const state = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
+    if (state?.fullProcessStatus === 'running') return { status: 'waiting' };
+    const connectionPending = !!state?.lastConsentInitiatedAt &&
+      (onboardingBankDataPending(owner) || !state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt);
+    if (connectionPending && (state?.fullProcessStatus !== 'completed' || !state.fullRunId)) {
+      // Give the data-ready webhook time to claim the pull after source discovery.
+      const refreshedAt = state.lastSourcesRefreshAt;
+      const canRetry = refreshedAt && refreshedAt >= state.lastConsentInitiatedAt &&
+        !state.sourcesRefreshFailureReason && Date.now() - refreshedAt.getTime() >= 60_000;
+      return { status: canRetry ? 'failed' : 'waiting' };
+    }
+    if (!state || state.fullProcessStatus === 'empty' || state.fullProcessStatus === 'failed' ||
+        state.fullSkipReason || !state.fullRunId) return { status: 'failed' };
+
+    const active = (await this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner }, relations: ['source'] }))
+      .filter(source => source.consentId?.trim() && !source.source?.providerDeletedAt);
+    if (!active.length) return { status: 'failed' };
+    const imported = active.filter(source => source.resultRunId === state.fullRunId &&
+      (source.status === 'success' || source.status === 'skipped_direct'));
+    if (!imported.length) return { status: connectionPending ? 'waiting' : 'failed' };
+    const demo = await verifiedDemoOwner(this.db, owner);
+    const window = demo ? classificationWindow(demo) : this.pullWindow(owner, state);
+    const coverage = fullSyncCoverage(state);
+    if (state.fullResultStatus !== 'partial_success' && !(state.fullResultStatus === 'success' && coverage))
+      return { status: 'failed' };
+    const complete = !connectionPending && state.fullResultStatus === 'success' &&
+      imported.length === active.length;
+
+    const currentSources = imported.map(source => source.sourceRecordId);
     const available = await this.db.query(
       `SELECT 1 FROM full_transactions_cache c
         WHERE c.userId=? AND c.sourceRecordId IN (?) AND c.amount<0
           AND c.transactionDate>=? AND c.transactionDate<DATE_ADD(?, INTERVAL 1 DAY) LIMIT 1`,
       [owner, currentSources, window.from, window.to],
     );
-    if (!available.length) return 'empty';
+    if (!available.length) return { status: 'empty' };
     // Source and cache reads can overlap a new pull or consent attempt.
     const latest = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
     if (!latest || latest.fullRunId !== state.fullRunId || latest.fullProcessStatus !== 'completed' ||
-        Number(latest.lastConsentInitiatedAt ?? 0) !== Number(state.lastConsentInitiatedAt ?? 0)) return 'waiting';
-    return complete ? 'ready' : 'partial';
+        latest.onboardingPull?.runId !== state.onboardingPull?.runId ||
+        latest.onboardingPull?.from !== state.onboardingPull?.from || latest.onboardingPull?.to !== state.onboardingPull?.to ||
+        Number(latest.lastConsentInitiatedAt ?? 0) !== Number(state.lastConsentInitiatedAt ?? 0)) return { status: 'waiting' };
+    return { status: complete ? 'ready' : 'partial', window, connectionPending,
+      failedSourceIds: active.filter(source => source.resultRunId === state.fullRunId && source.status === 'failed')
+        .map(source => source.sourceRecordId) };
   }
 
   async resetOnboardingDemo(user: AgentHarnessUser, business: string) {
@@ -1304,9 +1429,13 @@ export class AutoClassificationService {
     const demo = await verifiedDemoOwner(this.db, user.firebaseId, business);
     const resultScope = JSON.stringify([user.firebaseId, business]);
     const analysis = this.onboardingAnalyses.get(resultScope);
+    const activeWindow = analysis?.status === 'running' || analysis?.saving ? analysis.window : undefined;
+    const window = demo ? classificationWindow(demo) : activeWindow ??
+      this.pullWindow(user.firebaseId, await this.db.getRepository(UserSyncState).findOne({ where: { userId: user.firebaseId } }));
+    const dateFilter = rangeSql(window);
     const rows = await this.db.query(
       "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND " + visibleOutcome('i.') + " AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.classificationType IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
+        dateFilter +
         ' ORDER BY c.transactionDate DESC,c.id DESC',
       [user.firebaseId, business],
     );
@@ -1317,13 +1446,13 @@ export class AutoClassificationService {
     const allowed = new Set(catalog.filter(recognizedOnboardingCategory).map(category => category.id));
     const counts = await this.db.query(
       'SELECT i.state,COUNT(*) AS count FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id WHERE i.owner_uid=? AND i.business_number=? ' +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
+        dateFilter +
         " AND " + visibleOutcome('i.') + ' GROUP BY i.state',
       [user.firebaseId, business],
     );
     const [pending] = await this.db.query(
       "SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.classificationType IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))" +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)),
+        dateFilter,
       [user.firebaseId, business],
     );
     const importedRows = Number(pending.count) > 0 ? await this.db.query(
@@ -1336,7 +1465,7 @@ export class AutoClassificationService {
         WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false
           AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='')
           AND s.classificationType IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))` +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
+        dateFilter +
         ' ORDER BY c.id DESC LIMIT 5',
       [user.firebaseId, business],
     ) : [];
@@ -1347,6 +1476,8 @@ export class AutoClassificationService {
       .map(row => ({ ...row, categoryId: parentIds.get(Number(row.subCategoryId)) }));
     const recognizedIds = new Set(recognized.map((row) => Number(row.id)));
     const results = new Map(this.pendingOnboardingResults.get(resultScope));
+    for (const [id, row] of results)
+      if (!transactionWithinWindow(row.transactionDate, window)) results.delete(id);
     for (const row of rows) {
       const id = Number(row.id), label = isPrivate(row) ? 'private' : row.modelLabel;
       if (label !== 'business' && label !== 'private' && label !== 'annual' && label !== 'clarification') continue;
@@ -1365,17 +1496,13 @@ export class AutoClassificationService {
     const liveAnalysis = analysis?.status === 'running' || analysis?.saving === true;
     if (analysis && liveAnalysis) {
       for (const [id, row] of analysis.rows)
-        if (!results.has(id)) results.set(id, row);
+        if (!results.has(id) && transactionWithinWindow(row.transactionDate, window)) results.set(id, row);
     }
 
-    // If all persisted outcomes are gone, a completed run no longer represents the current results.
-    const emptyCompletedRun = analysis?.status === 'complete' && !liveAnalysis &&
-      !recognized.length && ![...results.values()].some(row => !row.saving);
-    if (emptyCompletedRun && this.onboardingAnalyses.get(resultScope) === analysis)
-      this.onboardingAnalyses.delete(resultScope);
     const lastRowId = analysis?.lastRowId;
-    const analysisResult = analysis && !emptyCompletedRun ? {
+    const analysisResult = analysis ? {
       runId: analysis.runId, status: analysis.status, saving: analysis.saving,
+      progress: { ...analysis.progress },
       lastRowId: lastRowId != null && (results.has(lastRowId) || recognizedIds.has(lastRowId))
         ? lastRowId : undefined,
       incomplete: analysis.incomplete ?? false,
@@ -1398,13 +1525,13 @@ export class AutoClassificationService {
         LEFT JOIN slim_transactions manual ON manual.userId=c.userId
           AND manual.externalTransactionId=c.externalTransactionId AND manual.businessNumber=c.businessNumber
         WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL` +
-        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)),
+        dateFilter,
       [...respondedIds, user.firebaseId, business],
     );
     return {
       rows: recognized,
       vatRatesByYear: VAT_RATES,
-      window: experiment?.window ?? classificationWindow(demo),
+      window,
       importedRows,
       importedCount: Number(imports?.count ?? 0),
       importedOutgoingCount: Number(imports?.outgoingCount ?? 0),
@@ -1458,7 +1585,7 @@ export class AutoClassificationService {
     await this.check(user);
     if (!(await this.connected(owner))) return;
     const [authorization] = await this.db.query(
-      "SELECT pref.enabled,pref.version,f.id FROM agent_auto_preferences pref JOIN agent_onboarding_profiles p ON p.owner_uid=pref.owner_uid AND p.scope_key=? JOIN agent_onboarding_facts f ON f.profile_id=p.id AND f.status='active' AND f.value_text IS NOT NULL AND f.statement LIKE ? WHERE pref.owner_uid=?",
+      "SELECT pref.enabled,pref.version,f.id FROM agent_auto_preferences pref JOIN agent_onboarding_profiles p ON p.owner_uid=pref.owner_uid AND p.scope_key=? JOIN agent_onboarding_facts f ON f.profile_id=p.id AND f.status='active' AND f.value_text IS NOT NULL AND f.statement LIKE ? WHERE pref.owner_uid=? AND pref.classification_started=true",
       [business, APPROVED_BUSINESS_PREFIX + '%', owner],
     );
     if (
@@ -1470,11 +1597,11 @@ export class AutoClassificationService {
     if (profile.missing.length) return;
     if (!experimentClassificationReady(owner, business)) return;
     const demo = await verifiedDemoOwner(this.db, owner, business);
-    const window = demo && classificationWindow(demo);
+    const window = demo ? classificationWindow(demo) : analysis?.window;
     const includes = (date: Date | string) => !window || transactionWithinWindow(date, window);
     const excluded = analysis && [...analysis.visited];
-    const snapshot = await timed('prepare.snapshot', () => excluded?.length
-      ? this.preview.readForAutomation(user, business, excluded)
+    const snapshot = await timed('prepare.snapshot', () => analysis
+      ? this.preview.readForAutomation(user, business, excluded, window)
       : this.preview.readForAutomation(user, business));
     if (analysis) analysis.more = snapshot.rows.length === 300;
     if (!snapshot.rows.length) return;
@@ -1482,7 +1609,7 @@ export class AutoClassificationService {
     for (const row of snapshot.rows) analysis?.visited.add(row.id);
     const rowIds = snapshot.rows.map((r) => r.id);
     const seen = await this.db.query(
-      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.clarificationKind\')) AS clarificationKind,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId AND t.classificationType IS NOT NULL LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
+      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.question,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.clarificationKind\')) AS clarificationKind,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId AND t.classificationType IS NOT NULL LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
         ACTIVE_SETUP_SOURCE_SQL +
         ' AND c.id IN (' +
         rowIds.map(() => '?').join(',') +
@@ -1506,6 +1633,8 @@ export class AutoClassificationService {
       )
       .slice(0, 300);
     if (!eligible.length) return !!analysis && snapshot.rows.length === 300;
+    const progress = analysis?.progress;
+    if (progress) progress.total += eligible.length;
     await activity.start(eligible.length);
     trace?.count('eligible', eligible.length);
     if (trace) {
@@ -1546,13 +1675,16 @@ export class AutoClassificationService {
       const answer = item?.answer;
       if (answer) continuationAnswers.add(row.id);
       const cache = loadedById.get(row.id);
-      if (!cache || cache.userId !== owner) continue;
+      if (!cache || cache.userId !== owner || !includes(cache.transactionDate)) continue;
       const rules = preparedRules.get(windowRuleKey(cache));
       if (!rules) throw Error('MISSING_PREPARED_RULES');
       if (!demo && !continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
         if (analysis) {
-          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, activity.saved));
+          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, () => {
+            if (progress) progress.completed++;
+            activity.saved();
+          }, window));
         } else {
           await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true, activity.saved));
         }
@@ -1615,6 +1747,7 @@ export class AutoClassificationService {
     const policyEntries = [];
     const policyIds = new Set<number>();
     const byId = new Map(eligible.map(row => [row.id, row]));
+    const otherId = miscellaneousId(catalog);
     const feeTarget = catalog.find(category =>
       category.name === 'עמלות ודמי כרטיס' &&
       category.category.name === 'בנק, אשראי ותנועות' &&
@@ -1630,12 +1763,31 @@ export class AutoClassificationService {
     for (const request of requests) {
       const cache = caches.get(request.transactionId)!;
       const row = byId.get(request.transactionId)!;
+      const reply = clarificationReply(request.answer);
+      if (reply === 'unsure' || (reply === 'dismiss' && !otherId)) {
+        // Keep this question open instead of treating it as an exhausted model response.
+        continuationAnswers.delete(row.id);
+        policyIds.add(row.id);
+        policyEntries.push({ transactionId: row.id, status: 200, result: { decision: {
+          purpose: 'clarify', reason: 'נדרשת הבהרה נוספת',
+          question: seen.find(s => Number(s.id) === row.id)?.question || defaultQuestion,
+        } } });
+        continue;
+      }
       if (demo) {
         policyIds.add(row.id);
         policyEntries.push(webinarDecision(demo.key, cache, catalog, request.answer));
         continue;
       }
       // This import has no transaction-level link to the purchase underlying the fee.
+      if (reply === 'dismiss') {
+        policyIds.add(row.id);
+        policyEntries.push({ transactionId: row.id, status: 200, result: { decision: {
+          purpose: 'private', reason: dismissalReason,
+          classification: { status: 'selected', subCategoryId: otherId },
+        } } });
+        continue;
+      }
       if (feeTarget && !request.answer &&
           row.sourceType === 'CREDIT_CARD' && row.accountPurpose === 'business' &&
           cache.merchantName?.trim().replace(/["״]/g, '') === 'עמלת עסקאות מטח בחול') {
@@ -1690,9 +1842,13 @@ export class AutoClassificationService {
             ruleSnapshots.set(transactionId, fingerprint(freshRules));
             return true;
           }
-          const apply = async () => { await this.process(owner, transactionId, consentVersion, true, activity.saved); };
-          if (analysis) analysis.writes.push(apply);
-          else existingRuleWrites.push(apply);
+          if (analysis) {
+            analysis.writes.push(() => this.process(owner, transactionId, consentVersion, true, activity.saved, window));
+          } else {
+            existingRuleWrites.push(async () => {
+              await this.process(owner, transactionId, consentVersion, true, activity.saved);
+            });
+          }
           return false;
         });
         if (!unmatched.length || claimed === 'waited') {
@@ -1765,7 +1921,7 @@ export class AutoClassificationService {
           if (demo && (await verifiedDemoOwner(manager, owner, business))?.generation !== demo.generation)
             throw new ConflictException('WEBINAR_RESET');
           const [pref] = await timed('write.lock_consent', () => manager.query(
-            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE',
+            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE',
             [owner],
           ));
           if (
@@ -1885,6 +2041,7 @@ export class AutoClassificationService {
             true,
             { oneTime: true },
           );
+          if (progress && !exhausted && kind === 'question') progress.completed++;
           trace?.count(exhausted ? 'unclassified' : 'waiting');
           diagnostic?.(exhausted ? 'write.unclassified' : 'write.waiting', () => ({ transactionId: row.id, kind, reason, question }));
         };
@@ -1998,6 +2155,7 @@ export class AutoClassificationService {
               !shared,
               shared ? { existingRuleId: shared.ruleId } : { oneTime: true },
             );
+            if (progress) progress.completed++;
             activity.saved();
             if (createRule && shared) shared.ruleId = saved.ruleId;
             trace?.count('classified');
@@ -2170,6 +2328,7 @@ export class AutoClassificationService {
                 recurring.delete(group.key);
                 await claims.release(group.key);
               },
+              ...(analysis ? { onboardingRange: window } : {}),
               ...(excluded?.length ? { excludeTransactionIds: excluded } : {}),
               onGroup: (entries, validate) => {
                 const unique = entries.filter((entry) => {
@@ -2186,7 +2345,7 @@ export class AutoClassificationService {
                 if (!(await this.connected(owner)))
                   throw new ConflictException('BANKING_CHANGED');
                 const [pref] = await this.db.query(
-                  'SELECT enabled,version FROM agent_auto_preferences WHERE owner_uid=?',
+                  'SELECT enabled,version FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true',
                   [owner],
                 );
                 if (!pref?.enabled || Number(pref.version) !== consentVersion)
