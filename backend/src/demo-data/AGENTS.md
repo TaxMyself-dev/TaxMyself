@@ -135,8 +135,8 @@ separate source records with separate purpose choices. Max offers 9423.
 
 The three-month fixture includes one monthly bank fee per owner and a monthly
 sound editor for Amit. Each new charge has a matching synthetic document.
-Amit has 132 transactions, eight questions and 40 documents. Tamar has 186
-transactions, nine questions and 52 documents. After the scripted answers
+Amit has 132 transactions, eight questions and 40 documents. Tamar has 187
+transactions, nine questions and 53 documents. After the scripted answers
 and links, each has three uncovered business payments in the final month.
 One unmatched invoice per owner has no payment. A fresh rehearsal
 imports all rows. Do not replace an existing rehearsal without an explicit reset.
@@ -157,7 +157,7 @@ Tamar's licensed fixture supplies the same gross-inclusive breakdown to the
 PDF and the extracted document. Use the shifted document year for the rate,
 zero VAT for the bank fee, and leave unknown years unestimated. Tamar has nine answerable
 questions on mixed bank account 99420002. With both Hapoalim accounts and
-card 9421 the split is 39 business, 9 private and 9 waiting. Adding Max
+card 9421 the split is 40 business, 9 private and 9 waiting. Adding Max
 9423 keeps the same nine questions. Its two Kravitz purchases are automatic
 with only one candidate receipt, so the second still lacks a document.
 Bank import pages lock the source assignment while reading its bill and

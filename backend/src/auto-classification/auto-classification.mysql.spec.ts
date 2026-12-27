@@ -489,7 +489,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       }
       await service.tick(uid);
       expect(await db.query("SELECT id FROM agent_auto_items WHERE state='waiting' OR state='pending'")).toEqual([]);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 120 : 171);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 120 : 172);
       expect(await db.getRepository(ClassifiedTransactions).count()).toBe(0);
       const stored = await db.getRepository(SlimTransaction).findBy({ userId: uid });
       const cache = await db.getRepository(FullTransactionCache).findBy({ userId: uid });

@@ -56,6 +56,10 @@ export function webinarMonth(root: DemoRecord, now = new Date()) {
 
 export function webinar(root: DemoRecord, month = webinarMonth(root)) {
   const sample = scenarios[root.fixture_key === 'exempt' ? 0 : 1];
+  // Keep the exact list and page offsets for existing or partly imported runs.
+  const meta = typeof root.payload === 'string' ? JSON.parse(root.payload) : root.payload;
+  const previous = meta?.webinarGeneration === root.generation && meta?.webinarMonth &&
+    meta.webinarAmountVersion == null;
   const [y, m] = month.split('-').map(Number);
   // All source dates fall on days 1–28, including in February.
   const shift = (date: string) =>
@@ -64,7 +68,7 @@ export function webinar(root: DemoRecord, month = webinarMonth(root)) {
     )
       .toISOString()
       .slice(0, 10);
-  const payments: WaitingPayment[] = sample.transactions.map((t): WaitingPayment => ({
+  const payments: WaitingPayment[] = sample.transactions.filter(t => !previous || t.id !== 'TA3-63').map((t): WaitingPayment => ({
     fixtureId: t.id,
     businessNumberRef: root.business_number,
     paymentIdentifier: t.source,
@@ -73,7 +77,7 @@ export function webinar(root: DemoRecord, month = webinarMonth(root)) {
     transactionDate: shift(t.date),
     currency: 'ILS',
   }));
-  const documents = sample.documents.map(
+  const documents = sample.documents.filter(d => !previous || d.id !== 'TAD55').map(
     (d) =>
       ({
         fixtureId: d.id,

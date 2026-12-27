@@ -4655,6 +4655,19 @@
         "classification": "אוטומטי",
         "source": "9423",
         "document": null
+      },
+      {
+        "id": "TA3-63",
+        "date": "2026-11-28",
+        "merchant": "אופק מדידות",
+        "amount": -3000,
+        "kind": "הוצאה עסקית",
+        "account": "עסקי",
+        "category": "קבלני משנה",
+        "recurring": "לפי פרויקט",
+        "classification": "אוטומטי",
+        "source": "99420001",
+        "document": "TAD55"
       }
     ],
     "documents": [
@@ -5280,6 +5293,18 @@
         "candidates": [],
         "target": null,
         "type": "חשבונית שטרם שולמה"
+      },
+      {
+        "id": "TAD55",
+        "date": "2026-11-28",
+        "supplier": "אופק מדידות",
+        "amount": 3000,
+        "status": "אישור ידני",
+        "candidates": [
+          "TA3-63"
+        ],
+        "target": "TA3-63",
+        "type": "חשבונית וקבלה"
       }
     ]
   }
