@@ -135,3 +135,5 @@ Elazar requested removal of self-reset for every demo profile. Remove dashboard 
 
 ### Tamar merchant display
 Rename פיט פלוס – כרמל to גלי הכרמל – מועדון ספורט for TA1-25, TA2-25 and TA3-25 only. Preserve exact prior aliases per transaction including the separate AV1/2/3-18 mapping. Check fresh and cached synthetic display, decisions, links, home actions and audit compatibility. Update rehearsal instructions. No persisted data changes, reimport, reset, classification or amount changes.
+
+Include cached results and questions in auto-classification.service.ts and continuation.ts as needed. Map verified Tamar IDs and aliases on response copies after grouping only. Preserve main fdcec9408 grouping, progress, original action values and cache. Leave ambiguous rows unchanged and report gaps. Test unchanged grouping, actions, Amit and unrelated owners.
