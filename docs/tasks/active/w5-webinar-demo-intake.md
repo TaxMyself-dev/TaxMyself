@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: MANAGER_REVIEW — results label for all users and demo transaction names. Consent issue still awaiting reproduction details.
+- Status: IN_PROGRESS — pending document contribution on home dashboard. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -48,3 +48,11 @@ TA3-18 and TA3-19 each cost ILS 349.95 on Nov 23 and 24. TAD44 is a candidate fo
 W5 clean at b5f598e22 on 753f256f3. Reviewed 5187006e8, f86794782 (exact prior names) and b5f598e22 (walkthrough). Manager compared all 178 ID/name pairs to the original fixture, exact match with no extra entries. The guard retains profile, amount, payment source and currency checks. Full diff --check clean. Walkthrough reflects the TAD44 choice and remaining unlinked purchase.
 
 Worker reports decisions 9, summaries 2 across separate runs, scenarios 4 and Angular groups 2 passing. No live account or database verification. Prior imports retain old display names, no automatic reset. Consent issue remains unreproduced. W5 held for disposition. No merge, push or deployment.
+
+## Approved follow-up — document completion card
+
+Elazar superseded the read-only investigation for this card. Resume W5 after b5f598e22 with a separate commit. No overlap found in home-beta or its consumers across the pool or fetched main f0da675d0. Scope is the existing completion card, affected projection, detail and direct consumers, tests and nearest docs. Read the accounting master plan before changes.
+
+- Show the existing computable contribution of each valid pending document awaiting a choice once, even if it matches multiple payments. Reuse the document amounts and recognition rules. Preserve gross missing totals, full potential, existing estimateIds and exclusion of ambiguous payments from unmatched estimates. Do not add the same document to full potential again.
+- Make the card and drill-down consistent. Distinguish a pending document from an additional missing transaction. Preserve unknown vs zero. No double count on linkage or approval. No changes to actual reporting, matching, approvals, DB, catalog or production.
+- Focused checks for Tamar TAD44 with two candidate payments, transition after matching and approval, unmatched-only and mixed cases, real zero and unavailable values, exempt VAT and relevant UI bindings. Verify the existing full potential stays unchanged for identical input. Report results, risks and commit for review. No integration or push.
