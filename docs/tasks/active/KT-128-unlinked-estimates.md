@@ -1,8 +1,8 @@
 # KT-128 - VAT and annual estimates for owners without a linked accountant
 
-- Status: APPROVED
+- Status: DISPATCHED
 - Manager: primary integration manager. Sole worker: W3, owner 01a2b428-3fc4-7822-8edb-d1e03f487807.
-- Allocation: W3 direct intake, 10e1, eharel-branch-2. No servers allocated.
+- Allocation: RESERVED W3, 10e1, eharel-branch-2. No servers allocated.
 - Base: 511e0c4586e16aefb9de0d222e364ed6a5c9dba4 (origin/main). Exclude unpushed local demo changes.
 - Scope: existing VAT and annual reports, their backend, frontend, calculations, exports and focused tests. Full specification and exact wording in W3 owner chat. No new reports, routes in navigation, screens, Ionic, AI comparisons, production access, deployment, push or merge.
 
