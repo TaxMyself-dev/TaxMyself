@@ -341,7 +341,7 @@
               @for (row of [card]; track row.id) {
                 <article class="result-ticket" [attr.data-saved-expense]="!analysis() && row.recognized ? row.id : null">
                   <div class="ticket-top">
-                    <app-setup-category-icon [category]="row.category || (row.label && classificationLabels[row.label])" [categoryId]="row.categoryId" [subCategory]="row.subCategory" />
+                    <app-setup-category-icon [chartColor]="currentCardColor()" [category]="row.category || (row.label && classificationLabels[row.label])" [categoryId]="row.categoryId" [subCategory]="row.subCategory" />
                     <div class="ticket-merchant">
                       <strong>{{row.merchantName || 'תנועה'}}</strong>
                       <small>
@@ -403,7 +403,7 @@
               <ng-template #resultGroup let-group="group" let-category="category" let-showShare="showShare">
                 <details class="classification-group" [class.card-target]="group.target" [class.additional-group]="!category">
                   <summary>
-                    <strong><app-setup-category-icon class="category-icon" [category]="group.name" [categoryId]="group.categoryId" />{{group.name}}</strong>
+                    <strong><app-setup-category-icon class="category-icon" [chartColor]="group.color" [category]="group.name" [categoryId]="group.categoryId" />{{group.name}}</strong>
                     @if (category) {
                       @if (showShare) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
                       <span>{{group.rows.length === 0 ? 'בסיווג…' : group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}}</span>
@@ -415,7 +415,7 @@
                   <div class="classification-group-rows" role="region" [attr.aria-label]="group.name" tabindex="0">
                   @for (row of group.rows; track row.id) {
                     <article class="classification-row">
-                      <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
+                      <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row, color: group.color}" />
                       @if (row.label && (analysis() || group.key === 'private')) {<span class="classification-label">{{classificationLabels[row.label]}}</span>}
                     </article>
                   }
@@ -440,13 +440,13 @@
             </div>
           }
         </section>
-        <ng-template #resultTransaction let-row>
+        <ng-template #resultTransaction let-row let-color="color">
           <div class="classification-merchant">
             <strong>{{row.merchantName || 'תנועה'}}</strong>
             <small>
               @if (row.transactionDate) {<span>{{row.transactionDate | date:'dd.MM'}}</span>}
               @if (row.paymentSource) {<span>{{row.paymentSource}}</span>}
-              @if (row.subCategory) {<span><app-setup-category-icon class="category-icon" [category]="row.category" [categoryId]="row.categoryId" [subCategory]="row.subCategory" />{{row.subCategory}}</span>}
+              @if (row.subCategory) {<span><app-setup-category-icon class="category-icon" [chartColor]="color" [category]="row.category" [categoryId]="row.categoryId" [subCategory]="row.subCategory" />{{row.subCategory}}</span>}
             </small>
           </div>
           <bdi class="classification-amount">{{resultAmount(row)}}</bdi>

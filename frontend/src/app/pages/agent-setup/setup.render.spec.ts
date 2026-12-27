@@ -146,6 +146,30 @@ describe("owner setup full page composition", () => {
     fixture.destroy();
   });
 
+  it('matches six distinct pie slices to their dots and icons despite shared category IDs', async () => {
+    const {fixture, modal} = await openSetup();
+    const view = fixture.componentInstance;
+    modal.querySelector<HTMLButtonElement>('.welcome button')!.click();
+    view.step.set(3);
+    const names = ['דיור והוצאות הבית', 'מקדמות מס הכנסה', 'גביית מע״מ',
+      'החזרי מס ודוח שנתי', 'רכב ותחבורה', 'בנק, אשראי ותנועות'];
+    const rows = names.map((category, i) => ({
+      id: i + 1, category, categoryId: 8, merchantName: category, amount: -100, currency: 'ILS',
+    }));
+    view.results.set({rows, pending: 0});
+    fixture.detectChanges();
+    fixture.detectChanges();
+    const gradient = getComputedStyle(modal.querySelector('.category-pie')!).backgroundImage;
+    const colors = Array.from(modal.querySelectorAll('.category-list summary'), line => {
+      const color = getComputedStyle(line.querySelector('app-setup-category-icon')!).color;
+      expect(getComputedStyle(line.querySelector('.category-percentage i')!).backgroundColor).toBe(color);
+      expect(gradient).toContain(color);
+      return color;
+    });
+    expect(new Set(colors).size).toBe(names.length);
+    fixture.destroy();
+  });
+
   it('groups business aliases once and keeps the original classifications in the breakdown', async () => {
     const {fixture} = await openSetup();
     const component = fixture.componentInstance;

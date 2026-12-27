@@ -330,6 +330,11 @@ Search for `ONBOARDING_CLASSIFICATION_NO_PROPOSAL` in the backend log. It record
 
 ## Onboarding results card
 
+Each business chart reserves distinct colours for its displayed categories.
+Catalog icons have priority over custom tags when preferred colours collide.
+The slice, percentage dot, group icon, transaction detail and animated ticket
+share the resolved group colour. Allocation is independent of row order.
+
 The owner-scoped result poll supplies the saved recognized-expense rows, up to
 five imported examples awaiting classification, the imported count and the
 window. The card shows up to five live examples. The total and category detail
