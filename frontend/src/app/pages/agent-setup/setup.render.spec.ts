@@ -539,6 +539,23 @@ describe("owner setup full page composition", () => {
     const mixed = table.querySelector<HTMLButtonElement>('#source-mixed-7')!;
     mixed.click(); fixture.detectChanges();
     expect(mixed.getAttribute('aria-pressed')).toBe('true');
+    const list = table.closest<HTMLElement>('.payment-purposes')!;
+    const originalWidth = list.style.width;
+    for (const width of ['940px', '320px']) {
+      list.style.width = width;
+      const group = sourceRow.querySelector('.source-purpose-group')!.getBoundingClientRect();
+      const field = picker.querySelector('app-input-select')!.getBoundingClientRect();
+      expect(Math.abs(field.left - group.left)).withContext(width).toBeLessThanOrEqual(1);
+      expect(field.top).toBeGreaterThanOrEqual(group.bottom);
+      expect(field.top - group.bottom).withContext(width).toBeLessThan(32);
+      for (const choice of [business, mixed]) {
+        const rect = choice.getBoundingClientRect();
+        const center = (rect.left + rect.right) / 2;
+        expect(center).toBeGreaterThan(field.left);
+        expect(center).toBeLessThan(field.right);
+      }
+    }
+    list.style.width = originalWidth;
     expect(selecting).toHaveBeenCalledTimes(1);
     expect(picker.querySelector('app-p-button')).toBeNull();
     selecting.and.callThrough();

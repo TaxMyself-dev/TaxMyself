@@ -5,8 +5,8 @@
 .payment-purpose-table th { text-align:start; font-weight:400; overflow-wrap:anywhere; }
 .payment-purpose-table td { text-align:end; }
 .payment-purpose-table app-payment-identity { align-items:center; }
-.payment-business-picker { display:flex; align-items:center; gap:6px; text-align:start; }
-.business-select-size { display:grid; min-width:min(150px, 100%); max-width:100%; }
+.payment-business-picker { display:flex; justify-content:flex-end; text-align:start; }
+.business-select-size { display:grid; min-width:min(16rem, 100%); max-width:100%; }
 .business-select-size > * { grid-area:1 / 1; min-width:0; }
 .business-select-size > span { visibility:hidden; white-space:nowrap; overflow:hidden; padding-inline:12px 42px; }
 [payment-business] { margin-inline-start:5px; border:0; border-radius:20px; padding:1px 6px; background:#e8f4ee; color:#204f56; font:inherit; font-size:12px; cursor:pointer; }
@@ -93,7 +93,6 @@
   }
   .source-purpose-group { display: flex; box-sizing: border-box; }
   .source-purpose-choice { flex: 1 1 auto; padding: 10px 4px; white-space: normal; }
-  .payment-business-picker { flex-wrap: wrap; justify-content: flex-end; }
   .business-select-size { flex: 1 1 150px; grid-template-columns: minmax(0, 1fr); }
 }
 @container (max-width: 360px) {
