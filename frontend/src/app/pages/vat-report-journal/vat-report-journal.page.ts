@@ -1,5 +1,6 @@
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { Component, computed, DestroyRef, inject, Input, OnInit, signal } from '@angular/core';
+import { takeUntil } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { VatReportJournalService } from './vat-report-journal.service';
 import { FormBuilder, FormControl, FormGroup, Validators } from '@angular/forms';
@@ -13,6 +14,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { FilesService, IFileUploadItem } from 'src/app/services/files.service';
 import { ModalController } from '@ionic/angular';
 import { PopupConfirmComponent } from 'src/app/shared/popup-confirm/popup-confirm.component';
+import { EstimateRequest } from '../reports/document-estimate.component';
 import { GenericService } from 'src/app/services/generic.service';
 import { DateService } from 'src/app/services/date.service';
 import { AuthService } from 'src/app/services/auth.service';
@@ -36,6 +38,7 @@ import { getPreviousVatPeriodDefault } from 'src/app/shared/report-period-defaul
 })
 export class VatReportJournalPage implements OnInit {
 
+  readonly estimate = new EstimateRequest();
   private gs = inject(GenericService);
   private fb = inject(FormBuilder);
   private destroyRef = inject(DestroyRef);
@@ -201,7 +204,7 @@ export class VatReportJournalPage implements OnInit {
       this.endDate.set(end);
       this.isRequestSent.set(true);
       this.isLoadingStatePeryodSelectButton.set(true);
-      this.getVatReportData(start, end, bn);
+      this.loadMode(bn, start, end, () => this.getVatReportData(start, end, bn));
     }
 
     const selectedBusiness = eligibleBusinesses.find(
@@ -248,6 +251,8 @@ export class VatReportJournalPage implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(values => {
         this.syncPeriodModeToBusiness(values?.businessNumber);
+        this.resetReportContext();
+        this.isLoadingStatePeryodSelectButton.set(false);
         this.vatReportData.set(null);
         this.dataTable = of([]);
         this.rows = [];
@@ -407,6 +412,28 @@ export class VatReportJournalPage implements OnInit {
     this.endDate.set(endDate);
     this.isRequestSent.set(true);
 
+    this.loadMode(effectiveBusiness, startDate, endDate, () => this.officialPreview(effectiveBusiness, endDate));
+  }
+
+  private resetReportContext(): void {
+    this.estimate.reset();
+    this.inboxProcessingBusinessNumber = null;
+    this.inboxProcessingState.set('idle');
+    this.inboxDocumentsPending.set(0);
+    this.reportSubmitted.set(false);
+  }
+
+  private loadMode(bn: string, start: string, end: string, official: () => void) {
+    this.resetReportContext();
+    this.vatReportData.set(null);
+    this.isLoadingStatePeryodSelectButton.set(true);
+    this.estimate.load('vat', bn, start, end, official, () => {
+      this.isLoadingStatePeryodSelectButton.set(false);
+      this.isRequestSent.set(false);
+    });
+  }
+
+  private officialPreview(effectiveBusiness: string, endDate: string) {
     // Cheap pre-flight (folder listing + SELECT 1, no OCR). Decides
     // whether to bother opening the full review modal at all:
     //   - inbox empty AND no unconfirmed expenses → skip dialog, jump
@@ -417,7 +444,7 @@ export class VatReportJournalPage implements OnInit {
     // (better to surface review rows the user might miss than to skip
     // them silently).
     this.reportReviewService.previewCheck(effectiveBusiness, endDate)
-      .pipe(catchError(() => of({
+      .pipe(takeUntil(this.estimate.cancelled), catchError(() => of({
         hasPendingDocs: true,
         hasUnconfirmedExpenses: true,
         documentsProcessing: false,
@@ -464,6 +491,7 @@ export class VatReportJournalPage implements OnInit {
     if (check.hasPendingDocs) reasons.push('מסמכים שעדיין לא אושרו');
     if (check.hasUnconfirmedExpenses) reasons.push('תנועות שטרם אושרו כהוצאות');
     const detail = reasons.join(' ו');
+    const current = this.estimate.prompt(() => this.confirmationService.close());
     this.confirmationService.confirm({
       key: 'reviewBeforeReport',
       header: 'נמצאו הוצאות שעדיין לא אושרו',
@@ -474,6 +502,7 @@ export class VatReportJournalPage implements OnInit {
       acceptButtonProps: { severity: 'contrast', label: 'כן' },
       rejectButtonProps: { severity: 'contrast', label: 'לא כרגע' },
       accept: () => {
+        if (!current()) return;
         this.router.navigate(['report-review'], {
           queryParams: {
             businessNumber: this.businessNumber(),
@@ -485,7 +514,7 @@ export class VatReportJournalPage implements OnInit {
         });
       },
       reject: () => {
-        this.proceedDirectlyToReport();
+        if (current()) this.proceedDirectlyToReport();
       },
     });
   }
@@ -508,7 +537,7 @@ export class VatReportJournalPage implements OnInit {
 
   private runInboxProcessing(businessNumber: string): void {
     this.driveDocsService.processInbox(businessNumber)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.estimate.cancelled), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: result => {
           if (this.inboxProcessingBusinessNumber !== businessNumber) return;
@@ -535,6 +564,7 @@ export class VatReportJournalPage implements OnInit {
     timer(3000)
       .pipe(
         switchMap(() => this.reportReviewService.previewCheck(businessNumber, this.endDate())),
+        takeUntil(this.estimate.cancelled),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
@@ -636,6 +666,7 @@ export class VatReportJournalPage implements OnInit {
 
     this.vatReportService.getVatReportData(startDate, endDate, businessNumber)
       .pipe(
+        takeUntil(this.estimate.cancelled),
         finalize(() => this.isLoadingStatePeryodSelectButton.set(false)),
         catchError((error) => {
           console.log("error in get vat report data: ", error);
@@ -664,7 +695,7 @@ export class VatReportJournalPage implements OnInit {
     // Fire alongside the report fetch — drives the "סמן כדווח" vs
     // "הדוח הוגש" button swap once the response lands.
     this.vatReportService.getReportSubmissionStatus(businessNumber, startDate)
-      .pipe(catchError(() => EMPTY))
+      .pipe(takeUntil(this.estimate.cancelled), catchError(() => EMPTY))
       .subscribe((status) => this.reportSubmitted.set(status.isSubmitted));
   }
 
@@ -1012,7 +1043,8 @@ export class VatReportJournalPage implements OnInit {
    * confirm via ConfirmationService to avoid accidental locks.
    */
   onMarkAsSubmitted(): void {
-    if (!this.startDate() || !this.businessNumber()) return;
+    if (!this.startDate() || !this.businessNumber() || this.estimate.data() || this.estimate.failed()) return;
+    const current = this.estimate.prompt(() => this.confirmationService.close());
     this.confirmationService.confirm({
       // Scoped key — other ConfirmDialog consumers on this page (file delete /
       // replace) caused the first accept click to be swallowed because the
@@ -1024,8 +1056,10 @@ export class VatReportJournalPage implements OnInit {
       acceptButtonProps: { severity: 'contrast', label: 'סמן כדווח' },
       rejectButtonProps: { severity: 'secondary', outlined: true, label: 'ביטול' },
       accept: () => {
+        if (!current()) return;
         this.vatReportService.markReportAsSubmitted(this.businessNumber(), this.startDate())
           .pipe(
+            takeUntil(this.estimate.cancelled),
             catchError((err) => {
               this.messageService.add({
                 severity: 'error',

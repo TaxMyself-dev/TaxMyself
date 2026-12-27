@@ -18,11 +18,13 @@ import { FilterTabComponent } from "src/app/components/filter-tab/filter-tab.com
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogModule } from 'primeng/dialog';
 
+import { DocumentEstimateComponent } from '../reports/document-estimate.component';
 import { ReportsBackButtonComponent } from '../reports/reports-back-button.component';
 
 @NgModule({
   imports: [
     ReportsBackButtonComponent,
+    DocumentEstimateComponent,
     CommonModule,
     FormsModule,
     IonicModule,

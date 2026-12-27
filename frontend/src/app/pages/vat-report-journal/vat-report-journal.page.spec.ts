@@ -17,6 +17,7 @@ import {
 } from 'src/app/shared/vat-report-eligibility';
 import { TransactionsService } from '../transactions/transactions.page.service';
 import { VatReportJournalService } from './vat-report-journal.service';
+import { DocumentEstimateService } from '../reports/document-estimate.component';
 import { VatReportJournalPage } from './vat-report-journal.page';
 import { ExpenseDataService } from 'src/app/services/expense-data.service';
 import { DriveDocsService } from 'src/app/services/drive-docs.service';
@@ -73,6 +74,7 @@ describe('VatReportJournalPage business selection', () => {
     await TestBed.configureTestingModule({
       declarations: [VatReportJournalPage],
       providers: [
+        { provide: DocumentEstimateService, useValue: { read: () => of({ mode: 'official' }) } },
         FormBuilder,
         {
           provide: GenericService,

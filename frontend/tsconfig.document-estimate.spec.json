@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": { "types": ["jasmine", "node"] },
+  "include": [
+    "src/app/pages/reports/document-estimate.component.spec.ts",
+    "src/app/pages/vat-report-journal/vat-report-journal.page.spec.ts",
+    "src/app/pages/pnl-report-journal/pnl-report-defaults.spec.ts",
+    "src/app/pages/reports/document-estimate-race.spec.ts",
+    "src/app/services/document-analysis-report.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

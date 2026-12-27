@@ -139,3 +139,15 @@ only these four additive tables with --apply and checks column names with --chec
 Open income editing uses the target business income catalog and saves one payment. Income selection is validated by category type at save time.
 
 The home editor distinguishes source business from targetBusiness. Validate both via scope before reading the target catalog or writing. An explicit linked payment moves the pending document and reciprocal partner together, including the imported file ledger and Drive parents. A shared multi-document file, duplicate import, unexpected parent, frozen expense or incomplete pair must not partially cross businesses. HomeFileMove is per-request and restores attempted Drive moves on a failed save. Historical transfers only include open rows without a document, retaining one-time decisions. No change to report approval permissions.
+
+## KT-128 — GET reports/me/document-estimate
+
+Authenticated owners use the selected business and date range. Active accountant
+delegations are currently owner-wide. Check management per business and check
+representation again before returning estimates. For official mode return
+only the mode flag. Only issued income documents and classified evidence enter
+the estimate. Use scoped pending rules and frozen approved expense amounts,
+honor VAT labels and count depreciation at year end via the pure schedule.
+Never call approval, OCR, workflow, ensureForReport or journal services here.
+The P&L screen is the annual view requested for this feature. Annual-only
+documents stay out of P&L. External sales are temporary UI input only.
