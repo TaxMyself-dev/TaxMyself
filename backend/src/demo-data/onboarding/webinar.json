@@ -4667,7 +4667,7 @@
         "recurring": "לפי פרויקט",
         "classification": "אוטומטי",
         "source": "99420001",
-        "document": "TAD55"
+        "document": null
       }
     ],
     "documents": [
@@ -5293,18 +5293,6 @@
         "candidates": [],
         "target": null,
         "type": "חשבונית שטרם שולמה"
-      },
-      {
-        "id": "TAD55",
-        "date": "2026-11-28",
-        "supplier": "אופק מדידות",
-        "amount": 3000,
-        "status": "אישור ידני",
-        "candidates": [
-          "TA3-63"
-        ],
-        "target": "TA3-63",
-        "type": "חשבונית וקבלה"
       }
     ]
   }

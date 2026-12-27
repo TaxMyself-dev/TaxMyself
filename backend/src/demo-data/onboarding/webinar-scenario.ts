@@ -29,6 +29,14 @@ export function completionDocuments(root: DemoRecord, payments: WaitingPayment[]
   });
 }
 
+// Only for rendering an already imported file after the owner/file lookup.
+// Never offer this retired receipt in the mailbox or matching candidates.
+export function retiredReceipts(root: DemoRecord, payments: WaitingPayment[]): WaitingDocument[] {
+  return completionDocuments(root, payments.filter(p => p.fixtureId === 'TA3-63'))
+    .map(d => ({ ...d, fixtureId: 'TAD55', contentIdentity: 'TAD55-' + webinarMonth(root),
+      description: d.supplier + ' — חשבונית וקבלה' }));
+}
+
 // Fixture amounts include VAT. The simulated bank fee has no VAT component.
 function webinarVat(amount: number, date: string, fee: boolean) {
   const rate = fee ? 0 : VAT_RATES[Number(date.slice(0, 4))];
@@ -77,7 +85,7 @@ export function webinar(root: DemoRecord, month = webinarMonth(root)) {
     transactionDate: shift(t.date),
     currency: 'ILS',
   }));
-  const documents = sample.documents.filter(d => !previous || d.id !== 'TAD55').map(
+  const documents = sample.documents.map(
     (d) =>
       ({
         fixtureId: d.id,
