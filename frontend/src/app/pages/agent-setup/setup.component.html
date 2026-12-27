@@ -344,7 +344,7 @@
           @if (showResultProgress()) {
             <app-setup-result-progress data-result-progress
               [progress]="progress?.percent === 100 && !analysis()?.progress ? null : progress"
-              [loading]="!results() && !classificationRequested()" />
+              [loading]="!results() && !classificationRequested()" [saving]="showResultSaving()" />
           }
           <div class="ticket-window" [class.expanded]="!!currentCard() || (active && summary.classified.length > 0)">
           @if (currentCard(); as card) {

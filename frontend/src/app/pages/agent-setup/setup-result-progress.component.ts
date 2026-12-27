@@ -4,12 +4,16 @@ import { Component, input } from '@angular/core';
   selector: 'app-setup-result-progress',
   standalone: true,
   template: `
-    @let value = progress();
+    @let value = saving() ? completedProgress : progress();
     <div class="progress-caption">
       <span class="progress-status" role="status">
-        <i class="pi pi-spinner pi-spin" aria-hidden="true"></i>
-        @if (!value) {
-          {{loading() ? 'טוענים את תוצאות הסיווג…' : 'בודקים את התנועות שלך…'}}
+        @if (saving()) {
+          <span data-result-saving>הסיווג הושלם מתבצעת שמירה של הנתונים, ניתן להמשיך בתהליך</span>
+        } @else {
+          <i class="pi pi-spinner pi-spin" aria-hidden="true"></i>
+          @if (!value) {
+            {{loading() ? 'טוענים את תוצאות הסיווג…' : 'בודקים את התנועות שלך…'}}
+          }
         }
       </span>
       <span class="progress-end">
@@ -36,5 +40,7 @@ import { Component, input } from '@angular/core';
 })
 export class SetupResultProgressComponent {
   readonly loading = input(false);
+  readonly saving = input(false);
+  readonly completedProgress = {completed: 100, total: 100, percent: 100};
   readonly progress = input<{ completed: number; total: number; percent: number } | null>(null);
 }
