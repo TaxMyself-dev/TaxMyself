@@ -435,11 +435,11 @@
         <div class="dashboard-actions" [class.dashboard-actions--delegated]="isDelegatedClientView()">
             <app-menu-button
                 class="vat-report-payment-button"
-                icon="pi pi-chevron-down"
-                buttonText="הוספת הוצאה"
-                ariaLabel="תפריט הוספת הוצאה"
+                icon="pi pi-plus"
+                title="הוספת הוצאה / מסמך"
+                ariaLabel="הוספת הוצאה / מסמך"
                 [buttonColor]="buttonColor.BLACK"
-                [buttonSize]="buttonSize.AUTO"
+                [buttonSize]="buttonSize.ICON"
                 popupClass="home-expense-menu"
                 keepOpenOn="p-toast[key=banking] .p-toast-close-button"
                 [items]="addExpenseMenuItems()"
@@ -456,7 +456,7 @@
     @if (!isDelegatedClientView()) { <app-subscription-history-notice /><app-trial-history-notice /> }
     @if (userData?.firebaseId) {
       <app-home-beta [mobile]="isMobile()" (mobileWarning)="warnPartialOverview()" [owner]="userData.firebaseId" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
-        [canConnect]="!isDelegatedClientView()" (connect)="connectToOpenBanking()" (upload)="openQuickUploadToDrive(undefined, $event)"
+        [canConnect]="!isDelegatedClientView()" (connect)="connectToOpenBanking()"
         (associate)="onAssociateAccount($event)" [canReadOverview]="canReadHomeOverview()">
         @if (access.transactionsRecommended().visible) {
           <app-p-button buttonText="לתזרים שלי" [buttonColor]="buttonColor.BLACK"

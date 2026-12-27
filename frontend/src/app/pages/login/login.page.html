@@ -83,7 +83,7 @@
           <div class="social-login-buttons">
             <app-p-button [buttonText]="'התחברו עם גוגל'" [buttonColor]="buttonColor.WHITE_BORDER"
               [buttonSize]="buttonSize.AUTO" [customIcon]="true" [class]="'google-btn'"
-              (onButtonClicked)="googleSignIn()" [isLoading]="isLoading()"></app-p-button>
+              (onButtonClicked)="googleSignIn()" [disabled]="isLoading()" [isLoading]="pendingLogin() === 'google'"></app-p-button>
           </div>
         </div>
       </div>
@@ -148,8 +148,8 @@
             </div>
 
             <app-p-button [buttonText]="'היכנסו עכשיו!'" [buttonSize]="buttonSize.BETWEEN"
-              [buttonColor]="buttonColor.YELLOW" [disabled]="loginForm.invalid" [buttonSize]="buttonSize.BIG"
-              type="submit" [isLoading]="isLoading()"></app-p-button>
+              [buttonColor]="buttonColor.YELLOW" [disabled]="loginForm.invalid || isLoading()" [buttonSize]="buttonSize.BIG"
+              type="submit" [isLoading]="pendingLogin() === 'password'"></app-p-button>
 
           </form>
         </div>

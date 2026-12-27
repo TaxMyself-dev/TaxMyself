@@ -184,7 +184,6 @@ export class HomeBetaComponent {
   private readonly requestedQuestions = toSignal(this.route.queryParamMap.pipe(map(p => p.get('activityQuestions'))));
   private base = environment.apiUrl + 'home-beta/';
   readonly connect = output<void>();
-  readonly upload = output<{ businessNumber: string; businessName?: string }>();
   readonly associate = output<IRowDataTable>();
   readonly refreshKey = input(0);
   readonly owner = input.required<string>();
@@ -394,6 +393,13 @@ export class HomeBetaComponent {
     const docIls = doc.currency === 'ILS' ? doc.amount : doc.ilsAmount;
     return docIls != null && row.ils != null && Math.abs(cents(docIls) - cents(row.ils)) <= 100;
   }
+  classificationLabel(row: Payment) {
+    const category = row.category?.trim();
+    const subCategory = row.subCategory?.trim();
+    return category && subCategory && category !== subCategory
+      ? category + ' · ' + subCategory : subCategory || category;
+  }
+
   paymentCurrency(row: Payment): string {
     return row.originalAmount != null && row.originalCurrency && row.originalCurrency !== 'ILS'
       ? row.originalCurrency : row.currency;
