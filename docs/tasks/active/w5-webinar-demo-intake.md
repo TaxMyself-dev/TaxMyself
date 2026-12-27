@@ -129,3 +129,6 @@ Enrich both demo summaries with vehicle, supplier and professional context from 
 
 ### Preview and attachment scope
 Approved for W5 local implementation only. Reuse server-side owner, business, active generation and fixture checks for private synthetic PDF preview and ZIP. Never fall back to Drive on invalid demo keys. Preserve ordinary preview. Explicit selection may create and link one pending synthetic document atomically to a verified missing scenario transaction. Test stale versions, duplicate requests, rollback, access boundaries and preview/ZIP visibility before and after linking using mocks. No live writes. Keep initial import unchanged. Limit demo profile enrichment to understanding-preview.
+
+### Admin-only demo reset
+Elazar requested removal of self-reset for every demo profile. Remove dashboard control and client call, stop granting canSelfResetDemoData, reject direct test-reset requests including older clients. Preserve admin profile reset and its ownership checks, internal reset services and DEV tooling. Verify with mocks only, including old client flags and authorized admin dispatch. No actual reset. Sample document attachment requires explicit confirmation for a predefined missing expense in the verified scenario.
