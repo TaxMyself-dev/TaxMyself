@@ -2,7 +2,7 @@
 
 - Status: `APPROVED`
 - Task manager:
-- Worker:
+- Worker chat title and owner ID (fresh for a new task, no tokens):
 - Allocation: QUEUED / RESERVED / HELD / BLOCKED / RELEASED / manager-only
 - Slot (W1–W5 or integration for governance) and reservation owner:
 - Worktree (local alias only, no credentials or token):
@@ -48,3 +48,4 @@ State the user-visible result, not the implementation.
 - Release evidence (delivered SHA or approved archive, clean status, holds):
 - Worker branch synchronized to verified origin/main SHA, or blocking reason:
 - Slot released by / date, or reason still held:
+- Worker chat archive status, date and next queued task if applicable:

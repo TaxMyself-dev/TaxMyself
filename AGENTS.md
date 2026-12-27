@@ -78,6 +78,10 @@
   before editing. Queue when full. Never create a branch per task.
   Never create or remove a worktree for a routine task. Keep user branches
   protected and confirm the current assignment before committing.
+- Start a fresh worker chat for each new substantial task. Keep follow-up fixes
+  in the same task chat. After verified delivery and safe return, archive the
+  finished worker chat and reuse the fixed worktree and branch with a new owner.
+  See [worker chat lifecycle](docs/coordination/WORKFLOW.md#worker-chat-lifecycle).
 - A worker owns one task in one isolated worktree. Workers commit locally and
   report the commit hash, changed files, tests, risks, and documentation. They
   never merge, push, deploy, or modify another worktree.
