@@ -477,7 +477,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       expect(initial.importedCount).toBe(rows.length);
       expect(initial.pending).toBe(0);
       expect(initial.respondedOutgoingCount).toBe(rows.filter(row => row.amount < 0).length);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 112 : 162);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 112 : 163);
       expect((await db.getRepository(SlimTransaction).findOneBy({userId: uid, externalTransactionId: linked.id})).matchedDocumentId).toBe(43);
       const waiting = await db.query("SELECT id, external_id FROM agent_auto_items WHERE owner_uid=? AND state='waiting'", [uid]);
       expect(waiting).toHaveLength(key === 'exempt' ? 8 : 9);

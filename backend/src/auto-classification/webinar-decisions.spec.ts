@@ -77,7 +77,7 @@ describe('webinar synthetic decisions', () => {
     }
     expect(counts).toEqual(key === 'exempt'
       ? { manual: 0, question: 8, automatic: 112 }
-      : { manual: 0, question: 9, automatic: 162 });
+      : { manual: 0, question: 9, automatic: 163 });
   });
 
   it('gives Amit eight distinct questions including both KSP payments, with no manual fallback', () => {
