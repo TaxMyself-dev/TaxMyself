@@ -132,7 +132,7 @@ function complete(group: Item[]) {
     (r.draft.trim() || r.pick) && ids.delete(r.id));
 }
 
-function questionGroups(rows: Item[]): Item[][] {
+export function questionGroups(rows: Item[]): Item[][] {
   const byMerchant = new Map<string, Item[]>();
   for (const row of rows) {
     if (!waiting(row) || technical(row)) continue;

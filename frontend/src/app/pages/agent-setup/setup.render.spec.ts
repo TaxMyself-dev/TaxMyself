@@ -160,32 +160,63 @@ describe("owner setup full page composition", () => {
     fixture.destroy();
   });
 
-  it('starts both demo totals at zero and counts an expense as its card lands', async () => {
+  for (const [accountType, syntheticConnections] of [['owner', false], ['demo', true]] as const) {
+    it(`updates the ${accountType} totals with the category when its first card lands`, async () => {
+      const {fixture, modal} = await openSetup();
+      const c = fixture.componentInstance;
+      c.state.update(state => ({...state!, syntheticConnections}));
+      c.welcome.set(false);
+      c.step.set(3);
+      c.classificationRequested.set(true);
+      c.results.set({pending: 2, rows: []});
+      fixture.detectChanges();
+      const amounts = () => Array.from(modal.querySelectorAll('.result-totals strong bdi'), el => el.textContent);
+      const count = () => modal.querySelector('.classification-total p:last-child')?.textContent;
+      const ils = new Intl.NumberFormat('he-IL', {style:'currency', currency:'ILS', minimumFractionDigits:0});
+      expect(amounts()).toEqual([ils.format(0), ils.format(0)]);
+      c.results.set({pending: 1, rows: [{id: 1, category:'רכב ותחבורה', merchantName:'ספק', amount:-120, currency:'ILS', taxPercent:50}]});
+      fixture.detectChanges();
+      fixture.detectChanges();
+      expect(amounts()).toEqual([ils.format(0), ils.format(0)]);
+      expect(modal.querySelector('.result-ticket')).not.toBeNull();
+      expect(modal.querySelector('.category-list summary')).toBeNull();
+      expect(count()).toContain('0 הוצאות');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(amounts()).toEqual([ils.format(120), ils.format(60)]);
+      expect(count()).toContain('1 הוצאות');
+      const category = modal.querySelector('.category-list summary');
+      expect(category?.textContent).toContain('רכב ותחבורה');
+      expect(category?.textContent).toContain('תנועה אחת');
+      expect(category?.getBoundingClientRect().height).toBeGreaterThan(0);
+      expect(modal.textContent).not.toContain('בסיווג…');
+      expect(modal.textContent?.includes('ממתינים לתנועה הבאה')).toBe(!syntheticConnections);
+      fixture.destroy();
+    });
+  }
+
+  it('counts clarification cases and keeps the matching transactions expandable', async () => {
     const {fixture, modal} = await openSetup();
-    const c = fixture.componentInstance;
-    c.state.update(state => ({...state!, syntheticConnections: true}));
-    c.welcome.set(false);
-    c.step.set(3);
-    c.classificationRequested.set(true);
-    c.results.set({pending: 2, rows: []});
+    const component = fixture.componentInstance;
+    component.welcome.set(false);
+    component.step.set(3);
+    const transaction = { label: 'clarification', amount: -50, currency: 'ILS', merchantName: 'ספק חוזר' };
+    component.results.set({pending: 0, rows: [], decisions: [
+      {...transaction, id: 1, clarificationGroupId: 'shared'},
+      {...transaction, id: 2, clarificationGroupId: 'shared'},
+      {...transaction, id: 3, clarificationGroupId: 'distinct'},
+    ]});
     fixture.detectChanges();
-    const amounts = () => Array.from(modal.querySelectorAll('.result-totals strong bdi'), el => el.textContent);
-    const ils = new Intl.NumberFormat('he-IL', {style:'currency', currency:'ILS', minimumFractionDigits:0});
-    expect(amounts()).toEqual([ils.format(0), ils.format(0)]);
-    c.results.set({pending: 1, rows: [{id: 1, category:'רכב ותחבורה', merchantName:'ספק', amount:-120, currency:'ILS', taxPercent:50}]});
-    fixture.detectChanges();
-    fixture.detectChanges();
-    expect(amounts()).toEqual([ils.format(0), ils.format(0)]);
-    expect(modal.querySelector('.result-ticket')).not.toBeNull();
-    expect(modal.querySelector('.category-list summary')).toBeNull();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(amounts()).toEqual([ils.format(120), ils.format(60)]);
-    const category = modal.querySelector('.category-list summary');
-    expect(category?.textContent).toContain('רכב ותחבורה');
-    expect(category?.textContent).toContain('תנועה אחת');
-    expect(category?.getBoundingClientRect().height).toBeGreaterThan(0);
-    expect(modal.textContent).not.toContain('ממתינים לתנועה הבאה');
+    const group = modal.querySelector<HTMLDetailsElement>('.additional-group')!;
+    expect(group.querySelector('summary')?.textContent).toContain('2 מקרים לבדיקה');
+    group.open = true;
+    const shared = group.querySelector<HTMLDetailsElement>('.clarification-case')!;
+    expect(shared.open).toBeFalse();
+    expect(shared.querySelector('summary')?.textContent).toContain('ספק חוזר · 2 תנועות');
+    expect(shared.querySelectorAll('article').length).toBe(2);
+    expect(group.querySelectorAll('article').length).toBe(3);
+    shared.open = true;
+    expect(shared.querySelector('article')?.getBoundingClientRect().height).toBeGreaterThan(0);
     fixture.destroy();
   });
 
@@ -845,8 +876,8 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.classification-card > .classification-row')).toBeNull();
     expect(modal.querySelector('.result-stage')?.textContent).not.toContain(expense.merchantName);
-    expect(modal.querySelector('.classification-total')?.textContent).toContain('12');
-    expect(modal.querySelector('.classification-total')?.textContent).toContain('1 הוצאות');
+    expect(modal.querySelector('.classification-total strong bdi')?.textContent).toBe(ils.format(0));
+    expect(modal.querySelector('.classification-total')?.textContent).toContain('0 הוצאות');
     expect(modal.querySelector('[data-result-progress]')).not.toBeNull();
     expect(milestones().map(event => event.milestone)).toEqual(['clicked','saved_counter_rendered']);
 

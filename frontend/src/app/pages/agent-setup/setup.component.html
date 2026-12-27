@@ -421,16 +421,41 @@
                       <span>{{group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}}</span>
                       @if (group.total) {<bdi class="group-amount">{{group.total}}</bdi>}
                     } @else {
-                      <span>{{group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}} <i class="pi pi-chevron-down" aria-hidden="true"></i></span>
+                      <span>
+                        @if (group.key === 'clarification') {
+                          {{group.clarificationCases.length === 1 ? 'מקרה אחד לבדיקה' : group.clarificationCases.length + ' מקרים לבדיקה'}}
+                        } @else {
+                          {{group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}}
+                        }
+                        <i class="pi pi-chevron-down" aria-hidden="true"></i>
+                      </span>
                     }
                   </summary>
                   <div class="classification-group-rows" role="region" [attr.aria-label]="group.name" tabindex="0">
-                  @for (row of group.rows; track row.id) {
-                    <article class="classification-row">
-                      <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row, color: group.color}" />
-                      @if (row.label && (analysis() || group.key === 'private')) {<span class="classification-label">{{classificationLabels[row.label]}}</span>}
-                    </article>
-                  }
+                    @if (group.key === 'clarification') {
+                      @for (review of group.clarificationCases; track review.key) {
+                        @if (review.rows.length > 1) {
+                          <details class="clarification-case">
+                            <summary>{{review.rows[0].merchantName}} · {{review.rows.length}} תנועות</summary>
+                            @for (row of review.rows; track row.id) {
+                              <ng-container [ngTemplateOutlet]="classificationRow" [ngTemplateOutletContext]="{$implicit: row}" />
+                            }
+                          </details>
+                        } @else {
+                          <ng-container [ngTemplateOutlet]="classificationRow" [ngTemplateOutletContext]="{$implicit: review.rows[0]}" />
+                        }
+                      }
+                    } @else {
+                      @for (row of group.rows; track row.id) {
+                        <ng-container [ngTemplateOutlet]="classificationRow" [ngTemplateOutletContext]="{$implicit: row}" />
+                      }
+                    }
+                    <ng-template #classificationRow let-row>
+                      <article class="classification-row">
+                        <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row, color: group.color}" />
+                        @if (row.label && (analysis() || group.key === 'private')) {<span class="classification-label">{{classificationLabels[row.label]}}</span>}
+                      </article>
+                    </ng-template>
                   </div>
                 </details>
               </ng-template>

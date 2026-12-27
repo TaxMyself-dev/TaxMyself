@@ -91,6 +91,7 @@ type ClassificationTimingMilestone = 'clicked' | 'saved_counter_rendered' | 'fir
 interface SetupClassificationResult {
   id: number;
   label?: 'business' | 'private' | 'annual' | 'clarification';
+  clarificationGroupId?: string;
   merchantName: string;
   amount: number | string;
   currency: string | null;
@@ -605,13 +606,13 @@ export class SetupComponent implements OnDestroy {
   readonly businessResults = computed(() => {
     const data = this.results();
     const businesses = this.state()?.businesses ?? [];
+    const pending = this.awaitingLanding();
     return businesses.map(business => {
       const result = businesses.length > 1 ? data?.byBusiness?.get(business.number) : data;
       const summary = businesses.length > 1
         ? this.summarize(result, !!result?.analysis)
         : this.resultSummary();
-      const pending = this.state()?.syntheticConnections ? this.awaitingLanding() : null;
-      const rows = pending?.size ? summary.recognizedRows.filter(row => !pending.has(row.id)) : summary.recognizedRows;
+      const rows = pending.size ? summary.recognizedRows.filter(row => !pending.has(row.id)) : summary.recognizedRows;
       const totals = rows.length === summary.count ? summary : {
         ...summary, count: rows.length, total: formatTotals(rows) || formatAmount(0, 'ILS'),
       };
@@ -694,10 +695,21 @@ export class SetupComponent implements OnDestroy {
     return undefined;
   });
   readonly additionalResults = computed(() =>
-    this.displayGroups(this.resultSummary().additionalGroups).filter(group => group.rows.length));
+    this.displayGroups(this.resultSummary().additionalGroups).filter(group => group.rows.length).map(group => {
+      const cases = new Map<string, SetupClassificationResult[]>();
+      if (group.key === 'clarification') {
+        for (const row of group.rows) {
+          const key = row.clarificationGroupId ? 'question:' + row.clarificationGroupId : 'transaction:' + row.id;
+          const rows = cases.get(key) ?? [];
+          rows.push(row);
+          cases.set(key, rows);
+        }
+      }
+      return { ...group, clarificationCases: Array.from(cases, ([key, rows]) => ({ key, rows })) };
+    }));
 
-  // Keep the authoritative totals and progress independent of the card animation.
-  // Only defer the detail rows until their card reaches the matching group.
+  // Keep classification progress independent of the card animation.
+  // The breakdown and displayed totals reveal results as their cards land.
   private displayGroups(groups: ReturnType<SetupComponent['summarize']>['groups']) {
     const pending = this.awaitingLanding();
     const id = this.cardQueue()[0];
