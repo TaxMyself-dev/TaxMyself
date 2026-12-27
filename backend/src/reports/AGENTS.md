@@ -84,8 +84,13 @@ Review approval confirmation: approveMatched and approveTxNoDoc update both Slim
 ## Home beta
 
 HomeBetaController enforces profile eligibility, ownership and module access.
-The overview reads a calendar pair (YYYY-MM, odd start month) or full
-calendar year (YYYY, January 1 through December 31) from cache and scoped evidence without
+The overview reads one calendar month for VAT-exempt businesses (e.g. 2026M02),
+a calendar pair for other businesses (YYYY-MM, odd start month), or a full
+calendar year for either (YYYY, January 1 through December 31). Verify the period
+against the scoped business type and share its exclusive upper bound across
+payments, documents, matching and ZIP naming. The optional webinarStart=1
+overview request reads the active rehearsal month through the verified owner.
+The dashboard reads from cache and scoped evidence without
 triggering inbox processing or posting. A separate opt-in registers the business.
 Manual matching passes an allowlist to MatchingService. Legacy report matching
 keeps its original open lower bound. Evidence upload reuses review linking.

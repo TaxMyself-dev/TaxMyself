@@ -9,7 +9,8 @@ import { FormsModule } from '@angular/forms';
 import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
-import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, linkedSignal, output, signal, untracked, viewChild } from '@angular/core';
+import { isExemptBusinessType } from '../../shared/enums';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
@@ -97,6 +98,7 @@ interface HomeMailRun {
   documents: HomeMailDocument[];
 }
 interface Overview {
+  initialMonth?: string;
   mailRun?: HomeMailRun | null;
   calculation: Calculation | null;
   mode: Management;
@@ -120,8 +122,9 @@ interface Overview {
   lastSync: string | null;
   syncStatus: string;
 }
-export function periodFor(date: Date, offset = 0) {
-  const start = new Date(date.getFullYear(), 2 * (Math.floor(date.getMonth() / 2) + offset), 1);
+export function periodFor(date: Date, offset = 0, monthly = false) {
+  const step = monthly ? 1 : 2;
+  const start = new Date(date.getFullYear(), step * (Math.floor(date.getMonth() / step) + offset), 1);
   const month = start.getMonth(),
     year = start.getFullYear();
   const names = [
@@ -138,14 +141,18 @@ export function periodFor(date: Date, offset = 0) {
     'נובמבר',
     'דצמבר',
   ];
-  const key = year + '-' + String(month + 1).padStart(2, '0');
-  const end = new Date(year, month + 2, 0);
+  const yearMonth = year + '-' + String(month + 1).padStart(2, '0');
+  const end = new Date(year, month + step, 0);
   return {
-    key,
-    label: names[month] + '–' + names[month + 1] + ' ' + year,
-    startDate: key + '-01',
-    endDate: year + '-' + String(month + 2).padStart(2, '0') + '-' + end.getDate(),
+    key: monthly ? yearMonth.replace('-', 'M') : yearMonth,
+    label: (monthly ? names[month] : names[month] + '–' + names[month + 1]) + ' ' + year,
+    startDate: yearMonth + '-01',
+    endDate: year + '-' + String(month + step).padStart(2, '0') + '-' + end.getDate(),
   };
+}
+export function webinarPeriod(runMonth: string, monthly: boolean) {
+  const [year, month] = runMonth.split('-').map(Number);
+  return periodFor(new Date(year, month - 2, 1), 0, monthly);
 }
 export function filterPayments(rows: Payment[], filter: Filter) {
   if (filter === 'annual') return rows.filter(r => r.annual);
@@ -215,8 +222,23 @@ export class HomeBetaComponent {
     () => this.businesses().find((b) => b.businessNumber ===
       (this.selected() || this.requestedQuestions() || this.onboardingBusiness())) || this.businesses()[0]
   );
-  readonly periods = Array.from({ length: 12 }, (_, i) => periodFor(new Date(), -i));
-  readonly period = signal(this.periods[0]);
+  private readonly monthly = computed(() => isExemptBusinessType(this.business()?.businessType));
+  readonly periods = computed(() => {
+    const monthly = this.monthly();
+    const now = new Date();
+    return Array.from({ length: monthly ? 24 : 12 }, (_, i) => periodFor(now, -i, monthly));
+  });
+  private readonly periodScope = computed(() => JSON.stringify([this.owner(), this.business()?.businessNumber, this.monthly()]));
+  private readonly webinarStart = linkedSignal(() => {
+    this.periodScope();
+    return isWebinarOwner(this.owner());
+  });
+  readonly period = linkedSignal(() => {
+    this.periodScope();
+    if (!isWebinarOwner(this.owner())) return this.periods()[0];
+    const month = new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Jerusalem'}).slice(0, 7);
+    return webinarPeriod(month, this.monthly());
+  });
   readonly data = signal<Overview | null>(null);
   readonly showExport = computed(() => {
     const view = this.data();
@@ -551,17 +573,23 @@ export class HomeBetaComponent {
       this.transactionFilters()?.nativeElement.scrollIntoView({ block: 'start' });
     }, { injector: this.injector });
   }
-  private readonly annualPeriods = [...new Set(this.periods.map(p => p.key.slice(0, 4)))].map(year => ({
-    key: year,
-    label: 'שנתי ' + year,
-    startDate: year + '-01-01',
-    endDate: year + '-12-31',
-  }));
-  readonly periodItems: MenuButtonItem[] = [...this.annualPeriods, ...this.periods].map((p) => ({
-    type: 'action',
-    label: p.label,
-    action: () => this.period.set(p),
-  }));
+  readonly periodItems = computed<MenuButtonItem[]>(() => {
+    const periods = this.periods();
+    const annual = [...new Set(periods.map(p => p.key.slice(0, 4)))].map(year => ({
+      key: year,
+      label: 'שנתי ' + year,
+      startDate: year + '-01-01',
+      endDate: year + '-12-31',
+    }));
+    return [...annual, ...periods].map(p => ({
+      type: 'action',
+      label: p.label,
+      action: () => {
+        this.webinarStart.set(false);
+        this.period.set(p);
+      },
+    }));
+  });
   readonly businessItems = computed<MenuButtonItem[]>(() =>
     this.businesses().map((b) => ({
       type: 'action',
@@ -590,7 +618,8 @@ export class HomeBetaComponent {
           this.loading.set(true);
           if (!background) this.error.set('');
           const mailRuns = this.mailRunIds().join(',');
-          const params = { ...this.params(), ...(mailRuns ? { mailRuns } : {}) };
+          const params = { ...this.params(), ...(mailRuns ? { mailRuns } : {}),
+            ...(this.webinarStart() ? { webinarStart: '1' } : {}) };
           return this.http.get<Overview>(this.base + 'overview', { params }).pipe(
             catchError(() => {
               if (!background || !this.data())
@@ -603,6 +632,16 @@ export class HomeBetaComponent {
         takeUntilDestroyed()
       )
       .subscribe((value) => {
+        if (this.webinarStart()) {
+          this.webinarStart.set(false);
+          if (value.initialMonth && /^20\d{2}-(0[1-9]|1[0-2])$/.test(value.initialMonth)) {
+            const target = webinarPeriod(value.initialMonth, this.monthly());
+            if (target.key !== this.period().key && this.periods().some(p => p.key === target.key)) {
+              this.period.set(target);
+              return;
+            }
+          }
+        }
         if (this.mobile() && value.banking && value.syncStatus !== this.data()?.syncStatus &&
             (value.syncStatus === 'failed' || value.syncStatus === 'partial_success')) {
           this.mobileWarning.emit();

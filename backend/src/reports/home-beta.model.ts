@@ -6,13 +6,17 @@ import { SubCategory } from '../bookkeeping/sub-category.entity';
 import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from '../documents/extracted-document.entity';
 import { ExpenseReportScope } from '../enum';
 
-export function homePeriod(key: string) {
+export function homePeriod(key: string, monthly = false) {
   if (typeof key === 'string' && /^20\d{2}$/.test(key))
     return { from: key + '-01-01', until: (Number(key) + 1) + '-01-01' };
-  if (typeof key !== 'string' || !/^20\d{2}-(01|03|05|07|09|11)$/.test(key))
+  // Keep the existing YYYY-MM keys unambiguous. YYYYMmm is a single month.
+  const format = monthly ? /^20\d{2}M(0[1-9]|1[0-2])$/ : /^20\d{2}-(01|03|05|07|09|11)$/;
+  if (typeof key !== 'string' || !format.test(key))
     throw new BadRequestException('תקופה לא תקינה');
-  const [year, month] = key.split('-').map(Number);
-  return { from: key + '-01', until: new Date(Date.UTC(year, month + 1, 1)).toISOString().slice(0, 10) };
+  const start = key.replace('M', '-');
+  const [year, month] = start.split('-').map(Number);
+  const until = new Date(Date.UTC(year, month - 1 + (monthly ? 1 : 2), 1));
+  return { from: start + '-01', until: until.toISOString().slice(0, 10) };
 }
 
 export type HomePayment = FullTransactionCache & {

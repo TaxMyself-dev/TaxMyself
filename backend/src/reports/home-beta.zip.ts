@@ -1,14 +1,15 @@
 import { BadGatewayException, PayloadTooLargeException } from '@nestjs/common';
 import * as archiver from 'archiver';
 import { ExtractedDocument } from '../documents/extracted-document.entity';
-import { homePeriod } from './home-beta.model';
+import type { homePeriod } from './home-beta.model';
 
-export function homeZipName(period: string) {
-  const { from, until } = homePeriod(period);
-  if (period.length === 4) return 'מסמכים ' + period + '.zip';
+export function homeZipName({ from, until }: ReturnType<typeof homePeriod>) {
+  const year = from.slice(0, 4);
+  if (from.endsWith('-01-01') && until.endsWith('-01-01')) return 'מסמכים ' + year + '.zip';
   const month = new Intl.DateTimeFormat('he-IL', { month: 'long', timeZone: 'UTC' });
-  return 'מסמכים ' + month.format(Date.parse(from)) + '–' + month.format(Date.parse(until) - 1)
-    + ' ' + from.slice(0, 4) + '.zip';
+  const first = month.format(Date.parse(from));
+  const last = month.format(Date.parse(until) - 1);
+  return 'מסמכים ' + (first === last ? first : first + '–' + last) + ' ' + year + '.zip';
 }
 
 export async function buildHomeZip(

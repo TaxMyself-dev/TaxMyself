@@ -70,7 +70,7 @@
         <app-menu-button [buttonText]="b.businessName || b.businessNumber" [items]="businessItems()" [buttonSize]="size.AUTO" icon="pi pi-chevron-down" ariaLabel="בחירת עסק" [disabled]="busy()" />
       } @else { <strong>{{b.businessName}}</strong> }
       <span class="spacer"></span>
-      <app-menu-button [buttonText]="period().label" [items]="periodItems" popupClass="home-period-menu" [buttonSize]="size.AUTO" icon="pi pi-calendar" ariaLabel="בחירת תקופה" [disabled]="busy()" />
+      <app-menu-button [buttonText]="period().label" [items]="periodItems()" popupClass="home-period-menu" [buttonSize]="size.AUTO" icon="pi pi-calendar" ariaLabel="בחירת תקופה" [disabled]="busy()" />
       @if ((!mobile() || !data()?.banking) && showExport()) {
         @if (data()?.exportCount) {
           <b class="linked">{{data()?.readyCount ?? data()?.exportCount}} מסמכים מוכנים להעברה</b>

@@ -15,7 +15,7 @@ import { provideHttpClientTesting, HttpTestingController } from '@angular/common
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { GenericService } from '../../services/generic.service';
 import { FilesService } from '../../services/files.service';
-import { HomeBetaComponent, periodFor } from './home-beta.component';
+import { HomeBetaComponent, periodFor, webinarPeriod } from './home-beta.component';
 import { MyAccountPage } from './my-account.page';
 
 describe('Home beta', () => {
@@ -263,7 +263,7 @@ describe('Home beta', () => {
     page.authService.canAdminOperateViewingDemoUser = () => true;
     expect(MyAccountPage.prototype.canReadHomeOverview.call(page)).toBeTrue();
   });
-  function fixture(bankConnected = true, multipleBusinesses = false) {
+  function fixture(bankConnected = true, multipleBusinesses = false, businessType = 'LICENSED') {
     const files = { downloadFile: jasmine.createSpy() };
     const collection = { retainedMailRunIds: signal<string[]>([]), awaitingMailRun: signal(false), mailActive: signal(false), mailStartFailureMessage: signal<string | null>(null), jobs: signal<SetupCollectionJob[]>([]) };
     TestBed.configureTestingModule({
@@ -279,7 +279,7 @@ describe('Home beta', () => {
         {
           provide: GenericService,
           useValue: { businesses: () => [
-            { businessName: 'סטודיו', businessNumber: '123' },
+            { businessName: 'סטודיו', businessNumber: '123', businessType },
             ...(multipleBusinesses ? [{ businessName: 'עסק נוסף', businessNumber: '456' }] : []),
           ] },
         },
@@ -304,8 +304,8 @@ describe('Home beta', () => {
     http.expectNone(r => r.url.endsWith('/overview'));
     http.verify();
   });
-  function setup(multiple = false) {
-    const { f, http, files, collection } = fixture(true, multiple);
+  function setup(multiple = false, businessType = 'LICENSED') {
+    const { f, http, files, collection } = fixture(true, multiple, businessType);
     http.expectNone(r => r.method !== 'GET');
     const overview = http.expectOne((r) => r.url.endsWith('/overview') && r.params.get('business') === '123');
     const view = {
@@ -997,7 +997,7 @@ describe('Home beta', () => {
     f.detectChanges();
     expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
     const conflictRefresh = http.expectOne(r => r.url.endsWith('/overview'));
-    f.componentInstance.period.set(f.componentInstance.periods[1]);
+    f.componentInstance.period.set(f.componentInstance.periods()[1]);
     f.detectChanges();
     expect(conflictRefresh.cancelled).toBeTrue();
     expect(root.querySelector('.breakdown')).toBeNull();
@@ -1187,8 +1187,8 @@ describe('Home beta', () => {
     const { f, http, overview, view } = setup();
     const page = f.componentInstance;
     expect(page.period()).toEqual(periodFor(new Date()));
-    const years = [...new Set(page.periods.map(p => p.key.slice(0, 4)))];
-    const annual = page.periodItems.filter(item => item.type === 'action' && item.label.startsWith('שנתי '));
+    const years = [...new Set(page.periods().map(p => p.key.slice(0, 4)))];
+    const annual = page.periodItems().filter(item => item.type === 'action' && item.label.startsWith('שנתי '));
     expect(annual.length).toBe(years.length);
     const first = annual[0];
     if (first.type !== 'action') throw new Error('Expected an annual action');
@@ -1202,10 +1202,81 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  it('opens the webinar on the last completed month or its pair and respects manual changes', () => {
+    expect(webinarPeriod('2027-01', true).key).toBe('2026M12');
+    expect(webinarPeriod('2027-01', false).key).toBe('2026-11');
+    expect(webinarPeriod('2026-12', false).key).toBe('2026-11');
+    expect(webinarPeriod('2026-11', false).key).toBe('2026-09');
+    const {f,http,overview,view} = setup(false,'EXEMPT');
+    const page = f.componentInstance;
+    overview.flush(view);
+    f.componentRef.setInput('owner','onboarding-demo-exempt-v1');
+    f.detectChanges();
+    const pinned = periodFor(new Date(),-4,true).startDate.slice(0,7);
+    const target = webinarPeriod(pinned,true);
+    http.expectOne(r => r.params.get('webinarStart') === '1').flush({...view, initialMonth:pinned});
+    f.detectChanges();
+    expect(page.period()).toEqual(target);
+    http.expectOne(r => r.params.get('period') === target.key && !r.params.has('webinarStart')).flush(view);
+    const current = page.periodItems().find(i => i.type === 'action' && i.label === page.periods()[0].label);
+    if (current?.type !== 'action') throw new Error('Missing current month');
+    current.action!();
+    f.detectChanges();
+    http.expectOne(r => r.params.get('period') === page.periods()[0].key)
+      .flush({...view, initialMonth:pinned, rows:[], exportCount:0});
+    f.detectChanges();
+    expect(page.period()).toEqual(page.periods()[0]);
+    f.componentRef.setInput('owner','onboarding-demo-licensed-v1');
+    f.detectChanges();
+    const late = http.expectOne(r => r.params.get('webinarStart') === '1');
+    const annual = page.periodItems()[0];
+    if (annual.type !== 'action') throw new Error('Missing year');
+    annual.action!();
+    late.flush({...view,initialMonth:pinned});
+    f.detectChanges();
+    expect(page.period().label).toBe(annual.label);
+    http.expectOne(r => r.params.get('period') === page.period().key && !r.params.has('webinarStart')).flush(view);
+    f.componentRef.setInput('owner','ordinary');
+    f.detectChanges();
+    expect(page.period()).toEqual(page.periods()[0]);
+    http.expectOne(r => r.params.get('period') === page.period().key && !r.params.has('webinarStart')).flush(view);
+    http.verify();
+  });
+
+  it('offers only months and years for exempt businesses and switches periods with the business', () => {
+    expect(periodFor(new Date(2024, 1, 1), 0, true)).toEqual({
+      key:'2024M02', startDate:'2024-02-01', endDate:'2024-02-29', label:'פברואר 2024',
+    });
+    expect(periodFor(new Date(2026, 0, 2), -1, true).key).toBe('2025M12');
+    const {f,http,overview,view} = setup(true, 'EXEMPT');
+    const page = f.componentInstance;
+    expect(overview.request.params.get('period')).toBe(periodFor(new Date(), 0, true).key);
+    expect(page.periods().length).toBe(24);
+    expect(page.periodItems().some(i => i.type === 'action' && i.label.includes('–'))).toBeFalse();
+    const annual = page.periodItems()[0];
+    if (annual.type !== 'action') throw new Error('Missing year');
+    annual.action!();
+    f.detectChanges();
+    expect(overview.cancelled).toBeTrue();
+    const year = http.expectOne(r => r.url.endsWith('/overview') && r.params.get('period') === String(new Date().getFullYear()));
+    page.selected.set('456');
+    f.detectChanges();
+    expect(year.cancelled).toBeTrue();
+    expect(page.periods().length).toBe(12);
+    expect(page.period()).toEqual(periodFor(new Date()));
+    const pair = http.expectOne(r => r.params.get('business') === '456' && r.params.get('period') === page.period().key);
+    page.selected.set('123');
+    f.detectChanges();
+    expect(pair.cancelled).toBeTrue();
+    expect(page.period()).toEqual(periodFor(new Date(), 0, true));
+    http.expectOne(r => r.params.get('business') === '123' && r.params.get('period') === page.period().key).flush(view);
+    http.verify();
+  });
+
   it('clears stale details and cancels a late response on period change without enrolling', () => {
     const { f, http, overview, view } = setup();
     const page = f.componentInstance;
-    page.period.set(page.periods[1]);
+    page.period.set(page.periods()[1]);
     f.detectChanges();
     expect(overview.cancelled).toBeTrue();
     http.expectNone((r) => r.url.endsWith('/enter'));
@@ -1438,7 +1509,7 @@ describe('Home beta', () => {
 
   for (const [profile, mobile] of [['licensed', false], ['exempt', true]] as const) {
     it('keeps the webinar ZIP visible until files arrive for ' + profile, () => {
-      const { f, http, overview, view, files } = setup();
+      const { f, http, overview, view, files } = setup(false, profile.toUpperCase());
       const page = f.componentInstance;
       const host = f.nativeElement as HTMLElement;
       const button = () => host.querySelector<HTMLButtonElement>(mobile ? '.mobile-export button' : '.tools > app-p-button button');
@@ -1449,7 +1520,7 @@ describe('Home beta', () => {
       const uid = 'onboarding-demo-' + profile + '-v1';
       spyOn(TestBed.inject(MyAgentService), 'onboardingContext').and.returnValue(uid);
       f.componentRef.setInput('owner', uid);
-      page.period.set(periodFor(new Date(2026, 11, 15)));
+      page.period.set(periodFor(new Date(2026, 11, 15), 0, profile === 'exempt'));
       f.detectChanges();
       http.expectOne(r => r.url.endsWith('/overview')).flush({...view, exportCount: 0});
       f.detectChanges();
@@ -1463,9 +1534,10 @@ describe('Home beta', () => {
       expect(button()?.disabled).toBeFalse();
       button()!.click();
       const blob = new Blob(['test']);
-      http.expectOne(r => r.url.endsWith('/zip') && r.params.get('period') === '2026-11' &&
+      http.expectOne(r => r.url.endsWith('/zip') && r.params.get('period') === (profile === 'exempt' ? '2026M12' : '2026-11') &&
         r.params.get('version') === 'new').flush(blob);
-      expect(files.downloadFile).toHaveBeenCalledOnceWith('מסמכים נובמבר–דצמבר 2026.zip', blob);
+      expect(files.downloadFile).toHaveBeenCalledOnceWith(
+        profile === 'exempt' ? 'מסמכים דצמבר 2026.zip' : 'מסמכים נובמבר–דצמבר 2026.zip', blob);
       page.reload();
       http.expectOne(r => r.url.endsWith('/overview')).flush({...view, mode:'represented', exportCount:0});
       f.detectChanges();

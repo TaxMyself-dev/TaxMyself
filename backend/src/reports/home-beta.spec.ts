@@ -123,11 +123,32 @@ describe('home beta', () => {
       query: jest.fn().mockResolvedValue([]),
     };
     const controller = new HomeBetaController(db as any, null, null, null, null, null, null, null, null, null);
+    const business = {businessType: undefined as string};
     jest.spyOn(controller as any, 'scope').mockResolvedValue({
-      uid: 'demo', owner: { index: 1, hasOpenBanking: true }, business: {}, keys: ['demo', 1], banking: true, expenses: true,
+      uid: 'demo', owner: { index: 1, hasOpenBanking: true }, business, keys: ['demo', 1], banking: true, expenses: true,
     });
     await expect(controller.overview(req, '123', '2026-11')).resolves.toMatchObject({ linked: 1, missing: 0 });
     expect(docs.andWhere).toHaveBeenCalledWith(expect.stringContaining('OR d.id IN'), expect.objectContaining({ linkedIds: [7] }));
+    await expect(controller.overview(req, '123', '2026M11')).rejects.toMatchObject({status:400});
+    business.businessType = 'EXEMPT';
+    await expect(controller.overview(req, '123', '2026-11')).rejects.toMatchObject({status:400});
+    const range = {from:'2026-11-01', until:'2026-12-01'};
+    const snapshot = await (controller as any).read(req, '123', '2026M11');
+    expect(snapshot.range).toEqual(range);
+    expect(snapshot.result.linked).toBe(1);
+    expect(tx.andWhere).toHaveBeenCalledWith('c.transactionDate>=:from AND c.transactionDate<:until', range);
+    expect(docs.andWhere).toHaveBeenCalledWith(expect.stringContaining('d.date>=:from AND d.date<:until'),
+      expect.objectContaining({...range, linkedIds:[7]}));
+  });
+
+  it('separates exempt calendar months across leap days and year boundaries', () => {
+    expect(homePeriod('2024M01',true)).toEqual({from:'2024-01-01',until:'2024-02-01'});
+    expect(homePeriod('2024M02',true)).toEqual({from:'2024-02-01',until:'2024-03-01'});
+    expect(homePeriod('2026M12',true)).toEqual({from:'2026-12-01',until:'2027-01-01'});
+    expect(homePeriod('2026',true)).toEqual(homePeriod('2026'));
+    for (const key of ['2026M00','2026M13','2026M1','2026-01','2026M02 ']) {
+      expect(() => homePeriod(key,true)).toThrow();
+    }
   });
 
   it('uses the whole calendar year for annual dashboard selections', () => {
@@ -475,12 +496,13 @@ describe('home beta', () => {
     expect(matchPendingDocuments).not.toHaveBeenCalled();
   });
 
-  it('scopes matching to the displayed unresolved documents and payments', async () => {
+  it.each(['2026-11','2026M11'])('scopes matching to the displayed unresolved documents and payments in %s', async period => {
     const matchDocumentsForBusiness = jest.fn();
     const self: any = {
       matching: { matchDocumentsForBusiness },
       read: async () => ({
         ctx: { banking: true, expenses: true, uid: 'demo', owner: { index: 2 } },
+        range: homePeriod(period,period.includes('M')),
         eligible: [
           { id: 4, currency: 'ILS', status: 'pending_review' },
           { id: 7, status: 'approved' },
@@ -494,8 +516,10 @@ describe('home beta', () => {
         },
       }),
     };
-    await HomeBetaController.prototype.match.call(self, req, { business: 'a', period: '2026-11' });
-    expect(matchDocumentsForBusiness).toHaveBeenCalledWith('demo', 2, 'a', expect.anything(), {
+    await HomeBetaController.prototype.match.call(self, req, { business: 'a', period });
+    expect(matchDocumentsForBusiness).toHaveBeenCalledWith('demo', 2, 'a', {
+      from:new Date('2026-11-01'), to:new Date(period === '2026M11' ? '2026-11-30' : '2026-12-31'),
+    }, {
       documents: [4],
       transactions: [3],
     });
@@ -607,19 +631,39 @@ describe('dashboard ZIP', () => {
     const drive = jest.fn().mockResolvedValue({buffer:Buffer.from('original'),filename:'receipt.jpg'});
     const controller = Object.assign(Object.create(HomeBetaController.prototype), {
       db:{transaction: (work:any) => work(manager)}, files:{getExtractedDocumentFile:drive},
-      read: async () => ({ctx, eligible:selected, result:{version:'current'}}),
+      read: async (_request, _bn, period) => ({
+        ctx, eligible:selected, range:homePeriod(period,key === 'exempt'), result:{version:'current'},
+      }),
     });
     const response = {attachment:jest.fn().mockReturnThis(),type:jest.fn().mockReturnThis(),send:jest.fn()};
-    const run = (version='current', business: string=bn, period='2026-11') =>
+    const run = (version='current', business: string=bn, period=key === 'exempt' ? '2026M11' : '2026-11') =>
       controller.export(request, business, period, version, response);
-    return {ctx, request, manager, selected, fixtures, drive, response, run};
+    return {ctx, request, manager, selected, fixtures, drive, response, run, controller, root};
   }
+
+  it('provides only the active webinar month on initial owner reads', async () => {
+    const {controller,request,root,ctx} = scenario('exempt');
+    const overview = (initial?:string) => controller.overview(request,root.business_number,'2026M11',undefined,initial);
+    root.payload.webinarMonth = '2025-07';
+    expect((await overview('1')).initialMonth).toBe('2025-07');
+    expect((await overview()).initialMonth).toBeUndefined();
+    root.generation++;
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-31T22:30:00Z'));
+    try {
+      expect((await overview('1')).initialMonth).toBe('2027-01');
+    } finally {
+      jest.useRealTimers();
+    }
+    ctx.uid = 'ordinary';
+    expect((await overview('1')).initialMonth).toBeUndefined();
+  });
 
   it.each(['licensed','exempt'] as const)('exports only collected PDFs for %s without Drive', async key => {
     const {run,drive,response,fixtures} = scenario(key);
     await run();
     expect(drive).not.toHaveBeenCalled();
-    expect(response.attachment).toHaveBeenCalledWith('מסמכים נובמבר–דצמבר 2026.zip');
+    expect(response.attachment).toHaveBeenCalledWith(key === 'exempt'
+      ? 'מסמכים נובמבר 2026.zip' : 'מסמכים נובמבר–דצמבר 2026.zip');
     const entries = new AdmZip(response.send.mock.calls[0][0]).getEntries();
     expect(entries).toHaveLength(2);
     for (const [i, folder] of ['מסמכים משויכים','מסמכים ללא תנועה'].entries()) {
@@ -636,7 +680,7 @@ describe('dashboard ZIP', () => {
     selected.pop();
     await run('current','123','2026');
     expect(response.attachment).toHaveBeenCalledWith('מסמכים 2026.zip');
-    expect(homeZipName('2026-01')).toBe('מסמכים ינואר–פברואר 2026.zip');
+    expect(homeZipName(homePeriod('2026-01'))).toBe('מסמכים ינואר–פברואר 2026.zip');
     expect(drive).toHaveBeenCalledWith('ordinary','123',1);
     const entries = new AdmZip(response.send.mock.calls[0][0]).getEntries();
     expect(entries).toHaveLength(1);

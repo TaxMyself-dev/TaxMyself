@@ -113,9 +113,11 @@ dashboard markup is commented out and there is no switch. Overview reads
 retain the server eligibility rules. Connected users without overview access
 see a notice and a link to cash flow when permitted.
 HomeBetaComponent resets detail and package state on identity, business, period
-or banking changes. The initial period is the current Jan–Feb style pair. The
-menu offers a full calendar year for each year in the 12 pairs, using YYYY
-for annual requests and YYYY-MM for pairs. The
+or banking changes. Offer 24 single months (e.g. 2026M02) for VAT-exempt
+businesses and 12 calendar pairs (YYYY-MM) for others. Both menus also offer
+each calendar year (YYYY) once. Default to the current period. For the two
+webinar owners only, open the period containing the month before the active
+rehearsal month. Never override a manual selection on reload. The
 filters only affect the displayed list. Eligible users download a documents-only
 ZIP named for the selected reporting period, with no delivery state. On desktop
 and mobile the two webinar owners also see a disabled export with an explanation
