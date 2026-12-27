@@ -20,3 +20,7 @@ Reproduce the first Connect now click during onboarding with synthetic demo data
 ## W5 handoff — no application changes
 
 Worker reports Angular ChromeHeadless synthetic Tamar flow 2/2 at two widths and 3/3 related consent, selection and return checks. One temporary timing check was corrected to wait for transition completion. Port 9955 closed. Ignored local fixtures only. Verified clean worker at 753f256f3. Consent visibility is independent of the step, which could explain persistence on back, not the original delay. No real browser session with this account was tested. Hold W5 pending affected browser, environment and exact click/return sequence. No integration.
+
+### Screenshot follow-up
+
+W5 reports one additional AOT ChromeHeadless first-click and footer test passed after including shared.module.ts in the temporary test config. No app change. Manager confirmed agent-setup identical between W5 and main f0da675d0. setup.component.html:515 selects the next-step label only outside step 1, where the footer instead starts classification or offers available transactions. The reported screenshot is inconsistent with a fully refreshed banking step. Interrupted rendering remains a hypothesis. Capture the first redacted browser error, environment and transition sequence before deciding on a fix.
