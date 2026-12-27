@@ -63,6 +63,7 @@
       <ng-content />
     </div>
   } @else {
+  @let emptyZipMessage = 'אין מסמכים מוכנים להורדה בתקופה זו';
   <div class="tools">
     @if (business(); as b) {
       @if (businesses().length > 1) {
@@ -70,10 +71,14 @@
       } @else { <strong>{{b.businessName}}</strong> }
       <span class="spacer"></span>
       <app-menu-button [buttonText]="period().label" [items]="periodItems" popupClass="home-period-menu" [buttonSize]="size.AUTO" icon="pi pi-calendar" ariaLabel="בחירת תקופה" [disabled]="busy()" />
-      @if ((!mobile() || !data()?.banking) && data()?.mode!=='represented' && data()?.exportCount) {
-        <b class="linked">{{data()?.readyCount ?? data()?.exportCount}} מסמכים מוכנים להעברה</b>
+      @if ((!mobile() || !data()?.banking) && showExport()) {
+        @if (data()?.exportCount) {
+          <b class="linked">{{data()?.readyCount ?? data()?.exportCount}} מסמכים מוכנים להעברה</b>
+        } @else {
+          <small>{{emptyZipMessage}}</small>
+        }
         <app-p-button buttonText="הורדת ZIP לרואה החשבון" icon="pi pi-download" [buttonColor]="color.WHITE_BORDER_LIGHT"
-          [buttonSize]="size.AUTO" [disabled]="loading() || busy()" (onButtonClicked)="download()" />
+          [buttonSize]="size.AUTO" [disabled]="!data()?.exportCount || loading() || busy()" (onButtonClicked)="download()" />
       }
     } @else { <p>כדי להציג את ההוצאות צריך להגדיר עסק.</p><app-p-button buttonText="להגדרות" (onButtonClicked)="settings()" /> }
   </div>
@@ -182,9 +187,10 @@
         @for (scope of continuationScope(); track scope) {
           <app-continuation [owner]="owner()" [business]="business().businessNumber" [name]="business().businessName" [compact]="mobile()" />
         }
-        @if (mobile() && d.mode !== 'represented' && d.exportCount) {
+        @if (mobile() && showExport()) {
+          @if (!d.exportCount) { <small>{{emptyZipMessage}}</small> }
           <app-p-button class="mobile-export" buttonText="לרו״ח" title="הורדת ZIP לרואה החשבון" icon="pi pi-download"
-            [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [disabled]="loading() || busy()" (onButtonClicked)="download()" />
+            [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [disabled]="!d.exportCount || loading() || busy()" (onButtonClicked)="download()" />
         }
       </div>
       @let showSearch = !mobile() || !d.expenses || searchOpen() || (tab() === 'tx' ? query() : documentQuery());

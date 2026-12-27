@@ -185,6 +185,9 @@ synthetic data, chat and notifications, and advances the generation. A real
 integration, payment setup, foreign source or active chat blocks reset.
 Production resets are performed from the admin panel. Self-reset is DEV-only.
 
+Dashboard ZIP exports use onboarding/webinar-zip.ts to verify the owner,
+business and current generation against each selected imported document ID and
+full file key. Render only those PDFs locally, without a Drive fallback.
 Never grant synthetic access by email alone. The bank, Drive and mail egress
 checks apply to pinned UIDs even if an ownership check fails. Preserve normal
 AI and OPEN_BANKING module checks. Manual chat and automatic import are

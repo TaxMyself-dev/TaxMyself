@@ -1,51 +1,33 @@
 import { BadGatewayException, PayloadTooLargeException } from '@nestjs/common';
 import * as archiver from 'archiver';
-import { Workbook } from 'exceljs';
 import { ExtractedDocument } from '../documents/extracted-document.entity';
-import { summarizeHome } from './home-beta.model';
+import { homePeriod } from './home-beta.model';
 
-type Payment = ReturnType<typeof summarizeHome>['rows'][number];
+export function homeZipName(period: string) {
+  const { from, until } = homePeriod(period);
+  if (period.length === 4) return 'מסמכים ' + period + '.zip';
+  const month = new Intl.DateTimeFormat('he-IL', { month: 'long', timeZone: 'UTC' });
+  return 'מסמכים ' + month.format(Date.parse(from)) + '–' + month.format(Date.parse(until) - 1)
+    + ' ' + from.slice(0, 4) + '.zip';
+}
 
 export async function buildHomeZip(
   docs: ExtractedDocument[],
-  _rows: Payment[],
   download: (id: number) => Promise<{ buffer: Buffer; filename: string }>,
 ) {
-  const workbook = new Workbook();
-  const sheet = workbook.addWorksheet('מסמכי הוצאות', { views: [{ rightToLeft: true }] });
-  sheet.addRow(['תאריך', 'ספק', 'סכום', 'מטבע', 'סיווג', 'סוג מסמך', 'קובץ']);
   const files = new Map<string, { name: string; buffer: Buffer }>();
   let size = 0;
   for (const d of docs) {
-    let file = files.get(d.driveFileId);
-    if (!file) {
-      const { buffer, filename } = await download(d.id);
-      if (!buffer?.length) throw new BadGatewayException('לא ניתן להוריד את אחד המסמכים');
-      size += buffer.length;
-      if (size > 100 * 1024 ** 2) throw new PayloadTooLargeException();
-      const ext = filename.match(/\.(pdf|jpe?g|png|webp)$/i)?.[0] || '.bin';
-      const label = (d.supplier || 'מסמך').replace(/[^\p{L}\p{N} -]/gu, '_').slice(0, 55);
-      const folder = d.matchedTransactionId ? 'מסמכים משויכים' : 'מסמכים ללא תנועה';
-      file = { name: folder + '/' + d.date + '_' + label + '_' + d.id + ext, buffer };
-      files.set(d.driveFileId, file);
-    }
-    sheet.addRow([
-      d.date,
-      d.supplier,
-      d.amount == null ? null : Number(d.amount),
-      d.currency || 'ILS',
-      d.subCategory,
-      d.documentType,
-      file.name,
-    ]);
+    if (files.has(d.driveFileId)) continue;
+    const { buffer, filename } = await download(d.id);
+    if (!buffer?.length) throw new BadGatewayException('לא ניתן להוריד את אחד המסמכים');
+    size += buffer.length;
+    if (size > 100 * 1024 ** 2) throw new PayloadTooLargeException();
+    const ext = filename.match(/\.(pdf|jpe?g|png|webp)$/i)?.[0] || '.bin';
+    const label = (d.supplier || 'מסמך').replace(/[^\p{L}\p{N} -]/gu, '_').slice(0, 55);
+    const folder = d.matchedTransactionId ? 'מסמכים משויכים' : 'מסמכים ללא תנועה';
+    files.set(d.driveFileId, { name: folder + '/' + d.date + '_' + label + '_' + d.id + ext, buffer });
   }
-  for (const tab of workbook.worksheets) {
-    tab.getRow(1).font = { bold: true };
-    tab.columns.forEach((col, i) => {
-      col.width = i === 6 ? 55 : 22;
-    });
-  }
-  const report = await workbook.xlsx.writeBuffer();
   const zip = archiver('zip', { zlib: { level: 5 } });
   const chunks: Buffer[] = [];
   const completed = new Promise<Buffer>((resolve, reject) => {
@@ -54,7 +36,6 @@ export async function buildHomeZip(
     zip.once('end', () => resolve(Buffer.concat(chunks)));
   });
   for (const file of files.values()) zip.append(file.buffer, { name: file.name });
-  zip.append(Buffer.from(report), { name: 'ריכוז הוצאות.xlsx' });
   await Promise.all([completed, zip.finalize()]);
   return completed;
 }
