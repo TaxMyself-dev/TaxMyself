@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: VERIFIED — local main integration approved. Consent issue still awaiting reproduction details.
+- Status: INTEGRATED locally — DEV reset verified, remote delivery pending. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -91,3 +91,7 @@ All six missing expenses are in the last scenario month. Updated walkthrough agr
 Elazar requested all W5 changes on main and a DEV-only reset of both webinar profiles after integration. Kept the six remote updates through c2148ea0f. Verified pre-merge start script, serve options, environment, running processes and local PORT. Main frontend 4200, API http://localhost:3000/, backend 3000. No local overrides staged. Reviewed merged setup result grouping and progress. No new Ionic. Git diff --check clean.
 Integrated TypeScript noEmit, 31 focused Jest tests in six suites including guarded reset, and 8 focused ChromeHeadless tests with Angular templates passed. Other tests were filtered out. git diff --check clean.
 Isolated Linux socket MySQL suites unavailable on this Windows host. No production, deployment or schema changes. W5 reserved until reset verified.
+
+## DEV handoff
+
+Local main 58e92cffc. Angular 4200 and Nest 3000 responded, local API URL confirmed. Compiled webinar fixture contains 40 and 52 documents. The legacy CLI manifest was absent. Used the admin panel service resetProfile with the exact two onboarding keys on verified keepintax-dev only, no schema synchronization. Verified both synthetic owners before execution. Initial classification lock blocked the first attempt without changes. Waited for release and rechecked generations before retrying. Both generations advanced once. After reset both had zero bills, sources, cache and slim transactions, extracted documents, onboarding profiles, attempts, mailboxes and classification items. Banking disconnected. No new session was started. W5 notified to avoid another reset. No remote push or deployment. Slot remains reserved pending disposition.
