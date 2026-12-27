@@ -434,11 +434,6 @@
                   </summary>
                   <div class="classification-group-rows" role="region" [attr.aria-label]="group.name" tabindex="0">
                     @if (group.key === 'clarification') {
-                      <p class="clarification-overview">
-                        {{group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}}
-                        {{group.rows.length === 1 ? 'מקובצת' : 'מקובצות'}}
-                        {{group.clarificationCases.length === 1 ? 'במקרה אחד' : 'ב־' + group.clarificationCases.length + ' מקרים'}}
-                      </p>
                       @for (review of group.clarificationCases; track review.key) {
                         @if (review.rows.length > 1) {
                           <details class="clarification-case">

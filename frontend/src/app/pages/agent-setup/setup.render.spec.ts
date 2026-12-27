@@ -313,19 +313,11 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     const group = modal.querySelector<HTMLDetailsElement>('.additional-group')!;
     const summary = group.querySelector('summary')!;
-    const overview = group.querySelector('.clarification-overview')!;
-    const overviewText = () => overview.textContent?.trim().replace(/\s+/g, ' ');
     expect(summary.textContent).toContain('2 מקרים לבדיקה');
-    expect(summary.textContent).not.toContain('3 תנועות');
     expect(group.open).toBeFalse();
-    const collapsedBounds = overview.getBoundingClientRect();
-    const elementAtOverview = document.elementFromPoint(
-      collapsedBounds.left + collapsedBounds.width / 2, collapsedBounds.top + collapsedBounds.height / 2);
-    expect(overview.contains(elementAtOverview)).toBeFalse();
 
     group.open = true;
-    expect(overview.getBoundingClientRect().height).toBeGreaterThan(0);
-    expect(overviewText()).toBe('3 תנועות מקובצות ב־2 מקרים');
+    expect(group.textContent).not.toContain('מקובצות ב־');
     const shared = group.querySelector<HTMLDetailsElement>('.clarification-case')!;
     expect(shared.open).toBeFalse();
     expect(shared.querySelector('summary')?.textContent).toContain('ספק חוזר · 2 תנועות');
@@ -339,7 +331,6 @@ describe("owner setup full page composition", () => {
     ]}));
     fixture.detectChanges();
     expect(summary.textContent).toContain('2 מקרים לבדיקה');
-    expect(overviewText()).toBe('4 תנועות מקובצות ב־2 מקרים');
     expect(shared.open).toBeTrue();
     expect(shared.querySelector('summary')?.textContent).toContain('ספק חוזר · 3 תנועות');
     const amounts = Array.from(shared.querySelectorAll('.classification-amount'), el => el.textContent);
