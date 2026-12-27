@@ -8,6 +8,7 @@ import { FullTransactionCache } from 'src/transactions/full-transaction-cache.en
 import { SlimTransaction } from 'src/transactions/slim-transaction.entity';
 import type { DemoRecord } from './connection.service';
 import { webinar } from './webinar-scenario';
+import { matchesWebinarMerchant } from './webinar-merchants';
 
 export function fileKey(root: DemoRecord, id: string) {
   return `synthetic-onboarding:${root.owner_uid}:${root.generation}:${id}`;
@@ -63,7 +64,8 @@ export async function webinarLinks(
         (!t.businessNumber || t.businessNumber === businessNumber) &&
         !t.isLocked &&
         !t.confirmed &&
-        t.merchantName === doc.supplier &&
+        matchesWebinarMerchant(t.externalTransactionId, f.supplier, t.merchantName) &&
+        matchesWebinarMerchant(t.externalTransactionId, f.supplier, doc.supplier) &&
         Number(t.amount) === -Number(doc.amount) &&
         !slims.some(
           (s) =>
