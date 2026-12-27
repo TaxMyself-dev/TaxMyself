@@ -27,16 +27,16 @@ const Widget = { expense: Expense, 'national-insurance': Insurance, 'study-fund'
         ><img class="logo" src="/logo.svg" alt="KeepInTax" /></a>
     </header>
     <main><Widget /></main>
-    <aside>
+    {item.slug !== 'expense' && <aside>
       אומדן לשנת 2026 בלבד. {
         item.slug === 'national-insurance' && 'החישוב מניח 12 חודשי פעילות באותו מעמד ובשכר קבוע. '
       }התוצאה תלויה בנסיבות האישיות ואינה תחליף לייעוץ מקצועי.
-    </aside>
+    </aside>}
   </body>
 </html>
 <style>
-  a {
-    color: var(--navy);
+  header.top a {
+    color: white;
     font-weight: bold;
     font-size: 18px;
   }
