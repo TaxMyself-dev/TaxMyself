@@ -261,6 +261,8 @@ article i + h2 {
   text-align: left;
   font-weight: 700;
 }
+.expense-add { flex: none; justify-self: end; }
+.transaction-search .expense-add, .list-tabs .expense-add { margin-inline-start: auto; }
 .transaction-search {
   display: flex;
   align-items: center;

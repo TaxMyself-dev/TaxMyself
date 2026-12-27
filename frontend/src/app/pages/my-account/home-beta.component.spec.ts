@@ -111,6 +111,46 @@ describe('Home beta', () => {
     expect(service.notice('123')).toBeNull();
     f.destroy();
   }));
+  it('aligns one expense menu at the far left of the search row on both tabs and phones', () => {
+    const { f, overview, view, http } = setup();
+    const action = jasmine.createSpy('add');
+    f.componentRef.setInput('expenseItems', [{ type: 'action', label: 'הוצאה ידנית', action }]);
+    overview.flush(view);
+    const root: HTMLElement = f.nativeElement;
+    const check = (container: string, neighbor: string) => {
+      f.detectChanges();
+      expect(root.querySelectorAll('.expense-add').length).toBe(1);
+      const add = root.querySelector<HTMLButtonElement>(container + ' .expense-add button')!;
+      expect(add.getAttribute('aria-label')).toBe('הוספת הוצאה / מסמך');
+      const rect = add.getBoundingClientRect();
+      const field = root.querySelector<HTMLElement>(container + ' ' + neighbor)!.getBoundingClientRect();
+      expect(rect.top).toBeLessThan(field.bottom);
+      expect(rect.bottom).toBeGreaterThan(field.top);
+      expect(rect.right).toBeLessThanOrEqual(field.left + 1);
+      const row = root.querySelector<HTMLElement>(container)!.getBoundingClientRect();
+      expect(Math.abs(rect.left - row.left)).withContext(container).toBeLessThanOrEqual(1);
+      if (row.width > 800) expect(field.left - rect.right).toBeGreaterThan(400);
+      return add;
+    };
+    root.style.width = '1080px';
+    const add = check('.transaction-search', 'input');
+    add.click();
+    f.detectChanges();
+    document.querySelector<HTMLButtonElement>('.home-expense-menu [role=menuitem]')!.click();
+    expect(action).toHaveBeenCalledTimes(1);
+    f.componentInstance.tab.set('docs');
+    check('.document-search', 'input');
+    f.componentRef.setInput('mobile', true);
+    root.style.width = '288px';
+    check('.list-tabs', 'app-p-button button');
+    f.componentInstance.toggleSearch();
+    check('.document-search', 'input');
+    f.componentInstance.tab.set('tx');
+    f.componentInstance.search('דפוס');
+    check('.transaction-search', 'input');
+    http.verify();
+  });
+
   it('shows the complete estimate first on phones and keeps filters and search separate from tabs', () => {
     const {f, overview, view, http} = setup(true);
     f.componentRef.setInput('mobile', true);

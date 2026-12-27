@@ -1,3 +1,12 @@
+<ng-template #expenseMenu>
+  @if (expenseItems().length) {
+    <app-menu-button class="expense-add" icon="pi pi-plus"
+      title="הוספת הוצאה / מסמך" ariaLabel="הוספת הוצאה / מסמך"
+      [buttonColor]="color.BLACK" [buttonSize]="size.ICON"
+      popupClass="home-expense-menu" keepOpenOn="p-toast[key=banking] .p-toast-close-button"
+      [items]="expenseItems()" [positions]="addExpenseMenuPositions" />
+  }
+</ng-template>
 <section dir="rtl" [class.mobile-home]="mobile() && data()?.banking && !showInvitation()" [attr.aria-label]="showInvitation() ? 'היכרות עם ניהול הוצאות' : 'סיכום התקופה'">
   @if (!webinar() && canReadOverview() && (!data() || showInvitation() || !data()?.banking) && mailImportStatus(); as status) {
     <div class="mail-import">
@@ -6,6 +15,9 @@
         {{status.message}}
       </div>
     </div>
+  }
+  @if (!data()?.banking || showInvitation() || !canReadOverview()) {
+    <ng-container *ngTemplateOutlet="expenseMenu" />
   }
   @if (showInvitation()) {
     <div class="invitation" role="region" aria-labelledby="expense-intro">
@@ -177,6 +189,7 @@
             [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [disabled]="loading() || busy()" (onButtonClicked)="download()" />
         }
       </div>
+      @let showSearch = !mobile() || !d.expenses || searchOpen() || (tab() === 'tx' ? query() : documentQuery());
       @if(d.expenses) {
         @if(!mobile() && d.missing){
           <div class="notice completion">
@@ -196,6 +209,7 @@
             <app-p-button [buttonText]="searchOpen() ? 'סגירת חיפוש' : 'חיפוש'" [iconOnly]="true"
               [icon]="searchOpen() ? 'pi pi-times' : 'pi pi-search'" variant="text" [buttonSize]="size.ICON"
               (onButtonClicked)="toggleSearch()" />
+            @if (!showSearch) { <ng-container *ngTemplateOutlet="expenseMenu" /> }
           }
         </div>
       }
@@ -211,13 +225,14 @@
         }
 
       </div>
-      @if (!mobile() || !d.expenses || searchOpen() || query()) {
+      @if (showSearch) {
         <div class="transaction-search">
           <app-input-text customStyle="rounded-border" ariaLabel="חיפוש בתנועות" placeholder="חיפוש לפי שם, חשבון, סיווג, תאריך או סכום"
             [value]="query()" (onInputText)="search($event)" />
           @if (query()) {
             <app-p-button buttonText="ניקוי חיפוש" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="search('')" />
           }
+          <ng-container *ngTemplateOutlet="expenseMenu" />
         </div>
       }
       <div class="payment-head" aria-hidden="true"><span>פרטי התנועה</span><span>סיווג</span><span>מסמך</span><span>סכום</span></div>
@@ -262,13 +277,14 @@
               ariaLabel="שיוך לתנועה" [ngModel]="documentLink()" (valueChange)="documentLink.set($event);docLimit.set(20)" />
           }
         </div>
-        @if (!mobile() || searchOpen() || documentQuery()) {
+        @if (showSearch) {
           <div class="transaction-search document-search">
             <app-input-text customStyle="rounded-border" ariaLabel="חיפוש במסמכים" placeholder="חיפוש לפי שם, סוג, תאריך או סכום"
               [value]="documentQuery()" (onInputText)="searchDocuments($event)" />
             @if (documentQuery()) {
               <app-p-button buttonText="ניקוי חיפוש" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="searchDocuments('')" />
             }
+            <ng-container *ngTemplateOutlet="expenseMenu" />
           </div>
         }
         @if(d.mode!=='represented'){<p class="linked">אפשר להעביר לרואה החשבון גם מסמכים ללא תנועה.</p>}

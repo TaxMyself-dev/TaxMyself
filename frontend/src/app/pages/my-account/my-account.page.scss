@@ -438,12 +438,11 @@ p.block-title {
   // ── Header block (mobile) ──────────────────────────────────────────────────
   // Re-flowed into a single grid so the layout can change without touching the
   // desktop DOM: `display: contents` on the two desktop wrappers hoists the
-  // greeting, the last-login line, the secondary buttons and the primary CTA
+  // greeting, the last-login line and the secondary buttons
   // into this grid, laid out as
   //   [avatar] שלום ...
   //   [avatar] כניסתך האחרונה ...
   //   [ הארכיון שלי ][ + חבר חשבון נוסף ]
-  //   [ הוספת הוצאה ]
   // The avatar spans the two text rows, so it sits level with the greeting.
   .user-info-block {
     padding: 16px 24px 0;
@@ -459,8 +458,7 @@ p.block-title {
     grid-template-areas:
       "avatar greeting"
       "avatar last-login"
-      "secondary-actions secondary-actions"
-      "primary-action primary-action";
+      "secondary-actions secondary-actions";
     align-items: start;
     justify-items: start;
     column-gap: 12px;
@@ -928,8 +926,8 @@ p.block-title {
     align-items: center;
     gap: 4px;
     &:not(.user-info-block--delegated) {
-      grid-template-areas: "greeting more primary-action" "secondary-actions secondary-actions secondary-actions";
-      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-areas: "greeting more" "secondary-actions secondary-actions";
+      grid-template-columns: minmax(0, 1fr) auto;
     }
   }
   .avatar-text { overflow-wrap: anywhere; }

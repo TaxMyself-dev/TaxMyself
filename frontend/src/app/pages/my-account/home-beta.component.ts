@@ -2,6 +2,7 @@ import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-conn
 import { AutomationActivityService } from '../../services/automation-activity.service';
 import { WorkActivityComponent } from '../../components/work-activity/work-activity.component';
 import { ContinuationComponent } from './continuation.component';
+import { ConnectedPosition } from '@angular/cdk/overlay';
 import { CommonModule } from '@angular/common';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
 import { FormsModule } from '@angular/forms';
@@ -190,6 +191,13 @@ export class HomeBetaComponent {
   readonly bankConnected = input.required<boolean>();
   readonly canReadOverview = input(true);
   readonly canConnect = input(true);
+  readonly addExpenseMenuPositions: ConnectedPosition[] = [
+    { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 8 },
+    { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 8 },
+    { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -8 },
+  ];
+
+  readonly expenseItems = input<MenuButtonItem[]>([]);
   readonly mobile = input(false);
   readonly searchOpen = signal(false);
   readonly mobileWarning = output<void>();
