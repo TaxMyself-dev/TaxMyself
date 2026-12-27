@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: IN_PROGRESS — demo clarification questions and missing documents. Consent issue still awaiting reproduction details.
+- Status: MANAGER_REVIEW — local demo changes reviewed, pending integration approval. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -74,3 +74,14 @@ At 0471ff0ca the worker reports 18/18 Jest checks. Manager compared webinar.json
 Elazar requested exactly 9 clarification questions for Tamar and 8 for Amit, plus several genuinely missing business documents for each. The 0471ff0ca fixture has 9 and 2 respectively, with 54 documents for Tamar and 42 for Amit. Keep Tamar at 9 and add 6 to Amit. Verify actual prompts in the complete demo flow as well as fixture counts.
 
 For new synthetic imports only, omit selected straightforward documents and clear their references. Keep all 318 payments, amounts, dates and intended classifications after clarification. Preserve the ambiguous TAD44 and AVD29 examples separately. Check missing expenses have no remaining matching candidate and are visible in the demonstrated period. No exact missing-document count was specified. Record final counts and IDs per persona, update dependent expectations and the walkthrough, and run focused checks for questions, document links and completion. No reset of existing accounts, DB changes, production, integration or push.
+
+## WORKER_COMPLETE — 987a4d35c, local review
+
+Manager verified W5 clean, 7 commits from 753f256f3 through 987a4d35c. Full diff whitespace check passed, no new Ionic. Worker reports 18/18 final focused Jest checks. The changed MySQL expectations and an authenticated demo journey were not executed. No active worker process reported.
+
+Independently compared all 318 fixture rows against the base by ID, date, amount, source, kind and category. Verified document references and candidate IDs, unique targets, clarification counts and missing amounts in agorot after all sources and scripted replies. After single-choice approvals but before the ambiguous choice, Tamar has 4 unlinked payments (866.51 ILS), Amit 4 (1202.31 ILS). After selecting the 23rd for TAD44 and AVD29:
+
+- Tamar: 9 questions, 52 documents, 51/54 covered. TA3-15, TA3-17 and TA3-19 missing, 516.56 ILS.
+- Amit: 8 questions including two KSP purchases, 40 documents, 39/42 covered. AV3-08, AV3-11 and AV3-13 missing, 1041.36 ILS.
+
+All six missing expenses are in the last scenario month. Updated walkthrough agrees. Fresh synthetic import required. No reset, integration, push or deployment. Keep W5 reserved.
