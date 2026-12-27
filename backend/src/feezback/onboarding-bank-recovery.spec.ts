@@ -47,6 +47,7 @@ describe('owner onboarding bank recovery', () => {
       runningFullSyncByUser: new Map(), pullRunScope: new AsyncLocalStorage(), onboardingPullWindow: new AsyncLocalStorage(),
       processingService: { hasTransactionCache: async () => true },
       logger: { error: jest.fn(), log: jest.fn(), warn: jest.fn() },
+      refreshUserSources: jest.fn().mockResolvedValue({ complete: true, hasOpenBanking: true }),
       userSubs: async () => ['owner_sub'],
       pullExpectedIdentitySources: jest.fn(async (_, sub, type, from, to) => ({
         normalizedTransactions: [], __identityResults: rows.filter(r => r.type === type).map(r => ({ ...r })),
@@ -94,6 +95,34 @@ describe('owner onboarding bank recovery', () => {
     expect(state).toEqual(before);
     expect(await controller.retryOnboardingBank(request)).toEqual({ status: 'ready' });
     expect(bank.pullExpectedIdentitySources).toHaveBeenCalledTimes(2);
+  });
+
+  it('reuses a completed pull after validating sources for an abandoned connection', async () => {
+    const { controller, bank, state, rows, range } = fixture();
+    Object.assign(state, {
+      lastConsentInitiatedAt: new Date(300),
+      onboardingPull: { runId: state.fullRunId, ...range },
+      fullCoverageRunId: state.fullRunId, fullCoverageFrom: range.from, fullCoverageTo: range.to,
+    });
+    rows.forEach(row => { row.resultRunId = state.fullRunId; });
+    expect(await controller.onboardingBankReadiness(request)).toEqual({ status: 'waiting' });
+    expect(await controller.retryOnboardingBank(request)).toEqual({ status: 'ready' });
+    expect(bank.refreshUserSources).toHaveBeenCalledWith('owner', 'permissions-refresh');
+    expect(bank.pullExpectedIdentitySources).not.toHaveBeenCalled();
+    expect(state.lastConsentInitiatedAt).toBeNull();
+  });
+
+  it('keeps a consent that began during retry source verification', async () => {
+    const { controller, bank, state } = fixture();
+    const newest = new Date(400);
+    state.lastConsentInitiatedAt = new Date(300);
+    bank.refreshUserSources.mockImplementationOnce(async () => {
+      state.lastConsentInitiatedAt = newest;
+      return { complete: true, hasOpenBanking: true };
+    });
+    expect(await controller.retryOnboardingBank(request)).toEqual({ status: 'waiting' });
+    expect(state.lastConsentInitiatedAt).toEqual(newest);
+    expect(bank.pullExpectedIdentitySources).not.toHaveBeenCalled();
   });
 
   it('keeps a tagged card outcome when the administrator pulls just that card', async () => {

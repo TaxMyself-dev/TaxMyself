@@ -123,6 +123,40 @@ describe("owner setup full page composition", () => {
     return {fixture, http, modal};
   }
 
+  it('renders 0, 5 and 18 out of 18 for the active run despite 35 prior outcomes', async () => {
+    const {fixture, modal} = await openSetup();
+    const component = fixture.componentInstance;
+    modal.querySelector<HTMLButtonElement>('.welcome button')!.click();
+    component.step.set(3);
+    component.classificationRequested.set(true);
+    component['requestedAnalysis'].set('new-run');
+    const history = {
+      pending: 18, rows: [], importedOutgoingCount: 53, classificationOutgoingCount: 53,
+      respondedOutgoingCount: 35, otherClassifying: true, otherActive: true,
+    };
+    component.results.set(history);
+    fixture.detectChanges();
+    expect(modal.querySelector<HTMLProgressElement>('[data-result-progress] progress')?.position).toBe(-1);
+
+    const renderProgress = (completed: number, status: 'running' | 'complete', saving: boolean) => {
+      component.results.set({...history, analysis: {
+        runId: 'new-run', status, saving, progress: {total: 18, completed},
+      }});
+      fixture.detectChanges();
+      const bar = modal.querySelector<HTMLProgressElement>('[data-result-progress] progress')!;
+      expect(bar.max).toBe(18);
+      expect(bar.value).toBe(completed);
+      expect(bar.parentElement?.textContent).toContain(completed + ' מתוך 18');
+      expect(bar.getBoundingClientRect().width).toBeGreaterThan(0);
+    };
+    renderProgress(0, 'running', false);
+    renderProgress(5, 'complete', true);
+    expect(modal.querySelector('[data-result-progress] .pi-spin')).not.toBeNull();
+    renderProgress(18, 'complete', false);
+    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
+    fixture.destroy();
+  });
+
   it('starts both demo totals at zero and counts an expense as its card lands', async () => {
     const {fixture, modal} = await openSetup();
     const c = fixture.componentInstance;
@@ -269,8 +303,9 @@ describe("owner setup full page composition", () => {
     const view = fixture.componentInstance;
     view.state.set({...multi, syntheticConnections: true});
     fixture.detectChanges();
-    expect(mail.querySelectorAll('.choices button.black').length).toBe(1);
-    expect(mail.querySelector('.outlook-action')).toBeNull();
+    expect(mail.querySelectorAll('.choices button.black').length).toBe(2);
+    expect(mail.querySelector<HTMLButtonElement>('.outlook-action button')!.disabled).toBeTrue();
+    expect(mail.querySelector<HTMLButtonElement>('.gmail-action button')!.disabled).toBeFalse();
     view.step.set(3);
     view.state.set({...multi, businesses:[original.businesses[0], {...multi.businesses[1], type:'LICENSED'}]});
     const reading = view.readResults();
@@ -682,7 +717,7 @@ describe("owner setup full page composition", () => {
     readiness[0].flush({status:'failed'});
     fixture.detectChanges();
     const retry = modal.querySelector<HTMLButtonElement>('.retry-bank-pull button')!;
-    expect(retry.textContent).toContain('משיכה חוזרת');
+    expect(retry.textContent).toContain('נסה שוב');
     expect(component.canEnable()).toBeFalse();
     retry.click();
     void component.retryBankPull();
@@ -724,6 +759,8 @@ describe("owner setup full page composition", () => {
       request.flush({recorded:true});
     };
     expectTiming('clicked');
+    // These fixtures exercise the legacy response without run-scoped progress.
+    component['requestedAnalysis'].set(null);
     http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/result'))
       .flush({pending:36,counts:[{state:'classified',count:1}],rows:[previousRow]});
     await fixture.whenStable();
@@ -952,6 +989,7 @@ describe("owner setup full page composition", () => {
     const breakdown = modal.querySelector<HTMLDetailsElement>('.classification-details')!;
     breakdown.open = false;
     component.renderedAnalysis.set(null);
+    component['requestedAnalysis'].set(runId);
     component.results.update(result => ({...result,analysis:{runId,status:'complete',saving:false,lastRowId:100}}));
     fixture.detectChanges();
     fixture.detectChanges();

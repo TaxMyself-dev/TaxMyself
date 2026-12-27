@@ -10,7 +10,7 @@ function validConsentIds(consents: any[], now: Date): Set<string> {
 
 export function validConnectedSources(consents: any[], sources: any[], now = new Date()): any[] {
   const valid = validConsentIds(consents, now);
-  return sources.filter(source => source.resourceId &&
+  return sources.filter(source => source.resourceId && String(source.status ?? '').toLowerCase() !== 'deleted' &&
     (!source.consentStatus || String(source.consentStatus).toLowerCase() === 'valid') &&
     [source.consentId, ...(source.relatedConsents ?? []).map((c: any) => c.resourceId)]
       .some(id => id && valid.has(id)));

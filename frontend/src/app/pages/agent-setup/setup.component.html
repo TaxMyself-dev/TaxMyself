@@ -270,7 +270,7 @@
           @if (mailConnectionFeedback(); as feedback) {
             <p class="notice" role="status">{{ feedback }}</p>
           }
-          <div class="connection mailbox-connection"><div><h2>{{data.syntheticConnections ? 'תיבת Gmail' : 'תיבות אימייל'}}</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}
+          <div class="connection mailbox-connection"><div><h2>תיבות אימייל</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}
             @if (data.businesses.length > 1) {
               <div class="setup-business-choice">
                 <strong>לאיזה עסק לשייך את תיבת המייל?</strong>
@@ -281,7 +281,7 @@
             }
             @if (!data.syntheticConnections || !hasConnectedMail()) {
               <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" />
-                @if (!data.syntheticConnections) {<app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" />}
+                <app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="data.syntheticConnections ? C.BLACK : C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="!!data.syntheticConnections || busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" />
               </div>
             }
           </div></div>
@@ -331,7 +331,7 @@
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @if (active || finishedProgress || (!results() && !error())) {
+          @if (active || finishedProgress || (analysis()?.progress && analysis()?.saving) || (!results() && !error())) {
             <app-setup-result-progress data-result-progress [progress]="progress" [finished]="finishedProgress"
               [loading]="!results() && !classificationRequested()" />
           }
@@ -480,10 +480,11 @@
                   @case ('waiting') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מושכים את התנועות מהבנק. זה עשוי לקחת כמה שניות. }
                   @case ('partial') { משיכה חלקית. חלק מהתנועות לא התקבלו. אפשר להמשיך לסיווג. }
                   @case ('empty') { המשיכה הסתיימה בלי תנועות זמינות לסיווג. }
+                  @case ('stalled') { משיכת התנועות עדיין לא הושלמה. }
                   @case ('failed') { משיכת התנועות לא הושלמה. }
                 }
-                @if ((pull === 'failed' || pull === 'empty') && status()?.connected && !bankWaiting()) {
-                  <app-p-button class="retry-bank-pull" buttonText="משיכה חוזרת" variant="text"
+                @if ((pull === 'failed' || pull === 'empty' || pull === 'stalled') && status()?.connected && !bankWaiting()) {
+                  <app-p-button class="retry-bank-pull" buttonText="נסה שוב" variant="text"
                     [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO"
                     [disabled]="busy() || processing()" (onButtonClicked)="retryBankPull()" />
                 }

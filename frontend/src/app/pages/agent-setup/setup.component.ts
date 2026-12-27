@@ -519,8 +519,8 @@ export class SetupComponent implements OnDestroy {
     return this.fallbackClassificationActive();
   }
   classificationInProgress() {
-    if (this.results()?.otherClassifying) return true;
     const analysis = this.analysis();
+    if (!analysis?.progress && this.results()?.otherClassifying) return true;
     if (analysis) return analysis.status === 'running';
     const result = this.results();
     return this.fallbackClassificationActive(result?.byBusiness?.get(this.state()?.businessNumber) ?? result);
@@ -552,8 +552,13 @@ export class SetupComponent implements OnDestroy {
       return {total, completed, percent: Math.floor(1000 * completed / total) / 10};
     }
     const data = this.results();
-    const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
     const analysis = this.analysis();
+    if (analysis?.progress) {
+      const { total, completed } = analysis.progress;
+      return total > 0 ? { total, completed, percent: Math.floor(1000 * completed / total) / 10, showCount: true } : null;
+    }
+    if (this.requestedAnalysis() && !analysis) return null;
+    const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
     if ((analysis?.status === 'complete' || (!analysis && this.classificationSaving())) &&
         !analysis?.incomplete && !data?.otherIncomplete && !this.classificationInProgress()) {
       const completedTotal = total || 1;
@@ -568,6 +573,7 @@ export class SetupComponent implements OnDestroy {
     const result = this.results();
     if (!result || this.classificationInProgress() || result.experiment?.run?.pullStatus === 'failed') return false;
     const analysis = this.analysis();
+    if (analysis?.progress) return analysis.status === 'complete' && !analysis.saving;
     const percent = this.resultProgress()?.percent;
     if (percent === 100 && (analysis?.incomplete || result.otherIncomplete)) return false;
     if (analysis) return analysis.status === 'complete';
@@ -576,7 +582,7 @@ export class SetupComponent implements OnDestroy {
   });
   private readonly requestedAnalysis = signal<string | null>(null);
   readonly renderedAnalysis = signal<string | null>(null);
-  readonly analysis = computed<{runId: string; status: 'running' | 'complete' | 'failed'; saving: boolean; lastRowId?: number; incomplete?: boolean} | null>(() => {
+  readonly analysis = computed<{runId: string; status: 'running' | 'complete' | 'failed'; saving: boolean; lastRowId?: number; incomplete?: boolean; progress?: { total: number; completed: number }} | null>(() => {
     const analysis = this.results()?.analysis;
     if (!analysis || (this.requestedAnalysis() && analysis.runId !== this.requestedAnalysis())) return null;
     return analysis;
@@ -839,7 +845,16 @@ export class SetupComponent implements OnDestroy {
     const state = this.state();
     return !!state && !state.syntheticConnections && !state.devExperiment;
   });
-  readonly bankPullStatus = computed(() => this.bankReadiness());
+  private readonly bankReadinessStalled = signal(false);
+  private readonly bankReadinessError = signal(false);
+  private readonly retriedBankAttempt = signal<string | undefined>(undefined);
+  readonly bankPullStatus = computed(() => {
+    const status = this.bankReadiness();
+    if (status !== 'waiting') return status;
+    const bank = this.bankReturn();
+    if (this.bankReadinessError() || (bank?.phase === 'failed' && bank.attempt !== this.retriedBankAttempt())) return 'failed';
+    return this.bankReadinessStalled() ? 'stalled' : status;
+  });
   private readonly retryingBankPull = signal(false);
 
   async retryBankPull() {
@@ -847,17 +862,21 @@ export class SetupComponent implements OnDestroy {
     if (!owner || !this.valid(owner, generation) || !this.visible() || this.step() !== 1 ||
         !this.needsBankReadiness() || !this.status()?.connected || this.bankWaiting() ||
         this.busy() || this.processing() || this.retryingBankPull() ||
-        !['failed', 'empty'].includes(this.bankPullStatus())) return;
+        !['failed', 'empty', 'stalled'].includes(this.bankPullStatus())) return;
     this.retryingBankPull.set(true);
+    this.retriedBankAttempt.set(this.bankReturn()?.attempt);
+    this.bankReadinessError.set(false);
+    this.bankReadinessStalled.set(false);
     this.bankReadiness.set('waiting');
     try {
-      // The POST only claims a job. Only fresh server polling can unlock classification.
-      await firstValueFrom(this.http.post(
+      // Only fresh server polling can unlock classification.
+      const result = await firstValueFrom(this.http.post<{ status: ReturnType<typeof this.bankReadiness> }>(
         environment.apiUrl + 'api/agent-automation/onboarding/bank-retry', {},
       ).pipe(timeout(30000)));
+      if (this.valid(owner, generation) && result?.status === 'failed') this.bankReadinessError.set(true);
     } catch {
       // A timed-out claim may still have succeeded. Reconcile via the same poll.
-      if (this.valid(owner, generation)) this.bankReadiness.set('failed');
+      if (this.valid(owner, generation)) this.bankReadinessError.set(true);
     } finally {
       if (this.valid(owner, generation)) this.retryingBankPull.set(false);
     }
@@ -1582,13 +1601,25 @@ export class SetupComponent implements OnDestroy {
       const attempt = this.bankReturn()?.attempt;
       const generation = this.generation;
       this.bankReadiness.set('waiting');
+      this.bankReadinessStalled.set(false);
+      let waitingSince = Date.now();
       const poll = this.zone.runOutsideAngular(() => timer(0, 500).pipe(
-        exhaustMap(() => this.http.get<{ status: ReturnType<typeof this.bankPullStatus> }>(
+        exhaustMap(() => this.http.get<{ status: ReturnType<typeof this.bankReadiness> }>(
           environment.apiUrl + 'api/agent-automation/onboarding/bank-readiness',
-        ).pipe(timeout(10000), catchError(() => of({ status: 'waiting' as const })))),
-      ).subscribe(({ status }) => {
+        ).pipe(timeout(10000), catchError(() => of({ status: 'waiting' as const, error: true })))),
+      ).subscribe(result => {
+        const { status } = result;
         if (!this.retryingBankPull() && this.valid(owner, generation) && this.visible() && this.step() === 1 &&
-            this.bankReturn()?.attempt === attempt) this.zone.run(() => this.bankReadiness.set(status));
+            this.bankReturn()?.attempt === attempt) this.zone.run(() => {
+          if (status !== 'waiting') {
+            waitingSince = Date.now();
+            this.bankReadinessError.set(false);
+          } else if ('error' in result) {
+            this.bankReadinessError.set(true);
+          }
+          this.bankReadinessStalled.set(status === 'waiting' && Date.now() - waitingSince >= 60_000);
+          this.bankReadiness.set(status);
+        });
       }));
       onCleanup(() => poll.unsubscribe());
     });
@@ -1615,6 +1646,8 @@ export class SetupComponent implements OnDestroy {
     this.understandingBusy.set(false);
     if (this.owner) { this.clearReturn(); clearSetupBankReturn(this.owner); }
     this.bankReturn.set(null); this.bankServerReady = false; this.checkingBank.set(false);
+    this.bankReadinessError.set(false);
+    this.retriedBankAttempt.set(undefined);
     this.owner = owner;
     this.finishedFeedRun = null;
     this.results.set(null);
@@ -1704,8 +1737,10 @@ export class SetupComponent implements OnDestroy {
       !part.decisions?.some((row: {saving?: boolean}) => row.saving) &&
       !part.counts?.some((row: {state: string; count: number}) =>
         ['pending','retry','failed','running'].includes(row.state) && Number(row.count) > 0) &&
-      part.classificationOutgoingCount != null &&
-      part.respondedOutgoingCount === part.classificationOutgoingCount);
+      (part.analysis?.progress
+        ? part.analysis.progress.completed === part.analysis.progress.total
+        : part.classificationOutgoingCount != null &&
+          part.respondedOutgoingCount === part.classificationOutgoingCount));
   }
 
   async maybeOpen() {
@@ -2656,6 +2691,7 @@ export class SetupComponent implements OnDestroy {
     }
   }
   async connectMail(provider: "GOOGLE" | "MICROSOFT") {
+    if (this.state()?.syntheticConnections && provider !== "GOOGLE") return;
     if (this.busy() || !this.owner || !this.state()) return;
     const owner = this.owner,
       generation = this.generation,
@@ -2672,7 +2708,7 @@ export class SetupComponent implements OnDestroy {
         this.rememberReturn(undefined, business);
         if (this.error()) return;
         const attempt = await this.demo.begin(
-          provider === "GOOGLE" ? "gmail" : "outlook",
+          "gmail",
           "onboarding",
           business
         );

@@ -6,6 +6,7 @@ import { checkedRange, classificationWindow, OnboardingRange, rangeSql } from '.
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
 import { transactionImports } from '../feezback/transaction-imports';
 import { Subscription } from 'rxjs';
+import type { FeezbackService } from '../feezback/feezback.service';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankDataPending, onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
@@ -130,6 +131,7 @@ interface DeferredOnboardingAnalysis {
   more?: boolean;
   incomplete?: boolean;
   visited: Set<number>;
+  progress: { total: number; completed: number };
   recurring?: Map<string, OnboardingRecurringRule>;
   ruleClaims?: OnboardingRuleClaims;
   writes: (() => Promise<unknown>)[];
@@ -375,6 +377,7 @@ export class AutoClassificationService {
       const analysis: DeferredOnboardingAnalysis = {
         window: window ?? onboardingWindow(),
         runId: trace.runId, status: 'running', saving: false, rows: new Map(), visited: new Set(), writes: [],
+        progress: { total: 0, completed: 0 },
       };
       this.onboardingAnalyses.delete(key);
       this.onboardingAnalyses.set(key, analysis);
@@ -550,7 +553,7 @@ export class AutoClassificationService {
           throw new ConflictException('AUTOMATION_NOT_READY');
         if (overview(await readItems(manager, owner, business), false).batch?.pending)
           throw new ConflictException('ALREADY_RUNNING');
-        return queueAnswers(manager, owner, business, body as Submission, action === 'retry');
+        return queueAnswers(manager, owner, business, body as Submission, action === 'retry', () => this.catalogFor(owner, business));
       });
     };
     if (action === 'draft') return change();
@@ -731,6 +734,7 @@ export class AutoClassificationService {
                       try { await write(); }
                       catch { classificationTelemetry()?.count('write_errors'); }
                     }
+                    analysis.incomplete ||= analysis.progress.completed < analysis.progress.total;
                   }
                 } catch (error) {
                   if (analysis) analysis.status = 'failed';
@@ -943,31 +947,37 @@ export class AutoClassificationService {
       await askOrFinish('המידע דורש בדיקה לפני יצירת כלל קבוע', 'אפשר לבדוק ולסווג את התנועה בצ׳אט.');
       return 'skip';
     }
-    const reply = clarificationReply(item.answer);
+    const options = decode(item.display_json)?.continuation;
+    const selectedId = options?.targetId;
+    const reply = selectedId ? undefined : clarificationReply(item.answer);
     const dismissed = reply === 'dismiss';
     const otherId = dismissed ? miscellaneousId(catalog) : undefined;
     if (reply === 'unsure' || (dismissed && !otherId)) {
       await this.issue(item.id, 'נדרשת הבהרה נוספת', item.question || defaultQuestion, audit);
       return 'skip';
     }
-    const rule = dismissed ? undefined : this.processing.automaticRule(cache, rules);
+    const existing = dismissed || options?.ruleMode === 'once' ? undefined : this.processing.automaticRule(cache, rules);
+    const explicit = !!options?.ruleMode && !!item.answer;
+    const once = dismissed || options?.ruleMode === 'once' ||
+      (explicit && (!!existing || onboardingRuleGroupKey(cache) === null));
+    const rule = dismissed || explicit ? undefined : existing;
     if (!rule && !dismissed && ruleOnly) return 'skip';
     if (rule?.businessNumber && rule.businessNumber !== business) {
       await askOrFinish('קיים כלל המשייך את התנועה לעסק אחר', 'יש לבדוק את שיוך העסק בצ׳אט.');
       return 'skip';
     }
     let chosen =
-      otherId ?? rule?.subCategoryId ??
+      selectedId ?? otherId ?? rule?.subCategoryId ??
       (rule
         ? catalog.find(
             (c) =>
               c.category.name === rule.category && c.name === rule.subCategory,
           )?.id
         : undefined);
-    let reason = dismissed ? dismissalReason : rule ? 'הוחל כלל סיווג קיים בהתאם לתנאים שלו.' : '';
+    let reason = selectedId ? 'בחירת המשתמש' : dismissed ? dismissalReason : rule ? 'הוחל כלל סיווג קיים בהתאם לתנאים שלו.' : '';
     let usedModel = false;
     try {
-      if (!rule && !dismissed) {
+      if (!rule && !dismissed && !selectedId) {
         usedModel = true;
         const history = await this.db.query(
           `SELECT s.category,s.subCategory,c.merchantName AS merchant,c.transactionDate AS date,s.classificationSource AS source
@@ -1124,15 +1134,15 @@ export class AutoClassificationService {
               ...audit, outcome: 'classified', subCategoryId: target.id,
               decision: {
                 label: target.isPrivate || dto.privateOverride ? 'private' : 'business',
-                source: dismissed ? 'system' : usedModel ? 'model' : 'rule', reason, question: null,
+                source: dismissed || selectedId ? 'system' : usedModel ? 'model' : 'rule', reason, question: null,
                 ...(usedModel ? { modelReason: reason } : {}),
                 rule: appliedRule,
               },
             }),
           };
         },
-        dismissed,
-        dismissed ? { oneTime: true } : { existingRuleId: rule?.id },
+        once,
+        once ? { oneTime: true } : { existingRuleId: rule?.id },
       );
       onSaved?.();
       classificationTelemetry()?.count('classified');
@@ -1270,6 +1280,39 @@ export class AutoClassificationService {
     return { status: (await this.readOnboardingBankReadiness(user.firebaseId)).status };
   }
 
+  async retryOnboardingBank(user: AgentHarnessUser, banking: FeezbackService) {
+    await this.check(user);
+    const owner = user.firebaseId;
+    if (!(await this.connected(owner))) return { status: 'waiting' as const };
+    const repository = this.db.getRepository(UserSyncState);
+    const before = await repository.findOne({ where: { userId: owner } });
+    if (before?.fullProcessStatus === 'running') return { status: 'waiting' as const };
+    const previous = await this.readOnboardingBankReadiness(owner);
+    if (previous.status === 'ready' || previous.status === 'partial') return { status: previous.status };
+
+    const verified = await banking.refreshUserSources(owner, 'permissions-refresh');
+    if (!verified.complete || !verified.hasOpenBanking) return { status: 'failed' as const };
+    const after = await repository.findOne({ where: { userId: owner } });
+    if (after?.fullProcessStatus === 'running' ||
+        Number(after?.lastConsentInitiatedAt ?? 0) !== Number(before?.lastConsentInitiatedAt ?? 0)) {
+      return { status: 'waiting' as const };
+    }
+    const consent = before?.lastConsentInitiatedAt;
+    if (consent) {
+      // This retry verified the current sources. Retire only the consent marker
+      // it observed and preserve the existing run and its pinned range.
+      const cleared = await repository.update(
+        { userId: owner, lastConsentInitiatedAt: consent },
+        { lastConsentInitiatedAt: null },
+      );
+      if (!cleared.affected) return { status: 'waiting' as const };
+    }
+    const current = await this.readOnboardingBankReadiness(owner);
+    if (current.status !== 'failed' && current.status !== 'empty') return { status: current.status };
+    await banking.retryOnboardingTransactions(owner, after?.fullRunId ?? null);
+    return this.onboardingBankReadiness(user);
+  }
+
   private pullWindow(owner: string, state?: UserSyncState | null): OnboardingRange {
     const experiment = experimentWindow(owner);
     if (experiment) return checkedRange(experiment);
@@ -1283,8 +1326,8 @@ export class AutoClassificationService {
   }
 
   private async readOnboardingBankReadiness(owner: string): Promise<{ status: 'waiting' | 'ready' | 'partial' | 'empty' | 'failed'; window?: OnboardingRange }> {
-    if (onboardingBankDataPending(owner)) return { status: 'waiting' };
     const state = await this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } });
+    if (state?.lastConsentInitiatedAt && onboardingBankDataPending(owner)) return { status: 'waiting' };
     if (state?.fullProcessStatus === 'running') return { status: 'waiting' };
     if (state?.lastConsentInitiatedAt &&
         (!state.fullStartedAt || state.fullStartedAt < state.lastConsentInitiatedAt)) {
@@ -1438,14 +1481,10 @@ export class AutoClassificationService {
         if (!results.has(id) && transactionWithinWindow(row.transactionDate, window)) results.set(id, row);
     }
 
-    // If all persisted outcomes are gone, a completed run no longer represents the current results.
-    const emptyCompletedRun = analysis?.status === 'complete' && !liveAnalysis &&
-      !recognized.length && ![...results.values()].some(row => !row.saving);
-    if (emptyCompletedRun && this.onboardingAnalyses.get(resultScope) === analysis)
-      this.onboardingAnalyses.delete(resultScope);
     const lastRowId = analysis?.lastRowId;
-    const analysisResult = analysis && !emptyCompletedRun ? {
+    const analysisResult = analysis ? {
       runId: analysis.runId, status: analysis.status, saving: analysis.saving,
+      progress: { ...analysis.progress },
       lastRowId: lastRowId != null && (results.has(lastRowId) || recognizedIds.has(lastRowId))
         ? lastRowId : undefined,
       incomplete: analysis.incomplete ?? false,
@@ -1552,7 +1591,7 @@ export class AutoClassificationService {
     for (const row of snapshot.rows) analysis?.visited.add(row.id);
     const rowIds = snapshot.rows.map((r) => r.id);
     const seen = await this.db.query(
-      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.question,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.clarificationKind\')) AS clarificationKind,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId AND t.classificationType IS NOT NULL LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
+      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.question,i.id AS itemId,JSON_EXTRACT(i.display_json,\'$.continuation\') AS replyOptions,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.clarificationKind\')) AS clarificationKind,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId AND t.classificationType IS NOT NULL LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
         ACTIVE_SETUP_SOURCE_SQL +
         ' AND c.id IN (' +
         rowIds.map(() => '?').join(',') +
@@ -1576,6 +1615,8 @@ export class AutoClassificationService {
       )
       .slice(0, 300);
     if (!eligible.length) return !!analysis && snapshot.rows.length === 300;
+    const progress = analysis?.progress;
+    if (progress) progress.total += eligible.length;
     await activity.start(eligible.length);
     trace?.count('eligible', eligible.length);
     if (trace) {
@@ -1622,7 +1663,10 @@ export class AutoClassificationService {
       if (!demo && !continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
         if (analysis) {
-          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, activity.saved, window));
+          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, () => {
+            if (progress) progress.completed++;
+            activity.saved();
+          }, window));
         } else {
           await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true, activity.saved));
         }
@@ -1693,6 +1737,20 @@ export class AutoClassificationService {
       category.account?.isActive && category.account.reportScope === ExpenseReportScope.PNL &&
       Number(category.account.taxPercent) === 100,
     );
+    const optionsById = new Map<number, { ruleMode?: string; targetId?: number; answerGroup?: string }>();
+    for (const item of seen) if (item.answer && item.replyOptions)
+      optionsById.set(Number(item.id), decode(item.replyOptions));
+    // A rule may only cover a single, explicitly shared response. Never let a
+    // background purchase inherit the answer, or overwrite an existing rule.
+    const scopes = new Map<string, Set<string>>();
+    for (const request of requests) {
+      const key = onboardingRuleGroupKey(caches.get(request.transactionId)!);
+      if (key === null) continue;
+      const options = optionsById.get(request.transactionId);
+      const scope = scopes.get(key) ?? new Set<string>();
+      scope.add(request.answer ? JSON.stringify([options?.answerGroup, options?.targetId, request.answer]) : '');
+      scopes.set(key, scope);
+    }
     const chargeById = new Map<number, OnboardingRecurringRule>();
     const members = new Map<number, typeof requests>();
     const leaders: typeof requests = [];
@@ -1701,7 +1759,8 @@ export class AutoClassificationService {
     for (const request of requests) {
       const cache = caches.get(request.transactionId)!;
       const row = byId.get(request.transactionId)!;
-      const reply = clarificationReply(request.answer);
+      const options = optionsById.get(row.id);
+      const reply = options?.targetId ? undefined : clarificationReply(request.answer);
       if (reply === 'unsure' || (reply === 'dismiss' && !otherId)) {
         // Keep this question open instead of treating it as an exhausted model response.
         continuationAnswers.delete(row.id);
@@ -1742,9 +1801,10 @@ export class AutoClassificationService {
         continue;
       }
       const key = onboardingRuleGroupKey(cache);
-      // An explicit answer must reach the model with each transaction's own
-      // evidence. A recurring rule can otherwise mask a different purchase.
-      if (key === null || continuationAnswers.has(request.transactionId)) {
+      if (key === null || scopes.get(key)?.size !== 1 || (continuationAnswers.has(row.id) && (
+        options?.ruleMode !== 'normal' || !options.answerGroup ||
+        recurring.has(key) || this.processing.automaticRule(cache, preparedRules.get(windowRuleKey(cache))!)
+      ))) {
         leaders.push(request);
         continue;
       }
@@ -1774,11 +1834,14 @@ export class AutoClassificationService {
           continue;
         }
         const freshRules = await this.rules(owner, caches.get(group[0].transactionId)!);
-        const unmatched = group.filter(({ transactionId }) => {
+        const unmatched = group.filter(request => {
+          const { transactionId } = request;
           const cache = caches.get(transactionId)!;
-          if (!this.processing.automaticRule(cache, freshRules)) {
-            ruleSnapshots.set(transactionId, fingerprint(freshRules));
-            return true;
+          ruleSnapshots.set(transactionId, fingerprint(freshRules));
+          if (!this.processing.automaticRule(cache, freshRules)) return true;
+          if (continuationAnswers.has(transactionId)) {
+            leaders.push(request);
+            return false;
           }
           if (analysis) {
             analysis.writes.push(() => this.process(owner, transactionId, consentVersion, true, activity.saved, window));
@@ -1979,6 +2042,7 @@ export class AutoClassificationService {
             true,
             { oneTime: true },
           );
+          if (progress && !exhausted && kind === 'question') progress.completed++;
           trace?.count(exhausted ? 'unclassified' : 'waiting');
           diagnostic?.(exhausted ? 'write.unclassified' : 'write.waiting', () => ({ transactionId: row.id, kind, reason, question }));
         };
@@ -2092,6 +2156,7 @@ export class AutoClassificationService {
               !shared,
               shared ? { existingRuleId: shared.ruleId } : { oneTime: true },
             );
+            if (progress) progress.completed++;
             activity.saved();
             if (createRule && shared) shared.ruleId = saved.ruleId;
             trace?.count('classified');
@@ -2313,9 +2378,24 @@ export class AutoClassificationService {
         for (let i = 0; i < policyEntries.length; i += 12)
           await acceptGroup(policyEntries.slice(i, i + 12).filter(isClassification));
         await acceptGroup(policyEntries.filter(entry => !isClassification(entry)));
-      } else await acceptGroup(policyEntries);
+      } else {
+        // The drawer choice is authoritative. Resolve it in this owner's catalog
+        // and still run the normal approval, purpose and locked write checks.
+        for (const request of leaders) {
+          const targetId = optionsById.get(request.transactionId)?.targetId;
+          if (!targetId) continue;
+          const target = catalog.find(c => c.id === targetId);
+          const decisions = expand([{ transactionId: request.transactionId, status: 200, result: { decision: {
+            purpose: target?.isPrivate ? 'private' : 'business', reason: 'בחירת המשתמש',
+            classification: { status: 'selected', subCategoryId: targetId, subCategoryName: target?.name },
+          } } }]);
+          for (const decision of decisions) policyIds.add(decision.transactionId);
+          policyEntries.push(...decisions);
+        }
+        await acceptGroup(policyEntries);
+      }
       await acceptGroup(reused);
-      if (!demo) await classify(leaders.sort((a, b) => a.transactionId - b.transactionId));
+      if (!demo) await classify(leaders.filter(r => !policyIds.has(r.transactionId)).sort((a, b) => a.transactionId - b.transactionId));
     } finally {
       try {
         await draining;

@@ -206,7 +206,7 @@ describe('OnboardingDemoProviderComponent',()=>{
     html.classList.add('hydrated');
     try {
       page.style.height = '900px';
-      for (const step of ['handoff', 'account', 'permissions', 'success'] as const) {
+      for (const step of ['handoff', 'account', 'permissions', 'connecting', 'success'] as const) {
         provider.mailStep = step;
         fixture.detectChanges();
         for (const width of [980, 360]) {
@@ -226,7 +226,7 @@ describe('OnboardingDemoProviderComponent',()=>{
 
   for (const [profile, label] of [['licensed', 'tamar.c'], ['exempt', 'amit.b']]) {
     const provider = 'gmail', providerName = 'Gmail';
-    it('connects the sole Gmail account for ' + profile + ' after consent and returns to onboarding', async () => {
+    it('connects the sole Gmail account for ' + profile + ' after consent and returns to onboarding', fakeAsync(() => {
       const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
       fixture.componentRef.setInput('ownerUid', 'demo-owner');
       fixture.detectChanges();
@@ -286,14 +286,30 @@ describe('OnboardingDemoProviderComponent',()=>{
       click('אישור וחיבור ' + providerName);
       const request = http.expectOne(status(provider) + '/outcome');
       expect(request.request.body).toEqual({ outcome: 'success', selection: [], mailboxKey: 'primary' });
-      request.flush({ provider, authorization: 'verified', origin: 'onboarding', returnTarget: 'onboarding-connections' });
-      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(root.querySelector('.mail-demo .pi-spinner')).not.toBeNull();
+      expect(root.querySelector('.mail-demo button')).toBeNull();
+      void demo.approveMail();
+      http.expectNone(status(provider) + '/outcome');
+      const verified = { provider, authorization: 'verified', origin: 'onboarding', returnTarget: 'onboarding-connections' };
+      if (profile === 'licensed') request.flush(verified);
+      tick(3999);
+      fixture.detectChanges();
+      expect(root.textContent).toContain('מחברים את תיבת Gmail');
+      expect(root.textContent).not.toContain('התחבר בהצלחה');
+      tick(1);
+      if (profile === 'exempt') {
+        tick(500);
+        expect(demo.mailStep).toBe('connecting');
+        request.flush(verified);
+        flushMicrotasks();
+      }
       fixture.detectChanges();
       expect(fixture.nativeElement.textContent).toContain(providerName + ' התחבר בהצלחה');
       expect(returned).not.toHaveBeenCalled();
       click('חזרה ל־Keepintax');
       expect(returned).toHaveBeenCalledOnceWith('onboarding-connections');
-    });
+    }));
   }
   it('returns verified settings mail to the host without manual outcome or date controls', () => {
     const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);

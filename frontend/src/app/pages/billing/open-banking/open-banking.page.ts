@@ -15,7 +15,7 @@ import { ChangePaymentMethodDialogComponent } from 'src/app/components/change-pa
 import { BillingStateService } from 'src/app/services/billing-state.service';
 import { OpenBankingNavigationService } from 'src/app/services/open-banking-navigation.service';
 import { AuthService } from 'src/app/services/auth.service';
-import { pendingSetupBankAttempt } from 'src/app/services/owner-setup-return';
+import { clearOwnerSetupReturn, pendingSetupBankAttempt } from 'src/app/services/owner-setup-return';
 import { FeezbackService } from 'src/app/services/feezback.service';
 import { OpenBankingEnrollmentOptions, OpenBankingEnrollmentService } from 'src/app/services/open-banking-enrollment.service';
 
@@ -224,6 +224,8 @@ export class OpenBankingPage implements OnInit {
     this.termsChecked.set(false);
     this.consentOwnerId = null;
     this.entryConsent = undefined;
+    const owner = this.auth?.getCurrentAuthUser()?.uid;
+    if (owner && this.setupAttempt) clearOwnerSetupReturn(owner);
     await this.navigation.returnToOrigin();
   }
   private async redirectToFeezback(spouse: boolean) {

@@ -1,21 +1,30 @@
-<app-left-panel [mobileForm]="true" [headerText]="subCategoryMode() ? 'הוספת תת קטגוריה חדשה' : 'הוספת קטגוריה חדשה'"
+<app-left-panel [mobileForm]="true" [headerText]="subCategoryMode() || existingMode() ? 'הוספת תת קטגוריה חדשה' : 'הוספת קטגוריה חדשה'"
   [visible]="isVisible()" (visibleChanged)="onVisibleChange($event)" [backEnabled]="true"
   (backEnabledClicked)="onBackEnabled($event)">
   <div class="content" content>
     <form [formGroup]="mainForm" class="is-recognized-form">
-      @if (!subCategoryMode() && businessOptions().length > 1) {
+      @if (!continuation() && !subCategoryMode() && businessOptions().length > 1) {
         <app-input-select ariaLabel="בחר עסק" labelText="שייך לעסק" placeholder="בחר מרשימת העסקים"
           controlName="businessNumber" [parentForm]="mainForm" [items]="businessOptions()"
           [size]="inputsSize.MEDIUM" [showClear]="false"></app-input-select>
       }
 
-      <!-- CATEGORY -->
+      @if (continuation()) {
+        <app-p-button [buttonText]="existingMode() ? 'יצירת קטגוריה חדשה' : 'הוספת תת־קטגוריה לקטגוריה קיימת'"
+          variant="text" [buttonSize]="buttonSize.AUTO" [disabled]="isLoading() || categoryLoadFailed()" (onButtonClicked)="switchMode()" />
+        @if (categoryLoadFailed()) { <small role="alert">טעינת הקטגוריות נכשלה. אפשר לסגור ולנסות שוב.</small> }
+      }
+      @if (existingMode()) {
+        <app-input-select ariaLabel="בחירת קטגוריה" labelText="קטגוריה קיימת" placeholder="בחירת קטגוריה"
+          controlName="categoryName" [parentForm]="mainForm" [items]="categoryList()" [size]="inputsSize.MEDIUM" [showClear]="false" />
+      } @else {
       <app-input-text [ariaLabel]="'קטגוריה'" [placeholder]="subCategoryMode() ? categoryName() : ''"
         [labelText]="'קטגוריה'" [controlName]="'categoryName'" [parentForm]="mainForm" [size]="inputsSize.MEDIUM">
       </app-input-text>
 
+      }
       <!-- Default recognition hint for future sub-categories (category mode, expenses only) -->
-      @if (!subCategoryMode() && !incomeMode()) {
+      @if (!existingMode() && !subCategoryMode() && !incomeMode()) {
       <app-input-select [parentForm]="mainForm" [controlName]="'defaultRecognitionType'"
         [labelText]="'ברירת מחדל לתתי-קטגוריות'" [items]="defaultRecognitionOptions" [placeholder]="'ללא ברירת מחדל'"
         [size]="inputsSize.MEDIUM">
@@ -93,17 +102,18 @@
         </div>
         }
 
-        <!-- Add Button -->
+        @if (!continuation()) {
         <app-p-button [buttonText]="' + הוסף תת קטגוריה'" [variant]="'text'" [severity]="'info'"
           [buttonSize]="buttonSize.AUTO" (onButtonClicked)="AddSubCategory()">
         </app-p-button>
+        }
       </div>
     </form>
   </div>
 
   <div class="footer" footer>
     <app-p-button [buttonText]="'הוסף'" [isLoading]="isLoading()" [disabled]="mainForm.invalid"
-      (onButtonClicked)="subCategoryMode() ? addSubCategory() : addCategory()">
+      (onButtonClicked)="addSwitch()">
     </app-p-button>
   </div>
 </app-left-panel>

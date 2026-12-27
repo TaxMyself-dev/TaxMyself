@@ -45,6 +45,16 @@ describe('Webinar connection settings', () => {
     connection.flush({id:'new'});flushMicrotasks();
     expect(navigate).toHaveBeenCalledWith('/agent/demo-connection/new');
   }));
+  it('offers Gmail with Outlook disabled before mail connection', fakeAsync(() => {
+    const f = TestBed.createComponent(WebinarConnectionsComponent);
+    f.detectChanges();
+    request('connections').flush({ ...current, mailboxes: [] });
+    flushMicrotasks();
+    f.detectChanges();
+    const buttons = Array.from<HTMLButtonElement>(f.nativeElement.querySelectorAll('button'));
+    expect(buttons.find(b => b.textContent.includes('Gmail'))?.disabled).toBeFalse();
+    expect(buttons.find(b => b.textContent.includes('Outlook'))?.disabled).toBeTrue();
+  }));
   it('matches one of two candidates using the server generation then rereads authoritative results', fakeAsync(()=>{
     const f=TestBed.createComponent(WebinarConnectionsComponent);f.detectChanges();
     request('connections').flush(current);flushMicrotasks();

@@ -118,6 +118,7 @@
   --mail-gradient: linear-gradient(135deg, #dce8ff, #bdeaf6 60%, #fff);
 }
 
+.mail-demo-bridge[data-step="connecting"],
 .mail-demo-bridge[data-step="success"] {
   --mail-gradient: linear-gradient(135deg, #bcf1d6, #cae4ff 65%, #fff);
 }
@@ -125,7 +126,7 @@
 .mail-demo-bridge .mail-demo-header { background: #ffffffa8; }
 .mail-demo-bridge .mail-demo-body { display: block; min-height: 18rem; text-align: center; }
 .mail-demo-bridge .mail-demo-heading h2 { font-size: 1.4rem; }
-.mail-demo-bridge .mail-demo-actions { justify-content: center; }
+.mail-demo-bridge .mail-demo-actions { justify-content: center; min-height: 4.2rem; }
 
 .mail-demo-marks {
   display: flex;
@@ -148,6 +149,7 @@
 }
 
 .mail-demo-marks img { width: 2rem; height: 2rem; object-fit: contain; }
+.mail-demo-marks .pi-spinner,
 .mail-demo-marks .pi-check-circle { color: #117449; font-size: 1.35rem; }
 
 @container (max-width: 38rem) {
