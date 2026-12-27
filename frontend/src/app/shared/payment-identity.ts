@@ -33,6 +33,10 @@ function providerCode(identity: Identity | undefined, name: string): string | un
   })?.[0];
 }
 
+export function paymentProviderLabel(code?: string | null): string | undefined {
+  return code && Object.hasOwn(providers, code) ? providers[code] : undefined;
+}
+
 // Keep provider data scoped to this list. Cancel pending requests when the source IDs change.
 @Directive({selector: '[paymentList]', standalone: true, exportAs: 'paymentList'})
 export class PaymentListDirective<T extends {id: number | string; sourceRecordId?: number; active?: boolean; hasConsent?: boolean; aspspCode?: string | null}> {
