@@ -20,3 +20,11 @@
 Apply the workflow, pool, authority, quality gates, topic instructions, full redesign master plan D1–D15 and relevant cutover SQL. Use sections 13 and 17 of the original brief only as amended above. Preserve the existing report period logic. Test the eligibility matrix, isolation, relinking, no writes, document deduplication, temporary input and reset, VAT and P&L totals, official report regression, mobile/desktop and exports as affected. Use fixtures only and focused compilation gates. Surface remaining conflicts before implementing affected decisions.
 
 W3 reported initial backend checks passed. Exact commands, results, local SHAs, changed files, risks, processes and documentation are due at handoff for manager review. No other worker edits this scope.
+
+## Manager review of a19baa531 — corrections required
+
+- WORKER_COMPLETE → MANAGER_REVIEW → IN_PROGRESS, same W3 reservation. Received clean, 21 changed files, git show --check passed. Worker reported synthetic Jest 14/14, Angular ChromeHeadless 17/17 (360/1200), backend tsc --noEmit passed. No database, live browser workflow or PDF pagination verified.
+- Manager ran isolated synthetic expenseLines/estimateTotals probes with ts-node and tsconfig-paths. For ILS 118 gross / 18 VAT, full recognition, same supplier/year/number 42, invoice plus receipt gave VAT 0 and deductible 118 when receipt ID was first, versus VAT 18 and deductible 0 when invoice ID was first. Preserve distinct document types and existing explicit pair logic. Test both orders.
+- Three copies linked A–B by file hash and B–C by invoice identity yielded VAT 36 and deductible 200 instead of 18 and 100. Resolve connected duplicate groups independent of order and preserve frozen precedence and separate subIndex documents.
+- Check the official preview callback race in both pages. Changing filters resets the estimate request but outstanding official preview callbacks can still use mutable current business/period. Require stale response tests and guard official loading, prompts and polling.
+- Resolve or document pending evidence classification conflicts when a matched bank row is rejected. Keep estimates document-based. No release or integration until reviewed.
