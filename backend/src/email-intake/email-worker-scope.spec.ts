@@ -13,10 +13,11 @@ import {
 } from './email-worker-scope';
 
 describe('server-owned email worker routing', () => {
-  const keys = ['EMAIL_WORKER_SCOPE', 'NODE_ENV', 'COMPOSIO_ENVIRONMENT', 'DB_DATABASE'];
+  const keys = ['EMAIL_WORKER_ID', 'EMAIL_WORKER_SCOPE', 'NODE_ENV', 'COMPOSIO_ENVIRONMENT', 'DB_DATABASE'];
   let saved: Array<string | undefined>;
   beforeEach(() => {
     saved = keys.map((k) => process.env[k]);
+    delete process.env.EMAIL_WORKER_ID;
     Object.assign(process.env, {
       EMAIL_WORKER_SCOPE: 'local',
       NODE_ENV: 'development',
@@ -38,7 +39,7 @@ describe('server-owned email worker routing', () => {
     type: 'MANUAL',
   };
   function subject(active: any[] = []) {
-    const query = jest.fn(async (sql: string) =>
+    const query = jest.fn(async (sql: string, _params?: unknown[]) =>
       sql.includes('FROM user_integrations')
         ? [{ id: 19, status: 'ACTIVE' }]
         : sql.includes("pull_state='DIAGNOSTIC'")
@@ -76,6 +77,41 @@ describe('server-owned email worker routing', () => {
         COMPOSIO_ENVIRONMENT: 'dev',
       }),
     ).toThrow('local or test');
+  });
+  it('isolates named DEV workers using the existing exact-match scope', async () => {
+    process.env.DB_DATABASE = 'keepintax-dev';
+    process.env.EMAIL_WORKER_ID = 'elazar';
+    const first = subject();
+    await first.store.createRun({ ...input, worker_scope: 'id-other' } as any);
+    expect(first.query.mock.calls.find(([sql]) => sql.startsWith('INSERT'))?.[1]?.at(-1)).toBe('id-elazar');
+    first.query.mockClear();
+    await first.store.runs();
+    await first.store.leaseRun('run');
+    await first.store.dueWork();
+    await first.store.claimWork({ id: 1 } as any);
+    expect(first.query.mock.calls).toHaveLength(4);
+    for (const [sql, args] of first.query.mock.calls) {
+      expect(sql).toContain('worker_scope=?');
+      expect(args?.at(-1)).toBe('id-elazar');
+    }
+    expect(emailAnalysisScope(first.store.workerScope).params).toEqual(['id-elazar']);
+    expect(emailProtectedRootScope(first.store.workerScope).params).toEqual(['id-elazar']);
+
+    process.env.EMAIL_WORKER_ID = 'other';
+    const other = subject([{ id: 'run', worker_scope: 'id-elazar' }]);
+    await expect(other.store.createRun(input)).rejects.toThrow('another worker');
+    expect(emailRunClaimScope(other.store.workerScope).params).toEqual(['id-other']);
+    process.env.EMAIL_WORKER_ID = 'elazar';
+    expect(subject().store.workerScope).toBe(first.store.workerScope);
+  });
+  it('restricts named workers to safe DEV configuration and the existing column width', () => {
+    const env = { NODE_ENV: 'development', COMPOSIO_ENVIRONMENT: 'dev', DB_DATABASE: 'keepintax-dev' };
+    expect(emailWorkerScope({ ...env, EMAIL_WORKER_ID: '1234567' })).toBe('id-1234567');
+    for (const invalid of ['12345678', 'Upper', '-worker', 'name.with.dot', 'worker\n'])
+      expect(() => emailWorkerScope({ ...env, EMAIL_WORKER_ID: invalid })).toThrow('EMAIL_WORKER_ID');
+    for (const incompatible of [{ NODE_ENV: 'production' }, { EMAIL_WORKER_SCOPE: 'test' },
+      { DB_DATABASE: 'otherwise-dev' }, { COMPOSIO_ENVIRONMENT: 'prod' }])
+      expect(() => emailWorkerScope({ ...env, EMAIL_WORKER_ID: 'elazar', ...incompatible })).toThrow('keepintax-dev');
   });
   it('has no new-column/schema dependency when unset in production', async () => {
     delete process.env.EMAIL_WORKER_SCOPE;

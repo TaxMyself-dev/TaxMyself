@@ -91,6 +91,27 @@ configuration keeps the previous exclusive scanner protection and leaves
 EMAIL_WORKER_SCOPE unset; this prevents claiming isolation that old workers cannot
 enforce. Keep that temporary protection until the coordinated DEV update.
 
+## Named local workers
+
+Set `EMAIL_WORKER_ID` in the local backend's ignored environment file to a
+unique, stable name such as `elazar`. Use 1–7 lowercase letters, digits or
+hyphens, starting with a letter or digit. Leave `EMAIL_WORKER_SCOPE` unset or
+set it to `local`. This option requires the development runtime, DEV
+Composio, and the `keepintax-dev` database. Restart the backend after changing
+its configuration.
+
+New runs use the existing `worker_scope` column with a value such as
+`id-elazar`. The scanner, document import, AI jobs and protected PDF
+workers use the same scope. A restart with the same name keeps access to
+existing runs in that scope. Choose a different name for every backend that
+must be isolated. Workers with the same name share their runs.
+
+Existing `local` runs retain their scope. Finish those runs using a backend
+with the original configuration before switching its ID, or create a new run
+after enabling the named worker. Verify each backend sharing the DEV queue
+enforces worker scopes before relying on isolation. Older backends that
+ignore the scope can still interfere.
+
 ## Verification
 
 Offline coverage includes no-flag production SQL, invalid/production configuration,

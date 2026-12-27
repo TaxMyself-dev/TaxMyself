@@ -1,5 +1,5 @@
 /** Server-owned routing for the email pipeline; unset preserves legacy production SQL. */
-export type EmailWorkerScope = 'local' | 'test';
+export type EmailWorkerScope = 'local' | 'test' | `id-${string}`;
 export interface EmailScopeSql {
   sql: string;
   params: string[];
@@ -8,6 +8,16 @@ export function emailWorkerScope(
   env: NodeJS.ProcessEnv = process.env,
 ): EmailWorkerScope | null {
   const value = env.EMAIL_WORKER_SCOPE;
+  const workerId = env.EMAIL_WORKER_ID;
+  if (workerId) {
+    // The staged diagnostics table has the narrower worker_scope column: VARCHAR(10).
+    if (!/^[a-z0-9][a-z0-9-]{0,6}$/.test(workerId))
+      throw new Error('EMAIL_WORKER_ID must be 1 to 7 lowercase letters, digits or hyphens and start with a letter or digit');
+    if (env.NODE_ENV !== 'development' || env.COMPOSIO_ENVIRONMENT !== 'dev' ||
+        env.DB_DATABASE !== 'keepintax-dev' || (value && value !== 'local'))
+      throw new Error('EMAIL_WORKER_ID requires local keepintax-dev email routing');
+    return `id-${workerId}`;
+  }
   if (value === undefined || value === '') {
     return env.NODE_ENV === 'development' && env.COMPOSIO_ENVIRONMENT === 'dev' &&
       env.DB_DATABASE === 'keepintax-dev' ? 'local' : null;
