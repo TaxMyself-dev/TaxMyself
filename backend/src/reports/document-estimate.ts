@@ -76,21 +76,62 @@ export type Evidence = ExtractedDocument & { expense?: Expense; payment?: SlimTr
 // A file can contain several documents. A bank payment is never a document identity.
 function identities(doc: Evidence, posted?: Expense): string[] {
   const ids = ['document:' + doc.id];
+  const type = doc.documentType === Kind.INVOICE_RECEIPT_PAIR ? Kind.RECEIPT : doc.documentType;
   if (posted) ids.push('expense:' + posted.id);
   for (const file of [doc.driveFileId, doc.driveFileMd5]) {
-    if (file) ids.push(JSON.stringify(['file', file, doc.subIndex ?? 0]));
+    if (file) ids.push(JSON.stringify(['file', file, doc.subIndex ?? 0, type]));
   }
   if (doc.supplierId?.trim() && doc.invoiceNumber?.trim()) {
     ids.push(JSON.stringify(['invoice', doc.supplierId.trim(), doc.invoiceNumber.trim(),
-      doc.date?.slice(0, 4), doc.documentType === Kind.CREDIT_INVOICE]));
+      doc.date?.slice(0, 4), type]));
   }
   return ids;
+}
+
+// One import may identify a second by file and a third by invoice. Resolve
+// the whole component before emitting amounts, regardless of encounter order.
+function duplicateGroups(docs: Evidence[], byId: Map<number, Evidence>) {
+  const parents = new Map<number, number>();
+  const first = new Map<string, number>();
+  function root(id: number) {
+    while (parents.has(id)) {
+      const parent = parents.get(id);
+      if (parents.has(parent)) parents.set(id, parents.get(parent));
+      id = parent;
+    }
+    return id;
+  }
+  for (const d of docs) {
+    if (d.deletedAt || d.documentKind !== DocumentKind.EXPENSE_INVOICE ||
+        ![Status.PENDING_REVIEW, Status.APPROVED, Status.ATTACHED].includes(d.status)) continue;
+    const keys = identities(d, d.expense);
+    const pair = byId.get(d.pairedWithDocumentId);
+    if (d.documentType === Kind.INVOICE_RECEIPT_PAIR && pair && !pair.deletedAt &&
+        pair.pairedWithDocumentId === d.id && pair.documentType === Kind.INVOICE &&
+        (d.expense || (pair.status === Status.PAIRED && pair.currency === d.currency &&
+          Number(pair.amount) === Number(d.amount)))) keys.push(...identities(pair));
+    for (const key of keys) {
+      const other = first.get(key);
+      if (other == null) first.set(key, d.id);
+      else {
+        const a = root(d.id);
+        const b = root(other);
+        if (a !== b) parents.set(a, b);
+      }
+    }
+  }
+  return root;
+}
+
+function activePayment(d: Evidence) {
+  // rejectTx detaches only the payment. rejectMatched independently rejects the document.
+  return d.payment?.isRejected ? undefined : d.payment;
 }
 
 function pendingAmounts(doc: Evidence, partner: Evidence, sub: SubCategory,
   items: Map<string, ItemOverride>, exempt: boolean) {
   if (!usableSub(sub)) return;
-  const tx = doc.payment;
+  const tx = activePayment(doc);
   const override = (tx && matchingItem(items, 'transaction', tx.id, sub.category.name, sub.name))
     || matchingItem(items, 'document', doc.id, sub.category.name, sub.name);
   const vatRate = exempt ? 0 : Number(override?.vat ?? sub.account.vatPercent);
@@ -117,16 +158,18 @@ function pendingAmounts(doc: Evidence, partner: Evidence, sub: SubCategory,
 export function expenseLines(docs: Evidence[], period: EstimatePeriod, catalog: SubCategory[],
   items: Map<string, ItemOverride>): EstimateLine[] {
   const lines: EstimateLine[] = [];
-  const seen = new Set<string>();
+  const seen = new Set<number>();
   const byId = new Map(docs.map(d => [d.id, d]));
+  const group = duplicateGroups(docs, byId);
   const subs = new Map(catalog.map(s => [s.id, s]));
   const byName = new Map(catalog.map(s => [JSON.stringify([s.category.name, s.name]), s]));
   const year = Number(period.to.slice(0, 4));
   // Prefer frozen expense data over OCR or a second import of the same evidence.
-  for (const d of [...docs].sort((a,b) => Number(!!b.expense) - Number(!!a.expense) || a.id - b.id)) {
+  for (const d of [...docs].sort((a,b) => Number(!!b.expense) - Number(!!a.expense) ||
+      Number(b.documentType === Kind.INVOICE_RECEIPT_PAIR) - Number(a.documentType === Kind.INVOICE_RECEIPT_PAIR) || a.id - b.id)) {
     if (d.deletedAt || d.status === Status.PAIRED || (d.pairedWithDocumentId && d.documentType === Kind.INVOICE)) continue;
     const e = d.expense;
-    const tx = d.payment;
+    const tx = activePayment(d);
     const source = tx?.subCategoryId || tx?.subCategory ? tx : d;
     const sub = byName.get(JSON.stringify([source.category, source.subCategory])) ?? subs.get(source.subCategoryId);
     const date = e?.date ? dateOnly(e.date) : d.date;
@@ -156,7 +199,7 @@ export function expenseLines(docs: Evidence[], period: EstimatePeriod, catalog: 
       reject('הוצאה פרטית'); continue;
     }
     if (e ? e.approvalStatus !== ExpenseApprovalStatus.APPROVED || e.reportScope !== ExpenseReportScope.PNL :
-      d.confirmedExpenseId || d.status === Status.APPROVED || tx?.isRejected ||
+      d.confirmedExpenseId || d.status === Status.APPROVED ||
       tx?.reviewDisposition || (tx?.reportScope && tx.reportScope !== ExpenseReportScope.PNL)) {
       reject('סיווג לא מתאים לדוח'); continue;
     }
@@ -166,9 +209,7 @@ export function expenseLines(docs: Evidence[], period: EstimatePeriod, catalog: 
         pair.currency !== d.currency || Number(pair.amount) !== Number(d.amount))) {
       reject('קישור חשבונית וקבלה חסר'); continue;
     }
-    const keys = identities(d, e);
-    if (pair && pair.pairedWithDocumentId === d.id) keys.push(...identities(pair));
-    if (keys.some(k => seen.has(k))) { reject('עותק נוסף'); continue; }
+    if (seen.has(group(d.id))) { reject('עותק נוסף'); continue; }
     try {
       const values = e ? { amount: e.sum, vat: e.totalVatPayable, deductible: e.totalTaxPayable,
         taxRate: e.taxPercentSnapshot, equipment: e.isEquipmentSnapshot, reduction: e.reductionPercentSnapshot } :
@@ -191,7 +232,7 @@ export function expenseLines(docs: Evidence[], period: EstimatePeriod, catalog: 
           if (!current && !deductible) continue;
         }
       }
-      keys.forEach(k => seen.add(k));
+      seen.add(group(d.id));
       lines.push({ ...line, section: e?.sectionNameSnapshot ?? sub?.account?.section?.name, kind: values.equipment ? 'equipment' : 'expense', amount: current ? amount : 0,
         vat: current && !period.exempt ? Number(values.vat) : 0, deductible });
     } catch (error) {

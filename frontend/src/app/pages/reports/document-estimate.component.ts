@@ -1,4 +1,4 @@
-import { Subscription } from 'rxjs';
+import { Subject, Subscription } from 'rxjs';
 import { DestroyRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
@@ -39,9 +39,30 @@ export class EstimateRequest {
   readonly failed = signal(false);
   private readonly service = inject(DocumentEstimateService);
   private pending?: Subscription;
-  constructor() { inject(DestroyRef).onDestroy(() => this.pending?.unsubscribe()); }
+  private readonly invalidate = new Subject<void>();
+  readonly cancelled = this.invalidate.asObservable();
+  private revision = 0;
+  private closePrompt?: () => void;
+
+  constructor() { inject(DestroyRef).onDestroy(() => this.reset()); }
+
+  // Confirm dialogs can outlive an HTTP subscription and invoke either callback.
+  prompt(close: () => void) {
+    const version = this.revision;
+    this.closePrompt = close;
+    return () => {
+      if (version !== this.revision || this.closePrompt !== close) return false;
+      this.closePrompt = undefined;
+      return true;
+    };
+  }
   reset() {
+    this.revision++;
     this.pending?.unsubscribe();
+    this.invalidate.next();
+    const close = this.closePrompt;
+    this.closePrompt = undefined;
+    close?.();
     this.data.set(null);
     this.failed.set(false);
   }

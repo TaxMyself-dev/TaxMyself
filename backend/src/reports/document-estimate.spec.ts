@@ -54,6 +54,32 @@ describe('document estimates', () => {
     const docs = [doc(1, { documentType: 'receipt', vat: null }), doc(2, { documentType: 'invoice' })];
     expect(estimateTotals(run(docs))).toMatchObject({ current: 9, expenses: 59 });
   });
+  it.each([true, false])('keeps an unpaired invoice and receipt with the same number (receipt first %s)', receiptFirst => {
+    const invoice = doc(receiptFirst ? 2 : 1, { documentType: 'invoice', invoiceNumber: '42' });
+    const receipt = doc(receiptFirst ? 1 : 2, { documentType: 'receipt', invoiceNumber: '42', vat: null });
+    const full = { ...sub, account: { ...sub.account, taxPercent: 100, vatPercent: 100 } };
+    const lines = expenseLines([invoice, receipt], period, [full], new Map());
+    expect(estimateTotals(lines)).toMatchObject({ current: 18, expenses: 118 });
+  });
+  it.each(['abc','acb','bac','bca','cab','cba'])('coalesces transitive file and invoice matches %s', order => {
+    const copies = { a: { driveFileMd5: 'h' }, b: { driveFileMd5: 'h', invoiceNumber: '42' },
+      c: { invoiceNumber: '42', driveFileMd5: 'other' } };
+    const docs = [...order].map((key, index) => doc(index + 1, copies[key]));
+    const full = { ...sub, account: { ...sub.account, taxPercent: 100, vatPercent: 100 } };
+    expect(estimateTotals(expenseLines(docs, period, [full], new Map()))).toMatchObject({ current: 18, expenses: 100 });
+    docs[order.indexOf('c')].expense = snapshot as any;
+    expect(estimateTotals(run(docs))).toMatchObject({ current: 18, expenses: 100 });
+    expect(run(docs).filter(l => l.reason === 'עותק נוסף')).toHaveLength(2);
+  });
+  it('keeps distinct subdocuments and isolates rejected payments from valid evidence', () => {
+    const payment = { isRejected: true, privateOverride: true, subCategoryId: 88 };
+    const docs = [doc(1, { driveFileMd5: 'h', subIndex: 0, payment }),
+      doc(2, { driveFileMd5: 'h', subIndex: 1 }), doc(3, { payment, status: 'rejected' }),
+      doc(4, { subCategoryId: null, payment: { isRejected: true, subCategoryId: 3 } })];
+    expect(estimateTotals(run(docs))).toMatchObject({ current: 18, expenses: 109 });
+    expect(run(docs)[0]).toEqual(run([doc(1)])[0]);
+    expect(run(docs)[3].reason).toBe('ממתין לסיווג');
+  });
   it('filters VAT labels independently of annual dates', () => {
     const d = doc(1, { date: '2025-12-01', vatReportingDate: '1/2026' });
     expect(run([d])).toHaveLength(1);
