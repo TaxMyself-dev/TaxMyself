@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: WORKER_COMPLETE — manager review complete, held for integration approval. Previous scope PUSHED — ZIP and periods verified on local and remote main at fdcec9408. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
+- Status: VERIFIED — walkthrough approved for push and one DEV reset per webinar owner. Previous scope PUSHED — ZIP and periods verified on local and remote main at fdcec9408. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -141,3 +141,6 @@ Include cached results and questions in auto-classification.service.ts and conti
 ## Review only — W5 through 00434ee89
 Reviewed c111329ac and 00434ee89 over 094ce2c47. W5 clean. Static merge preview against fdcec9408 had no conflicts and retained questionGroups, clarificationGroupId, progress tracking and setup changes. Diff checks clean, no added Ionic. Verified three sample candidates per profile in fixtures, owner checks, transactional pending link, private PDF route and disabled self-reset. Existing mixed groups and free text may keep original merchant names.
 Worker reported focused mocked Jest and ChromeHeadless checks passed. No live DB, demo interaction, reset, integration or push. Keep W5 reserved. At integration check combined main grouping and setup rendering. Actual rehearsal and MySQL concurrency remain unverified.
+
+## Approved delivery — 1fd7b712a
+Elazar authorized push then one admin reset per verified webinar owner in keepintax-dev. W5 commits c111329ac and 00434ee89 merged over fdcec9408. Main launch script, environment, overrides, actual listeners 4200/3000 and served http://localhost:3000/ API verified before integration. No port config override. Code identical to reviewed merge preview. No new Ionic. Combined Jest 4/4 (group IDs, outcomes and cached labels) and Angular ChromeHeadless 5/5 on 9955 (setup, questions, aliases, bookkeeping labels and profile). Reactive form disabled warning. No other tests selected. Keep W5 for rehearsal. No production deployment.
