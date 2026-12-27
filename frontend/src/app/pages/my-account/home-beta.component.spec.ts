@@ -403,6 +403,50 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  it('shows private document status on desktop and mobile in All and Private without changing filters', () => {
+    const { f, http, overview, view } = setup();
+    const privateRow = { ...view.rows[1], evidence: 'missing', subCategory: 'פנאי' };
+    overview.flush({ ...view, rows: [view.rows[0], privateRow,
+      { ...privateRow, id: 'c', documentId: 7, evidence: 'linked' },
+      { ...privateRow, id: 'd', documentIds: [8], evidence: 'linked' }] });
+    const home = f.componentInstance;
+    for (const mobile of [false, true]) {
+      f.componentRef.setInput('mobile', mobile);
+      for (const filter of ['all', 'private'] as const) {
+        home.select(filter);
+        f.detectChanges();
+        const payments = Array.from((f.nativeElement as HTMLElement).querySelectorAll('.payment'));
+        if (filter === 'all') expect(payments.shift().textContent).toContain(mobile ? 'ללא מסמך' : 'חסר מסמך');
+        expect(payments.length).toBe(3);
+        expect(payments[0].textContent).toContain('לא נדרש מסמך');
+        expect(payments[0].textContent).not.toContain('חסר מסמך');
+        expect(payments[0].textContent).toContain('פנאי');
+        for (const row of payments.slice(1)) expect(row.textContent).toContain('יש מסמך');
+        expect(home.filters().find(option => option.value === 'missing').count).toBe(1);
+        expect(home.data().rows[1].evidence).toBe('missing');
+      }
+    }
+    home.select('missing');
+    expect(home.visible().map(row => row.id)).toEqual(['a']);
+    http.verify();
+  });
+
+  it('cancels stale dashboard responses on business and owner switches', () => {
+    const { f, http, overview, view } = setup(true);
+    f.componentInstance.selected.set('456');
+    f.detectChanges();
+    expect(overview.cancelled).toBeTrue();
+    const second = http.expectOne(r => r.url.endsWith('/overview') && r.params.get('business') === '456');
+    f.componentRef.setInput('owner', 'other');
+    f.detectChanges();
+    expect(second.cancelled).toBeTrue();
+    expect(f.nativeElement.querySelector('.invitation')).toBeNull();
+    http.expectOne(r => r.url.endsWith('/overview')).flush(view);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.invitation')).toBeNull();
+    http.verify();
+  });
+
   it('renders the no-document-required badge for income and fees', () => {
     const { f, http, overview, view } = setup();
     overview.flush({ ...view, missing: 0, notRequired: 1, rows: [

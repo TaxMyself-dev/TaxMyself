@@ -18,7 +18,7 @@ import { AvatarGroupModule } from 'primeng/avatargroup';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { DialogService } from 'primeng/dynamicdialog';
 import { isEqual } from 'lodash';
-import { catchError, EMPTY, filter, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError, timer } from 'rxjs';
+import { catchError, distinctUntilChanged, EMPTY, filter, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError, timer } from 'rxjs';
 import { AccountAssociationDialogComponent } from 'src/app/components/account-association-dialog/account-association-dialog.component';
 import { AddBillComponent } from 'src/app/components/add-bill/add-bill.component';
 import { AddCategoryComponent } from 'src/app/components/add-category/add-category.component';
@@ -537,28 +537,75 @@ export class MyAccountPage implements OnInit {
     });
   }
 
+  // Setup can finish before this tab's cached banking flag catches up. The
+  // route only requests verification. It is never proof of a connection.
+  readonly setupCheck = signal<'idle' | 'loading' | 'failed'>('idle');
+  private setupOwner?: string;
+  private setupRequest?: Subscription;
+
+  private watchSetupReturn(): void {
+    this.route.queryParamMap.pipe(
+      map(params => params.get('onboarding') === 'documents' ? params.get('businessNumber') ?? '' : null),
+      distinctUntilChanged(),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe(business => this.checkSetupProfile(business !== null));
+  }
+
+  checkSetupProfile(arrival = this.route.snapshot.queryParamMap.get('onboarding') === 'documents'): void {
+    this.setupRequest?.unsubscribe();
+    this.setupOwner = undefined;
+    this.setupCheck.set('idle');
+    const owner = this.userData?.firebaseId;
+    if (!arrival || !owner || !this.directNoticeActive() || this.isDelegatedClientView() ||
+        this.authService.isViewingAsClient() || this.authService.getCurrentAuthUser()?.uid !== owner) return;
+
+    this.setupOwner = owner;
+    this.setupCheck.set('loading');
+    this.setupRequest = this.authService.refreshOwnerProfile().pipe(
+      take(1), catchError(() => of(null)), takeUntilDestroyed(this.destroyRef),
+    ).subscribe(profile => {
+      // AuthService publishes validated updates before returning the profile.
+      // A newer owner update can also supersede this request.
+      if (this.setupOwner !== owner) return;
+      if (this.userData?.firebaseId !== owner || this.authService.getCurrentAuthUser()?.uid !== owner ||
+          this.isDelegatedClientView() || this.authService.isViewingAsClient()) {
+        this.setupOwner = undefined;
+        this.setupCheck.set('idle');
+        return;
+      }
+      if (!profile) this.setupCheck.set('failed');
+    });
+  }
+
   private observeOwnerProfile(): void {
     this.authService.ownerProfileUpdates$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(profile => {
       if (profile && !this.isDelegatedClientView() && !this.authService.isViewingAsClient() &&
         this.authService.getCurrentAuthUser()?.uid === profile.firebaseId) {
         this.userData = profile;
         this.hasOpenBanking.set(!!profile.hasOpenBanking);
+        if (this.setupOwner) {
+          this.setupOwner = undefined;
+          this.setupCheck.set('idle');
+        }
         if (this.transToClassify) this.getTransToClassify();
       }
     });
   }
 
   ionViewWillEnter(): void {
+    const returning = !this.directNoticeActive();
     this.directNoticeActive.set(true);
     this.directNoticeRefresh.update(value => value + 1);
     // Ionic may retain this page while Settings updates the owner's profile.
     const profile = this.authService.getUserDataFromLocalStorage();
     if (profile) { this.userData = profile; this.hasOpenBanking.set(!!profile.hasOpenBanking); }
+    if (returning) this.checkSetupProfile();
     if (this.transToClassify) this.getTransToClassify();
   }
 
   ionViewWillLeave(): void {
     this.directNoticeActive.set(false);
+    this.checkSetupProfile(false);
   }
 
   private readonly bankingTracePage = Math.random().toString(36).slice(2, 12);
@@ -607,11 +654,14 @@ export class MyAccountPage implements OnInit {
 
     this.transactionService.getAllBills();
     this.accountsList = this.transactionService.accountsList;
+    this.watchSetupReturn();
 
     if (isWebinarOwner(this.userData?.firebaseId)) {
       // Re-read the true connection state after a synthetic consent or reset.
       // Do not start a live sync or a post-login Feezback fallback.
-      this.authService.refreshOwnerProfile().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe();
+      if (this.route.snapshot.queryParamMap.get('onboarding') !== 'documents') {
+        this.authService.refreshOwnerProfile().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe();
+      }
       return;
     }
     if (this.hasOpenBanking()) {

@@ -242,19 +242,27 @@
       <div class="payment-head" aria-hidden="true"><span>פרטי התנועה</span><span>סיווג</span><span>מסמך</span><span>סכום</span></div>
       @for (row of visible().slice(0,limit());track row.id) {
         <div class="payment" (click)="openPayment(row)">
+          @let hasDocument = !!(row.documentIds?.length || row.documentId);
+          @let notRequired = row.kind === 'private' || row.evidence === 'not-required';
           @if (mobile()) {
             <div>
               <b>{{row.name}}</b>
-              <small>{{row.date | date:'dd.MM'}} · @if (d.expenses && row.kind === 'business' && row.evidence === 'missing') {ללא מסמך} @else if (d.expenses && row.evidence === 'not-required') {לא נדרש מסמך} @else { {{classificationLabel(row) || (row.annual ? 'דוח שנתי' : row.kind === 'income' ? 'הכנסה' : 'טרם סווגה')}} }</small>
+              <small>{{row.date | date:'dd.MM'}} ·
+                @if (row.kind === 'private') {
+                  {{hasDocument ? 'יש מסמך' : 'לא נדרש מסמך'}}
+                  @if (classificationLabel(row); as label) { · {{label}} }
+                } @else if (d.expenses && row.kind === 'business' && row.evidence === 'missing') {ללא מסמך}
+                @else if (d.expenses && notRequired) {לא נדרש מסמך}
+                @else { {{classificationLabel(row) || (row.annual ? 'דוח שנתי' : row.kind === 'income' ? 'הכנסה' : 'טרם סווגה')}} }
+              </small>
             </div>
           } @else {
             <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
             <span>{{classificationLabel(row) || (row.annual ? 'דוח שנתי' : 'טרם סווגה')}}</span>
-            @let hasDocument = !!(row.documentIds?.length || row.documentId);
-            @let notRequired = row.evidence === 'not-required';
-            <span [class.missing]="d.expenses && !hasDocument && !notRequired" [class.linked]="d.expenses && hasDocument"
-              [class.not-required]="d.expenses && !hasDocument && notRequired">
-              {{d.expenses ? (hasDocument ? 'יש מסמך' : notRequired ? 'לא נדרש מסמך' : 'חסר מסמך') : '—'}}
+            @let showStatus = d.expenses || row.kind === 'private';
+            <span [class.missing]="showStatus && !hasDocument && !notRequired" [class.linked]="showStatus && hasDocument"
+              [class.not-required]="showStatus && !hasDocument && notRequired">
+              {{showStatus ? (hasDocument ? 'יש מסמך' : notRequired ? 'לא נדרש מסמך' : 'חסר מסמך') : '—'}}
             </span>
           }
           <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" />
