@@ -1,8 +1,8 @@
 # KT-128 - VAT and P&L estimates for owners without a linked accountant
 
-- Status: VERIFIED
+- Status: PUSHED
 - Manager: primary integration manager. Sole worker: W3, owner 01a2b428-3fc4-7822-8edb-d1e03f487807.
-- Allocation: RESERVED W3, 10e1, eharel-branch-2. No servers allocated.
+- Allocation: RELEASED W3, 10e1, eharel-branch-2. No servers allocated.
 - Base: 511e0c4586e16aefb9de0d222e364ed6a5c9dba4 (origin/main). Original exclusion of local demo superseded by explicit delivery approval below.
 - Scope: existing VAT (vat-report-journal) and profit and loss (pnl-report-journal) screens, their existing period selectors, supporting calculations, details, exports and tests. Leave the annual-report wizard and navigation unchanged. No new screens or reports, Ionic, AI comparisons, production access, deployment, push or merge.
 - Elazar's direct W3 clarifications supersede the initial brief and the intake scope note. The manual income decision is resolved for temporary input only. The W3 owner and original base remain unchanged.
@@ -54,3 +54,5 @@ Elazar approved normal main push including local dashboard demo change 47eb9b9d7
 - Server TypeScript build config noEmit and focused Jest 34/34 passed. ChromeHeadless 77/77 including report templates, switching businesses with delayed responses, demo dashboard, and two temporary print fixtures. Temporary Karma middleware failed on first startup, corrected locally before tests ran. Inspected responsive component captures, 360 and 1200 widths. Chrome A4 PDF text checks found all 75 unique identifiers exactly once per report over five pages each.
 - Isolated temporary MariaDB 11.4.5 over named pipe, networking disabled. Used TypeORM and controller reads against synthetic tables based on entity metadata, mocked billing, representation lookup, calendar and catalog. Verified separate businesses, foreign access rejection, self and represented modes. January expense 100 and February VAT 18 stayed in the correct months with an imported duplicate. Added 5,000 historical documents. Controller reads took 999–1941 ms locally, with identical results. History size remains a scaling risk.
 - No authenticated end-to-end session, production access, deployment or app schema changes. Temporary fixture schema does not reproduce production indexes or latency. Existing remote banking SQL is independent of KT-128.
+
+Verified main and integration at aec303a73 locally and on GitHub. Clean W3 returned at 0/0 after ancestry, writer and claim checks. Reservation archived. No deployment.
