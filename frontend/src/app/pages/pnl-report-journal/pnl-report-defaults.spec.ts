@@ -1,3 +1,5 @@
+import { DocumentEstimateService } from '../reports/document-estimate.component';
+import { of } from 'rxjs';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormBuilder, FormControl } from '@angular/forms';
@@ -19,7 +21,7 @@ describe('P&L defaults after report-review integration', () => {
       getDefaultPeriodConfig: (defaults: unknown) => ({ ...(defaults as object) }),
     };
     TestBed.configureTestingModule({
-      providers: [FormBuilder, { provide: GenericService, useValue: generic }],
+      providers: [{ provide: DocumentEstimateService, useValue: { read: () => of({ mode: 'official' }) } }, FormBuilder, { provide: GenericService, useValue: generic }],
     });
     const page = TestBed.runInInjectionContext(() => new PnLReportJournalPage(
       {} as any,

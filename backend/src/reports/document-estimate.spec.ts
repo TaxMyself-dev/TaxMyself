@@ -1,0 +1,142 @@
+import { DocumentEstimateController } from './document-estimate.controller';
+import { estimateTotals, expenseLines, incomeLines, EstimatePeriod, Evidence } from './document-estimate';
+import { BusinessType, UserRole, VATReportingType } from '../enum';
+import { User } from '../users/user.entity';
+import { Business } from '../business/business.entity';
+import { Documents } from '../documents/documents.entity';
+import { Expense } from '../expenses/expenses.entity';
+import { ExtractedDocument } from '../documents/extracted-document.entity';
+
+const period: EstimatePeriod = { from: '2026-01-01', to: '2026-01-31', labels: ['1/2026'], exempt: false, pnl: false };
+const year = { ...period, to: '2026-12-31', pnl: true };
+const sub: any = { id: 3, category: { name: 'business' }, name: 'equipment', approvalStatus: 'APPROVED',
+  account: { isActive: true, type: 'expense', reportScope: 'pnl', recognitionType: 'RECOGNIZED',
+    sectionId: 5, taxPercent: 50, vatPercent: 50 } };
+const doc = (id: number, props: any = {}): Evidence => ({
+  id, supplier: 'shop', supplierId: '01', subCategoryId: 3, amount: '118', vat: '18', currency: 'ILS',
+  date: '2026-01-01', status: 'pending_review', documentType: 'tax_invoice_receipt',
+  documentKind: 'EXPENSE_INVOICE', driveFileId: 'file' + id, ...props,
+} as Evidence);
+const run = (docs: Evidence[], p = period) => expenseLines(docs, p, [sub], new Map());
+const issued = (docType: string, id: number, extra = {}) => ({
+  docType, id, docDate: '2026-01-12', docStatus: 'OPEN', sumAftDisBefVAT: 100, vatSum: 18, ...extra,
+} as unknown as Documents);
+const snapshot = { id: 1, reportScope: 'pnl', approvalStatus: 'APPROVED', sum: 118, totalVatPayable: 18,
+  totalTaxPayable: 100, date: '2026-01-01', taxPercentSnapshot: 100 };
+
+describe('document estimates', () => {
+  it('counts a classified document without banking, validates the breakdown and applies overrides', () => {
+    const d = Object.freeze(doc(1));
+    expect(estimateTotals(run([d]))).toMatchObject({ current: 9, expenses: 54.5 });
+    const overrides: any = new Map([['document:1', { category: 'business', subCategory: 'equipment', vat: 0, tax: 25 }]]);
+    expect(expenseLines([d], period, [sub], overrides)[0].deductible).toBe(29.5);
+    expect(run([doc(2, { vat: 120 })])[0].kind).toBe('excluded');
+  });
+  it('counts separate invoices for one payment and only one copy across duplicate imports and installments', () => {
+    const payment = { id: 14, subCategoryId: 3 };
+    const lines = run([doc(1, { payment, invoiceNumber: 'a' }), doc(2, { payment, invoiceNumber: 'b' }),
+      doc(3, { payment: { id: 15 }, invoiceNumber: 'a' }), doc(4, { driveFileMd5: 'h' }),
+      doc(5, { driveFileMd5: 'h' }), doc(6, { driveFileMd5: 'h', subIndex: 1 })]);
+    expect(estimateTotals(lines).current).toBe(36);
+    expect(lines.filter(l => l.reason)).toHaveLength(2);
+  });
+  it('uses frozen amounts once despite another source and a different current mapping', () => {
+    const lines = run([doc(1, { invoiceNumber: 'a' }), doc(2, { expense: snapshot, invoiceNumber: 'a' }),
+      doc(3, { expense: snapshot })]);
+    expect(estimateTotals(lines)).toMatchObject({ current: 18, expenses: 100 });
+  });
+  it('applies only year-end depreciation inside the selected P&L dates, never annual-only documents', () => {
+    const equipment = doc(1, { expense: { ...snapshot, isEquipmentSnapshot: true, reductionPercentSnapshot: 10 } });
+    expect(estimateTotals(run([equipment], { ...period, pnl: true })).depreciation).toBe(0);
+    expect(estimateTotals(run([equipment], year)).depreciation).toBe(11.8);
+  });
+  it('retains tax-only receipts and VAT-only invoices without double recognition', () => {
+    const docs = [doc(1, { documentType: 'receipt', vat: null }), doc(2, { documentType: 'invoice' })];
+    expect(estimateTotals(run(docs))).toMatchObject({ current: 9, expenses: 59 });
+  });
+  it('filters VAT labels independently of annual dates', () => {
+    const d = doc(1, { date: '2025-12-01', vatReportingDate: '1/2026' });
+    expect(run([d])).toHaveLength(1);
+    expect(run([d], year)).toHaveLength(0);
+    expect(run([doc(2, { vatReportingDate: '2/2026' })])).toHaveLength(0);
+  });
+  it('excludes rejected, private, deleted, missing classification and annual-only documents from VAT', () => {
+    const docs = [doc(1, { status: 'rejected' }), doc(2, { payment: { privateOverride: true } }),
+      doc(3, { deletedAt: new Date() }), doc(4, { subCategoryId: null }),
+      doc(5, { documentKind: 'ANNUAL_DOCUMENT', status: 'not_an_expense' })];
+    expect(estimateTotals(run(docs)).current).toBe(0);
+    expect(run(docs, year).filter(l => l.reason === 'מיועד לדוח שנתי בלבד')).toHaveLength(1);
+  });
+  it('uses the pure annual schedule for prior equipment and never deducts acquisition twice', () => {
+    const e = { ...snapshot, isEquipmentSnapshot: true, sum: 1000, reductionPercentSnapshot: 10, taxPercentSnapshot: 45 };
+    const d = doc(1, { expense: e });
+    expect(estimateTotals(run([d]))).toMatchObject({ current: 0, equipment: 18 });
+    expect(estimateTotals(run([d], year))).toMatchObject({ depreciation: 45, expenses: 0 });
+    expect(estimateTotals(run([doc(2, { expense: { ...e, date: '2025-01-01' } })], year)).depreciation).toBe(45);
+  });
+  it('pairs receipt and invoice once, and subtracts credits', () => {
+    const pair = [doc(1, { documentType: 'invoice_receipt_pair', pairedWithDocumentId: 2, vat: null }),
+      doc(2, { documentType: 'invoice', pairedWithDocumentId: 1, status: 'paired' })];
+    expect(estimateTotals(run(pair)).current).toBe(9);
+    expect(estimateTotals(run([...pair, doc(3, { documentType: 'credit_invoice', amount: -118, vat: -18 })])).current).toBe(0);
+  });
+  it('counts only issued income, not payments, drafts, cancelled copies or duplicate invoices', () => {
+    const invoice = issued('TAX_INVOICE', 1);
+    const lines = incomeLines([invoice, invoice, issued('RECEIPT', 2), issued('TAX_INVOICE', 3, { isCancelled: true }),
+      issued('TAX_INVOICE', 4, { docStatus: 'DRAFT' }), issued('CREDIT_INVOICE', 5)], period);
+    expect(lines).toHaveLength(2);
+    expect(estimateTotals(lines)).toMatchObject({ profit: 0, vat: 0 });
+    expect(incomeLines([issued('RECEIPT', 6, { vatSum: 0 })], { ...year, exempt: true })).toHaveLength(1);
+  });
+});
+
+describe('estimate authorization and read isolation', () => {
+  const req: any = { user: { role: 'user', firebaseId: 'owner' } };
+  const query = { kind: 'vat' as const, businessNumber: 'one', from: period.from, to: period.to };
+  function setup() {
+    const linked = jest.fn().mockResolvedValue(false);
+    const business = { findOne: jest.fn().mockResolvedValue({ id: 1, businessType: BusinessType.LICENSED,
+      vatReportingType: VATReportingType.MONTHLY_REPORT }) };
+    const user = { findOne: jest.fn().mockResolvedValue({ index: 17, role: [UserRole.REGULAR] }) };
+    const qb = { leftJoinAndMapOne: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(), getMany: jest.fn().mockResolvedValue([]) };
+    const issuedDocs = { find: jest.fn().mockResolvedValue([]) };
+    const repos = new Map<any, any>([[User,user], [Business,business], [Documents,issuedDocs],
+      [ExtractedDocument, { createQueryBuilder: () => qb }], [Expense, { find: async () => [] }]]);
+    const management = jest.fn().mockResolvedValue([]);
+    const controller = new DocumentEstimateController({ query: management, getRepository: (entity: any) => repos.get(entity) } as any,
+      { isRepresentedByAccountant: linked, expandPeriodLabelsInRange: () => period.labels } as any,
+      { hasModuleAccess: async () => true } as any, { getMergedExpenseCatalog: async () => [] } as any,
+      { forUser: async () => ({}) } as any);
+    return { controller, management, linked, user, business, qb, issuedDocs };
+  }
+  it('only reads scoped sources, including when no bank is connected', async () => {
+    const { controller, qb, issuedDocs } = setup();
+    expect(await controller.read(req, query)).toMatchObject({ mode: 'estimate', lines: [], totals: { vat: 0 } });
+    expect(qb.where).toHaveBeenCalledWith(expect.any(String), { uid: 'owner', bn: 'one', userId: 17 });
+    expect(issuedDocs.find).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ issuerBusinessNumber: 'one' }) }));
+  });
+  it('rejects a foreign business and exempt VAT request', async () => {
+    const { controller, business } = setup();
+    business.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({ businessType: BusinessType.EXEMPT });
+    await expect(controller.read(req, query)).rejects.toThrow('Forbidden');
+    expect(business.findOne).toHaveBeenCalledWith(expect.objectContaining({ where: { businessNumber: 'one', firebaseId: 'owner' } }));
+    await expect(controller.read(req, query)).rejects.toThrow('Forbidden');
+  });
+  it('keeps self-management official and re-evaluates the next business', async () => {
+    const { controller, management } = setup();
+    management.mockResolvedValueOnce([{ management: 'self' }]).mockResolvedValue([{ management: 'external' }]);
+    expect(await controller.read(req, query)).toEqual({ mode: 'official' });
+    expect(await controller.read(req, { ...query, businessNumber: 'two', kind: 'pnl' })).toMatchObject({ mode: 'estimate', pnl: true });
+  });
+  it('preserves official handling for delegated access, admins and linked or newly relinked owners', async () => {
+    const { controller, user, linked } = setup();
+    const official = { mode: 'official' };
+    expect(await controller.read({ ...req, isDelegatedAccess: true }, query)).toEqual(official);
+    user.findOne.mockResolvedValueOnce({ role: [UserRole.ADMIN] });
+    expect(await controller.read(req, query)).toEqual(official);
+    linked.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect(await controller.read(req, query)).toEqual(official);
+    expect(await controller.read(req, query)).toEqual(official);
+  });
+});

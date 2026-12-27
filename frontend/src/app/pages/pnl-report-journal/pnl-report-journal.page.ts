@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { PnLReportJournalService } from './pnl-report-journal.service';
 import { FormBuilder, FormControl, FormGroup, Validators } from '@angular/forms';
 import { IPnlReportData, IRowDataTable, ISelectItem, IUserData } from 'src/app/shared/interface';
+import { EstimateRequest } from '../reports/document-estimate.component';
 import { GenericService } from 'src/app/services/generic.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { catchError, EMPTY, finalize, map, Observable, of, switchMap, tap, timer } from 'rxjs';
@@ -30,6 +31,7 @@ import {
 export class PnLReportJournalPage implements OnInit {
 
   // Services
+  readonly estimate = new EstimateRequest();
   private gs = inject(GenericService);
   private fb = inject(FormBuilder);
   private destroyRef = inject(DestroyRef);
@@ -196,6 +198,8 @@ export class PnLReportJournalPage implements OnInit {
     this.form.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
+        this.estimate.reset();
+        this.isReportLoading.set(false);
         this.pnlReport = undefined;
         this.totalExpense = 0;
         this.incomeRaw = 0;
@@ -217,7 +221,7 @@ export class PnLReportJournalPage implements OnInit {
       this.startDate.set(start);
       this.endDate.set(end);
       this.isRequestSent.set(true);
-      this.getPnLReportData(start, end, bn);
+      this.loadMode(bn, start, end, () => this.getPnLReportData(start, end, bn));
     }
   }
 
@@ -237,6 +241,19 @@ export class PnLReportJournalPage implements OnInit {
     this.isRequestSent.set(true);
     this.isReportLoading.set(true);
 
+    this.loadMode(effectiveBusiness, startDate, endDate, () => this.officialPreview(effectiveBusiness, endDate));
+  }
+
+  private loadMode(bn: string, start: string, end: string, official: () => void) {
+    this.pnlReport = undefined;
+    this.isReportLoading.set(true);
+    this.estimate.load('pnl', bn, start, end, official, () => {
+      this.isReportLoading.set(false);
+      this.isRequestSent.set(false);
+    });
+  }
+
+  private officialPreview(effectiveBusiness: string, endDate: string) {
     // Cheap pre-flight (folder listing + SELECT 1) — same pattern as the
     // VAT report. Skips the review modal entirely when there's nothing to
     // review; otherwise prompts the user before opening it.

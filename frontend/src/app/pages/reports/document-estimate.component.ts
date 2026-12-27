@@ -1,0 +1,117 @@
+import { Subscription } from 'rxjs';
+import { DestroyRef } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
+import { FormControl, FormGroup, Validators } from '@angular/forms';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { InputTextComponent } from '../../components/input-text/input-text.component';
+import { Component, Injectable, computed, inject, input, signal } from '@angular/core';
+import { environment } from 'src/environments/environment';
+import { ButtonComponent } from '../../components/button/button.component';
+
+type LineKind = 'income' | 'expense' | 'equipment' | 'excluded';
+export interface DocumentEstimate {
+  mode: 'estimate';
+  from: string;
+  to: string;
+  pnl: boolean;
+  totals: { income: number; output: number; current: number; equipment: number;
+    expenses: number; depreciation: number; vat: number; profit: number };
+  lines: { kind: LineKind; date: string; name: string; number: string; category: string; section?: string;
+    amount: number; vat: number; deductible: number; reason?: string }[];
+}
+
+@Injectable({ providedIn: 'root' })
+export class DocumentEstimateService {
+  private readonly http = inject(HttpClient);
+
+  read(businessNumber: string, kind: 'vat' | 'pnl', start: string, end: string) {
+    const iso = (date: string) => date.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/, '$3-$2-$1');
+    return this.http.get<DocumentEstimate | { mode: 'official' }>(
+      environment.apiUrl + 'reports/me/document-estimate',
+      { params: { businessNumber, kind, from: iso(start), to: iso(end) } });
+  }
+}
+
+// A request is owned by one page and invalidated on filter changes.
+export class EstimateRequest {
+  readonly data = signal<DocumentEstimate | null>(null);
+  readonly failed = signal(false);
+  private readonly service = inject(DocumentEstimateService);
+  private pending?: Subscription;
+  constructor() { inject(DestroyRef).onDestroy(() => this.pending?.unsubscribe()); }
+  reset() {
+    this.pending?.unsubscribe();
+    this.data.set(null);
+    this.failed.set(false);
+  }
+  load(kind: 'vat' | 'pnl', business: string, from: string, to: string, official: () => void, done: () => void) {
+    this.reset();
+    this.pending = this.service.read(business, kind, from, to).subscribe({
+      next: result => {
+        if (result.mode === 'official') { official(); return; }
+        this.data.set(result);
+        done();
+      },
+      error: () => { this.failed.set(true); done(); },
+    });
+  }
+}
+
+@Component({
+  standalone: true,
+  selector: 'app-document-estimate',
+  imports: [CommonModule, ButtonComponent, InputTextComponent],
+  templateUrl: './document-estimate.component.html',
+  styleUrls: ['./document-estimate.component.scss'],
+})
+export class DocumentEstimateComponent {
+  readonly data = input.required<DocumentEstimate>();
+  readonly business = input.required<string>();
+  readonly groups = computed(() => {
+    const labels: Record<LineKind, string> = {
+      income: 'מסמכי הכנסה', expense: 'הוצאות שוטפות', equipment: 'רכוש קבוע',
+      excluded: 'מסמכים שלא נכללו באומדן',
+    };
+    return (Object.keys(labels) as LineKind[]).map(kind => ({
+      kind, label: labels[kind], lines: this.data().lines.filter(l => l.kind === kind),
+    }));
+  });
+  readonly hasIncome = computed(() => this.groups().some(g => g.kind === 'income' && g.lines.length));
+  // Component-local amounts are discarded on a new report request. Never submit them.
+  readonly editing = signal(false);
+  readonly flat = signal(false);
+  readonly fields = [
+    { key: 'net', label: 'הכנסות חייבות לפני מע״מ' },
+    { key: 'zero', label: 'הכנסות בשיעור אפס' },
+    { key: 'exempt', label: 'הכנסות פטורות' },
+    { key: 'vat', label: 'מע״מ עסקאות חיצוניות' },
+  ];
+  readonly form = new FormGroup(Object.fromEntries(this.fields.map(f => [f.key,
+    new FormControl<number | null>(null, [Validators.min(0), Validators.max(999999999.99), Validators.pattern(/^\d+(\.\d{1,2})?$/)])])));
+  private readonly amounts = toSignal(this.form.valueChanges, { initialValue: this.form.value });
+  readonly summary = computed(() => {
+    const v = this.amounts();
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const external = round(Number(v.net || 0) + Number(v.zero || 0) + Number(v.exempt || 0));
+    const totals = this.data().totals;
+    const total = round(totals.income + external);
+    const output = round(totals.output + Number(v.vat || 0));
+    const flat = this.data().pnl && this.flat() && total >= 0 && total < 120000;
+    const expense = flat ? round(total * 0.30) : totals.expenses;
+    return { ...totals, flat, expense, external, total, output, manualVat: Number(v.vat || 0),
+      missingVat: !this.data().pnl && Number(v.net) > 0 && v.vat == null,
+      profit: round(total - expense - (flat ? 0 : totals.depreciation)),
+      vat: round(output - totals.current - totals.equipment) };
+  });
+  readonly sections = computed(() => {
+    const sections = new Map<string, number>();
+    for (const line of this.data().lines.filter(l => l.kind === 'expense')) {
+      const name = line.section || line.category;
+      sections.set(name, (sections.get(name) ?? 0) + Math.round(line.deductible * 100));
+    }
+    return Array.from(sections, ([name, cents]) => ({name, amount: cents / 100}));
+  });
+  clear() { this.flat.set(false); this.form.reset(); this.editing.set(false); }
+  print() { window.print(); }
+}

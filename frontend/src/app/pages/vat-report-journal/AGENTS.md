@@ -33,3 +33,14 @@ independently rejected by the backend.
 - Backend: reports (vat-report-journal, vat-report-pdf, mark-submitted, submission-status), expenses (add-file-to-expense, delete-file-from-expense), transactions.
 - Frontend pages: transactions (via `TransactionsService`), pnl-report-journal (near-identical review/submit/PDF pattern — likely worth keeping in sync), report-review (routed pre-flight review page, replaces the old in-page dialog).
 - Frontend shared: filter-tab / period-select / generic-table / button components.
+
+## KT-128 — unlinked-owner estimates
+
+The existing VAT and P&L pages resolve report mode before preview, OCR or
+journal requests, including review-return links. Explicit self-management,
+represented clients, delegates and administrators retain the regular flow.
+External-accountant and undecided owners see a read-only document estimate.
+Manual external income belongs only to this view and is cleared when the
+filters change. Print uses the browser's print/PDF dialog with the estimate
+label. Never persist the inputs or pass them into an official export.
+The separate annual questionnaire is unchanged.

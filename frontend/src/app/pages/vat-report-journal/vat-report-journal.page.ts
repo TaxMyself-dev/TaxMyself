@@ -13,6 +13,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { FilesService, IFileUploadItem } from 'src/app/services/files.service';
 import { ModalController } from '@ionic/angular';
 import { PopupConfirmComponent } from 'src/app/shared/popup-confirm/popup-confirm.component';
+import { EstimateRequest } from '../reports/document-estimate.component';
 import { GenericService } from 'src/app/services/generic.service';
 import { DateService } from 'src/app/services/date.service';
 import { AuthService } from 'src/app/services/auth.service';
@@ -36,6 +37,7 @@ import { getPreviousVatPeriodDefault } from 'src/app/shared/report-period-defaul
 })
 export class VatReportJournalPage implements OnInit {
 
+  readonly estimate = new EstimateRequest();
   private gs = inject(GenericService);
   private fb = inject(FormBuilder);
   private destroyRef = inject(DestroyRef);
@@ -201,7 +203,7 @@ export class VatReportJournalPage implements OnInit {
       this.endDate.set(end);
       this.isRequestSent.set(true);
       this.isLoadingStatePeryodSelectButton.set(true);
-      this.getVatReportData(start, end, bn);
+      this.loadMode(bn, start, end, () => this.getVatReportData(start, end, bn));
     }
 
     const selectedBusiness = eligibleBusinesses.find(
@@ -248,6 +250,8 @@ export class VatReportJournalPage implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(values => {
         this.syncPeriodModeToBusiness(values?.businessNumber);
+        this.estimate.reset();
+        this.isLoadingStatePeryodSelectButton.set(false);
         this.vatReportData.set(null);
         this.dataTable = of([]);
         this.rows = [];
@@ -407,6 +411,19 @@ export class VatReportJournalPage implements OnInit {
     this.endDate.set(endDate);
     this.isRequestSent.set(true);
 
+    this.loadMode(effectiveBusiness, startDate, endDate, () => this.officialPreview(effectiveBusiness, endDate));
+  }
+
+  private loadMode(bn: string, start: string, end: string, official: () => void) {
+    this.vatReportData.set(null);
+    this.isLoadingStatePeryodSelectButton.set(true);
+    this.estimate.load('vat', bn, start, end, official, () => {
+      this.isLoadingStatePeryodSelectButton.set(false);
+      this.isRequestSent.set(false);
+    });
+  }
+
+  private officialPreview(effectiveBusiness: string, endDate: string) {
     // Cheap pre-flight (folder listing + SELECT 1, no OCR). Decides
     // whether to bother opening the full review modal at all:
     //   - inbox empty AND no unconfirmed expenses → skip dialog, jump
