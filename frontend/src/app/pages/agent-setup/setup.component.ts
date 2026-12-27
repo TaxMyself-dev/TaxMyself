@@ -689,7 +689,8 @@ export class SetupComponent implements OnDestroy {
     }
     return undefined;
   });
-  readonly additionalResults = computed(() => this.displayGroups(this.resultSummary().additionalGroups));
+  readonly additionalResults = computed(() =>
+    this.displayGroups(this.resultSummary().additionalGroups).filter(group => group.rows.length));
 
   // Keep the authoritative totals and progress independent of the card animation.
   // Only defer the detail rows until their card reaches the matching group.
@@ -763,8 +764,8 @@ export class SetupComponent implements OnDestroy {
     const host: HTMLElement = this.setupHost.nativeElement;
     const token = host.querySelector<HTMLElement>('.result-flight');
     const details = host.querySelector<HTMLDetailsElement>('.classification-details');
-    const target = details?.querySelector<HTMLElement>(details.open
-      ? '.card-target > summary' : ':scope > summary');
+    const groupTarget = details?.open ? details.querySelector<HTMLElement>('.card-target > summary') : null;
+    const target = groupTarget ?? details?.querySelector<HTMLElement>(':scope > summary');
     if (!token || !target || !target.getClientRects().length) return;
     const from = token.getBoundingClientRect();
     const to = (target.querySelector('.group-amount') ?? target).getBoundingClientRect();
