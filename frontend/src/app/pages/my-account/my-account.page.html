@@ -436,7 +436,14 @@
         }
      </div>
     @if (!isDelegatedClientView()) { <app-subscription-history-notice /><app-trial-history-notice /> }
-    @if (userData?.firebaseId) {
+    @if (setupCheck() === 'loading') {
+      <p role="status">טוענים את נתוני החשבון…</p>
+    } @else if (setupCheck() === 'failed') {
+      <div role="alert">
+        לא ניתן לבדוק את החיבור לבנק.
+        <app-p-button buttonText="ניסיון נוסף" variant="text" (onButtonClicked)="checkSetupProfile()" />
+      </div>
+    } @else if (userData?.firebaseId) {
       <app-home-beta [expenseItems]="addExpenseMenuItems()" [mobile]="isMobile()" (mobileWarning)="warnPartialOverview()" [owner]="userData.firebaseId" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
         [canConnect]="!isDelegatedClientView()" (connect)="connectToOpenBanking()"
         (associate)="onAssociateAccount($event)" [canReadOverview]="canReadHomeOverview()">

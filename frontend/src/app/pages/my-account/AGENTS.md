@@ -164,7 +164,20 @@ a complementary invoice/receipt pair. A paper declaration does not clear the hom
 On success reload the overview. Keep the dialog open and clear the editor.
 Destroy dialog state on owner, period or business change. No approval action.
 
+### Document status on the dashboard
+
+Private payments display לא נדרש מסמך without a document and יש מסמך
+with a document ID or attachment IDs, including in All and on mobile.
+This is a display rule only. Preserve the evidence value, business-only
+missing filter, counters and accounting decisions.
+
 ### Disconnected home invitation
+
+On return from setup with onboarding=documents, wait for a verified owner
+profile before rendering HomeBeta. The route and cached flag alone cannot
+confirm a connection or disconnection. Recheck on cached return, cancel
+superseded requests and offer retry on failure. Keep represented views
+out of owner checks and avoid a second webinar profile request.
 
 For an owner with a business and no open banking connection, the invitation
 and labelled expense illustration replace the entire lower dashboard. Do not

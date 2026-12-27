@@ -1,3 +1,4 @@
+import { convertToParamMap } from '@angular/router';
 import { signal } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { BehaviorSubject, ReplaySubject, Subject } from 'rxjs';
@@ -66,6 +67,84 @@ describe('new home cache check', () => {
   }
 });
 
+describe('dashboard after document matching', () => {
+  function setup() {
+    const page = Object.create(MyAccountPage.prototype);
+    const route = (businessNumber: string) => convertToParamMap({ onboarding: 'documents', businessNumber });
+    const params = new BehaviorSubject(route('123'));
+    const updates = new Subject<any>();
+    const requests: Subject<any>[] = [];
+    let uid = 'owner';
+    const cached = { firebaseId: uid, hasOpenBanking: false };
+    const authService = {
+      ownerProfileUpdates$: updates, isViewingAsClient: () => false,
+      getCurrentAuthUser: () => ({ uid }), getUserDataFromLocalStorage: () => cached,
+      refreshOwnerProfile: () => {
+        const response = new Subject<any>();
+        requests.push(response);
+        return response;
+      },
+    };
+    Object.assign(page, {
+      authService, route: { queryParamMap: params, snapshot: { get queryParamMap() { return params.value; } } },
+      clientPanelService: { getSelectedClientId: () => null }, userData: cached,
+      directNoticeActive: signal(true), directNoticeRefresh: signal(0), destroyRef: { onDestroy: () => () => {} },
+      setupCheck: signal('idle'), hasOpenBanking: signal(false),
+    });
+    page.observeOwnerProfile();
+    page.watchSetupReturn();
+    return { page, requests, updates, params, route, switchOwner: () => { uid = 'second'; } };
+  }
+
+  it('gates a cached disconnected invitation until a verified profile, then honors disconnection', () => {
+    const { page, requests, updates } = setup();
+    expect(page.setupCheck()).toBe('loading');
+    expect(page.hasOpenBanking()).toBeFalse();
+    updates.next({ firebaseId: 'unrelated', hasOpenBanking: false });
+    expect(page.setupCheck()).toBe('loading');
+    updates.next({ firebaseId: 'owner', hasOpenBanking: true });
+    requests[0].next(null);
+    expect(page.setupCheck()).toBe('idle');
+    expect(page.hasOpenBanking()).toBeTrue();
+    updates.next({ firebaseId: 'owner', hasOpenBanking: false });
+    expect(page.hasOpenBanking()).toBeFalse();
+  });
+
+  it('handles unavailable profile, retry, a verified disconnected owner and cached reentry', () => {
+    const { page, requests, updates } = setup();
+    requests[0].next(null);
+    expect(page.setupCheck()).toBe('failed');
+    page.checkSetupProfile();
+    expect(page.setupCheck()).toBe('loading');
+    updates.next({ firebaseId: 'owner', hasOpenBanking: false });
+    expect(page.setupCheck()).toBe('idle');
+    expect(page.hasOpenBanking()).toBeFalse();
+    page.ionViewWillLeave();
+    expect(requests[1].observed).toBeFalse();
+    page.ionViewWillEnter();
+    expect(page.setupCheck()).toBe('loading');
+    expect(requests.length).toBe(3);
+  });
+
+  it('drops old requests on business, owner and route changes', () => {
+    const { page, requests, updates, params, route, switchOwner } = setup();
+    params.next(route('456'));
+    expect(requests[0].observed).toBeFalse();
+    requests[0].next(null);
+    expect(page.setupCheck()).toBe('loading');
+    switchOwner();
+    updates.next({ firebaseId: 'second', hasOpenBanking: true });
+    updates.next({ firebaseId: 'owner', hasOpenBanking: false });
+    requests[1].next(null);
+    expect(page.setupCheck()).toBe('idle');
+    expect(page.hasOpenBanking()).toBeTrue();
+    params.next(route('789'));
+    params.next(convertToParamMap({}));
+    expect(requests[2].observed).toBeFalse();
+    expect(page.setupCheck()).toBe('idle');
+  });
+});
+
 describe('cached dashboard owner-profile refresh', () => {
   function setup() {
     const page = Object.create(MyAccountPage.prototype) as MyAccountPage;
@@ -73,7 +152,8 @@ describe('cached dashboard owner-profile refresh', () => {
     let represented: string | null = null;
     const auth = { ownerProfileUpdates$: profile.asObservable(), isViewingAsClient: () => represented !== null,
       getCurrentAuthUser: () => ({ uid: 'owner' }), getUserDataFromLocalStorage: () => ({ firebaseId: represented ?? 'owner', hasOpenBanking: false }) };
-    Object.assign(page as any, { authService: auth, clientPanelService: { getSelectedClientId: () => represented },
+    Object.assign(page as any, { authService: auth, route: { snapshot: { queryParamMap: convertToParamMap({}) } },
+      setupCheck: signal('idle'), clientPanelService: { getSelectedClientId: () => represented },
       directNoticeActive: signal(false), directNoticeRefresh: signal(0), destroyRef: { onDestroy: () => () => {} }, hasOpenBanking: signal(true), userData: { firebaseId: 'owner', hasOpenBanking: true } });
     (page as any).observeOwnerProfile();
     return { page, profile, represent: (id: string) => represented = id };
