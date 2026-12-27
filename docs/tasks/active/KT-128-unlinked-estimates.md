@@ -1,6 +1,6 @@
 # KT-128 - VAT and P&L estimates for owners without a linked accountant
 
-- Status: IN_PROGRESS
+- Status: MANAGER_REVIEW
 - Manager: primary integration manager. Sole worker: W3, owner 01a2b428-3fc4-7822-8edb-d1e03f487807.
 - Allocation: RESERVED W3, 10e1, eharel-branch-2. No servers allocated.
 - Base: 511e0c4586e16aefb9de0d222e364ed6a5c9dba4 (origin/main). Exclude unpushed local demo changes.
@@ -40,3 +40,9 @@ W3 reported initial backend checks passed. Exact commands, results, local SHAs, 
 - MANAGER_REVIEW → IN_PROGRESS, W3 retained. Clean three-commit range, diff --check passed. Worker reported 27/27 backend tests. Manager replay in both orders for January / February / combined reproduced VAT 0/18/18 and P&L 100/0/100 when both dates were January 1.
 - New regression case: same fixture, change only pending duplicate date to February 1, keep posted January 1, same supplier, type, invoice 7 and year. P&L monthly deductible results 100/100 versus 100 combined. Resolve authoritative eligible copy before P&L period membership, including when a later posted copy is filtered out by the controller. Retain earlier asset schedules and invalid-copy fallback. Test both date directions, months and combined.
 - Performance risk: VAT loads owner/business history plus overrides and separately attached expenses. Synthetic expenseLines only, no DB, 1k/10k/50k out-of-period records in ~14/59/252 ms on this machine. No ORM latency, real load or process memory guarantee. Review query bounds before integration.
+
+## Manager review of 1654adcdb — period consistency passed locally
+
+- WORKER_COMPLETE → MANAGER_REVIEW. Clean W3 retained for approval. Reviewed 511e0c458..1654adcdb, four commits. Full git diff --check clean. Worker reports 34/34 focused Jest checks, earlier Angular ChromeHeadless 25/25 unchanged. No server left by worker.
+- Manager ran 48 synthetic assertions against expenseLines/estimateTotals, varying posted month and ID order with and without a March duplicate bridge. January / February / combined P&L deductible 100/0/100 and 0/100/100 in reverse. February VAT label stayed 0/18/18. Cross-period double count resolved in these cases.
+- Both reports validate the authoritative copy before period exclusion. Narrower projections and restricted overrides still read business-scoped historical evidence. Before release, measure query cost with representative isolated fixtures and check actual ORM results, business switching and PDF pagination. No live database, production, integration, push or deployment. Shared redesign worklog deferred to integration per workflow.
