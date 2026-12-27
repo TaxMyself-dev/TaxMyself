@@ -48,7 +48,8 @@ export function webinarSummary(
           'Adobe Premiere Pro',
           'After Effects',
           'Artlist',
-          'גיבוי ענן',
+          'גיבוי ענן', // Existing webinar imports
+          'CloudNest Backup',
           'AutoCAD',
           'SketchUp',
           'Adobe Acrobat',

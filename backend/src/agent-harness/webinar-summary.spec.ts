@@ -16,11 +16,11 @@ describe('webinar chat facts from currently visible data', () => {
             state: 'classified',
           } as TransactionRow),
       );
-      const evidence = new Map(
+      const evidence = new Map<number, { personal: boolean; document: boolean }>(
         profile.transactions.map((t, id) => [
           id,
           { personal: t.kind === 'פרטי', document: !!t.document },
-        ]),
+        ] as const),
       );
       const result = webinarSummary(rows, evidence);
       expect(result.months.map((m) => m.net)).toEqual(
@@ -51,8 +51,9 @@ describe('webinar chat facts from currently visible data', () => {
         },
       ]);
       const pending = profile.transactions.findIndex(
-        (t) => t.classification === 'ידני',
+        (t) => t.kind === 'הוצאה עסקית' && !t.document,
       );
+      expect(pending).toBeGreaterThanOrEqual(0);
       evidence.get(pending).document = true;
       expect(webinarSummary(rows, evidence).missingDocuments).toEqual([]);
       evidence.get(pending).personal = true;

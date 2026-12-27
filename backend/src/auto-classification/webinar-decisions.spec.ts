@@ -1,6 +1,7 @@
 import { SYSTEM_SUB_CATEGORIES } from '../bookkeeping/catalog.seed';
 import scenarios = require('../demo-data/onboarding/webinar.json');
 import { webinarDecision } from './webinar-decisions';
+import { businessPurchases, familyPurchases } from './webinar-audit.fixture';
 import { classificationWindow, classificationDateSql } from './classification-window';
 
 const catalog = SYSTEM_SUB_CATEGORIES.map((c, i) => ({
@@ -57,6 +58,10 @@ describe('webinar synthetic decisions', () => {
       const saved = webinarDecision(key, item, catalog, row.answer);
       expect([row.id, saved.result?.decision.purpose]).toEqual([row.id, row.kind === 'פרטי' ? 'private' : 'business']);
       expect(saved.result?.decision.classification?.status).toBe('selected');
+      const expected = Object.entries(row.kind === 'פרטי' ? familyPurchases : businessPurchases)
+        .find(([, merchants]) => merchants.includes(row.merchant))?.[0];
+      expect([row.id, catalog.find(c => c.id === saved.result?.decision.classification?.subCategoryId)?.name])
+        .toEqual([row.id, expected]);
     }
     expect(counts).toEqual(key === 'exempt'
       ? { manual: 1, question: 2, automatic: 117 }
@@ -74,7 +79,7 @@ describe('webinar synthetic decisions', () => {
   });
 
   it('classifies only explicitly dismissed webinar questions as private miscellaneous', () => {
-    const music = scenarios[1].transactions.filter(t => t.merchant === 'מוזיקה');
+    const music = scenarios[1].transactions.filter(t => t.merchant === 'Spotify Premium');
     const other = catalog.find(c => c.name === 'שונות');
     const asked = music.filter(t => t.classification === 'שאלת הבהרה');
     expect(asked).toHaveLength(2);
