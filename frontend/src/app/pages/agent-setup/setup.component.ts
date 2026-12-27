@@ -498,6 +498,8 @@ export class SetupComponent implements OnDestroy {
   readonly S = ButtonSize;
   readonly visible = signal(false);
   readonly busy = signal(false);
+  readonly deferringSetup = signal(false);
+  readonly findingDocuments = signal(false);
   readonly mailConnecting = signal<"GOOGLE" | "MICROSOFT" | null>(null);
   readonly error = signal("");
   readonly connectionFeedback = signal("");
@@ -514,10 +516,10 @@ export class SetupComponent implements OnDestroy {
   classificationActive() {
     if (this.results()?.otherActive) return true;
     const analysis = this.analysis();
-    if (analysis) return analysis.status === 'running' || analysis.saving ||
+    if (analysis?.status) return analysis.status === 'running' || analysis.saving ||
       (analysis.status === 'complete' && this.requestedAnalysis() === analysis.runId &&
         this.step() === 3 && this.renderedAnalysis() !== analysis.runId);
-    return this.fallbackClassificationActive();
+    return this.awaitingAnalysis() || this.fallbackClassificationActive();
   }
   classificationInProgress() {
     const analysis = this.analysis();
@@ -546,6 +548,17 @@ export class SetupComponent implements OnDestroy {
     return !!(this.analysis()?.saving ||
       [...(result?.byBusiness?.values() ?? [])].some(part => part.analysis?.saving));
   });
+  private awaitingAnalysis() {
+    return !!this.requestedAnalysis() && this.results()?.experiment?.run?.pullStatus !== 'failed';
+  }
+  readonly showResultProgress = computed(() => {
+    const analysis = this.analysis();
+    const running = analysis?.status
+      ? analysis.status === 'running' || (analysis.status === 'complete' && analysis.saving)
+      : this.awaitingAnalysis() || this.fallbackClassificationActive();
+    return running || !!this.results()?.otherActive ||
+      (!this.results() && !this.error());
+  });
   readonly resultProgress = computed(() => {
     const bank = this.demoBank();
     if (bank?.state === 'running' && bank.progress?.total > 0) {
@@ -558,7 +571,7 @@ export class SetupComponent implements OnDestroy {
       const { total, completed } = analysis.progress;
       return total > 0 ? { total, completed, percent: Math.floor(1000 * completed / total) / 10 } : null;
     }
-    if (this.requestedAnalysis() && !analysis) return null;
+    if (this.requestedAnalysis()) return null;
     const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
     if ((analysis?.status === 'complete' || (!analysis && this.classificationSaving())) &&
         !analysis?.incomplete && !data?.otherIncomplete && !this.classificationInProgress()) {
@@ -572,7 +585,7 @@ export class SetupComponent implements OnDestroy {
   });
   readonly resultProgressFinished = computed(() => {
     const result = this.results();
-    if (!result || this.classificationInProgress() || result.experiment?.run?.pullStatus === 'failed') return false;
+    if (!result || this.showResultProgress() || result.experiment?.run?.pullStatus === 'failed') return false;
     const analysis = this.analysis();
     if (analysis?.progress) return analysis.status === 'complete' && !analysis.saving;
     const percent = this.resultProgress()?.percent;
@@ -1415,6 +1428,25 @@ export class SetupComponent implements OnDestroy {
       ));
       const parts = requests.length === 1 ? [await requests[0]] : await Promise.all(requests);
       if (this.valid(owner, generation) && key === scopeKey(this.state())) {
+        const previous = this.results();
+        const requested = this.requestedAnalysis();
+        for (const [i, number] of numbers.entries()) {
+          const before = (previous?.byBusiness?.get(number) ??
+            (number === s.businessNumber ? previous : null))?.analysis;
+          const part = parts[i];
+          const update = part.analysis;
+          if (!before || (update?.runId && update.runId !== before.runId) ||
+              (number === s.businessNumber && requested && before.runId !== requested)) continue;
+          // A result poll can reach a server instance without the worker's run metadata.
+          const progress = update?.progress;
+          parts[i] = { ...part, analysis: {
+            ...(update ?? before), runId: before.runId,
+            status: update?.status ?? before.status,
+            saving: update?.saving ?? before.saving,
+            progress: progress?.total > 0 && Number.isFinite(progress.completed)
+              ? progress : before.progress,
+          } };
+        }
         const byBusiness = new Map(numbers.map((number, i) => [number, parts[i]]));
         const selected = byBusiness.get(s.businessNumber);
         const otherResults = parts.filter(part => part !== selected);
@@ -1685,6 +1717,8 @@ export class SetupComponent implements OnDestroy {
     this.welcome.set(false);
     this.resolvingEntry.set(false);
     this.busy.set(false);
+    this.deferringSetup.set(false);
+    this.findingDocuments.set(false);
     this.error.set("");
     this.connectionFeedback.set("");
     this.mailConnectionFeedback.set("");
@@ -2400,6 +2434,7 @@ export class SetupComponent implements OnDestroy {
     const owner = this.owner,
       generation = this.generation;
     this.busy.set(true);
+    this.deferringSetup.set(true);
     this.error.set("");
     try {
       await this.saveProfile();
@@ -2414,7 +2449,10 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation))
         this.error.set("לא הצלחנו לשמור. הפרטים נשארו בטופס.");
     } finally {
-      if (this.valid(owner, generation)) this.busy.set(false);
+      if (this.valid(owner, generation)) {
+        this.deferringSetup.set(false);
+        this.busy.set(false);
+      }
     }
   }
   dismiss(completed = false) {
@@ -2463,6 +2501,7 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     this.busy.set(true);
+    this.findingDocuments.set(true);
     try {
       const verified = await this.readMail(!!this.state()?.syntheticConnections);
       if (!this.valid(owner, generation)) return;
@@ -2497,7 +2536,10 @@ export class SetupComponent implements OnDestroy {
           "האוטומציה לא הופעלה. בדוק את הפרטים וההרשאות ונסה שוב."
         );
     } finally {
-      if (this.valid(owner, generation)) this.busy.set(false);
+      if (this.valid(owner, generation)) {
+        this.findingDocuments.set(false);
+        this.busy.set(false);
+      }
     }
   }
   openAccount(name = "", usageType = "mixed", id: number | null = null) {

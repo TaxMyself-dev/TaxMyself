@@ -1,10 +1,10 @@
-import { Component, computed, input } from '@angular/core';
+import { Component, input } from '@angular/core';
 
 @Component({
   selector: 'app-setup-result-progress',
   standalone: true,
   template: `
-    @let value = visibleProgress();
+    @let value = progress();
     <div class="progress-caption">
       <span class="progress-status" role="status">
         <i class="pi pi-spinner pi-spin" aria-hidden="true"></i>
@@ -37,8 +37,4 @@ import { Component, computed, input } from '@angular/core';
 export class SetupResultProgressComponent {
   readonly loading = input(false);
   readonly progress = input<{ completed: number; total: number; percent: number } | null>(null);
-  readonly visibleProgress = computed(() => {
-    const value = this.progress();
-    return value?.percent === 100 ? null : value;
-  });
 }

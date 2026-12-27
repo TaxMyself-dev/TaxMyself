@@ -8,7 +8,7 @@
       <div><strong dir="ltr">KeepinTax</strong><small>{{businessName()}}</small></div>
     </div>
     <app-p-button buttonText="אמשיך אחר כך" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO"
-      [disabled]="busy() || understandingBusy()" (onButtonClicked)="close()" />
+      [isLoading]="deferringSetup()" [disabled]="busy() || understandingBusy()" (onButtonClicked)="close()" />
   </header>
   <div class="setup-layout">
   <nav class="steps" [class.return-steps]="!!returnScreen()" aria-label="שלבי ההגדרה">
@@ -341,8 +341,9 @@
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @if (analysis() ? analysis()?.status === 'running' : ((active && !classificationSaving()) || (!results() && !error()))) {
-            <app-setup-result-progress data-result-progress [progress]="progress"
+          @if (showResultProgress()) {
+            <app-setup-result-progress data-result-progress
+              [progress]="progress?.percent === 100 && !analysis()?.progress ? null : progress"
               [loading]="!results() && !classificationRequested()" />
           }
           <div class="ticket-window" [class.expanded]="!!currentCard() || (active && summary.classified.length > 0)">
@@ -461,7 +462,7 @@
               </ng-template>
             </details>
           }
-          @if (!active && (summary.classified.length || analysis()?.status === 'failed')) {
+          @if (!showResultProgress() && (analysis() || (!active && summary.classified.length))) {
             <div class="classification-state" role="status">
               @if (analysis()?.status === 'failed') {
                 הניתוח הופסק. מוצגות התוצאות שהתקבלו עד כה.
@@ -541,7 +542,7 @@
           }
           <app-p-button [buttonText]="step()===1?(bankPullStatus()==='partial'?'סווג תנועות זמינות':'התחל סיווג'):step()===3?'להמשך לחיבור המייל':hasAiAccess()?'לשלב הבא':'השלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && (processing() || !canEnable()))" (onButtonClicked)="next()" />
         } @else {
-          <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state() || !hasConnectedMail()" (onButtonClicked)="finish()" />
+          <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="findingDocuments()" [disabled]="busy() || !state() || !hasConnectedMail()" (onButtonClicked)="finish()" />
         }
       }
     </div>
