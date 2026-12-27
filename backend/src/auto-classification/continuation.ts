@@ -7,8 +7,8 @@ import { verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { experimentDateSql } from '../shared/dev-onboarding-experiment';
 import { fingerprint } from './auto-classification.policy';
 
-interface CategoryPick { id: number; category: string; name: string }
-interface Reply { draft: string; pick?: CategoryPick }
+export interface CategoryPick { id: number; category: string; name: string }
+export interface Reply { draft: string; pick?: CategoryPick }
 interface Options {
   oneTime?: boolean;
   pick?: CategoryPick;
