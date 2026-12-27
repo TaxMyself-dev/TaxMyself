@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: IN_PROGRESS — demo summary and attachment walkthrough. Previous scope PUSHED — ZIP and periods verified on local and remote main at fdcec9408. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
+- Status: WORKER_COMPLETE — manager review complete, held for integration approval. Previous scope PUSHED — ZIP and periods verified on local and remote main at fdcec9408. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -137,3 +137,7 @@ Elazar requested removal of self-reset for every demo profile. Remove dashboard 
 Rename פיט פלוס – כרמל to גלי הכרמל – מועדון ספורט for TA1-25, TA2-25 and TA3-25 only. Preserve exact prior aliases per transaction including the separate AV1/2/3-18 mapping. Check fresh and cached synthetic display, decisions, links, home actions and audit compatibility. Update rehearsal instructions. No persisted data changes, reimport, reset, classification or amount changes.
 
 Include cached results and questions in auto-classification.service.ts and continuation.ts as needed. Map verified Tamar IDs and aliases on response copies after grouping only. Preserve main fdcec9408 grouping, progress, original action values and cache. Leave ambiguous rows unchanged and report gaps. Test unchanged grouping, actions, Amit and unrelated owners.
+
+## Review only — W5 through 00434ee89
+Reviewed c111329ac and 00434ee89 over 094ce2c47. W5 clean. Static merge preview against fdcec9408 had no conflicts and retained questionGroups, clarificationGroupId, progress tracking and setup changes. Diff checks clean, no added Ionic. Verified three sample candidates per profile in fixtures, owner checks, transactional pending link, private PDF route and disabled self-reset. Existing mixed groups and free text may keep original merchant names.
+Worker reported focused mocked Jest and ChromeHeadless checks passed. No live DB, demo interaction, reset, integration or push. Keep W5 reserved. At integration check combined main grouping and setup rendering. Actual rehearsal and MySQL concurrency remain unverified.
