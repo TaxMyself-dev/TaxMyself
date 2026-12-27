@@ -53,7 +53,8 @@ remember(['TA1-38', 'TA3-38'], ['קולנוע אור']);
 remember(['TA1-22', 'TA2-22', 'TA3-22'], ['מים בבית']);
 remember(['TA1-51', 'TA2-51', 'TA3-51'], ['חניון העיר']);
 remember(['TA1-24', 'TA2-24', 'TA3-24'], ['ביטוח בריאות']);
-remember(['TA1-25', 'TA2-25', 'TA3-25'], ['מועדון ספורט']);
+const tamarClubIds = ['TA1-25', 'TA2-25', 'TA3-25'];
+remember(tamarClubIds, ['מועדון ספורט', 'פיט פלוס – כרמל']);
 remember(['TA1-36', 'TA3-36'], ['ספרי העיר']);
 remember(['TA1-15', 'TA2-15', 'TA3-15'], ['מוניות העיר']);
 remember(['TA1-31', 'TA2-31', 'TA3-31'], ['ירקניית השוק']);
@@ -77,4 +78,43 @@ remember(['TA2-54', 'TA3-54'], ['מחסן ספורט', 'ספרינט ספורט 
 
 export function matchesWebinarMerchant(id: string, current: string, actual: string) {
   return !!actual && (actual === current || previousNames.get(id)?.includes(actual) === true);
+}
+
+// Presentation only. Existing cache rows keep their exact names for writes.
+export function webinarMerchantLabel(uid: string, id: string, name: string) {
+  return uid === 'onboarding-demo-licensed-v1' && tamarClubIds.includes(id) && previousNames.get(id)?.includes(name)
+    ? 'גלי הכרמל – מועדון ספורט' : name;
+}
+
+// Called only after owner verification. Keep the original rows for grouping,
+// fingerprints and writes. A merchant string alone never identifies a payment.
+export async function webinarDisplayLabels(
+  db: { query(sql: string, params: any[]): Promise<any[]> },
+  owner: string, business: string, names: string[],
+) {
+  const items = new Map<string, string>();
+  const cache = new Map<number, string>();
+  if (owner === 'onboarding-demo-licensed-v1' && names.some(name => previousNames.get(tamarClubIds[0])?.includes(name))) {
+    const rows = await db.query(
+      `SELECT c.id AS cacheId, i.id AS itemId, c.externalTransactionId AS fixtureId
+       FROM full_transactions_cache c LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId
+         AND i.business_number=c.businessNumber AND i.external_id=c.externalTransactionId
+       WHERE c.userId=? AND c.businessNumber=? AND c.externalTransactionId IN (?,?,?)`,
+      [owner, business, ...tamarClubIds],
+    );
+    for (const row of rows) {
+      if (row.itemId) items.set(row.itemId, row.fixtureId);
+      cache.set(Number(row.cacheId), row.fixtureId);
+    }
+  }
+  return {
+    group(ids: string[], name: string) {
+      const labels = ids.map(id => webinarMerchantLabel(owner, items.get(id), name));
+      return labels.every(label => label === labels[0]) ? labels[0] : name;
+    },
+    payment<T extends {id: number; merchantName: string}>(row: T): T {
+      const merchantName = webinarMerchantLabel(owner, cache.get(Number(row.id)), row.merchantName);
+      return merchantName === row.merchantName ? row : {...row, merchantName};
+    },
+  };
 }

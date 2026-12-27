@@ -1,5 +1,4 @@
 import { BankingConsentNavigation } from 'src/app/services/open-banking-terms';
-import { SetupCollectionService } from '../agent-setup/setup-collection.service';
 import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { SubscriptionHistoryNoticeComponent } from '../../components/subscription-history-notice.component';
 import { TrialHistoryNoticeComponent } from 'src/app/components/trial-history-notice.component';
@@ -37,7 +36,7 @@ import { BusinessStatus, TransactionsOutcomesColumns } from 'src/app/shared/enum
 import { IMobileCardConfig, IItemNavigate, IRowDataTable, ISelectItem, ITransactionData, IUserData } from 'src/app/shared/interface';
 import { SharedModule } from 'src/app/shared/shared.module';
 import { buildTransactionColumns } from 'src/app/shared/transaction-columns.config';
-import { captureSetupBankReturn, clearOwnerSetupReturn, ownerSetupReturn } from '../../services/owner-setup-return';
+import { captureSetupBankReturn, ownerSetupReturn } from '../../services/owner-setup-return';
 import { AgentConsentComponent } from '../../components/my-agent/agent-consent.component';
 import { TransactionsService } from '../transactions/transactions.page.service';
 import { OpenBankingNavigationService } from 'src/app/services/open-banking-navigation.service';
@@ -48,7 +47,6 @@ import { BillingStateService } from 'src/app/services/billing-state.service';
 import { AccessService, FeatureState } from 'src/app/services/access.service';
 import { AccessHandlerService } from 'src/app/services/access-handler.service';
 import { AppFeature, ModuleName } from 'src/app/shared/access-control';
-import { AdminPanelService } from 'src/app/services/admin-panel.service';
 import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice/direct-card-notice.component';
 
 @Component({
@@ -127,7 +125,6 @@ export class MyAccountPage implements OnInit {
   private readonly accessService = inject(AccessService);
   private readonly accessHandlerService = inject(AccessHandlerService);
   private readonly clientPanelService = inject(ClientPanelService);
-  private readonly adminPanelService = inject(AdminPanelService);
 
   readonly access = {
     createDocumentRecommended: computed(() => this.accessService.getFeatureState(AppFeature.DOC_CREATE_BUTTON_RECOMMENDED_PIVOT)),
@@ -177,7 +174,6 @@ export class MyAccountPage implements OnInit {
   isLoadingFeezback = signal<boolean>(false);
   isLoadingUserAccounts = signal<boolean>(false);
   userData: IUserData;
-  readonly isResettingDemoData = signal(false);
   transToClassify: Observable<ITransactionData[]>;
   private readonly transactionRows = new ReplaySubject<ITransactionData[]>(1);
   private transactionRead?: Subscription;
@@ -459,49 +455,6 @@ export class MyAccountPage implements OnInit {
    * unlike viewAsUserData it cannot briefly become false during loading. */
   isDelegatedClientView(): boolean {
     return this.clientPanelService.getSelectedClientId() != null;
-  }
-
-  private readonly setupCollection = inject(SetupCollectionService);
-
-  resetDemoData(): void {
-    if (!this.userData?.canSelfResetDemoData || this.isDelegatedClientView() || this.isResettingDemoData()) return;
-    if (!window.confirm('לאפס את סביבת הדמו? כל השינויים שביצעת בנתוני הדמו יימחקו.')) return;
-
-    this.isResettingDemoData.set(true);
-    this.adminPanelService.resetDemoTestData()
-      .pipe(finalize(() => this.isResettingDemoData.set(false)))
-      .subscribe({
-        next: (result) => {
-          if (result.restartOnboarding) {
-            const owner = this.authService.getCurrentAuthUser()?.uid;
-            if (owner) {
-              clearOwnerSetupReturn(owner);
-              this.setupCollection.resetForOwner(owner);
-            }
-            void this.router.navigateByUrl('/agent/setup', { replaceUrl: true });
-            return;
-          }
-          this.messageService.add({
-            severity: 'success',
-            summary: 'סביבת הדמו אופסה',
-            detail: 'נתוני הבנקאות הוחזרו לנקודת ההתחלה.',
-            life: 4000,
-            key: 'br',
-          });
-          this.transactionService.getAllBills();
-          this.getTransToClassify();
-          this.startSyncStatusPolling();
-        },
-        error: (error) => {
-          this.messageService.add({
-            severity: 'error',
-            summary: 'האיפוס נכשל',
-            detail: error?.error?.message ?? 'לא הצלחנו לאפס את סביבת הדמו. נסי שוב.',
-            life: 5000,
-            key: 'br',
-          });
-        },
-      });
   }
 
   // ─── Column definitions: derived from shared config ───────────────────────

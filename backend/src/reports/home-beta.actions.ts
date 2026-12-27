@@ -7,7 +7,11 @@ import {
   ExtractedDocStatus as Status,
   ExtractedDocumentType as Type,
 } from '../documents/extracted-document.entity';
-import { CategoryType, DocumentKind, ExpenseApprovalStatus, ExpenseReportScope } from '../enum';
+import { CategoryType, DocumentKind, ExpenseApprovalStatus, ExpenseReportScope, RecordSource } from '../enum';
+import type { DemoRecord } from '../demo-data/onboarding/connection.service';
+import { completionDocuments, webinar } from '../demo-data/onboarding/webinar-scenario';
+import { matchesWebinarMerchant } from '../demo-data/onboarding/webinar-merchants';
+import { fileKey } from '../demo-data/onboarding/webinar-links';
 import { Expense } from '../expenses/expenses.entity';
 import { Bill } from '../transactions/bill.entity';
 import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity';
@@ -81,6 +85,43 @@ async function focus(manager: EntityManager, uid: string, bn: string, row: Row, 
   )
     stale();
   return { c, s, bill };
+}
+
+// Called inside withOwner's transaction and generation lock. A sample is never
+// imported by the mailbox or attached as a second document on a closed expense.
+export async function completeWebinarExpense(manager: EntityManager, root: DemoRecord, owner: number, row: Row) {
+  const uid = root.owner_uid, businessNumber = root.business_number;
+  const scenario = webinar(root);
+  const payment = scenario.payments.find(p => p.fixtureId === row.id);
+  const receipt = completionDocuments(root, scenario.payments).find(d => d.paymentFixtureId === row.id);
+  if (!receipt || !payment || row.kind !== 'business' || row.evidence !== 'missing' ||
+      !row.editable || !row.canAttachDocument || row.documentId || row.documentIds.length ||
+      row.amount !== payment.amount || row.currency !== 'ILS' ||
+      !matchesWebinarMerchant(row.id, payment.merchantName, row.name)) stale();
+  const { c, s } = await focus(manager, uid, businessNumber, row);
+  const date = c.transactionDate instanceof Date ? c.transactionDate.toISOString().slice(0,10) : c.transactionDate;
+  if (!s || s.privateOverride || s.hasPhysicalDocument || s.matchedDocumentId ||
+      date !== receipt.documentDate || c.paymentIdentifier !== payment.paymentIdentifier ||
+      c.currency !== 'ILS' || c.sourceRecordId !== row.sourceRecordId) stale();
+  const driveFileId = fileKey(root, receipt.fixtureId);
+  if (await manager.findOne(Doc, {
+    where: [{driveFileId}, { userId: owner, businessNumber, matchedTransactionId: s.id, deletedAt: IsNull() }],
+    lock,
+  })) stale();
+  const doc = await manager.save(Doc, manager.create(Doc, {
+    userId: owner, businessNumber, driveFileId, driveFileName: receipt.fixtureId + '-DEMO-ONLY.pdf',
+    subIndex: 0, month: date.slice(0, 7), date, uploadDate: new Date(),
+    supplier: receipt.supplier, invoiceNumber: receipt.fixtureId, description: receipt.description,
+    amount: receipt.amount.toFixed(2), currency: receipt.currency, ...receipt.breakdown,
+    status: Status.PENDING_REVIEW, documentKind: DocumentKind.EXPENSE_INVOICE,
+    documentType: Type.TAX_INVOICE_RECEIPT, source: RecordSource.MANUAL,
+    rawResponse: JSON.stringify({synthetic: true, fixtureId: receipt.fixtureId}),
+    matchedTransactionId: s.id, matchStatus: 'manual_link',
+  }));
+  const linked = await manager.update(Slim, {id: s.id, userId: uid, matchedDocumentId: IsNull()},
+    {matchedDocumentId: doc.id});
+  if (linked.affected !== 1) stale();
+  return {ok: true, documentId: doc.id};
 }
 
 async function pendingDocument(

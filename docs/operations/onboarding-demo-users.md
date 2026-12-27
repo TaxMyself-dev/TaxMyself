@@ -37,7 +37,7 @@ The two profiles require the existing `demo_connection_attempt` table and the re
 
 ### הפעמון והמסמכים
 
-אצל תמר יש תשע שאלות הבהרה על חיובים פרטיים. בחודש השני מדובר בפלאפון תקשורת, פיט פלוס ו־Spotify. בחודש האחרון נוספים שכר הדירה, מי כרמל וביטוח הבריאות. שתי הקניות בקרביץ כבר מסווגות כהוצאות משרד. תיבת Gmail אחת מספיקה לכל 52 המסמכים.
+אצל תמר יש תשע שאלות הבהרה על חיובים פרטיים. בחודש השני מדובר בפלאפון תקשורת, גלי הכרמל – מועדון ספורט ו־Spotify. בחודש האחרון נוספים שכר הדירה, מי כרמל וביטוח הבריאות. שתי הקניות בקרביץ כבר מסווגות כהוצאות משרד. תיבת Gmail אחת מספיקה לכל 52 המסמכים.
 
 1. אחרי חיבור הבנק בדקו את המקורות בהגדרות. אצל תמר ענו לפי השאלה, למשל ״קו פרטי״ או ״מים לבית״. אצל עמית יש שמונה שאלות. ענו ״קו פרטי״ לסלקום, ״האזנה פרטית״ ל־Apple Music, ״נסיעה פרטית״ לרכבת, ״קנייה לבית״ לסופר פארם, ״ספר לקריאה פרטית״ לצומת ספרים ו״כלי מטבח לבית״ למקס סטוק. ב־KSP ענו ״כבל למסך בעמדת העריכה״ על הרכישה מה־23 ו״מתאם נוסף לעמדת העריכה״ על הרכישה מה־24.
 2. חברו Gmail. אצל תמר אשרו את אופק מדידות ולב הנדסה (TAD23 ו־TAD25). השאירו את פלוטר כרמל – הדפסת תוכניות (TAD45) ללא תשלום.
@@ -103,11 +103,11 @@ progress and synthetic data while retaining the account.
 
 ## Restarting a walkthrough
 
-Sign in as an existing onboarding demo owner in DEV. In **My account**, use
-the same **Reset demo data** action as the other self-resettable demos and
-confirm. The action clears synthetic connections and onboarding progress,
-keeps the Firebase login and registration, then opens onboarding fresh.
-This owner-only action uses the guarded full reset shared with the CLI.
+Close older tabs. In the admin panel, reset the selected demo profile and reopen its card. Demo users have no self-reset action. Admin reset clears synthetic connections and onboarding progress while retaining registration.
+
+## Demonstrating missing evidence
+
+בחרו **להשלמת המסמכים**. אצל תמר בחרו **מוניות מפרץ חיפה** ואצל עמית **פרטנר פייבר**. לחצו על **העלאת מסמך לדוגמה**, בדקו את הספק, התאריך והסכום ולחצו על **צירוף להוצאה**. אין צורך בקובץ מהמחשב. ביטול לפני האישור לא יוצר מסמך. אחרי הצירוף נפתח PDF, מספר המסמכים החסרים יורד והקובץ נכלל ב־ZIP של התקופה. אפשר גם לבחור **שיוך מסמך קיים** כדי להשוות למסמך שנקלט קודם. הצירוף אינו אישור חשבונאי.
 
 ## Status and isolation
 

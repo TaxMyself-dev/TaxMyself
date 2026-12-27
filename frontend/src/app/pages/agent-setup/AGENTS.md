@@ -89,6 +89,10 @@ Other entry points retain their existing step selection.
 
 ## Webinar collection
 
+The webinar business summary uses supported answers about activity, workplace,
+vehicle use, suppliers, materials and employees. Possible expenses are examples
+derived from those answers. Keep future transactions and fixture answers private.
+
 The connected step uses a single success heading and lead. Each returned
 source, including a card bundled by the demo bank, retains its own purpose row.
 Selection is optimistic and its saving announcement stays out of layout.

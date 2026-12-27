@@ -84,6 +84,27 @@ function fixture(costs?: any) {
   return { service, profiles, domain, analyze, snapshot, db };
 }
 describe('owner-bound understanding preview', () => {
+  it.each(['licensed','exempt'] as const)('describes the submitted webinar business without a story for %s', async key => {
+    const f = fixture();
+    const uid = 'onboarding-demo-' + key + '-v1';
+    const gate = jest.spyOn(access,'verifiedDemoOwner').mockResolvedValue({key,generation:2});
+    try {
+      const answers = {...body().answers, activity:key === 'licensed' ? 'אדריכלות' : 'עריכת וידאו',
+        businessStory:'', vehicle:'yes', vehicleUse:'mixed', materials:'yes', materialDetails:'ציוד משרדי',
+        subcontractors:'yes', paidPremises:key === 'licensed' ? 'yes' : 'no'};
+      const result = await f.service.preview({...owner(),firebaseId:uid,actorFirebaseId:uid},
+        {...body(),businessNumber:access.ONBOARDING_IDENTITIES[key].id,answers});
+      expect(result.output.summary).toContain(answers.activity);
+      expect(result.output.summary).toContain('ספקים חיצוניים');
+      expect(result.supportedFacts).toEqual(expect.arrayContaining([
+        expect.objectContaining({id:'vehicle',value:expect.stringContaining('עסקי ופרטי')}),
+        expect.objectContaining({id:'materials',value:expect.stringContaining('ציוד משרדי')}),
+        expect.objectContaining({id:'subcontractors',evidence:[expect.objectContaining({sourceId:'subcontractors'})]}),
+      ]));
+      expect(f.analyze).not.toHaveBeenCalled();
+    } finally { gate.mockRestore(); }
+  });
+
   it('uses only the submitted form for webinar understanding and rejects a reset continuation', async () => {
     const costs = { measure: jest.fn() };
     const f = fixture(costs);

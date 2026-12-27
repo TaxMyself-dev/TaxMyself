@@ -45,15 +45,16 @@ import { homePeriod, HomePayment, summarizeHome, safeHomeFiles } from './home-be
 import { CatalogService } from '../bookkeeping/catalog.service';
 import { CatalogContextService } from '../bookkeeping/catalog-context.service';
 import { TransactionProcessingService } from '../transactions/transaction-processing.service';
-import { classifyHome, HomeClassification, linkHomeDocuments } from './home-beta.actions';
+import { classifyHome, completeWebinarExpense, HomeClassification, linkHomeDocuments } from './home-beta.actions';
 import { HomeRule, saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides } from './home-beta.overrides';
 import { calculateHome, usableSub } from './home-beta.calculation';
 import { buildHomeZip, homeZipName } from './home-beta.zip';
-import { onboardingDemoKey } from '../demo-data/onboarding/access';
+import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { OnboardingDemoConnections } from '../demo-data/onboarding/connection.service';
-import { webinarMonth } from '../demo-data/onboarding/webinar-scenario';
+import { webinarMissingIds, webinarMonth } from '../demo-data/onboarding/webinar-scenario';
 import { webinarZipDownload } from '../demo-data/onboarding/webinar-zip';
+import { webinarMerchantLabel } from '../demo-data/onboarding/webinar-merchants';
 import { parseHomeMailRunIds, readHomeMailRun } from './home-mail-run';
 
 export async function betaEligible(
@@ -328,7 +329,20 @@ export class HomeBetaController {
           return webinarMonth(root);
         })
       : undefined;
+    const key = onboardingDemoKey(ctx.uid);
     const overview = { ...result, mailRun, initialMonth };
+    if (key && !req.isAdminImpersonation && !req.isDelegatedAccess && result.rows.length) {
+      if (!initialMonth) await verifiedDemoOwner(this.db, ctx.uid, bn);
+      const missing = webinarMissingIds(key);
+      overview.rows = result.rows.map(row => {
+        const name = webinarMerchantLabel(ctx.uid, row.id, row.name);
+        if (name !== row.name) return {...row, name, statementName: row.name};
+        if (ctx.banking && ctx.expenses && !ctx.represented && !req.isAdminImpersonation &&
+            row.kind === 'business' && row.evidence === 'missing' && row.canAttachDocument &&
+            row.editable && missing.has(row.id)) return {...row, webinarReceipt:true};
+        return row;
+      });
+    }
     if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...overview, calculation: null };
     const context = await this.catalogContext.forUser(ctx.uid, bn);
     const [catalog, items, incomeCatalog] = await Promise.all([
@@ -470,6 +484,23 @@ export class HomeBetaController {
     );
   }
 
+  @Post('webinar-evidence')
+  async webinarEvidence(@Req() req: AuthenticatedRequest,
+    @Body() body: {business: string; period: string; id: string; version: string}) {
+    if (!onboardingDemoKey(req.user?.firebaseId) || req.isDelegatedAccess || req.isAdminImpersonation ||
+        req.user.actorFirebaseId !== req.user.firebaseId) throw new ForbiddenException();
+    const {ctx, result} = await this.read(req, body?.business, body?.period);
+    if (ctx.represented || !ctx.banking || !ctx.expenses) throw new ForbiddenException();
+    if (result.version !== body.version) throw new ConflictException();
+    const row = result.rows.find(r => r.id === body.id);
+    if (!row?.canAttachDocument || row.kind !== 'business' || row.evidence !== 'missing' ||
+        !row.editable || row.documentIds.length) throw new ConflictException();
+    return new OnboardingDemoConnections(this.db).withOwner(req, async (manager, root, user) => {
+      if (root.business_number !== body.business || user.index !== ctx.owner.index) throw new ForbiddenException();
+      return completeWebinarExpense(manager, root, user.index, row);
+    });
+  }
+
   @Post('evidence/:id')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024 } }))
   async upload(
@@ -479,6 +510,7 @@ export class HomeBetaController {
     @Param('id', ParseIntPipe) id: number,
     @UploadedFile() file: Express.Multer.File,
   ) {
+    if (onboardingDemoKey(req.user?.firebaseId)) throw new ForbiddenException();
     const { ctx, result } = await this.read(req, bn, period);
     if (
       !ctx.banking ||

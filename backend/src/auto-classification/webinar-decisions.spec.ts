@@ -14,6 +14,18 @@ const cache = (row: typeof scenarios[number]['transactions'][number]) => ({
 });
 
 describe('webinar synthetic decisions', () => {
+  it('keeps all three imported club payments private and rejects unrelated labels', () => {
+    for (const id of ['TA1-25', 'TA2-25', 'TA3-25']) {
+      const entry = cache(scenarios[1].transactions.find(r => r.id === id)!);
+      expect(entry).toMatchObject({merchantName:'גלי הכרמל – מועדון ספורט',amount:-159});
+      const classify = (merchantName:string) => webinarDecision('licensed', {...entry,merchantName}, catalog);
+      const current = classify(entry.merchantName);
+      expect(current.result).toBeDefined();
+      expect(classify('פיט פלוס – כרמל')).toEqual(current);
+      expect(classify('מועדון ספורט')).toEqual(current);
+      expect(classify('פיט פלוס')).toMatchObject({needsClarification:true});
+    }
+  });
   it.each(['exempt', 'licensed'] as const)('accounts for every expense and answer for %s', key => {
     const rows = scenarios[key === 'exempt' ? 0 : 1].transactions.filter(row => row.amount < 0);
     const fees = rows.filter(row => row.category === 'עמלות');

@@ -366,8 +366,25 @@
     @if(paymentIls(row) !== null){ <small class="payment-ils">({{paymentIls(row) | currency:'ILS'}})</small> }
   </bdi>
 </ng-template>
+@if (completing() && webinarOwner() && data()?.expenses && data()?.mode !== 'represented') {
+  <p-dialog header="השלמת מסמכים" [modal]="true" [visible]="true" [rtl]="true"
+    [style]="{width:'min(650px,94vw)',maxHeight:'90dvh'}" (visibleChange)="completing.set(false)">
+    <section class="missing-list" dir="rtl">
+      <p>בחרו הוצאה כדי לשייך מסמך קיים או לצרף מסמך לדוגמה.</p>
+      @for (row of missingRows(); track row.id) {
+        <article>
+          <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
+          <strong><ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" /></strong>
+          <app-p-button [buttonText]="row.webinarReceipt ? 'העלאת מסמך לדוגמה' : 'שיוך מסמך קיים'"
+            [buttonSize]="size.AUTO" [buttonColor]="color.WHITE_BORDER_LIGHT" [disabled]="busy() || loading() || !canLinkEvidence(row)"
+            (onButtonClicked)="chooseMissing(row)" />
+        </article>
+      } @empty { <p>לכל ההוצאות יש מסמך.</p> }
+    </section>
+  </p-dialog>
+}
 @if(detail();as row){
-  <p-dialog [header]="selecting()?'התאמת מסמך לתנועה':'פרטי התנועה'" [modal]="true" [visible]="true" [rtl]="true"
+  <p-dialog [header]="sample()?'צירוף מסמך להוצאה':selecting()?'התאמת מסמך לתנועה':'פרטי התנועה'" [modal]="true" [visible]="true" [rtl]="true"
     [style]="{width:selecting()?'min(940px,96vw)':'min(570px,94vw)',maxHeight:'92dvh'}" (visibleChange)="closeDetail()">
     <div class="comparison" [class.split]="selecting()" dir="rtl">
       <div class="details">
@@ -379,7 +396,20 @@
             <app-p-button [buttonText]="'צפייה ב'+(docLabels[doc.type] || 'מסמך')+' · '+doc.name" icon="pi pi-eye"
               [disabled]="!doc.hasFile" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="preview.set(doc.id)" />
           }
-          @if(selecting()){
+          @if (sample() && webinarOwner() && row.webinarReceipt) {
+            <section class="sample-receipt">
+              <b>חשבונית מס קבלה לדוגמה</b>
+              <span>{{row.name}} · {{row.date | date:'dd.MM.yyyy'}}</span>
+              <strong>סכום לתשלום <bdi>{{-row.amount | currency:row.currency}}</bdi></strong>
+              <small>זהו מסמך לדוגמה. אין צורך לבחור קובץ מהמחשב.</small>
+            </section>
+            <app-p-button buttonText="צירוף להוצאה" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO"
+              [disabled]="loading() || busy()" [isLoading]="busy()" (onButtonClicked)="confirmSample(row)" />
+            <app-p-button buttonText="שיוך מסמך קיים" variant="text" [buttonSize]="size.AUTO" [disabled]="busy()"
+              (onButtonClicked)="sample.set(false); startComparison()" />
+            <app-p-button buttonText="חזרה להוצאות החסרות" variant="text" [buttonSize]="size.AUTO" [disabled]="busy()"
+              (onButtonClicked)="closeDetail(); showMissing()" />
+          } @else if(selecting()){
             @for(doc of picked();track doc.id){<p class="linked">נבחרה {{docLabels[doc.type]}} · {{doc.name}}</p>}
             <b>מסמכים בסכום התנועה</b>
             @if(!candidates().length && !comparing()){
@@ -406,14 +436,21 @@
             <div class="evidence-actions">
               <app-p-button buttonText="שיוך מסמך קיים" icon="pi pi-file" [buttonSize]="size.AUTO"
                 variant="text" (onButtonClicked)="startComparison()" />
+              @if (webinarOwner()) {
+                @if (row.webinarReceipt) {
+                  <app-p-button buttonText="העלאת מסמך לדוגמה" icon="pi pi-upload" [buttonSize]="size.AUTO"
+                    [buttonColor]="color.BLACK" (onButtonClicked)="sample.set(true)" />
+                }
+              } @else {
               <input #file hidden type="file" accept="application/pdf,image/jpeg,image/png,image/webp" (change)="attach(file,row)">
               <app-p-button buttonText="צילום או העלאת מסמך" icon="pi pi-upload" variant="text" [isLoading]="busy()"
                 [buttonSize]="size.AUTO" (onButtonClicked)="file.click()" />
+              }
             </div>
             }
           }
         }
-        <div [hidden]="selecting()">
+        <div [hidden]="selecting() || sample()">
           @if(row.editable && row.billId==null) {
             <app-p-button buttonText="שיוך חשבון" [buttonSize]="size.AUTO" (onButtonClicked)="edit(row)" />
           } @else if(row.editable && (row.kind==='income' ? data()?.incomeClassificationOptions != null : row.amount<0 && data()?.classificationOptions?.length)){

@@ -632,7 +632,7 @@ describe('dashboard ZIP', () => {
     const controller = Object.assign(Object.create(HomeBetaController.prototype), {
       db:{transaction: (work:any) => work(manager)}, files:{getExtractedDocumentFile:drive},
       read: async (_request, _bn, period) => ({
-        ctx, eligible:selected, range:homePeriod(period,key === 'exempt'), result:{version:'current'},
+        ctx, eligible:selected, range:homePeriod(period,key === 'exempt'), result:{version:'current',rows:[]},
       }),
     });
     const response = {attachment:jest.fn().mockReturnThis(),type:jest.fn().mockReturnThis(),send:jest.fn()};

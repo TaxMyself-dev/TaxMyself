@@ -5,6 +5,9 @@ h1 { margin: 0 0 18px; font-size: clamp(24px, 3vw, 36px); line-height: 1.2; }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 10px; margin: 0 0 20px; }
 .cards > div { padding: 13px; min-width: 0; border: 1px solid #e2ede7; border-radius: 12px; background: #edf7f3; overflow-wrap: anywhere; }
 .cards > .needs-clarification { background: #f9fbe5; border-color: #e6ebc9; }
+.cards.webinar { grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+.examples { margin-bottom: 16px; }
+.examples ul { display: flex; gap: 6px 32px; flex-wrap: wrap; }
 dt { font-size: 13px; color: #50696c; }
 dd { margin: 5px 0 0; font-size: 16px; font-weight: 700; }
 .details { margin: 0 0 14px; }

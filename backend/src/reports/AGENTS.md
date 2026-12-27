@@ -83,6 +83,12 @@ Review approval confirmation: approveMatched and approveTxNoDoc update both Slim
 
 ## Home beta
 
+For verified webinar owners the overview marks eligible missing payments with
+`webinarReceipt`. POST `home-beta/webinar-evidence` requires the current business,
+period, payment ID and snapshot version. Under the owner lock it validates the
+purchase, creates one pending sample and links it atomically. It neither approves
+expenses nor posts journals. Real uploads stay unavailable to webinar owners.
+
 HomeBetaController enforces profile eligibility, ownership and module access.
 The overview reads one calendar month for VAT-exempt businesses (e.g. 2026M02),
 a calendar pair for other businesses (YYYY-MM, odd start month), or a full

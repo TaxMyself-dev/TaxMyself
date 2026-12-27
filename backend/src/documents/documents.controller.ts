@@ -8,6 +8,7 @@ import { Response } from 'express';
 import { ArchiveDocumentClassification, DocumentType, DocumentStatusType, ModuleName } from 'src/enum';
 import { DocumentsService } from './documents.service';
 import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.interface';
+import { onboardingDemoKey } from '../demo-data/onboarding/access';
 import { FirebaseAuthGuard } from 'src/guards/firebase-auth.guard';
 import { SubscriptionGuard } from 'src/guards/subscription.guard';
 import { RequireModule } from 'src/decorators/require-module.decorator';
@@ -432,7 +433,9 @@ export class DocumentsController {
     const firebaseId = request.user?.firebaseId;
     if (!firebaseId) throw new BadRequestException('Not authenticated');
     if (!businessNumber?.trim()) throw new BadRequestException('businessNumber is required');
-    const file = await this.documentsService.getExtractedDocumentFile(firebaseId, businessNumber.trim(), documentId);
+    const file = onboardingDemoKey(firebaseId)
+      ? await this.documentsService.getExtractedDocumentFile(firebaseId, businessNumber.trim(), documentId, request)
+      : await this.documentsService.getExtractedDocumentFile(firebaseId, businessNumber.trim(), documentId);
     response.setHeader('Content-Type', file.contentType);
     response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
     response.setHeader('Cache-Control', 'private, no-store');

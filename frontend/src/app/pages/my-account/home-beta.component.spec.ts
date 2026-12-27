@@ -1446,6 +1446,74 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  it('displays the updated club but sends the original statement name on classification', () => {
+    const {f,overview,view,http} = setup(true,'LICENSED');
+    const row = {...view.rows[0],id:'TA2-25',name:'גלי הכרמל – מועדון ספורט',
+      statementName:'פיט פלוס – כרמל',editable:true,billId:2};
+    overview.flush({...view,rows:[row]});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain(row.name);
+    expect(f.nativeElement.textContent).not.toContain(row.statementName);
+    f.componentInstance.saveClassification(row as any,{} as any);
+    const save=http.expectOne(r=>r.url.endsWith('/classify'));
+    expect(save.request.body).toEqual(jasmine.objectContaining({name:row.statementName,id:row.id}));
+    save.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    http.verify();
+  });
+
+  for (const [profile,mobile] of [['licensed',false],['exempt',true]] as const) {
+    it('opens missing webinar expenses and attaches only after confirmation for ' + profile, () => {
+      const {f,overview,view,http} = setup(true,profile.toUpperCase());
+      const page = f.componentInstance;
+      const row = {...view.rows[0],id:'expense',transactionId:51,editable:true,billId:2,
+        canAttachDocument:true,webinarReceipt:true,billName:'כרטיס',name:'מוניות מפרץ חיפה'};
+      const missing = {...view,rows:[row,view.rows[1]],version:'new'};
+      overview.flush(missing);
+      page.showMissing();
+      expect(page.completing()).toBeFalse();
+      f.componentRef.setInput('owner','onboarding-demo-' + profile + '-v1');
+      f.componentRef.setInput('mobile',mobile);
+      f.detectChanges();
+      http.expectOne(r=>r.url.endsWith('/overview')).flush(missing);
+      f.detectChanges();
+      const click = (selector:string) => {
+        const element = document.querySelector<HTMLButtonElement>(selector)!;
+        expect(element).withContext(selector).toBeTruthy();
+        element.click();
+        f.detectChanges();
+      };
+      click(mobile ? '.missing-line button' : '.completion button');
+      expect(document.querySelectorAll('.missing-list article').length).toBe(1);
+      click('.missing-list button');
+      expect(document.querySelector('.sample-receipt')?.textContent).toContain(row.name);
+      expect(document.querySelector('.comparison input[type="file"]')).toBeNull();
+      http.expectNone(r=>r.method==='POST');
+      page.closeDetail();
+      f.detectChanges();
+      page.showEstimated();
+      f.detectChanges();
+      click('.missing-list button');
+      click('.sample-receipt + app-p-button button');
+      page.confirmSample(page.detail());
+      const request = http.expectOne(r=>r.url.endsWith('/webinar-evidence'));
+      expect(request.request.body).toEqual({business:'123',period:page.period().key,id:'expense',version:'new'});
+      request.flush({ok:true,documentId:33});
+      http.expectOne(r=>r.url.endsWith('/overview')).flush({...view,rows:[{...row,evidence:'linked',documentId:33}],missing:0,linked:1});
+      f.detectChanges();
+      expect(page.missingRows().length).toBe(0);
+      expect(page.message()).toContain(row.name);
+      http.expectOne(r=>r.url.endsWith('/extracted/33/file')).flush(new Blob(['sample'],{type:'application/pdf'}));
+      page.closeDocumentPreview();
+      page.selected.set('456');
+      f.detectChanges();
+      expect(page.detail()).toBeNull();
+      expect(page.completing()).toBeFalse();
+      http.expectOne(r=>r.params.get('business')==='456').flush(view);
+      http.verify();
+    });
+  }
+
   it('offers only same-currency equal-amount candidates and sends a complementary pair after confirmation',()=>{
     const {f,overview,view,http}=setup();
     const invoice={id:11,name:'invoice',amount:118,currency:'ILS',type:'invoice',linkable:true};
