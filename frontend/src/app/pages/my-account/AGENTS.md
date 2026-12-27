@@ -116,7 +116,10 @@ HomeBetaComponent resets detail and package state on identity, business, period
 or banking changes. The initial period is the current Jan–Feb style pair. The
 menu offers a full calendar year for each year in the 12 pairs, using YYYY
 for annual requests and YYYY-MM for pairs. The
-filters only affect the displayed list. External users download a ZIP with no delivery state.
+filters only affect the displayed list. Eligible users download a documents-only
+ZIP named for the selected reporting period, with no delivery state. On desktop
+and mobile the two webinar owners also see a disabled export with an explanation
+when there are no files. Keep exports hidden in represented mode.
 Document search filters by name, type, date or amount before pagination and
 updates the filter counts. It resets on scope changes independently of the
 transaction search.

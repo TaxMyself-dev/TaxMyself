@@ -4,7 +4,12 @@ import { homePeriod, summarizeHome, safeHomeFiles } from './home-beta.model';
 import { saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides, applyReviewOverrides } from './home-beta.overrides';
 import { calculateHome } from './home-beta.calculation';
-import { buildHomeZip } from './home-beta.zip';
+import { buildHomeZip, homeZipName } from './home-beta.zip';
+import AdmZip = require('adm-zip');
+import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/access';
+import { fileKey } from '../demo-data/onboarding/webinar-links';
+import { webinar } from '../demo-data/onboarding/webinar-scenario';
+import { syntheticReceiptPdf } from '../demo-data/onboarding/receipt-pdf';
 import { homePreparationOnly } from '../guards/home-preparation';
 import { DEMO_PROFILES } from '../demo-data/profiles';
 import { User } from '../users/user.entity';
@@ -558,13 +563,114 @@ describe('home beta', () => {
     });
     expect(safeHomeFiles(docs, []).eligible).toEqual([]);
   });
-  it('downloads shared source files once and includes workbook in the zip', async () => {
+  it('downloads shared source files once and includes only documents in the zip', async () => {
     const download = jest.fn().mockResolvedValue({ buffer: Buffer.from('fixture'), filename: '../../x.pdf' });
     const doc = { driveFileId: 'file', supplier: '../store', id: 5, date: '2026-11-01' };
-    const bytes = await buildHomeZip([doc, { ...doc, id: 6 }] as any, [], download);
+    const bytes = await buildHomeZip([doc, { ...doc, id: 6 }] as any, download);
     expect(download).toHaveBeenCalledTimes(1);
     expect(bytes.subarray(0, 2).toString()).toBe('PK');
-    expect(bytes.includes(Buffer.from('ריכוז הוצאות.xlsx'))).toBe(true);
+    const entries = new AdmZip(bytes).getEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].entryName).toMatch(/^מסמכים ללא תנועה\/[^/]+\.pdf$/);
     expect(bytes.includes(Buffer.from('../store'))).toBe(false);
+  });
+});
+
+describe('dashboard ZIP', () => {
+  const previous = process.env.DB_DATABASE;
+  beforeAll(() => { process.env.DB_DATABASE = 'keepintax-dev'; });
+  afterAll(() => {
+    if (previous === undefined) delete process.env.DB_DATABASE;
+    else process.env.DB_DATABASE = previous;
+  });
+  function scenario(key: 'exempt' | 'licensed' = 'licensed') {
+    const uid = 'onboarding-demo-' + key + '-v1';
+    const identity = ONBOARDING_IDENTITIES[key];
+    const bn = identity.id;
+    const root = {
+      id: 'owner:' + uid, owner_uid: uid, fixture_key: key, business_number: bn, generation: 3,
+      payload: { syntheticOpenBanking: true, fixtureVersion: 1, webinarMonth:'2026-12', webinarGeneration:3 },
+    };
+    const fixtures = webinar(root).documents.slice(-2);
+    const selected = fixtures.map((d,i) => ({
+      id: i + 1, driveFileId: fileKey(root,d.fixtureId), supplier:d.supplier,
+      date:d.documentDate, matchedTransactionId: i ? null : 12,
+    }));
+    const ctx = {uid, represented:false, business:{businessType:key.toUpperCase()}};
+    const request = {user:{firebaseId:uid,actorFirebaseId:uid},isAdminImpersonation:false};
+    const manager = {
+      query: async (sql:string) => sql === 'SELECT DATABASE() db' ? [{db:'keepintax-dev'}] : [root],
+      findOne: async (entity:any) => entity === User ? {...identity, index:7, role:['REGULAR']}
+        : {businessNumber:bn, businessType:key.toUpperCase(), proprietorRole:'PRIMARY'},
+      find: jest.fn().mockResolvedValue(selected.map(d => ({...d}))),
+    };
+    const drive = jest.fn().mockResolvedValue({buffer:Buffer.from('original'),filename:'receipt.jpg'});
+    const controller = Object.assign(Object.create(HomeBetaController.prototype), {
+      db:{transaction: (work:any) => work(manager)}, files:{getExtractedDocumentFile:drive},
+      read: async () => ({ctx, eligible:selected, result:{version:'current'}}),
+    });
+    const response = {attachment:jest.fn().mockReturnThis(),type:jest.fn().mockReturnThis(),send:jest.fn()};
+    const run = (version='current', business: string=bn, period='2026-11') =>
+      controller.export(request, business, period, version, response);
+    return {ctx, request, manager, selected, fixtures, drive, response, run};
+  }
+
+  it.each(['licensed','exempt'] as const)('exports only collected PDFs for %s without Drive', async key => {
+    const {run,drive,response,fixtures} = scenario(key);
+    await run();
+    expect(drive).not.toHaveBeenCalled();
+    expect(response.attachment).toHaveBeenCalledWith('מסמכים נובמבר–דצמבר 2026.zip');
+    const entries = new AdmZip(response.send.mock.calls[0][0]).getEntries();
+    expect(entries).toHaveLength(2);
+    for (const [i, folder] of ['מסמכים משויכים','מסמכים ללא תנועה'].entries()) {
+      const entry = entries.find(e => e.entryName.startsWith(folder + '/'));
+      expect(entry.entryName).toMatch(/\.pdf$/);
+      expect(entry.getData().equals(await syntheticReceiptPdf(fixtures[i]))).toBe(true);
+    }
+  });
+
+  it('uses the original files for ordinary users and names the ZIP for the selected year', async () => {
+    const {ctx,request,run,drive,selected,response} = scenario();
+    ctx.uid = request.user.firebaseId = request.user.actorFirebaseId = 'ordinary';
+    selected[0].driveFileId = 'original-file';
+    selected.pop();
+    await run('current','123','2026');
+    expect(response.attachment).toHaveBeenCalledWith('מסמכים 2026.zip');
+    expect(homeZipName('2026-01')).toBe('מסמכים ינואר–פברואר 2026.zip');
+    expect(drive).toHaveBeenCalledWith('ordinary','123',1);
+    const entries = new AdmZip(response.send.mock.calls[0][0]).getEntries();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].entryName).toMatch(/^מסמכים משויכים\/.*\.jpg$/);
+    expect(entries[0].getData().toString()).toBe('original');
+  });
+
+  it('rejects stale, foreign and uncollected documents without falling back to Drive', async () => {
+    const {manager,run,selected,drive,response,request} = scenario();
+    const original = selected[0].driveFileId;
+    for (const key of [original.replace(':3:',':2:'),original.replace('licensed','exempt'),'another-file']) {
+      selected[0].driveFileId = key;
+      manager.find.mockResolvedValueOnce(selected);
+      await expect(run()).rejects.toMatchObject({status:409});
+    }
+    selected[0].driveFileId = original;
+    manager.find.mockResolvedValueOnce([]);
+    await expect(run()).rejects.toMatchObject({status:409});
+    await expect(run('current','wrong-business')).rejects.toMatchObject({status:403});
+    request.isAdminImpersonation = true;
+    await expect(run()).rejects.toMatchObject({status:403});
+    expect(drive).not.toHaveBeenCalled();
+    expect(response.send).not.toHaveBeenCalled();
+  });
+
+  it('refuses represented, outdated and empty ZIP requests before loading files', async () => {
+    const {ctx,run,selected,manager,drive} = scenario();
+    ctx.represented = true;
+    await expect(run()).rejects.toMatchObject({status:403});
+    ctx.represented = false;
+    await expect(run('old')).rejects.toMatchObject({status:409});
+    selected.length = 0;
+    await expect(run()).rejects.toMatchObject({status:409});
+    expect(manager.find).not.toHaveBeenCalled();
+    expect(drive).not.toHaveBeenCalled();
   });
 });

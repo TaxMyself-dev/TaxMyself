@@ -119,8 +119,10 @@ The existing approval screen sends its displayed classification values.
 The earlier home_beta_estimate_rule table is retained for rollback only.
 Do not silently turn historical estimates into accounting instructions.
 
-The archive includes eligible pending and approved invoices, deduplicated by
-Drive file, plus an XLSX summary. Shared originals with ineligible sibling rows
+The period-named ZIP contains only eligible pending and approved invoice files,
+deduplicated by source file, in the linked and unlinked folders as applicable.
+Webinar users get locally rendered PDFs after owner and generation verification.
+Other accounts use Drive. Shared originals with ineligible sibling rows
 are withheld. Dashboard ZIP downloads exclude documentless payments and do not track delivery.
 Both eligible files of a reciprocal invoice/receipt pair may be downloaded.
 The dashboard document column shows the primary reciprocal link and supporting

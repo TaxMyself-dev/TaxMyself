@@ -1436,6 +1436,44 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  for (const [profile, mobile] of [['licensed', false], ['exempt', true]] as const) {
+    it('keeps the webinar ZIP visible until files arrive for ' + profile, () => {
+      const { f, http, overview, view, files } = setup();
+      const page = f.componentInstance;
+      const host = f.nativeElement as HTMLElement;
+      const button = () => host.querySelector<HTMLButtonElement>(mobile ? '.mobile-export button' : '.tools > app-p-button button');
+      f.componentRef.setInput('mobile', mobile);
+      overview.flush({...view, exportCount: 0});
+      f.detectChanges();
+      expect(button()).toBeNull();
+      const uid = 'onboarding-demo-' + profile + '-v1';
+      spyOn(TestBed.inject(MyAgentService), 'onboardingContext').and.returnValue(uid);
+      f.componentRef.setInput('owner', uid);
+      page.period.set(periodFor(new Date(2026, 11, 15)));
+      f.detectChanges();
+      http.expectOne(r => r.url.endsWith('/overview')).flush({...view, exportCount: 0});
+      f.detectChanges();
+      expect(button()?.disabled).toBeTrue();
+      expect(host.textContent).toContain('אין מסמכים מוכנים להורדה בתקופה זו');
+      button()!.click();
+      http.expectNone(r => r.url.endsWith('/zip'));
+      page.reload();
+      http.expectOne(r => r.url.endsWith('/overview')).flush({...view, version:'new'});
+      f.detectChanges();
+      expect(button()?.disabled).toBeFalse();
+      button()!.click();
+      const blob = new Blob(['test']);
+      http.expectOne(r => r.url.endsWith('/zip') && r.params.get('period') === '2026-11' &&
+        r.params.get('version') === 'new').flush(blob);
+      expect(files.downloadFile).toHaveBeenCalledOnceWith('מסמכים נובמבר–דצמבר 2026.zip', blob);
+      page.reload();
+      http.expectOne(r => r.url.endsWith('/overview')).flush({...view, mode:'represented', exportCount:0});
+      f.detectChanges();
+      expect(button()).toBeNull();
+      http.verify();
+    });
+  }
+
   it('keeps the ZIP download free of delivery state', () => {
     const { f, http, overview, view, files } = setup();
     overview.flush(view);
@@ -1443,7 +1481,13 @@ describe('Home beta', () => {
     const page = f.componentInstance;
     page.download();
     http.expectOne((r) => r.url.endsWith('/zip')).flush(new Blob(['test']));
-    expect(files.downloadFile).toHaveBeenCalled();
+    expect(files.downloadFile).toHaveBeenCalledWith('מסמכים ' + page.period().label + '.zip', jasmine.any(Blob));
+    page.period.set({key:'2026',label:'שנתי 2026',startDate:'2026-01-01',endDate:'2026-12-31'});
+    f.detectChanges();
+    http.expectOne(r => r.url.endsWith('/overview')).flush(view);
+    page.download();
+    http.expectOne(r => r.url.endsWith('/zip') && r.params.get('period') === '2026').flush(new Blob(['year']));
+    expect(files.downloadFile).toHaveBeenCalledWith('מסמכים 2026.zip', jasmine.any(Blob));
     http.expectNone((r) => r.url.endsWith('/delivered'));
     f.detectChanges();
     expect(f.nativeElement.textContent).not.toContain('העברתי');

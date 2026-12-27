@@ -49,7 +49,9 @@ import { classifyHome, HomeClassification, linkHomeDocuments } from './home-beta
 import { HomeRule, saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides } from './home-beta.overrides';
 import { calculateHome, usableSub } from './home-beta.calculation';
-import { buildHomeZip } from './home-beta.zip';
+import { buildHomeZip, homeZipName } from './home-beta.zip';
+import { onboardingDemoKey } from '../demo-data/onboarding/access';
+import { webinarZipDownload } from '../demo-data/onboarding/webinar-zip';
 import { parseHomeMailRunIds, readHomeMailRun } from './home-mail-run';
 
 export async function betaEligible(
@@ -495,11 +497,16 @@ export class HomeBetaController {
     const { ctx, result, eligible } = await this.read(req, bn, period);
     if (ctx.represented) throw new ForbiddenException();
     if (!eligible.length || version !== result.version) throw new ConflictException();
-    const zip = await buildHomeZip(eligible, result.rows, (id) =>
-      this.files.getExtractedDocumentFile(ctx.uid, bn, id),
-    );
+    const demo = onboardingDemoKey(ctx.uid);
+    if (!demo && eligible.some(d => d.driveFileId.startsWith('synthetic-onboarding:'))) {
+      throw new ForbiddenException();
+    }
+    const download = demo
+      ? await webinarZipDownload(this.db, req, bn, eligible)
+      : (id: number) => this.files.getExtractedDocumentFile(ctx.uid, bn, id);
+    const zip = await buildHomeZip(eligible, download);
     response
-      .attachment('KeepInTax-' + period + '.zip')
+      .attachment(homeZipName(period))
       .type('application/zip')
       .send(zip);
   }

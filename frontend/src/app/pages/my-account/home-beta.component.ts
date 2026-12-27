@@ -218,6 +218,11 @@ export class HomeBetaComponent {
   readonly periods = Array.from({ length: 12 }, (_, i) => periodFor(new Date(), -i));
   readonly period = signal(this.periods[0]);
   readonly data = signal<Overview | null>(null);
+  readonly showExport = computed(() => {
+    const view = this.data();
+    return !!view && view.mode !== 'represented' &&
+      (view.exportCount > 0 || (view.expenses && isWebinarOwner(this.owner())));
+  });
   readonly showInvitation = computed(() => !!this.business()?.businessNumber &&
     (!this.bankConnected() || this.data()?.connected === false));
   readonly continuationScope = computed(() => this.canConnect() && this.bankConnected() &&
@@ -636,13 +641,14 @@ export class HomeBetaComponent {
       .pipe(
         switchMap(() => {
           const params = { ...this.params(), version: this.data().version };
+          const filename = 'מסמכים ' + (params.period.length === 4 ? params.period : this.period().label) + '.zip';
           const context = this.context;
           this.busy.set(true);
           this.error.set('');
           return this.http.get(this.base + 'zip', { params, responseType: 'blob' }).pipe(
             switchMap((blob) => {
               if (context === this.context) {
-                this.files.downloadFile('KeepInTax-' + params.period + '.zip', blob);
+                this.files.downloadFile(filename, blob);
                 this.message.set('הקובץ הורד.');
               }
               return EMPTY;
@@ -823,6 +829,6 @@ export class HomeBetaComponent {
     this.writes.next({ path: 'classification-rule', body: { ...this.params(), ...rule }, done });
   }
   download() {
-    if (!this.busy()) this.downloads.next();
+    if (this.showExport() && this.data()?.exportCount && !this.loading() && !this.busy()) this.downloads.next();
   }
 }
