@@ -75,6 +75,7 @@ export function groundedDecision(
     }
   ).assessment;
   const data = input as {
+    businessDefault?: boolean;
     profile?: { personal?: string; business?: string };
     transaction?: { note?: string };
     answer?: string;
@@ -87,6 +88,11 @@ export function groundedDecision(
     data.answer,
   ].filter((v): v is string => typeof v === 'string');
   const category = data.categories?.find((c) => c.id === result.subCategoryId);
+  if (data.businessDefault && category?.private &&
+      (typeof assessment?.purposeEvidence !== 'string' || !assessment.purposeEvidence.trim() || !data.answer?.includes(assessment.purposeEvidence))) {
+    return { kind: 'clarify', subCategoryId: null, reason: 'החשבון הוגדר כעסקי',
+      question: 'מה נרכש בתשלום הזה?' };
+  }
   if (
     !assessment ||
     !assessment.purchaseKnown ||

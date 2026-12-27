@@ -164,6 +164,34 @@ describe('effective transaction classification and approval boundary', () => {
     expect(expenseService.catalogService.resolveByName).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves new bank and card purchases pending for a SYSTEM private category on their business Bill', async () => {
+    const service: any = Object.create(TransactionProcessingService.prototype);
+    const bill = { id: 2, businessNumber: 'biz', usageType: 'business', userId: 'owner' };
+    const builder: any = {};
+    for (const method of ['insert','into','values','updateEntity','orUpdate','select','where','andWhere'])
+      builder[method] = jest.fn().mockReturnValue(builder);
+    builder.execute = jest.fn();
+    builder.getCount = jest.fn().mockResolvedValue(0);
+    const rule = { id: 5, billId: 2, transactionName: 'store', category: 'home',
+      subCategory: 'shopping', updatedBySource: 'SYSTEM' };
+    const resolve = jest.fn().mockResolvedValue({ isPrivate: true });
+    Object.assign(service, {
+      sourceRepo: { find: async () => [{ id: 3, sourceName: 'bank', bill }, { id: 4, sourceName: 'card', bill }] },
+      expensesService: { refreshPendingTransactionClassifications: jest.fn(),
+        effectiveTransactionClassification: async () => ({ subCategoryId: 10, reportScope: 'pnl' }),
+        resolveTransactionSubCategory: resolve },
+      loadSlimMap: async () => new Map(), loadSlimByCompositeKey: async () => new Map(),
+      dataSource: { query: async () => [{}] }, rulesRepo: { find: async () => [rule] },
+      cacheRepo: { createQueryBuilder: () => builder, metadata: { findColumnWithPropertyName: () => undefined } },
+      updateCacheState: jest.fn(),
+    });
+    const rows = [3, 4].map(sourceRecordId => ({ sourceRecordId, merchantName: 'store', amount: -50,
+      externalTransactionId: String(sourceRecordId), transactionDate: new Date('2026-11-18'), currency: 'ILS' }));
+    expect(await service.process('owner', rows)).toMatchObject({ savedToCacheOnly: 2, savedToSlim: 0 });
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledWith('owner', 'biz', 'home', 'shopping', 10);
+  });
+
   it('resolves future rule matches per business, with one lookup per label and business', async () => {
     const service: any = Object.create(TransactionProcessingService.prototype);
     const builder: any = {};

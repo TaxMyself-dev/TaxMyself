@@ -58,6 +58,7 @@ import { isDemoEmail } from 'src/demo-data/profiles';
 const CACHE_TTL_HOURS = 24;
 
 interface BillInfo {
+  businessDefault: boolean;
   billId: number;
   billName: string;
   businessNumber: string | null;
@@ -358,16 +359,21 @@ export class TransactionProcessingService {
     const billMap = await this.buildBillMap(userId);
 
     // Enrich: resolve billId/billName from paymentIdentifier where not already set.
+    const businessRows = new Set<NormalizedTransaction>();
     const enriched: NormalizedTransaction[] = transactionsToProcess.map((tx) => {
-      const resolved = tx.paymentIdentifier
+      const resolved = tx.sourceRecordId || tx.paymentIdentifier
         ? (billMap.get(tx.sourceRecordId ? `#${tx.sourceRecordId}` : tx.paymentIdentifier) ?? null)
         : null;
-      return {
+      const row = {
         ...tx,
         billId: tx.billId ?? resolved?.billId ?? null,
         billName: tx.billName ?? resolved?.billName ?? null,
         businessNumber: tx.businessNumber ?? resolved?.businessNumber ?? null,
       };
+      if (resolved?.businessDefault && resolved.businessNumber && tx.amount < 0 &&
+          row.billId === resolved.billId && row.businessNumber === resolved.businessNumber)
+        businessRows.add(row);
+      return row;
     });
 
     // Batch: load existing slim rows for this batch.
@@ -394,6 +400,7 @@ export class TransactionProcessingService {
         : [];
 
     // Resolve once per business and label, rather than once per imported row.
+    const privateTargets = new Map<number, Promise<boolean>>();
     const effectiveLaws = new Map<string, ReturnType<ExpensesService['effectiveTransactionClassification']>>();
     const effectiveLaw = (businessNumber: string | null, input: { category: string; subCategory: string; privateOverride?: boolean }) => {
       const key = JSON.stringify([businessNumber, input.category, input.subCategory, !!input.privateOverride]);
@@ -523,9 +530,27 @@ export class TransactionProcessingService {
           canApplyRules = false;
         }
       }
-      let matchedRule = canApplyRules ? this.matchRule(tx, userRules) : null;
+      const businessDefault = businessRows.has(tx);
+      let matchedRule = canApplyRules ? this.matchRule(tx, userRules, businessDefault) : null;
+      const systemDefault = businessDefault && matchedRule &&
+        (!matchedRule.businessNumber || matchedRule.businessNumber === tx.businessNumber) &&
+        (matchedRule.updatedBySource ?? matchedRule.createdBySource) === 'SYSTEM';
+      if (systemDefault && matchedRule.privateOverride) matchedRule = null;
       if (matchedRule) {
         matchedRule = { ...matchedRule, ...await effectiveLaw(matchedRule.businessNumber ?? tx.businessNumber ?? null, matchedRule) };
+        // Recognition is independent of privacy. Resolve the effective ID
+        // once per target, including inherited categories overridden by name.
+        if (systemDefault && matchedRule.reportScope !== ExpenseReportScope.ANNUAL &&
+            matchedRule.reportScope !== ExpenseReportScope.TECHNICAL) {
+          const { subCategoryId, category, subCategory } = matchedRule;
+          if (!privateTargets.has(subCategoryId))
+            privateTargets.set(subCategoryId, this.expensesService.resolveTransactionSubCategory(
+              userId, tx.businessNumber, category, subCategory, subCategoryId,
+            ).then(target => target.isPrivate));
+          if (await privateTargets.get(subCategoryId)) matchedRule = null;
+        }
+      }
+      if (matchedRule) {
         const classification: Partial<SlimTransaction> = {
           userId,
           externalTransactionId: tx.externalTransactionId,
@@ -711,6 +736,9 @@ export class TransactionProcessingService {
       const cache = await timed('write.lock_cache', () => manager.getRepository(FullTransactionCache).findOne({ where: { userId, externalTransactionId }, lock: { mode: 'pessimistic_write' } }));
       if (!cache) throw new NotFoundException('CLASSIFICATION_STALE: transaction no longer available');
       const slim = await timed('write.lock_existing_classification', () => manager.getRepository(SlimTransaction).findOne({ where: { userId, externalTransactionId }, lock: { mode: 'pessimistic_write' } }));
+      if (automatic && (slim?.classificationSource === 'USER' || cache.classificationSource === 'USER' ||
+          slim?.isLocked || slim?.isRejected || slim?.reviewDisposition))
+        throw new ConflictException('CLASSIFICATION_STALE: protected payment');
       if (slim?.confirmed || cache.confirmed)
         throw new ConflictException('CLASSIFICATION_BLOCKED: agent cannot edit an approved transaction');
       const expense = await timed('write.check_related_expense', () => manager.getRepository(Expense).findOne({ where: { userId, externalTransactionId } }));
@@ -1558,14 +1586,12 @@ export class TransactionProcessingService {
     for (const source of sources) counts.set(source.sourceName, (counts.get(source.sourceName) ?? 0) + 1);
     for (const source of sources) {
       if (source.bill) {
-        const bill = { billId: source.bill.id, billName: source.bill.billName, businessNumber: source.bill.businessNumber ?? null };
+        const bill = {
+          businessDefault: source.bill.userId === userId && source.bill.usageType === 'business',
+          billId: source.bill.id, billName: source.bill.billName, businessNumber: source.bill.businessNumber ?? null };
         map.set(`#${source.id}`, bill);
         if (counts.get(source.sourceName) !== 1) continue;
-        map.set(source.sourceName, {
-          billId: source.bill.id,
-          billName: source.bill.billName,
-          businessNumber: source.bill.businessNumber ?? null,
-        });
+        map.set(source.sourceName, bill);
       }
     }
     return map;
@@ -1931,12 +1957,13 @@ export class TransactionProcessingService {
    * SQL NOT IN is never used here.  Rules are pre-loaded for the batch,
    * and filtering is done in-process.
    */
-  automaticRule(cache: FullTransactionCache, rules: ClassifiedTransactions[]) {
-    return this.matchRule({...cache, amount:Number(cache.amount), transactionDate:new Date(cache.transactionDate)} as NormalizedTransaction, rules);
+  automaticRule(cache: FullTransactionCache, rules: ClassifiedTransactions[], businessDefault = false) {
+    return this.matchRule({...cache, amount:Number(cache.amount), transactionDate:new Date(cache.transactionDate)} as NormalizedTransaction, rules, businessDefault);
   }
   private matchRule(
     tx: NormalizedTransaction,
     rules: ClassifiedTransactions[],
+    businessDefault = false,
   ): ClassifiedTransactions | null {
     if (!tx.billId) return null;
 
@@ -1998,6 +2025,11 @@ export class TransactionProcessingService {
 
     // Step 3: sort by score desc, then updatedAt desc (tie-breaker).
     scored.sort((a, b) => {
+      if (businessDefault) {
+        const manual = (r: ClassifiedTransactions) => Number((r.updatedBySource ?? r.createdBySource) === 'USER');
+        const priority = manual(b.rule) - manual(a.rule);
+        if (priority) return priority;
+      }
       if (b.score !== a.score) return b.score - a.score;
       const aTime = a.rule.updatedAt ? new Date(a.rule.updatedAt).getTime() : 0;
       const bTime = b.rule.updatedAt ? new Date(b.rule.updatedAt).getTime() : 0;

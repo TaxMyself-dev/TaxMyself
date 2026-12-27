@@ -873,6 +873,18 @@ export class AutoClassificationService {
         (!!r.account && r.approvalStatus === ApprovalStatus.APPROVED),
     );
   }
+  /** Ignore a contrary SYSTEM suggestion, but keep the full rule list for
+   * freshness checks and never replace the skipped rule. */
+  private applicableRule(cache: FullTransactionCache, rules: ClassifiedTransactions[],
+      usage: string, catalog: Awaited<ReturnType<AutoClassificationService['catalogFor']>>) {
+    const rule = this.processing.automaticRule(cache, rules, usage === 'business' && Number(cache.amount) < 0);
+    if (usage !== 'business' || !rule || rule.businessNumber && rule.businessNumber !== cache.businessNumber ||
+        (rule.updatedBySource ?? rule.createdBySource) !== 'SYSTEM') return { rule, skipped: false };
+    const target = catalog.find(c => rule.subCategoryId != null ? c.id === rule.subCategoryId :
+      c.category.name === rule.category && c.name === rule.subCategory);
+    const skipped = !!(rule.privateOverride || target?.isPrivate);
+    return { rule: skipped ? null : rule, skipped };
+  }
   private async rules(
     owner: string,
     cache: FullTransactionCache,
@@ -905,7 +917,8 @@ export class AutoClassificationService {
       .getRepository(FullTransactionCache)
       .findOne({ where: { id, userId: owner } });
     if (
-      !cache?.businessNumber ||
+      !cache?.businessNumber || cache.classificationSource === 'USER' || cache.classificationType ||
+      cache.category || cache.confirmed || cache.isLocked || !(Number(cache.amount) < 0) ||
       !cache.billId ||
       (onboardingRange && !transactionWithinWindow(cache.transactionDate, onboardingRange)) ||
       !experimentClassificationReady(owner, cache.businessNumber) ||
@@ -927,7 +940,10 @@ export class AutoClassificationService {
         string
       >
     )[source[0].usageType];
-    profile.context.business += usage
+    const businessDefault = source[0].usageType === 'business';
+    profile.context.business += businessDefault
+      ? '\nהמשתמש הגדיר את החשבון כעסקי. ברירת המחדל להוצאות בחשבון היא עסקית.'
+      : usage
       ? `\nהמשתמש הגדיר שהפעילות בחשבון הזה היא ${usage}. זהו הקשר לסיווג; מטרת כל רכישה עדיין מחייבת ראיות.`
       : '\nאופי הפעילות בחשבון לא הוגדר על ידי המשתמש. אין להסיק אותו משם החשבון.';
     await this.db.query(
@@ -980,9 +996,11 @@ export class AutoClassificationService {
       await this.issue(item.id, 'נדרשת הבהרה נוספת', item.question || defaultQuestion, audit);
       return 'skip';
     }
-    const existing = dismissed || options?.ruleMode === 'once' ? undefined : this.processing.automaticRule(cache, rules);
+    const { rule: existing, skipped: skippedRule } = dismissed || options?.ruleMode === 'once'
+      ? { rule: undefined, skipped: false }
+      : this.applicableRule(cache, rules, source[0].usageType, catalog);
     const explicit = !!options?.ruleMode && !!item.answer;
-    const once = dismissed || options?.ruleMode === 'once' ||
+    const once = skippedRule || dismissed || options?.ruleMode === 'once' ||
       (explicit && (!!existing || onboardingRuleGroupKey(cache) === null));
     const rule = dismissed || explicit ? undefined : existing;
     if (!rule && !dismissed && ruleOnly) return 'skip';
@@ -1013,6 +1031,7 @@ export class AutoClassificationService {
         );
         const decide = () => this.model.decide(
           {
+            ...(businessDefault && { businessDefault, sourceType: source[0].sourceType }),
             profile: profile.context,
             transaction: {
               merchant: cache.merchantName,
@@ -1073,6 +1092,10 @@ export class AutoClassificationService {
         await askOrFinish('לכלל הקיים חסר סיווג זמין בקטלוג', 'יש לבדוק את הכלל והקטגוריה בצ׳אט.');
         return usedModel ? 'model' : 'skip';
       }
+      if (businessDefault && usedModel && target.isPrivate && !item.answer) {
+        await askOrFinish('החשבון הוגדר כעסקי', 'מה נרכש בתשלום הזה?', 'model');
+        return 'model';
+      }
       const prepared = await this.classification.prepare(user, {
         businessNumber: business,
         externalTransactionId: cache.externalTransactionId,
@@ -1117,13 +1140,13 @@ export class AutoClassificationService {
           if (latest.missing.length || latest.version !== profile.version)
             throw new ConflictException('PROFILE_CHANGED');
           const [linked] = await manager.query(
-            'SELECT s.id,b.usageType FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? AND ' +
+            'SELECT s.id,s.sourceType,b.usageType FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? AND ' +
               ACTIVE_SETUP_SOURCE_SQL +
               ' FOR UPDATE',
             [current.sourceRecordId, owner, current.billId, business],
           );
           if (
-            !linked ||
+            !linked || linked.sourceType !== source[0].sourceType ||
             (linked.usageType || 'unknown') !==
               (source[0].usageType || 'unknown') ||
             fingerprint(current) !== fingerprint(cache) ||
@@ -1701,6 +1724,8 @@ export class AutoClassificationService {
         .map((row) => loadedById.get(row.id))
         .filter((cache) => cache?.userId === owner),
     ));
+    const catalog = await timed('prepare.catalog', () => this.catalogFor(owner, business));
+    const skippedRules = new Set<number>();
     const continuationAnswers = new Set<number>();
     for (const row of eligible) {
       const item = seen.find((s) => Number(s.id) === row.id);
@@ -1710,7 +1735,10 @@ export class AutoClassificationService {
       if (!cache || cache.userId !== owner || !includes(cache.transactionDate)) continue;
       const rules = preparedRules.get(windowRuleKey(cache));
       if (!rules) throw Error('MISSING_PREPARED_RULES');
-      if (!demo && !continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
+      if (cache.classificationSource === 'USER' || cache.classificationType || cache.category ||
+          cache.confirmed || cache.isLocked || cache.businessNumber !== business || cache.billId !== row.accountId) continue;
+      const match = !demo && !answer ? this.applicableRule(cache, rules, row.accountPurpose, catalog) : undefined;
+      if (match?.rule) {
         trace?.count('rule_rows');
         if (analysis) {
           markAnalyzed(row.id);
@@ -1720,6 +1748,7 @@ export class AutoClassificationService {
         }
         continue;
       }
+      if (match?.skipped) skippedRules.add(row.id);
       caches.set(row.id, cache);
       ruleSnapshots.set(row.id, fingerprint(rules));
       pendingItems.push([
@@ -1767,7 +1796,6 @@ export class AutoClassificationService {
     if (analysis) analysis.writes.push(prepareWrites);
     else await prepareWrites();
     if (!requests.length) return !!analysis && snapshot.rows.length === 300;
-    const catalog = await timed('prepare.catalog', () => this.catalogFor(owner, business));
     const catalogSnapshot = fingerprint(catalog);
     const recurring = analysis ? (analysis.recurring ??= new Map()) : new Map<string, OnboardingRecurringRule>();
     const database = String(this.db.options?.database ?? process.env.DB_DATABASE ?? '');
@@ -1849,7 +1877,7 @@ export class AutoClassificationService {
         continue;
       }
       const key = onboardingRuleGroupKey(cache);
-      if (key === null || scopes.get(key)?.size !== 1 || (continuationAnswers.has(row.id) && (
+      if (skippedRules.has(row.id) || key === null || scopes.get(key)?.size !== 1 || (continuationAnswers.has(row.id) && (
         options?.ruleMode !== 'normal' || !options.answerGroup ||
         recurring.has(key) || this.processing.automaticRule(cache, preparedRules.get(windowRuleKey(cache))!)
       ))) {
@@ -1927,6 +1955,9 @@ export class AutoClassificationService {
           (decision.purpose !== 'business' && decision.purpose !== 'private' && decision.purpose !== 'annual')) return undefined;
       const target = categories.find(category => category.id === decision.classification.subCategoryId);
       if (!target) return undefined;
+      if (decision.purpose === 'private' && byId.get(entry.transactionId)?.accountPurpose === 'business' &&
+          !policyIds.has(entry.transactionId) && !continuationAnswers.has(entry.transactionId) &&
+          target.account?.reportScope !== 'technical') return undefined;
       const mapped = target.account && target.approvalStatus === ApprovalStatus.APPROVED;
       if ((!target.isPrivate && !mapped) || !categoryMatchesPurpose({
         isPrivate: target.isPrivate,
@@ -2132,7 +2163,7 @@ export class AutoClassificationService {
             const question =
               proposal.question ||
               choice?.question ||
-              'איזה סוג הוצאה זה והאם היא קשורה לעסק?';
+              (row.accountPurpose === 'business' ? 'מה נרכש בתשלום הזה?' : 'איזה סוג הוצאה זה והאם היא קשורה לעסק?');
             await saveClarification(
               choice?.reason || proposal.reason,
               question,

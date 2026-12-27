@@ -79,6 +79,7 @@ export interface PreviewRow {
   accountName: string | null;
   accountPurpose: string;
   accountBusiness: string | null;
+  manualClassification?: boolean;
   currentCategory: string | null;
   currentSubCategory: string | null;
   snapshotId: string;
@@ -221,7 +222,7 @@ export class ClassificationPreviewService {
       );
     const demo = await verifiedDemoOwner(this.db, user.firebaseId, businessNumber);
     const rows = await this.db.query(
-      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,s.sourceType AS sourceType,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
+      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,s.sourceType AS sourceType,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.classificationSource,c.privateOverride,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
         automation
           ? `${onboardingRange ? rangeSql(onboardingRange) : demo ? classificationDateSql(demo) : ''} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId AND finished.classificationType IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
           : ''
@@ -246,6 +247,7 @@ export class ClassificationPreviewService {
         accountName: r.accountName,
         accountPurpose: r.accountPurpose || 'unknown',
         accountBusiness: r.accountBusiness,
+        manualClassification: r.classificationSource === 'USER',
         currentCategory: r.currentCategory,
         currentSubCategory: r.currentSubCategory,
       };
@@ -265,6 +267,8 @@ export class ClassificationPreviewService {
           profile,
           version: stored?.version || 0,
           row,
+          classificationSource: r.classificationSource,
+          privateOverride: r.privateOverride,
         }),
       };
     });
@@ -582,6 +586,9 @@ export class ClassificationPreviewService {
         },
       };
     }
+    if (row.manualClassification) {
+      throw new ConflictException('התנועה כבר סווגה ידנית');
+    }
     const sources: PreviewSource[] = [
       ...snapshot.profile,
       {
@@ -600,6 +607,7 @@ export class ClassificationPreviewService {
     ];
     if (body.answer) sources.push({ id: 'answer', text: body.answer.trim() });
     const input: PurposeInput = {
+      ...(row.accountPurpose === 'business' && { businessDefault: true }),
       catalog: snapshot.catalog,
       sources,
       amount: row.amount,

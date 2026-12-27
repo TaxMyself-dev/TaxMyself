@@ -159,6 +159,14 @@ manual rule scope is unchanged. Rule lookup uses SQL IS NULL for absent conditio
 so a default rule cannot accidentally replace a more constrained rule. Failure
 rolls rule/slim/cache writes back together; no expense confirmation is performed.
 
+## Business account rule matching (KT-132)
+
+For new outgoing rows on an owned business Bill, prefer a matching rule last
+edited by the user. Skip SYSTEM private overrides and private catalog targets
+so automation can assess the expense. Recognition percentages do not establish
+privacy. Keep the historical slim overlay first. Under the payment lock, reject
+automation after a manual decision, rejection, routing or lock.
+
 ## Automatic classification and provenance (2026-11-19)
 
 The optional automation argument on classifyPendingForAgent/classifyWithRule

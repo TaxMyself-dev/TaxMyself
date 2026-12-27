@@ -328,6 +328,22 @@ describe('standing-consent classifier', () => {
     await expect(f.service.process('owner', 1, 1, true)).resolves.toBe('skip');
     expect(f.model.decide).not.toHaveBeenCalled();
   });
+  it.each(['USER', 'SYSTEM'])('checks latest %s rule provenance for a business bill', async updatedBySource => {
+    const f = setup();
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation((sql, args) => sql.startsWith('SELECT s.id')
+      ? [{ id: 3, usageType: 'business', sourceType: 'BANK_ACCOUNT' }] : query(sql, args));
+    f.processing.automaticRule.mockReturnValue({ id: 22, subCategoryId: 5, privateOverride: true,
+      createdBySource: 'SYSTEM', updatedBySource });
+    await f.service.process('owner', 1, 1);
+    if (updatedBySource === 'USER') {
+      expect(f.model.decide).not.toHaveBeenCalled();
+      expect(f.write).toHaveBeenCalledWith(expect.objectContaining({ privateOverride: true }), false, { existingRuleId: 22 });
+    } else {
+      expect(f.model.decide.mock.calls[0][0].businessDefault).toBe(true);
+      expect(f.write).toHaveBeenCalledWith(expect.anything(), true, { oneTime: true });
+    }
+  });
   it('reuses an existing rule without asking the model', async () => {
     const f = setup();
     f.processing.automaticRule.mockReturnValue({
@@ -948,7 +964,7 @@ describe('standing-consent classifier', () => {
         : baseRepo(entity),
     );
     const matcher = Object.create(TransactionProcessingService.prototype) as TransactionProcessingService;
-    f.processing.automaticRule.mockImplementation((cache, rules) => matcher.automaticRule(cache, rules));
+    f.processing.automaticRule.mockImplementation((cache, rules, business) => matcher.automaticRule(cache, rules, business));
     f.db.query.mockImplementation(async (sql: string, args: any[]) => {
       if (sql.includes('AS requestIndex')) {
         return args.flatMap((value, index) => index % 3 === 0
@@ -1083,6 +1099,7 @@ describe('standing-consent classifier', () => {
         if (kind === 'profile') profile.version = 'changed';
         if (kind === 'catalog') catalog = [];
         if (kind === 'rules') rules = [{ id: 99, billId: caches[0].billId, transactionName: caches[0].merchantName }];
+        if (kind === 'manual') Object.assign(caches[0], { classificationSource: 'USER', privateOverride: true });
         if (kind === 'cache') caches[0].amount = -99;
         if (kind === 'lock') caches[0].isLocked = true;
         if (kind === 'item') states.set('tx-1', 'classified');
@@ -1346,8 +1363,10 @@ describe('standing-consent classifier', () => {
     expect(f.caches[0].category).toBe('office');
   });
 
-  it('saves a permanent private override with an ordinary expense label', async () => {
+  it('saves a permanent private override with an ordinary expense label on a home account', async () => {
     const f = progressive();
+    f.change('source');
+    f.rows.forEach(row => row.accountPurpose = 'home');
     (f.service as any).preview = {
       readForAutomation: async () => ({ rows: f.rows }),
       bulkForAutomation: async (_user, _body, admission) => {
@@ -1366,6 +1385,18 @@ describe('standing-consent classifier', () => {
       label: 'private', source: 'model', reason: 'software', question: null,
       modelPurpose: 'private', modelReason: 'software', rule: { id: 501, action: 'created' },
     });
+  });
+  it('asks for the expense type instead of saving a private model override on a business account', async () => {
+    const f = progressive();
+    const entry = f.entry(1);
+    entry.result.decision.purpose = 'private';
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async () => ({ results: [entry] }),
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual([]);
+    expect(f.effects[0].args[2]).toBe('מה נרכש בתשלום הזה?');
   });
   it('saves a validated monthly card settlement with its technical category and no private override', async () => {
     const f = progressive();
@@ -1704,6 +1735,7 @@ describe('standing-consent classifier', () => {
       transactionDate: index === 0 || (index === 1 && sameMonth) ? from : to,
       amount: index === 0 ? -255.78 : -299,
     }));
+    f.rows[3].accountId = 8;
     let page = separate ? f.rows.slice(0, 1) : f.rows.slice(0, 3);
     const bulk = jest.fn(async (_user, body, admission) => {
       if (!separate && body.requests[0].transactionId === 1)
@@ -2052,6 +2084,7 @@ describe('standing-consent classifier', () => {
     'profile',
     'catalog',
     'rules',
+    'manual',
     'cache',
     'lock',
     'item',
