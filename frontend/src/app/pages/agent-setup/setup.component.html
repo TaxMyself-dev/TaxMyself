@@ -341,14 +341,10 @@
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @if (showResultSaving()) {
-            <div class="classification-state" role="status" data-result-saving>
-              הסיווג הושלם מתבצעת שמירה של הנתונים, ניתן להמשיך בתהליך
-            </div>
-          } @else if (showResultProgress()) {
+          @if (showResultProgress()) {
             <app-setup-result-progress data-result-progress
               [progress]="progress?.percent === 100 && !analysis()?.progress ? null : progress"
-              [loading]="!results() && !classificationRequested()" />
+              [loading]="!results() && !classificationRequested()" [saving]="showResultSaving()" />
           }
           <div class="ticket-window" [class.expanded]="!!currentCard() || (active && summary.classified.length > 0)">
           @if (currentCard(); as card) {

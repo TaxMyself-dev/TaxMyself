@@ -180,7 +180,10 @@ describe("owner setup full page composition", () => {
       runId: 'new-run', status: 'complete', saving: true, progress: {total: 18, completed: 18},
     }}));
     fixture.detectChanges();
-    expect(progressHost()).toBeNull();
+    expect(progressHost()).toBe(initialHost);
+    expect(progressHost()?.querySelector('progress')?.position).toBe(1);
+    expect(progressHost()?.querySelector('bdi')?.textContent).toBe('100%');
+    expect(progressHost()?.querySelector('.pi-spin')).toBeNull();
     const saving = modal.querySelector('[data-result-saving]');
     expect(saving?.textContent?.trim()).toBe('הסיווג הושלם מתבצעת שמירה של הנתונים, ניתן להמשיך בתהליך');
     expect(saving?.querySelector('.pi-spin, progress')).toBeNull();
@@ -499,7 +502,8 @@ describe("owner setup full page composition", () => {
     expect(view.classificationInProgress()).toBeFalse();
     expect(view.resultProgressFinished()).toBeFalse();
     fixture.detectChanges();
-    expect(modal.querySelector('[data-result-progress]')).toBeNull();
+    expect(modal.querySelector('[data-result-progress] bdi')?.textContent).toBe('100%');
+    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
     expect(modal.querySelector('[data-result-saving]')).not.toBeNull();
     expect(modal.querySelector('[data-analysis-complete]')).toBeNull();
     const savedRuns = view.readResults();
@@ -856,12 +860,13 @@ describe("owner setup full page composition", () => {
     component.step.set(3);
     component.results.set({...savingOnly, analysis:{...savingOnly.analysis, incomplete:true}});
     fixture.detectChanges();
-    expect(modal.querySelector('[data-result-progress] bdi')).toBeNull();
+    expect(modal.querySelector('[data-result-progress] bdi')?.textContent).toBe('100%');
     component.results.set(savingOnly);
     fixture.detectChanges();
     expect(modal.querySelector('.lead')?.textContent).toContain('253 תנועות');
     expect(modal.querySelector('.lead')?.textContent).toContain('8 כבר סווגו ידנית');
-    expect(modal.querySelector('[data-result-progress]')).toBeNull();
+    expect(modal.querySelector('[data-result-progress] bdi')?.textContent).toBe('100%');
+    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
     expect(modal.querySelector('[data-result-saving]')).not.toBeNull();
     component.results.set(emptyResults);
     fixture.detectChanges();
@@ -1106,7 +1111,8 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.result-stage')).toBeNull();
     expect(details.textContent).toContain(last.merchantName);
-    expect(modal.querySelector('[data-result-progress]')).toBeNull();
+    expect(modal.querySelector('[data-result-progress] bdi')?.textContent).toBe('100%');
+    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
     expect(modal.querySelector('[data-result-saving]')).not.toBeNull();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -1127,7 +1133,8 @@ describe("owner setup full page composition", () => {
     component.results.set(whileSaving);
     fixture.detectChanges();
     expect(modal.querySelector('[data-analysis-complete]')).toBeNull();
-    expect(modal.querySelector('[data-result-progress]')).toBeNull();
+    expect(modal.querySelector('[data-result-progress] bdi')?.textContent).toBe('100%');
+    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
     expect(modal.querySelector('[data-result-saving]')).not.toBeNull();
     component.results.update(result => ({
       ...result,
