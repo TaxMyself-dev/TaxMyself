@@ -304,6 +304,67 @@ describe('Home beta', () => {
     http.expectNone(r => r.url.endsWith('/overview'));
     http.verify();
   });
+  it('groups payment methods by account ID before search, counts and paging without changing the period', () => {
+    const {f, http, overview, view} = setup(true);
+    const home = f.componentInstance;
+    const root = f.nativeElement as HTMLElement;
+    const account = {id:1, name:'סטודיו', usage:'business'};
+    const doc = {id:7, standaloneExpense:true, date:'2026-11-12', name:'נייר', amount:28, currency:'ILS'};
+    const card = {...view.rows[0], account, providerCode:'10023', sourceType:'CREDIT_CARD',
+      lastFour:'1234', paymentIdentifier:'000011111234', documentIds:[9]};
+    overview.flush({...view, hideUnassigned:true, calculation:calculation(), rows:[
+      card, {...view.rows[1], account, sourceType:'BANK_ACCOUNT', providerCode:'10', lastFour:'5678'},
+      {...card, id:'c', account:{id:2, name:'סטודיו נוסף', usage:'mixed'}},
+      {...card, id:'hidden', account:null, name:'unassigned'},
+    ], documents:[doc, {...doc,id:8,transactionId:32}, {...doc,id:9}]});
+    f.detectChanges();
+    const summary = root.querySelector('.hero')!.textContent;
+    expect(home.visible().map(r=>r.id)).toEqual(['document-7','b','a','c']);
+    expect(root.textContent).not.toContain('000011111234');
+    expect(root.textContent).not.toContain('unassigned');
+    expect(root.querySelector('.payment-source').textContent).toContain('מסמך');
+    home.openListRow(home.visible()[0]);
+    expect(home.documentDetail()?.id).toBe(7);
+    home.documentDetail.set(null);
+    home.limit.set(40);
+    root.querySelector<HTMLButtonElement>('.account-picker button').click();
+    f.detectChanges();
+    document.querySelectorAll<HTMLButtonElement>('.home-period-menu [role=menuitem]')[1].click();
+    f.detectChanges();
+    expect(home.visible().map(r=>r.id)).toEqual(['b','a']);
+    expect(home.limit()).toBe(20);
+    expect(home.tabs()[0].label).toBe('תנועות 2');
+    expect(home.filters().map(x=>x.count).slice(0,3)).toEqual([2,1,1]);
+    expect(root.querySelector('.hero')!.textContent).toBe(summary);
+    expect(home.data().exportCount).toBe(1);
+    expect(home.data().rows.length).toBe(4);
+    expect(root.textContent).toContain('לא נדרש מסמך');
+    expect(root.textContent).toContain('בנק לאומי');
+    expect(root.textContent).toContain('כאל');
+    home.search('נייר');
+    expect(home.visible()).toEqual([]);
+    expect(home.tabs()[0].label).toBe('תנועות 0');
+    home.chooseAccount(null);
+    expect(home.visible()[0].standalone.id).toBe(7);
+    home.search('');
+    home.chooseAccount(2);
+    f.componentRef.setInput('mobile',true);
+    root.style.width='320px';
+    f.detectChanges();
+    expect(root.querySelector('.payment .payment-source').textContent).toContain('סטודיו נוסף');
+    expect(home.visible().map(r=>r.id)).toEqual(['c']);
+    home.selected.set('456');
+    f.detectChanges();
+    expect(home.accountId()).toBeNull();
+    http.expectOne(r=>r.params.get('business')==='456' && r.url.endsWith('/overview')).flush({...view,rows:[card]});
+    home.chooseAccount(1);
+    f.componentRef.setInput('owner','next');
+    f.detectChanges();
+    expect(home.accountId()).toBeNull();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    http.verify();
+  });
+
   function setup(multiple = false, businessType = 'LICENSED') {
     const { f, http, files, collection } = fixture(true, multiple, businessType);
     http.expectNone(r => r.method !== 'GET');

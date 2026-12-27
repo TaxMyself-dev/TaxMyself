@@ -83,6 +83,13 @@ Review approval confirmation: approveMatched and approveTxNoDoc update both Slim
 
 ## Home beta
 
+KT-130 exposes the current Bill (ID, name and usage) only through a join scoped
+to the payment owner and selected business. Provider code and last four digits
+describe the payment method independently of that Bill. Flag standalone pending
+or approved expense invoices for display only, excluding matched documents and
+the secondary half of a pair. Never add synthetic payments to the server's
+calculation, evidence checks or export scope.
+
 For verified webinar owners the overview marks eligible missing payments with
 `webinarReceipt`. POST `home-beta/webinar-evidence` requires the current business,
 period, payment ID and snapshot version. Under the owner lock it validates the

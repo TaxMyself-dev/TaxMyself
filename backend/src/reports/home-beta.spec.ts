@@ -22,6 +22,28 @@ const demo = { email: DEMO_PROFILES[0].email, role: ['REGULAR'] } as any;
 const ordinary = { email: 'ordinary@example.invalid', role: ['REGULAR'] } as any;
 const req = { user: { role: 'user', firebaseId: 'demo' } } as any;
 describe('home beta', () => {
+  it('projects the scoped Bill and masked digits independently of linked and standalone expenses', () => {
+    const bill = { id: 8, billName: 'סטודיו', usageType: 'business' };
+    const invoice = { documentKind: 'EXPENSE_INVOICE', status: 'pending_review' };
+    const view = summarizeHome([
+      { externalTransactionId: 'card', homeBill: bill, source: { sourceType: 'CREDIT_CARD', sourceName: '12345678', aspspCode: '10023' }, amount: -60 },
+      { externalTransactionId: 'bank', homeBill: bill, source: { sourceType: 'BANK_ACCOUNT', sourceName: '12341001-ILS' }, amount: -50 },
+      { externalTransactionId: 'other', billId: 9, amount: -10 },
+    ] as any, [
+      { ...invoice, id: 1 }, { ...invoice, id: 2, matchedTransactionId: 7 },
+      { ...invoice, id: 3, status: 'approved' }, { ...invoice, id: 4, status: 'rejected' },
+      { ...invoice, id: 5, documentKind: 'ANNUAL_DOCUMENT' },
+      { ...invoice, id: 6, pairedWithDocumentId: 7, documentType: 'invoice_receipt_pair' },
+      { ...invoice, id: 7, pairedWithDocumentId: 6, status: 'paired' },
+    ] as any);
+    expect(view.rows.map(r => r.account?.id)).toEqual([8, 8, undefined]);
+    expect(view.rows[0]).toMatchObject({ lastFour: '5678', providerCode: '10023',
+      account: { id: 8, name: 'סטודיו', usage: 'business' } });
+    expect(view.rows[1].lastFour).toBe('1001');
+    expect(view.documents.filter(d => d.standaloneExpense).map(d => d.id)).toEqual([1, 3, 6]);
+    expect(view.rows).toHaveLength(3);
+  });
+
   it('exposes a distinct shekel fee without its stale purchase currency', () => {
     const shared = { currency: 'ILS', originalAmount: 13.8, originalCurrency: 'EUR' };
     const overview = summarizeHome([
@@ -620,7 +642,7 @@ describe('dashboard ZIP', () => {
       id: i + 1, driveFileId: fileKey(root,d.fixtureId), supplier:d.supplier,
       date:d.documentDate, matchedTransactionId: i ? null : 12,
     }));
-    const ctx = {uid, represented:false, business:{businessType:key.toUpperCase()}};
+    const ctx = {uid, owner:{email:identity.email}, represented:false, business:{businessType:key.toUpperCase()}};
     const request = {user:{firebaseId:uid,actorFirebaseId:uid},isAdminImpersonation:false};
     const manager = {
       query: async (sql:string) => sql === 'SELECT DATABASE() db' ? [{db:'keepintax-dev'}] : [root],
@@ -655,7 +677,8 @@ describe('dashboard ZIP', () => {
       jest.useRealTimers();
     }
     ctx.uid = 'ordinary';
-    expect((await overview('1')).initialMonth).toBeUndefined();
+    ctx.owner.email = ordinary.email;
+    expect(await overview('1')).toMatchObject({initialMonth: undefined, hideUnassigned: false});
   });
 
   it.each(['licensed','exempt'] as const)('exports only collected PDFs for %s without Drive', async key => {

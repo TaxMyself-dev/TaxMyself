@@ -1,3 +1,4 @@
+import { paymentProviderLabel } from '../../shared/payment-identity';
 import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { AutomationActivityService } from '../../services/automation-activity.service';
 import { WorkActivityComponent } from '../../components/work-activity/work-activity.component';
@@ -58,12 +59,17 @@ export interface Payment {
   documentId: number | null;
   editable: boolean;
   billName: string;
+  account?: { id: number; name: string; usage: 'business' | 'mixed' | 'home' | 'unknown' } | null;
+  providerCode?: string | null;
+  lastFour?: string;
   billId: number | null;
   sourceRecordId: number | null;
   paymentIdentifier: string;
   sourceType: string;
 }
+type ListPayment = Payment & { standalone?: Evidence; method?: string };
 interface Evidence {
+  standaloneExpense?: boolean;
   ilsAmount?: number | null;
   type?: string;
   transactionId?: number | null;
@@ -109,6 +115,7 @@ interface Overview {
   expenses: boolean;
   documents: Evidence[];
   rows: Payment[];
+  hideUnassigned?: boolean;
   total: number | null;
   businessCount: number;
   linked: number;
@@ -156,7 +163,7 @@ export function webinarPeriod(runMonth: string, monthly: boolean) {
   const [year, month] = runMonth.split('-').map(Number);
   return periodFor(new Date(year, month - 2, 1), 0, monthly);
 }
-export function filterPayments(rows: Payment[], filter: Filter) {
+export function filterPayments<T extends Payment>(rows: T[], filter: Filter) {
   if (filter === 'annual') return rows.filter(r => r.annual);
   return rows.filter(
     (r) => filter === 'all' || r.kind === filter || (r.kind === 'business' && r.evidence === filter)
@@ -360,7 +367,7 @@ export class HomeBetaComponent {
   readonly docLimit = signal(20);
   readonly documentDetail = signal<Evidence | null>(null);
   readonly tabs = computed(() => [
-    {value:'tx',label:'תנועות '+(this.data()?.rows.length ?? 0)},
+    {value:'tx',label:'תנועות '+this.searched().length},
     {value:'docs',label:'מסמכים '+(this.data()?.documents.length ?? 0)},
   ]);
   readonly docLabels: Record<string,string> = { invoice:'חשבונית מס', receipt:'קבלה', tax_invoice_receipt:'חשבונית מס־קבלה',
@@ -507,13 +514,78 @@ export class HomeBetaComponent {
     annual: 'דוח שנתי',
     other: 'אחר',
   };
+  readonly accounts = computed(() => {
+    const bills = new Map<number, Payment['account']>();
+    for (const row of this.data()?.rows ?? []) {
+      if (row.account) bills.set(row.account.id, row.account);
+    }
+    return [...bills.values()].sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  });
+  readonly accountId = linkedSignal<Payment['account'][], number | null>({
+    source: this.accounts,
+    computation: (accounts, previous): number | null =>
+      accounts.some(a => a.id === previous?.value) ? previous.value : null,
+  });
+  readonly accountLabel = computed(() => this.accounts().find(a => a.id === this.accountId())?.name ?? 'כל החשבונות');
+  readonly accountMenu = computed<MenuButtonItem[]>(() => {
+    const usage = { business: 'בעיקר לעסק', mixed: 'גם וגם', home: 'בעיקר לפרטי', unknown: '' };
+    return [null, ...this.accounts()].map(account => {
+      const id = account?.id ?? null;
+      const hint = account && usage[account.usage];
+      return {
+        type: 'action', id: String(id), label: account ? account.name + (hint ? ' · ' + hint : '') : 'כל החשבונות',
+        icon: id === this.accountId() ? 'pi pi-check' : undefined,
+        action: () => this.chooseAccount(id),
+      };
+    });
+  });
+  chooseAccount(id: number | null) {
+    this.accountId.set(id);
+    this.select(this.filter());
+  }
+
+  // Keep the original overview and document collection intact for totals, matching and export.
+  private readonly listRows = computed<ListPayment[]>(() => {
+    const view = this.data();
+    if (!view) return [];
+    const linked = new Set<number>();
+    const rows: ListPayment[] = [];
+    for (const row of view.rows) {
+      if (row.documentId) linked.add(row.documentId);
+      row.documentIds?.forEach(id => linked.add(id));
+      if (view.hideUnassigned && !row.account) continue;
+      const label = paymentProviderLabel(row.providerCode) ||
+        (row.sourceType === 'CREDIT_CARD' ? 'כרטיס אשראי' : row.sourceType === 'BANK_ACCOUNT' ? 'חשבון בנק' : '');
+      const suffix = /^\d{4}$/.test(row.lastFour) ? ' \u2066••' + row.lastFour + '\u2069' : '';
+      rows.push({ ...row, method: label ? label + suffix : '' });
+    }
+    if (!view.expenses || !view.documents?.length) return rows;
+    const paymentCount = rows.length;
+    for (const doc of view.documents) {
+      if (!doc.standaloneExpense || doc.transactionId || linked.has(doc.id) || linked.has(doc.pairedId)) continue;
+      linked.add(doc.id);
+      rows.push({
+        id: 'document-' + doc.id, transactionId: null, standalone: doc, method: 'מסמך',
+        name: doc.name, date: doc.date, category: doc.category, subCategory: doc.subCategory,
+        amount: doc.amount == null ? null : -Math.abs(doc.amount), currency: doc.currency, ils: doc.ilsAmount,
+        kind: 'business', annual: false, evidence: 'linked', documentId: doc.id, editable: false,
+        billId: null, billName: '', sourceRecordId: null, paymentIdentifier: '', sourceType: 'DOCUMENT',
+      });
+    }
+    return rows.length === paymentCount ? rows : rows.sort((a,b) => (b.date ?? '').localeCompare(a.date ?? ''));
+  });
+  openListRow(row: ListPayment) {
+    if (row.standalone) this.documentDetail.set(row.standalone);
+    else this.openPayment(row);
+  }
   private readonly searched = computed(() => {
-    const rows = this.data()?.rows ?? [];
+    const account = this.accountId();
+    const rows = this.listRows().filter(row => account == null || row.account?.id === account);
     const term = this.query().trim().toLowerCase().replace(/,/g, '');
     if (!term) return rows;
     return rows.filter(row => {
       const date = row.date?.slice(0, 10).split('-').reverse().join('.');
-      return [row.name, row.billName, row.category, row.subCategory, date, row.amount, row.currency,
+      return [row.name, row.method, row.account?.name ?? row.billName, row.category, row.subCategory, date, row.amount, row.currency,
         this.filterLabels[row.kind], row.annual ? this.filterLabels.annual : '']
         .some(value => String(value ?? '').toLowerCase().replace(/,/g, '').includes(term));
     });
@@ -593,6 +665,7 @@ export class HomeBetaComponent {
       return;
     }
     this.tab.set('tx');
+    this.accountId.set(null);
     this.search('');
     this.select('missing');
   }
@@ -764,6 +837,7 @@ export class HomeBetaComponent {
           this.closeDocumentPreview();
           this.message.set('');
           this.searchOpen.set(false);
+          this.accountId.set(null);
           this.query.set('');
           this.select('all');
         }

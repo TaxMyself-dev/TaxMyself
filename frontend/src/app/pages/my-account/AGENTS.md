@@ -164,6 +164,19 @@ a complementary invoice/receipt pair. A paper declaration does not clear the hom
 On success reload the overview. Keep the dialog open and clear the editor.
 Destroy dialog state on owner, period or business change. No approval action.
 
+### Payment sources and account selection (KT-130)
+
+The transaction list groups payment methods by the selected business's Bill ID.
+Show the provider or method type and masked last four digits above the Bill name,
+including on phones. Never render raw payment identifiers. The single account
+menu lists distinct Bills in the period, independent of the transaction search
+and classification. A Bill's usage describes the account, not a row's kind.
+Reset the selection on scope change and when the Bill disappears. Search,
+account and kind narrow rows before pagination. Only list counters follow the
+selection. Keep summary, missing/estimate actions, document tab and ZIP on the
+original overview. Demo lists omit unassigned rows. All accounts includes each
+standalone expense once and opens its document detail instead of payment actions.
+
 ### Document status on the dashboard
 
 Private payments display לא נדרש מסמך without a document and יש מסמך

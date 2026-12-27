@@ -164,7 +164,8 @@ export class HomeBetaController {
             'sub.id = COALESCE(s.sub_category_id, c.sub_category_id)',
           )
           .leftJoinAndSelect('sub.account', 'account')
-          .leftJoin(Bill, 'bill', 'bill.id=c.billId AND bill.userId=c.userId')
+          .leftJoinAndMapOne('c.homeBill', Bill, 'bill',
+            'bill.id=c.billId AND bill.userId=c.userId AND bill.businessNumber=:bn')
           .where('c.userId=:uid AND COALESCE(s.businessNumber,c.businessNumber,bill.businessNumber)=:bn', {
             uid,
             bn,
@@ -330,7 +331,7 @@ export class HomeBetaController {
         })
       : undefined;
     const key = onboardingDemoKey(ctx.uid);
-    const overview = { ...result, mailRun, initialMonth };
+    const overview = { ...result, mailRun, initialMonth, hideUnassigned: !!key || isDemoEmail(ctx.owner.email) };
     if (key && !req.isAdminImpersonation && !req.isDelegatedAccess && result.rows.length) {
       if (!initialMonth) await verifiedDemoOwner(this.db, ctx.uid, bn);
       const missing = webinarMissingIds(key);

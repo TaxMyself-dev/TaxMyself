@@ -218,16 +218,17 @@
         </div>
       }
       @if(tab()==='tx' || !d.expenses){
-      <div #transactionFilters class="filters">
+      <div #transactionFilters class="filters transaction-filters">
         @if (mobile()) {
-          <span>סינון תנועות</span>
           <app-menu-button ariaLabel="סינון תנועות" [buttonText]="transactionLabel()" [items]="transactionMenu()"
             [buttonSize]="size.AUTO" icon="pi pi-chevron-down" />
         } @else {
           <app-segmented-control [options]="filters()" [compact]="true" [allowEmpty]="false"
             ariaLabel="סינון תנועות" [ngModel]="filter()" (valueChange)="select($event)" />
         }
-
+        <app-menu-button class="account-picker" ariaLabel="סינון לפי חשבון" [buttonText]="accountLabel()"
+          [items]="accountMenu()" [buttonSize]="size.AUTO" [buttonColor]="color.WHITE_BORDER_LIGHT"
+          popupClass="home-period-menu" icon="pi pi-chevron-down" />
       </div>
       @if (showSearch) {
         <div class="transaction-search">
@@ -239,9 +240,28 @@
           <ng-container *ngTemplateOutlet="expenseMenu" />
         </div>
       }
-      <div class="payment-head" aria-hidden="true"><span>פרטי התנועה</span><span>סיווג</span><span>מסמך</span><span>סכום</span></div>
+      <ng-template #paymentSource let-row>
+        <div class="payment-source">
+          @if (row.method) {
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">
+              @if (row.standalone) {
+                <path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6"/>
+              } @else if (row.sourceType === 'BANK_ACCOUNT') {
+                <path d="M2 9l10-6 10 6H2zm3 3v6m7-6v6m7-6v6M2 21h20"/>
+              } @else {
+                <rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/>
+              }
+            </svg>
+          }
+          <div><strong>{{row.method}}</strong>
+            @if (row.account) { <small>{{row.account.name}}</small> }
+          </div>
+        </div>
+      </ng-template>
+      <div class="payment-head transaction-grid" aria-hidden="true"><span>פרטי התנועה</span><span>מקור התשלום</span><span>סיווג</span><span>מסמך</span><span>סכום</span></div>
       @for (row of visible().slice(0,limit());track row.id) {
-        <div class="payment" (click)="openPayment(row)">
+        <div class="payment transaction-grid" (click)="openListRow(row)">
           @let hasDocument = !!(row.documentIds?.length || row.documentId);
           @let notRequired = row.kind === 'private' || row.evidence === 'not-required';
           @if (mobile()) {
@@ -255,9 +275,11 @@
                 @else if (d.expenses && notRequired) {לא נדרש מסמך}
                 @else { {{classificationLabel(row) || (row.annual ? 'דוח שנתי' : row.kind === 'income' ? 'הכנסה' : 'טרם סווגה')}} }
               </small>
+              <ng-container *ngTemplateOutlet="paymentSource;context:{$implicit:row}" />
             </div>
           } @else {
-            <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
+            <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}}</small></div>
+            <ng-container *ngTemplateOutlet="paymentSource;context:{$implicit:row}" />
             <span>{{classificationLabel(row) || (row.annual ? 'דוח שנתי' : 'טרם סווגה')}}</span>
             @let showStatus = d.expenses || row.kind === 'private';
             <span [class.missing]="showStatus && !hasDocument && !notRequired" [class.linked]="showStatus && hasDocument"
@@ -265,8 +287,9 @@
               {{showStatus ? (hasDocument ? 'יש מסמך' : notRequired ? 'לא נדרש מסמך' : 'חסר מסמך') : '—'}}
             </span>
           }
-          <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" />
-          <app-p-button [buttonText]="'פרטי התנועה '+row.name" [iconOnly]="true" icon="pi pi-chevron-left" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="openPayment(row)" />
+          @if (row.amount == null) { <bdi>—</bdi> }
+          @else { <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" /> }
+          <app-p-button [buttonText]="'פרטי התנועה '+row.name" [iconOnly]="true" icon="pi pi-chevron-left" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="openListRow(row)" />
         </div>
       } @empty { <p>לא נמצאו תנועות בתצוגה הזו.</p> }
       @if(visible().length>limit()){<app-p-button buttonText="תנועות נוספות" [buttonColor]="color.WHITE_BORDER_LIGHT" (onButtonClicked)="limit.set(limit()+20)" />}

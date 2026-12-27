@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { isCardFxFee } from '../transactions/utils/card-fx-fee';
+import { Bill } from '../transactions/bill.entity';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
@@ -20,6 +21,7 @@ export function homePeriod(key: string, monthly = false) {
 }
 
 export type HomePayment = FullTransactionCache & {
+  homeBill?: Bill;
   slim?: SlimTransaction;
   sub?: SubCategory;
 };
@@ -98,7 +100,10 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       originalAmount: cardFxFee || c.originalAmount == null ? null : Number(c.originalAmount),
       originalCurrency: cardFxFee ? null : c.originalCurrency ?? null,
       cardFxFee,
-      billName: c.billName,
+      billName: c.homeBill?.billName ?? c.billName,
+      account: c.homeBill ? { id: c.homeBill.id, name: c.homeBill.billName, usage: c.homeBill.usageType } : null,
+      providerCode: c.source?.aspspCode,
+      lastFour: (c.source?.sourceName || c.paymentIdentifier)?.match(/(\d{4})(?!.*\d)/)?.[1],
       billId: c.billId,
       paymentIdentifier: c.paymentIdentifier,
       sourceRecordId: c.sourceRecordId,
@@ -152,6 +157,10 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       subCategory: d.subCategory,
       pairedId: partner(d)?.id ?? null,
       transactionId: d.matchedTransactionId ?? partner(d)?.matchedTransactionId ?? null,
+      standaloneExpense: d.documentKind === 'EXPENSE_INVOICE' &&
+        [ExtractedDocStatus.PENDING_REVIEW, ExtractedDocStatus.APPROVED].includes(d.status) &&
+        !d.matchedTransactionId && !partner(d)?.matchedTransactionId &&
+        (!d.pairedWithDocumentId || d.documentType === ExtractedDocumentType.INVOICE_RECEIPT_PAIR),
       linkable: d.status === ExtractedDocStatus.PENDING_REVIEW && !d.confirmedExpenseId &&
         !d.matchedTransactionId && !!d.driveFileId && d.documentKind === 'EXPENSE_INVOICE' &&
         [ExtractedDocumentType.RECEIPT, ExtractedDocumentType.INVOICE, ExtractedDocumentType.TAX_INVOICE_RECEIPT,
