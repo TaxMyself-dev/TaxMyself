@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: IN_PROGRESS — pending document contribution on home dashboard. Consent issue still awaiting reproduction details.
+- Status: IN_PROGRESS — webinar transaction realism review. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -60,3 +60,9 @@ Elazar superseded the read-only investigation for this card. Resume W5 after b5f
 ### Scope clarification — all dashboard users
 
 Use the existing estimate source for an eligible unclassified pending document without any demo-specific condition. Keep documented amounts separate. In documentOnly detail, sum the displayed category amounts including this estimate once. Do not add standalone rows again or include estimates for payments without documents in that subtotal. Preserve the other detail mode, null versus zero and the API contract. Verify the mixed breakdown in a focused UI test alongside the home-beta calculation cases. No reporting or approval changes.
+
+## Local handoff and next scope — 318 webinar payments
+
+- 2b344c655 implements the dashboard contribution and detail for all users. Worker reports 8/8 focused Jest and 3/3 ChromeHeadless passes with a disabled-form warning. 92953bc1b covers previous statement names for document matching, 5/5 focused checks reported. Manager inspected changes and verified diff --check. No integration or deployment.
+- Elazar requested a realism review of all 318 synthetic transactions. Verified 132 distinct AV rows for Amit and 186 distinct TA rows for Tamar. Both currently repeat the same cellular and internet providers for three months. Differentiate plausible provider names and spending patterns between personas without changing amounts, dates, IDs, categories, classification behavior or expected matches. Preserve believable recurrences within each profile. Review every row, change only those that need it.
+- Keep supplier names, descriptions, demo guidance and fixtures consistent. Preserve exact original and intermediate names per ID in classification and document matching. Reject unrelated names. Compare all 318 rows before and after, verify matching and recurring charges for both profiles with focused tests. Isolate in a separate commit. No database edits, resets, production, push or deployment.
