@@ -555,7 +555,7 @@ export class SetupComponent implements OnDestroy {
     const analysis = this.analysis();
     if (analysis?.progress) {
       const { total, completed } = analysis.progress;
-      return total > 0 ? { total, completed, percent: Math.floor(1000 * completed / total) / 10, showCount: true } : null;
+      return total > 0 ? { total, completed, percent: Math.floor(1000 * completed / total) / 10 } : null;
     }
     if (this.requestedAnalysis() && !analysis) return null;
     const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);

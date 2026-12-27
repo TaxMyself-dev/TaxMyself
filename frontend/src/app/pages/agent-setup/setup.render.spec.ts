@@ -146,14 +146,17 @@ describe("owner setup full page composition", () => {
       const bar = modal.querySelector<HTMLProgressElement>('[data-result-progress] progress')!;
       expect(bar.max).toBe(18);
       expect(bar.value).toBe(completed);
-      expect(bar.parentElement?.textContent).toContain(completed + ' מתוך 18');
+      expect(bar.parentElement?.textContent).not.toContain('מתוך');
+      expect(bar.parentElement?.textContent).toContain(Math.floor(1000 * completed / 18) / 10 + '%');
       expect(bar.getBoundingClientRect().width).toBeGreaterThan(0);
     };
     renderProgress(0, 'running', false);
-    renderProgress(5, 'complete', true);
+    renderProgress(5, 'running', false);
     expect(modal.querySelector('[data-result-progress] .pi-spin')).not.toBeNull();
-    renderProgress(18, 'complete', false);
-    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
+    component.results.update(result => ({...result, analysis: {...result.analysis, status: 'complete', saving: true}}));
+    fixture.detectChanges();
+    expect(component.classificationSaving()).toBeTrue();
+    expect(modal.querySelector('[data-result-progress]')).toBeNull();
     fixture.destroy();
   });
 
@@ -693,10 +696,7 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.lead')?.textContent).toContain('253 תנועות');
     expect(modal.querySelector('.lead')?.textContent).toContain('8 כבר סווגו ידנית');
-    expect(modal.querySelector('[data-result-progress]')?.textContent).not.toContain('מתוך');
-    expect(modal.querySelector('[data-result-progress] [role=status]')?.textContent).not.toContain('מתבצעת שמירה');
-    expect(modal.querySelector('[data-result-progress] bdi')?.textContent).toBe('100%');
-    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
+    expect(modal.querySelector('[data-result-progress]')).toBeNull();
     component.results.set(emptyResults);
     fixture.detectChanges();
     const emptyCards = modal.querySelectorAll('.result-totals > .classification-total');
@@ -941,8 +941,7 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('.result-stage')).toBeNull();
     expect(details.textContent).toContain(last.merchantName);
-    expect(progress.querySelector('bdi')?.textContent).toBe('100%');
-    expect(progress.textContent).not.toContain('מתבצעת שמירה');
+    expect(modal.querySelector('[data-result-progress]')).toBeNull();
     expectTiming('completed_rendered');
     await fixture.whenStable();
     fixture.detectChanges();
@@ -963,25 +962,14 @@ describe("owner setup full page composition", () => {
     component.results.set(whileSaving);
     fixture.detectChanges();
     expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו לסווג את ההוצאות שלך');
-    const completeBar = modal.querySelector<HTMLProgressElement>('[data-result-progress] progress')!;
-    expect(completeBar.position).toBe(1);
-    expect(progress.textContent).toContain('100%');
-    expect(progress.textContent).not.toContain('מתבצעת שמירה');
-    expect(progress.querySelector('button')).not.toBeNull();
-    expect(modal.querySelector('details.classification-details[open] .additional-group')?.textContent).toContain('הוצאות פרטיות');
+    expect(modal.querySelector('[data-result-progress]')).toBeNull();
     component.results.update(result => ({
       ...result,
       analysis: { ...result.analysis, saving: false },
       decisions: [saved, savedQuestion, { ...last, saving: false }, liveExpense],
     }));
     fixture.detectChanges();
-    expect(progress.textContent).not.toContain('מתבצעת שמירה');
-    expect(progress.querySelector('.pi-spin')).toBeNull();
-    const closeBar = modal.querySelector<HTMLButtonElement>('[data-result-progress] button[aria-label="סגירת פס ההתקדמות"]')!;
-    expect(closeBar).not.toBeNull();
-    closeBar.click();
-    fixture.detectChanges();
-    expect(modal.querySelector<HTMLElement>('[data-result-progress]')?.hidden).toBeTrue();
+    expect(modal.querySelector('[data-result-progress]')).toBeNull();
     expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו לסווג את ההוצאות שלך');
     const additionalBusiness = {id:71, merchantName:'ספק עסקי לבדיקה', amount:-9, currency:'ILS', label:'business'};
     component.results.set({ ...component.results(), analysis: null, decisions:[...component.results().decisions,additionalBusiness] });

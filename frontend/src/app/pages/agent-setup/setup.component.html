@@ -341,8 +341,8 @@
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @if (active || finishedProgress || (analysis()?.progress && analysis()?.saving) || (!results() && !error())) {
-            <app-setup-result-progress data-result-progress [progress]="progress" [finished]="finishedProgress"
+          @if (analysis() ? analysis()?.status === 'running' : ((active && !classificationSaving()) || (!results() && !error()))) {
+            <app-setup-result-progress data-result-progress [progress]="progress"
               [loading]="!results() && !classificationRequested()" />
           }
           <div class="ticket-window" [class.expanded]="!!currentCard() || (active && summary.classified.length > 0)">

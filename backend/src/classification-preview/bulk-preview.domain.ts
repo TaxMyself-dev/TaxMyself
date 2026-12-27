@@ -72,6 +72,8 @@ export function bulkInput(entries: readonly BulkEntry[], references = false) {
             subCategoryId: option.subCategoryId,
             label: option.categoryName + '/' + option.subCategoryName,
             isPrivate: option.isPrivate,
+            ...(shared.allowPrivateOverride && !option.isPrivate &&
+              option.reportScope === 'pnl' && categoryMatchesPurpose(option, 'private', true) && { usableForPrivate: true }),
             reportScope: option.reportScope,
             ...(shared.annualRouting && option.unspecifiedAnnualDeposit && { unspecifiedAnnualDeposit: true }),
             ...(shared.allowPrivateOverride && option.reportScope === 'pnl' &&
@@ -352,7 +354,8 @@ export function bulkInstructions(input: PurposeInput, compact: boolean | 'ground
       )
     : PREVIEW_INSTRUCTIONS;
   const categoryInstructions = input.allowPrivateOverride
-    ? CATEGORY_INSTRUCTIONS.replace('For private choose a private option.', PRIVATE_OVERRIDE_INSTRUCTIONS)
+    ? CATEGORY_INSTRUCTIONS.replace('For private choose a private option.',
+        PRIVATE_OVERRIDE_INSTRUCTIONS + ' A catalog option marked usableForPrivate is a valid selection for a private transaction when it matches the transaction type.')
     : CATEGORY_INSTRUCTIONS;
   const category = compact
     ? categoryInstructions.replace(
