@@ -36,3 +36,9 @@ Same worker, branch and base. No conflicting edits or unique commits in the affe
 ## Tamar demo — separate read-only investigation
 
 Owner reports 16/18 covered, two missing documents totaling ILS 699.90 versus zero potential on the home dashboard. No current parallel changes found in home-beta, onboarding and demo scope. Keep label and merchant work in a separate commit. Trace both synthetic rows from onboarding through home-beta. Compare business, period, matching, eligibility, calculation inputs, rounding, caching and UI fallbacks. Distinguish gross transaction amounts from potential savings. Report evidence before any fix. No edits for this investigation, DB access, live accounts, integration or deployment.
+
+## Partial review — 5187006e8
+
+Worker reports 11 focused scenario/decision checks, two summary checks and two ChromeHeadless group checks passed. Manager verified clean commit check, bookkeeping-only label with stable mixed group, and JSON differences limited to 178 merchant and 40 supplier fields (38 prior names). Compatibility review pending for previously imported names in webinarDecision. No reset. Demo guide corrections pending separately.
+
+TA3-18 and TA3-19 each cost ILS 349.95 on Nov 23 and 24. TAD44 is a candidate for both. Missing gross is 699.90 but possibleMatch excludes both from incremental estimates, returning null, not a rounded zero. Confirmed in fixture, home-beta calculation, existing ambiguity test and missingTotal. Demo target is Nov 23, leaving Nov 24 for follow-up. No live verification or dashboard changes. No integration.
