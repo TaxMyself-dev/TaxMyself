@@ -551,6 +551,12 @@ export class SetupComponent implements OnDestroy {
   private awaitingAnalysis() {
     return !!this.requestedAnalysis() && this.results()?.experiment?.run?.pullStatus !== 'failed';
   }
+  readonly showResultSaving = computed(() =>
+    this.classificationSaving() &&
+    !this.classificationInProgress() &&
+    !this.results()?.otherClassifying &&
+    (!!this.analysis()?.status || !this.awaitingAnalysis())
+  );
   readonly showResultProgress = computed(() => {
     const analysis = this.analysis();
     const running = analysis?.status
