@@ -1109,4 +1109,4 @@ Local integration candidate 1f9c34e06 includes W5 through 987a4d35c and upstream
 
 ## W5 — home ZIP and periods
 
-Verified combined candidate b94e87f32 for main delivery. Keep W5 reserved for the live rehearsal. No reset requested in this delivery.
+Delivered b94e87f32 with verification notes in fdcec9408. Local and remote main verified at fdcec9408. No deployment. Keep W5 reserved for the live rehearsal. No reset requested in this delivery.

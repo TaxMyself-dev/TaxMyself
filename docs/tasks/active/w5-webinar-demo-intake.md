@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: VERIFIED — integrated ZIP and periods, pending delivery check. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
+- Status: PUSHED — ZIP and periods verified on local and remote main at fdcec9408. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
