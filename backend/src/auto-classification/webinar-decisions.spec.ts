@@ -77,7 +77,7 @@ describe('webinar synthetic decisions', () => {
     }
     expect(counts).toEqual(key === 'exempt'
       ? { manual: 0, question: 8, automatic: 112 }
-      : { manual: 0, question: 9, automatic: 162 });
+      : { manual: 0, question: 9, automatic: 163 });
   });
 
   it('gives Amit eight distinct questions including both KSP payments, with no manual fallback', () => {
@@ -92,12 +92,15 @@ describe('webinar synthetic decisions', () => {
 
   it.each([false, true])('gives Tamar nine answerable bank questions with Max=%s', includeMax => {
     const rows = scenarios[1].transactions.filter(row => row.amount < 0 && (includeMax || row.source !== '9423'));
-    expect(rows).toHaveLength(includeMax ? 171 : 57);
+    expect(rows).toHaveLength(includeMax ? 172 : 58);
     const decisions = rows.map(row => webinarDecision('licensed', cache(row), catalog).result?.decision);
     const questions = decisions.filter(d => d?.purpose === 'clarify');
     expect(questions).toHaveLength(9);
     expect(new Set(questions.map(d => d.question?.trim()).filter(Boolean)).size).toBe(9);
-    expect(decisions.filter(d => d?.purpose === 'business')).toHaveLength(includeMax ? 54 : 39);
+    const business = rows.filter((_, i) => decisions[i]?.purpose === 'business');
+    expect(business).toHaveLength(includeMax ? 55 : 40);
+    expect(business.reduce((sum, t) => sum - Math.round(t.amount * 100), 0))
+      .toBe((includeMax ? 2779819 : 2425414) + 300000);
   });
 
   it('classifies only explicitly dismissed webinar questions as private miscellaneous', () => {
