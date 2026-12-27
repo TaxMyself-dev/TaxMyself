@@ -51,6 +51,8 @@ import { loadItemOverrides } from './home-beta.overrides';
 import { calculateHome, usableSub } from './home-beta.calculation';
 import { buildHomeZip, homeZipName } from './home-beta.zip';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
+import { OnboardingDemoConnections } from '../demo-data/onboarding/connection.service';
+import { webinarMonth } from '../demo-data/onboarding/webinar-scenario';
 import { webinarZipDownload } from '../demo-data/onboarding/webinar-zip';
 import { parseHomeMailRunIds, readHomeMailRun } from './home-mail-run';
 
@@ -136,8 +138,8 @@ export class HomeBetaController {
   }
 
   private async read(req: AuthenticatedRequest, bn: string, period: string, overviewOnly = false, mailRuns?: string) {
-    const range = homePeriod(period);
     const ctx = await this.scope(req, bn, overviewOnly);
+    const range = homePeriod(period, isExemptBusinessType(ctx.business.businessType));
     const { uid, owner, banking, expenses } = ctx;
     // Read run progress first so a match already reported by the run is included in the overview.
     const mailRun = mailRuns && expenses && req.user.role === 'user' && !req.isDelegatedAccess
@@ -289,6 +291,7 @@ export class HomeBetaController {
       .digest('hex');
     return {
       ctx,
+      range,
       eligible,
       payments,
       docs,
@@ -316,9 +319,17 @@ export class HomeBetaController {
     @Query('business') bn: string,
     @Query('period') period: string,
     @Query('mailRuns') mailRuns?: string,
+    @Query('webinarStart') webinarStart?: string,
   ) {
     const { ctx, payments, docs, result, mailRun } = await this.read(req, bn, period, true, mailRuns);
-    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...result, mailRun, calculation: null };
+    const initialMonth = webinarStart === '1' && onboardingDemoKey(ctx.uid) && !req.isAdminImpersonation
+      ? await new OnboardingDemoConnections(this.db).withOwner(req, async (_manager, root) => {
+          if (root.business_number !== bn) throw new ForbiddenException();
+          return webinarMonth(root);
+        })
+      : undefined;
+    const overview = { ...result, mailRun, initialMonth };
+    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...overview, calculation: null };
     const context = await this.catalogContext.forUser(ctx.uid, bn);
     const [catalog, items, incomeCatalog] = await Promise.all([
       this.catalog.getMergedExpenseCatalog(context),
@@ -328,7 +339,7 @@ export class HomeBetaController {
     ]);
     const calculation = calculateHome(payments, result.rows, docs, period,
       !isExemptBusinessType(ctx.business.businessType), items, catalog);
-    return { ...result, mailRun, calculation, classificationOptions: this.options(catalog, calculation.showVat),
+    return { ...overview, calculation, classificationOptions: this.options(catalog, calculation.showVat),
       incomeClassificationOptions: this.incomeOptions(incomeCatalog) };
   }
 
@@ -436,7 +447,7 @@ export class HomeBetaController {
 
   @Post('match')
   async match(@Req() req: AuthenticatedRequest, @Body() body: { business: string; period: string }) {
-    const { ctx, result, eligible } = await this.read(req, body.business, body.period);
+    const { ctx, result, eligible, range } = await this.read(req, body.business, body.period);
     if (!ctx.banking || !ctx.expenses) throw new ForbiddenException();
     const documents = eligible
       .filter(
@@ -449,7 +460,7 @@ export class HomeBetaController {
       .filter((t) => t.kind === 'business' && t.editable && t.evidence === 'missing')
       .map((t) => t.transactionId);
     if (!documents.length || !transactions.length) return { paired: 0 };
-    const { from, until } = homePeriod(body.period);
+    const { from, until } = range;
     return this.matching.matchDocumentsForBusiness(
       ctx.uid,
       ctx.owner.index,
@@ -494,7 +505,7 @@ export class HomeBetaController {
     @Query('version') version: string,
     @Res() response: Response,
   ) {
-    const { ctx, result, eligible } = await this.read(req, bn, period);
+    const { ctx, result, eligible, range } = await this.read(req, bn, period);
     if (ctx.represented) throw new ForbiddenException();
     if (!eligible.length || version !== result.version) throw new ConflictException();
     const demo = onboardingDemoKey(ctx.uid);
@@ -506,7 +517,7 @@ export class HomeBetaController {
       : (id: number) => this.files.getExtractedDocumentFile(ctx.uid, bn, id);
     const zip = await buildHomeZip(eligible, download);
     response
-      .attachment(homeZipName(period))
+      .attachment(homeZipName(range))
       .type('application/zip')
       .send(zip);
   }
