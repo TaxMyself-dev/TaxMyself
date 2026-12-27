@@ -435,7 +435,8 @@ five. Each business has a bill named for the business and a separate
 uses the primary business as its required storage key. An existing owned home can
 keep its original key. The client submits that bill's actual business number.
 For owners with multiple businesses, selecting business or mixed opens a business
-picker. Choosing a business immediately submits the assignment. The saved business
+picker directly below the usage buttons, aligned with their left edge. On narrow
+screens it spans the button row. Choosing a business immediately submits the assignment. The saved business
 label opens the picker again for editing.
 
 The read endpoint reports accountsNeedSetup without writing. Preparing defaults
