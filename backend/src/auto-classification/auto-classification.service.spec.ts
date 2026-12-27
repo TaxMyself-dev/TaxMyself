@@ -1216,6 +1216,49 @@ describe('standing-consent classifier', () => {
     expect(groups).toEqual(new Map([['a', 'a'], ['b', 'a'], ['c', 'c'], ['d', undefined]]));
   });
 
+  it('keeps repeated clarification previews in one group while results are saved', async () => {
+    const f = progressive();
+    const base = { transactionDate: '2026-11-01', label: 'clarification', amount: -100, currency: 'ILS' };
+    const previews = [
+      { ...base, id: 1, merchantName: 'Supplier' },
+      { ...base, id: 2, merchantName: ' supplier ' },
+      { ...base, id: 3, merchantName: 'Other supplier' },
+    ];
+    const analysis = { window: { from: '2026-10-01', to: '2026-12-26' }, runId: 'run',
+      status: 'running', progress: { total: 3, completed: 3 }, saving: true,
+      rows: new Map(previews.map(row => [row.id, row])) };
+    (f.service as any).onboardingAnalyses.set(JSON.stringify(['owner', 'biz']), analysis);
+
+    let saved = 0;
+    f.db.query.mockImplementation(async sql => {
+      if (sql.startsWith('SELECT c.id,i.id AS itemId'))
+        return previews.slice(0, saved).map(row => ({
+          ...row, itemId: 'saved:' + row.id, modelLabel: row.label, state: 'waiting',
+        }));
+      if (sql.startsWith('SELECT i.id,i.state,i.question,i.reason'))
+        return previews.slice(0, saved).map(row => ({
+          id: 'saved:' + row.id, merchant: row.merchantName, label: row.label,
+          state: 'waiting', question: 'What was purchased?', eligible: 1, progress: null,
+        }));
+      return [{ count: 0 }];
+    });
+
+    for (saved = 0; saved <= 3; saved++) {
+      if (saved === 3) {
+        analysis.status = 'complete';
+        analysis.saving = false;
+      }
+      const result = await f.service.onboardingResult(autoIdentity('owner'), 'biz');
+      const keys = new Map(result.decisions.map(row => [row.id, row.clarificationGroupId]));
+      expect(keys.size).toBe(3);
+      expect(keys.get(1)).toBeDefined();
+      expect(keys.get(2)).toBe(keys.get(1));
+      expect(keys.get(3)).toBeDefined();
+      expect(keys.get(3)).not.toBe(keys.get(1));
+    }
+    expect(previews.every(row => !('clarificationGroupId' in row))).toBe(true);
+  });
+
   it('returns full charged amounts for qualifying saved results and separates pending examples', async () => {
     const f = progressive();
     let resultReads = 0;
