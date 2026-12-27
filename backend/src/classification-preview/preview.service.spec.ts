@@ -1073,6 +1073,21 @@ describe('provider bulk preview', () => {
       .toEqual([[7, 8, 9, 10], [7, 10]]);
     expect(result.results.map(r => r.status)).toEqual([200, 200, 503, 503]);
   });
+  it('retries an unavailable onboarding category exactly once', async () => {
+    const f = setup(2);
+    const payload = body(await f.service.readForAutomation(user, '999410012'));
+    const original = f.model.decideMany.getMockImplementation();
+    const unavailable = async (...args: Parameters<typeof original>) =>
+      (await original(...args)).map((row, index) => index === 0 ? {
+        ...row, decision: { purpose: 'private', classification: { status: 'unavailable', reason: 'No match' } },
+      } : row);
+    f.model.decideMany.mockImplementation(unavailable);
+    const result = await f.service.bulkForAutomation(user, payload, {
+      onboardingRange: { from: '2026-01-01', to: '2026-12-31' },
+    });
+    expect(f.model.decideMany.mock.calls.map(([rows]) => rows.map(row => row.id))).toEqual([[7, 8], [7]]);
+    expect(result.results[0].result?.decision.classification?.status).toBe('unavailable');
+  });
   it('retries a malformed envelope once without resending answered rows', async () => {
     const f = setup(2);
     const payload: any = body(await f.service.readForAutomation(user, '999410012'));

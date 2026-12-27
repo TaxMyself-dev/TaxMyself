@@ -341,8 +341,8 @@
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
-          @if (active || finishedProgress || (analysis()?.progress && analysis()?.saving) || (!results() && !error())) {
-            <app-setup-result-progress data-result-progress [progress]="progress" [finished]="finishedProgress"
+          @if (analysis() ? analysis()?.status === 'running' : ((active && !classificationSaving()) || (!results() && !error()))) {
+            <app-setup-result-progress data-result-progress [progress]="progress"
               [loading]="!results() && !classificationRequested()" />
           }
           <div class="ticket-window" [class.expanded]="!!currentCard() || (active && summary.classified.length > 0)">
@@ -397,7 +397,9 @@
                   @if (chart.background) {<div class="category-pie" [style.background]="chart.background" role="img" aria-label="תרשים הוצאות עסקיות לפי קטגוריה בשקלים"></div>}
                   <div class="category-list">
                     @for (group of chart.groups; track group.key) {
-                      <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group, category: true, showShare: !!chart.background}" />
+                      @if (group.rows.length) {
+                        <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group, category: true, showShare: !!chart.background}" />
+                      }
                     }
                   </div>
                 </div>
@@ -416,10 +418,10 @@
                     <strong><app-setup-category-icon class="category-icon" [chartColor]="group.color" [category]="group.name" [categoryId]="group.categoryId" />{{group.name}}</strong>
                     @if (category) {
                       @if (showShare) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
-                      <span>{{group.rows.length === 0 ? 'בסיווג…' : group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}}</span>
+                      <span>{{group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}}</span>
                       @if (group.total) {<bdi class="group-amount">{{group.total}}</bdi>}
                     } @else {
-                      <span>{{group.rows.length === 0 ? 'בסיווג…' : group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}} <i class="pi pi-chevron-down" aria-hidden="true"></i></span>
+                      <span>{{group.rows.length === 1 ? 'תנועה אחת' : group.rows.length + ' תנועות'}} <i class="pi pi-chevron-down" aria-hidden="true"></i></span>
                     }
                   </summary>
                   <div class="classification-group-rows" role="region" [attr.aria-label]="group.name" tabindex="0">

@@ -1254,7 +1254,7 @@ describe('standing-consent classifier', () => {
     const key = JSON.stringify(['owner', 'biz']);
     const preview = { id: 2, transactionDate: '2026-11-01', label: 'business', amount: -100, merchantName: 'Temporary', currency: 'ILS', recognized: true };
     const analysis = { window: { from: '2026-10-01', to: '2026-12-26' }, runId: 'run', status: 'running',
-      progress: { total: 18, completed: 5 },
+      progress: { total: 18, completed: 18 },
       saving: false, lastRowId: 2, rows: new Map([[2, preview], [3, { ...preview, id: 3, transactionDate: '2026-09-30' }]]) };
     const retained = (f.service as any).onboardingAnalyses;
     retained.set(key, analysis);
@@ -1282,7 +1282,7 @@ describe('standing-consent classifier', () => {
     const reset = await read();
     expect(reset.rows).toEqual([]);
     expect(reset.decisions).toEqual([]);
-    expect(reset.analysis?.progress).toEqual({ total: 18, completed: 5 });
+    expect(reset.analysis?.progress).toEqual({ total: 18, completed: 18 });
   });
 
   it('persists a donation under the annual label without a private override', async () => {
@@ -1562,7 +1562,7 @@ describe('standing-consent classifier', () => {
     for (const write of analysis.writes) await write();
     expect(f.committed).toEqual(['tx-1', 'tx-2']);
   });
-  it('counts only 18 open rows and advances after 5 existing rules and 13 model writes commit', async () => {
+  it('counts all 18 decisions before any write commits', async () => {
     const f = progressive();
     for (let id = 5; id <= 53; id++) {
       f.rows.push({ ...f.rows[0], id, externalId: 'tx-' + id, snapshotId: 'snapshot-' + id, merchant: 'Merchant ' + id });
@@ -1587,17 +1587,41 @@ describe('standing-consent classifier', () => {
       progress: { total: 0, completed: 0 }, writes: [] as (() => Promise<unknown>)[],
     };
     await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
-    expect(analysis.progress).toEqual({ total: 18, completed: 0 });
+    expect(analysis.progress).toEqual({ total: 18, completed: 18 });
     expect(applyExistingRule).not.toHaveBeenCalled();
     expect(bulkForAutomation.mock.calls.flatMap(([, body]) => body.requests.map(request => request.transactionId)))
       .toEqual(Array.from({ length: 13 }, (_, index) => index + 6));
 
     for (const write of analysis.writes.slice(0, 5)) await write();
     expect(applyExistingRule.mock.calls.map(([, id]) => id)).toEqual([1, 2, 3, 4, 5]);
-    expect(analysis.progress).toEqual({ total: 18, completed: 5 });
+    expect(analysis.progress).toEqual({ total: 18, completed: 18 });
     for (const write of analysis.writes.slice(5)) await write();
     expect(f.committed).toHaveLength(13);
     expect(analysis.progress).toEqual({ total: 18, completed: 18 });
+  });
+  it('stores a generic clarification when the final onboarding proposal is unavailable', async () => {
+    const f = progressive();
+    const analysis = {
+      window: { from: '2026-10-01', to: '2026-12-26' }, runId: 'example', status: 'running' as const,
+      saving: false, rows: new Map(), visited: new Set<number>(),
+      progress: { total: 0, completed: 0 }, writes: [] as (() => Promise<unknown>)[],
+    };
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, body) => ({
+        results: body.requests.map(({ transactionId }) => ({
+          transactionId, status: 200, result: { decision: {
+            purpose: 'private', classification: { status: 'unavailable', reason: 'No match' },
+          } },
+        })),
+      }),
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
+    expect(analysis.progress.completed).toBe(analysis.progress.total);
+    expect(analysis.progress.completed).toBeGreaterThan(0);
+    for (const write of analysis.writes) await write();
+    expect(f.effects.some(({ args }) => args.includes('question') &&
+      args.includes('האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?'))).toBe(true);
   });
   it('excludes history and future rows before inference and rechecks dates at deferred writes', async () => {
     const f = progressive();

@@ -382,6 +382,12 @@ finish, including later pages of the existing 300-row batch window. Existing
 write-time checks still run. Quota and activity-map operations retain their
 existing behavior. Closing the dialog does not stop the backend worker.
 
+The progress bar shows the percentage of run transactions with final analysis
+decisions and hides when analysis completes. Saving continues in the background.
+The shared catalog identifies ordinary mapped expense options that can retain
+their category on a private transaction. An unanswered unavailable proposal gets
+one automatic retry. If a suitable category still cannot be selected, the
+transaction joins the clarification questions.
 Progress is local to the worker instance. If the poll reaches another instance
 or the worker restarts, it can fall back to the saved results and legacy
 progress. Logs distinguish first model label rendered, analysis finished,

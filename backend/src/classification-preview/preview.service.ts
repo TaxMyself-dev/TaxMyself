@@ -979,15 +979,21 @@ export class ClassificationPreviewService {
                   // An invalid envelope cannot be attributed to individual rows.
                   // A valid envelope lets us keep successful neighbors untouched.
                   const decisions = await run(group).catch((error) => {
-                    if (!automation || !(error instanceof SyntaxError ||
-                        ['BULK_ROW_SET_INVALID', 'BULK_FOREIGN_ROW', 'PREVIEW_MODEL_INCOMPLETE'].includes(error.message)))
+                    if (!automation || error instanceof ConflictException || error instanceof ForbiddenException ||
+                        error instanceof NotFoundException || error instanceof BadRequestException ||
+                        (!admission.onboardingRange && !(error instanceof SyntaxError ||
+                          ['BULK_ROW_SET_INVALID', 'BULK_FOREIGN_ROW', 'PREVIEW_MODEL_INCOMPLETE'].includes(error.message))))
                       throw error;
                     return group.map(({ id }) => ({ id, error: 'INVALID_BULK_ROW', decision: undefined }));
                   });
                   if (automation) {
-                    const retry = group.filter(row =>
-                      !row.input.sources.some(source => source.id === 'answer') &&
-                      !decisions.find(item => item.id === row.id)?.decision);
+                    const retry = group.filter(row => {
+                      if (row.input.sources.some(source => source.id === 'answer')) return false;
+                      const decision = decisions.find(item => item.id === row.id)?.decision;
+                      return !decision || (!!admission.onboardingRange &&
+                        decision.classification?.status === 'unavailable' &&
+                        !decision.question && !decision.classification.question);
+                    });
                     if (retry.length) {
                       await live();
                       const corrected = await run(retry).catch((error) => {

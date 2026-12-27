@@ -39,7 +39,9 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
             i.email_work_state AS workState, d.status AS documentStatus, (s.id IS NOT NULL) AS matched
        FROM imported_documents i
        LEFT JOIN extracted_document d
-         ON d.drive_file_id=i.drive_file_id AND d.user_id=? AND d.business_number=i.business_number
+         -- These imported columns can use a different collation from extracted_document.
+         ON d.drive_file_id=i.drive_file_id COLLATE utf8mb4_unicode_ci
+         AND d.user_id=? AND d.business_number=i.business_number COLLATE utf8mb4_unicode_ci
          AND d.deleted_at IS NULL AND d.source='EMAIL'
        LEFT JOIN slim_transactions s
          ON s.id=d.matched_transaction_id AND s.matched_document_id=d.id

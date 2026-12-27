@@ -748,7 +748,10 @@ export class AutoClassificationService {
                     if (analysis.saving) emitClassification({ event: 'saving_started', runId: analysis.runId });
                     for (const write of analysis.writes) {
                       try { await write(); }
-                      catch { classificationTelemetry()?.count('write_errors'); }
+                      catch {
+                        analysis.incomplete = true;
+                        classificationTelemetry()?.count('write_errors');
+                      }
                     }
                     analysis.incomplete ||= analysis.progress.completed < analysis.progress.total;
                   }
@@ -1641,6 +1644,12 @@ export class AutoClassificationService {
     if (!eligible.length) return !!analysis && snapshot.rows.length === 300;
     const progress = analysis?.progress;
     if (progress) progress.total += eligible.length;
+    const analyzed = new Set<number>();
+    const markAnalyzed = (id: number) => {
+      if (!progress || analyzed.has(id)) return;
+      analyzed.add(id);
+      progress.completed++;
+    };
     await activity.start(eligible.length);
     trace?.count('eligible', eligible.length);
     if (trace) {
@@ -1687,10 +1696,8 @@ export class AutoClassificationService {
       if (!demo && !continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
         if (analysis) {
-          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, () => {
-            if (progress) progress.completed++;
-            activity.saved();
-          }, window));
+          markAnalyzed(row.id);
+          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, activity.saved, window));
         } else {
           await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true, activity.saved));
         }
@@ -1868,6 +1875,7 @@ export class AutoClassificationService {
             return false;
           }
           if (analysis) {
+            markAnalyzed(transactionId);
             analysis.writes.push(() => this.process(owner, transactionId, consentVersion, true, activity.saved, window));
           } else {
             existingRuleWrites.push(async () => {
@@ -2066,7 +2074,6 @@ export class AutoClassificationService {
             true,
             { oneTime: true },
           );
-          if (progress && !exhausted && kind === 'question') progress.completed++;
           trace?.count(exhausted ? 'unclassified' : 'waiting');
           diagnostic?.(exhausted ? 'write.unclassified' : 'write.waiting', () => ({ transactionId: row.id, kind, reason, question }));
         };
@@ -2091,12 +2098,12 @@ export class AutoClassificationService {
                 reason: 'MISSING_DECISION',
               });
             }
-            await saveClarification('בדיקת הסיווג לא הושלמה; לא הוצע סיווג', defaultQuestion, 'technical');
+            await saveClarification('בדיקת הסיווג לא הושלמה; לא הוצע סיווג', defaultQuestion, analysis ? 'question' : 'technical');
             return;
           }
           if (choice?.status === 'unavailable') {
             await saveClarification(choice.reason, proposal.question || choice.question || defaultQuestion,
-              !proposal.question && !choice.question ? 'technical' : 'question');
+              !analysis && !proposal.question && !choice.question ? 'technical' : 'question');
             return;
           }
           if (hasDebitCardEvidence(row.merchant, row.note) &&
@@ -2180,7 +2187,6 @@ export class AutoClassificationService {
               !shared,
               shared ? { existingRuleId: shared.ruleId } : { oneTime: true },
             );
-            if (progress) progress.completed++;
             activity.saved();
             if (createRule && shared) shared.ruleId = saved.ruleId;
             trace?.count('classified');
@@ -2206,6 +2212,7 @@ export class AutoClassificationService {
           }));
           // External edits/revocation remain authoritative; never overwrite them with an outcome.
           trace?.count('write_errors');
+          if (analysis) analysis.incomplete = true;
           this.logger.warn('AUTO_CLASSIFICATION_OUTCOME_STALE');
         } finally {
           if (createRule && shared) await claims.release(shared.key);
@@ -2314,6 +2321,7 @@ export class AutoClassificationService {
     const acceptGroup = async (entries: readonly any[], validate?: () => Promise<void>) => {
       const ready = entries.filter(entry => !entry.deferred);
       publish(ready);
+      for (const entry of ready) markAnalyzed(entry.transactionId);
       if (analysis) {
         analysis.incomplete ||= entries.some(entry => entry.deferred);
         if (ready.length) analysis.writes.push(() => enqueueWrites(ready, validate));
