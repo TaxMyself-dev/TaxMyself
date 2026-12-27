@@ -6,7 +6,7 @@ import { CatalogService } from '../bookkeeping/catalog.service';
 import { Business } from '../business/business.entity';
 import { Documents } from '../documents/documents.entity';
 import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-document.entity';
-import { BusinessType, DocumentKind, ModuleName, UserRole, VATReportingType, isExemptBusinessType } from '../enum';
+import { BusinessType, DocumentKind, ModuleName, UserRole, VAT_RATES, VATReportingType, isExemptBusinessType } from '../enum';
 import { Expense } from '../expenses/expenses.entity';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { AuthenticatedRequest } from '../interfaces/authenticated-request.interface';
@@ -63,7 +63,16 @@ export class DocumentEstimateController {
     };
     const result = await this.project(uid, owner.index, bn, period, from, to);
     if (await this.official(uid, business.id)) return { mode: 'official' };
-    return { mode: 'estimate', ...period, ...result };
+    if (pnl) return { mode: 'estimate', ...period, ...result };
+    // A single external amount cannot be apportioned across different rates.
+    const first = from.getUTCFullYear();
+    const vatRate = VAT_RATES[first];
+    for (let year = first; year <= to.getUTCFullYear(); year++) {
+      if (vatRate == null || VAT_RATES[year] !== vatRate) {
+        return { mode: 'estimate', ...period, ...result, vatRate: null };
+      }
+    }
+    return { mode: 'estimate', ...period, ...result, vatRate };
   }
 
   private async official(uid: string, businessId: number) {

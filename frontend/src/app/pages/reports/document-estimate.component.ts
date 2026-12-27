@@ -7,6 +7,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
 import { Component, Injectable, computed, inject, input, signal } from '@angular/core';
 import { environment } from 'src/environments/environment';
+import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
 import { ButtonComponent } from '../../components/button/button.component';
 
 type LineKind = 'income' | 'expense' | 'equipment' | 'excluded';
@@ -15,6 +16,7 @@ export interface DocumentEstimate {
   from: string;
   to: string;
   pnl: boolean;
+  vatRate?: number | null;
   totals: { income: number; output: number; current: number; equipment: number;
     expenses: number; depreciation: number; vat: number; profit: number };
   lines: { kind: LineKind; date: string; name: string; number: string; category: string; section?: string;
@@ -98,30 +100,42 @@ export class DocumentEstimateComponent {
       kind, label: labels[kind], lines: this.data().lines.filter(l => l.kind === kind),
     }));
   });
-  readonly hasIncome = computed(() => this.groups().some(g => g.kind === 'income' && g.lines.length));
-  // Component-local amounts are discarded on a new report request. Never submit them.
-  readonly editing = signal(false);
+  readonly buttonColor = ButtonColor;
+  readonly buttonSize = ButtonSize;
+  readonly hasIncome = computed(() => this.data().totals.income !== 0 ||
+    this.data().lines.some(line => line.kind === 'income'));
+  readonly period = computed(() => {
+    const { from, to } = this.data();
+    const start = new Date(from), end = new Date(to);
+    if (start.getUTCDate() !== 1 || new Date(end.getTime() + 86400000).getUTCDate() !== 1 ||
+        start.getUTCFullYear() !== end.getUTCFullYear()) {
+      return [start, end].map(d => d.toLocaleDateString('he-IL', { timeZone: 'UTC' })).join(' עד ');
+    }
+    const month = (date: Date) => date.toLocaleDateString('he-IL', { month: 'long', timeZone: 'UTC' });
+    const year = start.getUTCFullYear();
+    if (!start.getUTCMonth() && end.getUTCMonth() === 11) return String(year);
+    return (month(start) === month(end) ? month(start) : month(start) + '–' + month(end)) + ' ' + year;
+  });
   readonly flat = signal(false);
-  readonly fields = [
-    { key: 'net', label: 'הכנסות חייבות לפני מע״מ' },
-    { key: 'zero', label: 'הכנסות בשיעור אפס' },
-    { key: 'exempt', label: 'הכנסות פטורות' },
-    { key: 'vat', label: 'מע״מ עסקאות חיצוניות' },
-  ];
-  readonly form = new FormGroup(Object.fromEntries(this.fields.map(f => [f.key,
-    new FormControl<number | null>(null, [Validators.min(0), Validators.max(999999999.99), Validators.pattern(/^\d+(\.\d{1,2})?$/)])])));
-  private readonly amounts = toSignal(this.form.valueChanges, { initialValue: this.form.value });
+  readonly form = new FormGroup({
+    net: new FormControl<number | null>(null, [
+      Validators.min(0), Validators.max(999999999.99), Validators.pattern(/^\d+(\.\d{1,2})?$/),
+    ]),
+  });
+  private readonly net = toSignal(this.form.controls.net.valueChanges);
   readonly summary = computed(() => {
-    const v = this.amounts();
+    const { totals, pnl, vatRate } = this.data();
     const round = (n: number) => Math.round(n * 100) / 100;
-    const external = round(Number(v.net || 0) + Number(v.zero || 0) + Number(v.exempt || 0));
-    const totals = this.data().totals;
+    const external = Number(this.net() || 0);
+    const missingRate = !pnl && external > 0 && !(vatRate > 0);
+    // Round just the addition to agorot. Issued documents retain their actual VAT.
+    const addedVat = pnl || missingRate ? 0 :
+      Math.round(Math.round(external * 100) * Math.round((vatRate ?? 0) * 10000) / 10000) / 100;
     const total = round(totals.income + external);
-    const output = round(totals.output + Number(v.vat || 0));
-    const flat = this.data().pnl && this.flat() && total >= 0 && total < 120000;
+    const output = round(totals.output + addedVat);
+    const flat = pnl && this.flat() && total >= 0 && total < 120000;
     const expense = flat ? round(total * 0.30) : totals.expenses;
-    return { ...totals, flat, expense, external, total, output, manualVat: Number(v.vat || 0),
-      missingVat: !this.data().pnl && Number(v.net) > 0 && v.vat == null,
+    return { ...totals, flat, expense, external, total, output, missingRate,
       profit: round(total - expense - (flat ? 0 : totals.depreciation)),
       vat: round(output - totals.current - totals.equipment) };
   });
@@ -133,6 +147,6 @@ export class DocumentEstimateComponent {
     }
     return Array.from(sections, ([name, cents]) => ({name, amount: cents / 100}));
   });
-  clear() { this.flat.set(false); this.form.reset(); this.editing.set(false); }
+  ngOnChanges() { this.flat.set(false); this.form.reset(); }
   print() { window.print(); }
 }
