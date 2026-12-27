@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: BLOCKED — awaiting reproduction details
+- Status: IN_PROGRESS — demo transaction names. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -24,3 +24,11 @@ Worker reports Angular ChromeHeadless synthetic Tamar flow 2/2 at two widths and
 ### Screenshot follow-up
 
 W5 reports one additional AOT ChromeHeadless first-click and footer test passed after including shared.module.ts in the temporary test config. No app change. Manager confirmed agent-setup identical between W5 and main f0da675d0. setup.component.html:515 selects the next-step label only outside step 1, where the footer instead starts classification or offers available transactions. The reported screenshot is inconsistent with a fully refreshed banking step. Interrupted rendering remains a hypothesis. Capture the first redacted browser error, environment and transition sequence before deciding on a fix.
+
+## W5 scope extension — webinar results
+
+Same worker, branch and base. No conflicting edits or unique commits in the affected demo and onboarding modules across the pool. Remote main f0da675d0 matches local main and has no changes to these modules since the W5 base.
+
+- Explain the combined accounting label from the presentation mapping in agent-setup. A shorter demo-only label is a proposal pending a direct request to change it. Preserve shared labels and category identities.
+- Replace generic demo merchant names with plausible synthetic names in onboarding scenarios. Keep recurring names and linked examples consistent. Preserve all amounts, dates, classifications, matches and expected outcomes. No database edits, catalog changes, live providers or production.
+- Focus tests on changed fixtures and affected rendering. Return results, limitations and local commit. No integration or push. Consent investigation remains separate and unresolved.
