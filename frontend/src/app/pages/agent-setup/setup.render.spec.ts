@@ -325,8 +325,12 @@ describe("owner setup full page composition", () => {
     ]});
     fixture.detectChanges();
     const group = modal.querySelector<HTMLDetailsElement>('.additional-group')!;
-    expect(group.querySelector('summary')?.textContent).toContain('2 מקרים לבדיקה');
+    const summary = group.querySelector('summary')!;
+    expect(summary.textContent).toContain('2 מקרים לבדיקה');
+    expect(group.open).toBeFalse();
+
     group.open = true;
+    expect(group.textContent).not.toContain('מקובצות ב־');
     const shared = group.querySelector<HTMLDetailsElement>('.clarification-case')!;
     expect(shared.open).toBeFalse();
     expect(shared.querySelector('summary')?.textContent).toContain('ספק חוזר · 2 תנועות');
@@ -334,6 +338,17 @@ describe("owner setup full page composition", () => {
     expect(group.querySelectorAll('article').length).toBe(3);
     shared.open = true;
     expect(shared.querySelector('article')?.getBoundingClientRect().height).toBeGreaterThan(0);
+
+    component.results.update(result => ({...result, decisions: [...result.decisions,
+      {...transaction, id: 4, amount: -75, clarificationGroupId: 'shared'},
+    ]}));
+    fixture.detectChanges();
+    expect(summary.textContent).toContain('2 מקרים לבדיקה');
+    expect(shared.open).toBeTrue();
+    expect(shared.querySelector('summary')?.textContent).toContain('ספק חוזר · 3 תנועות');
+    const amounts = Array.from(shared.querySelectorAll('.classification-amount'), el => el.textContent);
+    const ils = new Intl.NumberFormat('he-IL', {style:'currency', currency:'ILS', minimumFractionDigits:0});
+    expect(amounts).toEqual([ils.format(50), ils.format(50), ils.format(75)]);
     fixture.destroy();
   });
 

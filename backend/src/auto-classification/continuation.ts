@@ -54,7 +54,9 @@ export interface Submission {
   items: Pick<Change, 'id' | 'version'>[];
 }
 
-function progress(row: Item): Progress {
+type QuestionGroupMember = Pick<Item, 'id' | 'merchant' | 'progress'>;
+
+function progress(row: QuestionGroupMember): Progress {
   return typeof row.progress === 'string'
     ? JSON.parse(row.progress)
     : row.progress || {};
@@ -99,7 +101,7 @@ function waiting(row: Item) {
   );
 }
 
-function hasDraft(row: Item) {
+function hasDraft(row: QuestionGroupMember) {
   const meta = progress(row);
   return !!(meta.draft?.trim() || meta.pick || meta.separate?.length || meta.oneTime);
 }
@@ -132,10 +134,11 @@ function complete(group: Item[]) {
     (r.draft.trim() || r.pick) && ids.delete(r.id));
 }
 
-export function questionGroups(rows: Item[]): Item[][] {
-  const byMerchant = new Map<string, Item[]>();
-  for (const row of rows) {
-    if (!waiting(row) || technical(row)) continue;
+export function questionGroups(rows: Item[]): Item[][];
+export function questionGroups(rows: Item[], live: QuestionGroupMember[]): QuestionGroupMember[][];
+export function questionGroups(rows: Item[], live: QuestionGroupMember[] = []) {
+  const byMerchant = new Map<string, QuestionGroupMember[]>();
+  for (const row of [...rows.filter(row => waiting(row) && !technical(row)), ...live]) {
     const merchant = row.merchant?.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
     const key = merchant
       ? JSON.stringify([merchant, progress(row).previous || ''])

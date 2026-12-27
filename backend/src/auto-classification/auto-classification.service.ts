@@ -1501,19 +1501,28 @@ export class AutoClassificationService {
         recognized: recognizedIds.has(id),
       });
     }
-    const savedClarifications = [...results.values()].filter(row => row.label === 'clarification' && !row.saving && row.itemId);
-    if (savedClarifications.length > 1) {
-      const groups = questionGroups(await readItems(this.db, user.firebaseId, business));
-      const groupIds = new Map(groups.flatMap(group => group.map(item => [item.id, group[0].id] as const)));
-      for (const row of savedClarifications)
-        row.clarificationGroupId = groupIds.get(row.itemId!);
-    }
     const experiment = await experimentReport(this.db, user.firebaseId, business);
     // Stream proposals only while the run has work in flight. Saved rows take precedence.
     const liveAnalysis = analysis?.status === 'running' || analysis?.saving === true;
     if (analysis && liveAnalysis) {
       for (const [id, row] of analysis.rows)
         if (!results.has(id) && transactionWithinWindow(row.transactionDate, window)) results.set(id, row);
+    }
+
+    const clarifications = [...results.values()].filter(row => row.label === 'clarification');
+    if (clarifications.length > 1) {
+      const live = clarifications.filter(row => !row.itemId).map(row => ({
+        id: 'live:' + row.id, merchant: row.merchantName, progress: null,
+      }));
+      const saved = live.length < clarifications.length
+        ? await readItems(this.db, user.firebaseId, business)
+        : [];
+      const groups = questionGroups(saved, live);
+      const groupIds = new Map(groups.flatMap(group => group.map(item => [item.id, group[0].id] as const)));
+      for (const row of clarifications) {
+        const clarificationGroupId = groupIds.get(row.itemId ?? 'live:' + row.id);
+        if (clarificationGroupId) results.set(row.id, { ...row, clarificationGroupId });
+      }
     }
 
     const lastRowId = analysis?.lastRowId;
