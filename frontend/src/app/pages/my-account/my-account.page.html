@@ -432,30 +432,18 @@
             </div>
         </div>
         }
-        <div class="dashboard-actions" [class.dashboard-actions--delegated]="isDelegatedClientView()">
-            <app-menu-button
-                class="vat-report-payment-button"
-                icon="pi pi-plus"
-                title="הוספת הוצאה / מסמך"
-                ariaLabel="הוספת הוצאה / מסמך"
-                [buttonColor]="buttonColor.BLACK"
-                [buttonSize]="buttonSize.ICON"
-                popupClass="home-expense-menu"
-                keepOpenOn="p-toast[key=banking] .p-toast-close-button"
-                [items]="addExpenseMenuItems()"
-                [positions]="addExpenseMenuPositions">
-            </app-menu-button>
-            @if (isDelegatedClientView()) {
+        @if (isDelegatedClientView()) {
+            <div class="dashboard-actions dashboard-actions--delegated">
                 <app-p-button [buttonText]="'הארכיון שלי'" [icon]="'pi pi-folder-open'" [iconPosition]="'right'"
                     [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [buttonSize]="buttonSize.BETWEEN"
                     (onButtonClicked)="goToArchive()">
                 </app-p-button>
-            }
-        </div>
+            </div>
+        }
      </div>
     @if (!isDelegatedClientView()) { <app-subscription-history-notice /><app-trial-history-notice /> }
     @if (userData?.firebaseId) {
-      <app-home-beta [mobile]="isMobile()" (mobileWarning)="warnPartialOverview()" [owner]="userData.firebaseId" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
+      <app-home-beta [expenseItems]="addExpenseMenuItems()" [mobile]="isMobile()" (mobileWarning)="warnPartialOverview()" [owner]="userData.firebaseId" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
         [canConnect]="!isDelegatedClientView()" (connect)="connectToOpenBanking()"
         (associate)="onAssociateAccount($event)" [canReadOverview]="canReadHomeOverview()">
         @if (access.transactionsRecommended().visible) {
