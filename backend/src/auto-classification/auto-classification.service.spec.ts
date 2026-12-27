@@ -1192,6 +1192,30 @@ describe('standing-consent classifier', () => {
     expect(f.savedRules()).toHaveLength(0);
   });
 
+  it('returns the same group IDs for onboarding decisions covered by one clarification', async () => {
+    const f = progressive();
+    const items = [
+      { id: 'a', merchant: 'Supplier', progress: null },
+      { id: 'b', merchant: ' supplier ', progress: null },
+      { id: 'c', merchant: 'Supplier', progress: { previous: 'Different earlier answer' } },
+      { id: 'd', merchant: 'Supplier', progress: null, failureKind: 'technical' },
+    ].map(item => ({ ...item, state: 'waiting', label: 'clarification', question: 'What was purchased?', eligible: 1 }));
+    f.db.query.mockImplementation(async (sql, args) => {
+      if (sql.startsWith('SELECT c.id,i.id AS itemId'))
+        return items.map((item, index) => ({
+          ...item, id: index + 1, itemId: item.id, merchantName: item.merchant, modelLabel: item.label,
+        }));
+      if (sql.startsWith('SELECT i.id,i.state,i.question,i.reason')) {
+        expect(args).toEqual(['owner', 'biz']);
+        return items;
+      }
+      return [{ count: 0 }];
+    });
+    const result = await f.service.onboardingResult(autoIdentity('owner'), 'biz');
+    const groups = new Map(result.decisions.map(row => [row.itemId, row.clarificationGroupId]));
+    expect(groups).toEqual(new Map([['a', 'a'], ['b', 'a'], ['c', 'c'], ['d', undefined]]));
+  });
+
   it('returns full charged amounts for qualifying saved results and separates pending examples', async () => {
     const f = progressive();
     let resultReads = 0;

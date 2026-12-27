@@ -91,6 +91,7 @@ type ClassificationTimingMilestone = 'clicked' | 'saved_counter_rendered' | 'fir
 interface SetupClassificationResult {
   id: number;
   label?: 'business' | 'private' | 'annual' | 'clarification';
+  clarificationGroupId?: string;
   merchantName: string;
   amount: number | string;
   currency: string | null;
@@ -690,7 +691,18 @@ export class SetupComponent implements OnDestroy {
     return undefined;
   });
   readonly additionalResults = computed(() =>
-    this.displayGroups(this.resultSummary().additionalGroups).filter(group => group.rows.length));
+    this.displayGroups(this.resultSummary().additionalGroups).filter(group => group.rows.length).map(group => {
+      const cases = new Map<string, SetupClassificationResult[]>();
+      if (group.key === 'clarification') {
+        for (const row of group.rows) {
+          const key = row.clarificationGroupId ? 'question:' + row.clarificationGroupId : 'transaction:' + row.id;
+          const rows = cases.get(key) ?? [];
+          rows.push(row);
+          cases.set(key, rows);
+        }
+      }
+      return { ...group, clarificationCases: Array.from(cases, ([key, rows]) => ({ key, rows })) };
+    }));
 
   // Keep the authoritative totals and progress independent of the card animation.
   // Only defer the detail rows until their card reaches the matching group.

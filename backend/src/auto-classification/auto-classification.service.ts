@@ -3,7 +3,7 @@ import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/ac
 import { clarificationReply, dismissalReason, miscellaneousId } from './clarification-reply';
 import { webinarDecision } from './webinar-decisions';
 import { checkedRange, classificationWindow, OnboardingRange, rangeSql } from './classification-window';
-import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
+import { Change, Submission, overview, questionGroups, queueAnswers, readItems, saveDraft } from './continuation';
 import { transactionImports } from '../feezback/transaction-imports';
 import { Subscription } from 'rxjs';
 import type { FeezbackService } from '../feezback/feezback.service';
@@ -111,6 +111,7 @@ export interface OnboardingResultRow {
   categoryId?: number;
   subCategory?: string;
   question?: string;
+  clarificationGroupId?: string;
   recognized?: boolean;
 }
 
@@ -1499,6 +1500,13 @@ export class AutoClassificationService {
         subCategory: row.subCategory, question: row.question,
         recognized: recognizedIds.has(id),
       });
+    }
+    const savedClarifications = [...results.values()].filter(row => row.label === 'clarification' && !row.saving && row.itemId);
+    if (savedClarifications.length > 1) {
+      const groups = questionGroups(await readItems(this.db, user.firebaseId, business));
+      const groupIds = new Map(groups.flatMap(group => group.map(item => [item.id, group[0].id] as const)));
+      for (const row of savedClarifications)
+        row.clarificationGroupId = groupIds.get(row.itemId!);
     }
     const experiment = await experimentReport(this.db, user.firebaseId, business);
     // Stream proposals only while the run has work in flight. Saved rows take precedence.

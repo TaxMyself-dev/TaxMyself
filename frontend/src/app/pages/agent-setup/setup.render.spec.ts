@@ -189,6 +189,31 @@ describe("owner setup full page composition", () => {
     fixture.destroy();
   });
 
+  it('counts clarification cases and keeps the matching transactions expandable', async () => {
+    const {fixture, modal} = await openSetup();
+    const component = fixture.componentInstance;
+    component.welcome.set(false);
+    component.step.set(3);
+    const transaction = { label: 'clarification', amount: -50, currency: 'ILS', merchantName: 'ספק חוזר' };
+    component.results.set({pending: 0, rows: [], decisions: [
+      {...transaction, id: 1, clarificationGroupId: 'shared'},
+      {...transaction, id: 2, clarificationGroupId: 'shared'},
+      {...transaction, id: 3, clarificationGroupId: 'distinct'},
+    ]});
+    fixture.detectChanges();
+    const group = modal.querySelector<HTMLDetailsElement>('.additional-group')!;
+    expect(group.querySelector('summary')?.textContent).toContain('2 מקרים לבדיקה');
+    group.open = true;
+    const shared = group.querySelector<HTMLDetailsElement>('.clarification-case')!;
+    expect(shared.open).toBeFalse();
+    expect(shared.querySelector('summary')?.textContent).toContain('ספק חוזר · 2 תנועות');
+    expect(shared.querySelectorAll('article').length).toBe(2);
+    expect(group.querySelectorAll('article').length).toBe(3);
+    shared.open = true;
+    expect(shared.querySelector('article')?.getBoundingClientRect().height).toBeGreaterThan(0);
+    fixture.destroy();
+  });
+
   it('matches six distinct pie slices to their dots and icons despite shared category IDs', async () => {
     const {fixture, modal} = await openSetup();
     const view = fixture.componentInstance;
