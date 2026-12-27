@@ -606,13 +606,13 @@ export class SetupComponent implements OnDestroy {
   readonly businessResults = computed(() => {
     const data = this.results();
     const businesses = this.state()?.businesses ?? [];
+    const pending = this.awaitingLanding();
     return businesses.map(business => {
       const result = businesses.length > 1 ? data?.byBusiness?.get(business.number) : data;
       const summary = businesses.length > 1
         ? this.summarize(result, !!result?.analysis)
         : this.resultSummary();
-      const pending = this.state()?.syntheticConnections ? this.awaitingLanding() : null;
-      const rows = pending?.size ? summary.recognizedRows.filter(row => !pending.has(row.id)) : summary.recognizedRows;
+      const rows = pending.size ? summary.recognizedRows.filter(row => !pending.has(row.id)) : summary.recognizedRows;
       const totals = rows.length === summary.count ? summary : {
         ...summary, count: rows.length, total: formatTotals(rows) || formatAmount(0, 'ILS'),
       };
@@ -704,8 +704,8 @@ export class SetupComponent implements OnDestroy {
       return { ...group, clarificationCases: Array.from(cases, ([key, rows]) => ({ key, rows })) };
     }));
 
-  // Keep the authoritative totals and progress independent of the card animation.
-  // Only defer the detail rows until their card reaches the matching group.
+  // Keep classification progress independent of the card animation.
+  // The breakdown and displayed totals reveal results as their cards land.
   private displayGroups(groups: ReturnType<SetupComponent['summarize']>['groups']) {
     const pending = this.awaitingLanding();
     const id = this.cardQueue()[0];
