@@ -28,3 +28,9 @@ W3 reported initial backend checks passed. Exact commands, results, local SHAs, 
 - Three copies linked A–B by file hash and B–C by invoice identity yielded VAT 36 and deductible 200 instead of 18 and 100. Resolve connected duplicate groups independent of order and preserve frozen precedence and separate subIndex documents.
 - Check the official preview callback race in both pages. Changing filters resets the estimate request but outstanding official preview callbacks can still use mutable current business/period. Require stale response tests and guard official loading, prompts and polling.
 - Resolve or document pending evidence classification conflicts when a matched bank row is rejected. Keep estimates document-based. No release or integration until reviewed.
+
+## Manager review of 3a330868f — cross-period correction required
+
+- MANAGER_REVIEW → IN_PROGRESS, same owner and reservation. Clean tip, eight correction files, full range diff --check passed. Worker reported Jest 23/23 and Angular ChromeHeadless 25/25. Reviewed both pages and race tests for delayed official responses, dialogs and polling. No live UI, DB or PDF pagination verification.
+- Manager synthetic replays now agree for separate invoice and receipt in either ID order. Three linked copies give VAT 18 and deductible 100 once. Rejecting just a bank match preserves independently classified evidence.
+- New blocker reproduced via expenseLines and estimateTotals. Two copies of one January 1 2026 tax_invoice_receipt (supplier 01, invoice 7, ILS 118 gross, VAT 18, 100% recognition). Posted copy has a frozen February VAT period, pending copy has no VAT label. Both January and February returned 18. Required January 0, February 18, combined 18. Determine authoritative period across duplicate evidence before period exclusion. Include scoped query coverage when period filtering would hide the authoritative copy. Keep independent P&L date rules. No integration or release.
