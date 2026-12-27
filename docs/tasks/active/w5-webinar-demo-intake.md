@@ -1,6 +1,6 @@
 # w5-webinar-demo-intake - Webinar demo user
 
-- Status: PUSHED — ZIP and periods verified on local and remote main at fdcec9408. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
+- Status: IN_PROGRESS — demo summary and attachment walkthrough. Previous scope PUSHED — ZIP and periods verified on local and remote main at fdcec9408. Earlier scope integrated locally and DEV reset verified. Consent issue still awaiting reproduction details.
 - Manager: primary integration manager
 - Allocation: RESERVED W5 (webinar-dev), eharel-branch-4
 - Owner: 01a2b68e-aee3-7640-a516-ce3b7e37f8ef
@@ -121,3 +121,8 @@ Manager coordinated demo-only initial selection to match generated dates. Use th
 Elazar authorized main push. Preserved upstream 6c585a868 including classification totals and grouped clarifications, local main 58e92cffc and W5 through 2914a5af5 and 094ce2c47. Reviewed the automatic setup component and test merges. Main launch script, serve options, local environment, process overrides and listeners verified before integration: 4200 frontend, 3000 backend, http://localhost:3000/ API. No new Ionic or whitespace issues.
 Integrated checks passed: 25 focused ts-jest tests for home periods, ZIP, estimates and webinar decisions, plus 14 ChromeHeadless tests covering Angular templates, mobile and desktop behavior, onboarding groups, manual period choice and business switching. Other tests filtered out. Worker confirmed the final webinarStart test passed.
 No live demo session, reset, real file retrieval, schema change or deployment. Retain W5 for user review.
+
+## Follow-up — synthetic demo walkthrough
+
+Same reserved W5 owner and original base. Resume at 094ce2c47. No active competing edits in W1–W4. Compare setup, progress, grouping and home-mail-run with main fdcec9408 before editing. Preserve current main behavior on integration.
+Enrich both demo summaries with vehicle, supplier and professional context from fixtures. Open missing documents, select an expense and attach an authorized synthetic demo document. Verify refreshed state, duplicates, business and period isolation, and unchanged ordinary user behavior with focused UI and demo tests. No live sessions, reset, external OCR, Drive, schema changes, accounting approval, integration, push or deployment.
