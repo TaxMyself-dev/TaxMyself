@@ -1,3 +1,13 @@
+## Business account defaults (KT-132)
+
+Use the verified Source and Bill for the current owner and business on every
+attempt, including replies. Preserve explicit choices and matching USER rules.
+A contrary SYSTEM rule on a business account is skipped for new purchases.
+Keep it in the locked freshness check and classify any replacement once,
+without rewriting the rule. A category question may remain even when the
+purpose defaults to business. Keep monthly settlements technical, preserve
+annual routing and never approve accounting records through this default.
+
 # Automatic classification
 
 Owner setup readiness now uses the five structured business answers and their

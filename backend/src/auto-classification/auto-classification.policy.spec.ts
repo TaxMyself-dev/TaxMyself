@@ -56,6 +56,15 @@ describe('automatic classification policy', () => {
   });
   it('allows the real owner', () =>
     expect(() => assertSelf(autoIdentity('owner'))).not.toThrow());
+  it('requires a contrary user statement for private purpose on a business account', () => {
+    const data = { businessDefault: true, categories: [{ id: 5, private: true }],
+      transaction: { note: 'רכישה פרטית' } };
+    const raw = { kind: 'rule', subCategoryId: 5, reason: 'בחירה', question: null,
+      assessment: { purpose: 'private', purposeEvidence: 'רכישה פרטית', purchaseKnown: true,
+        permanentRuleSupported: true, uncertainties: [] } };
+    expect(groundedDecision(raw, data, [5]).kind).toBe('clarify');
+    expect(groundedDecision(raw, { ...data, answer: 'רכישה פרטית' }, [5]).kind).toBe('rule');
+  });
   it('accepts a valid permanent rule decision', () =>
     expect(
       decision(

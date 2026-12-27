@@ -32,6 +32,25 @@ const raw = () => ({
   })),
 });
 describe('bulk per-row contract', () => {
+  it('keeps the default per row and asks about category without inventing an expense ID', () => {
+    const group = entries();
+    group[0].input.businessDefault = true;
+    for (const { input } of group) input.catalog = [{ categoryName: 'פנאי', subCategoryName: 'קולנוע',
+      isPrivate: true, categoryId: 3, subCategoryId: 11, reportScope: null, mappingStatus: 'private' }];
+    expect(bulkInput(group).transactions.map(t => t.businessDefault)).toEqual([true, undefined]);
+    const results = raw().results.map(({ id, decision }) => ({ id, decision: {
+      ...decision, subCategoryId: 11, status: 'selected', profileEvidence: null,
+      purchaseEvidence: decision.evidence[0], evidence: undefined, missingInformation: undefined,
+    } }));
+    const response = JSON.parse(JSON.stringify({ results }));
+    const validated = validateMany(response, group, 'grounded');
+    expect(validated[0].decision).toMatchObject({ purpose: 'business',
+      classification: { status: 'clarify', subCategoryId: null, question: 'מה נרכש בתשלום הזה?' } });
+    expect(validated[1].decision?.purpose).toBe('private');
+    group[0].input.sources.push({ id: 'answer', text: 'זו הוצאה פרטית' });
+    response.results[0].decision.purchaseEvidence = { sourceId: 'answer', quote: 'זו הוצאה פרטית' };
+    expect(validateMany(response, group, 'grounded')[0].decision?.purpose).toBe('private');
+  });
   it.each([
     ['צדקה לכולם', false, 40, false],
     ['כולל אברכים', false, 40, false],

@@ -215,11 +215,27 @@ describe('purpose preview isolation', () => {
       const account = f.model.decide.mock.calls[0][0].sources.find(
         (s) => s.id === 'account',
       );
+      expect(!!f.model.decide.mock.calls[0][0].businessDefault).toBe(purpose === 'business');
       expect(account.text).toContain('אופי פעילות שהמשתמש בחר: ' + purpose);
       expect(
         f.db.query.mock.calls.every(([sql]) => sql.startsWith('SELECT ')),
       ).toBe(true);
     }
+  });
+  it('uses the same business default for bank and card and rejects a late manual decision', async () => {
+    const f = fixture();
+    for (const [id, sourceType] of ['BANK_ACCOUNT', 'CREDIT_CARD'].entries()) {
+      Object.assign(f.row, { sourceId: id + 1, sourceType, classificationSource: 'SYSTEM' });
+      const snapshot = await f.service.read(user);
+      await f.service.decide(user, request(snapshot));
+      expect(f.model.decide.mock.calls[id][0].businessDefault).toBe(true);
+    }
+    const snapshot = await f.service.read(user);
+    f.model.decide.mockImplementationOnce(async () => {
+      f.row.classificationSource = 'USER';
+      return {};
+    });
+    await expect(f.service.decide(user, request(snapshot))).rejects.toThrow(ConflictException);
   });
   it('builds a profile-only map without passing merchants, accounts or existing classifications', async () => {
     const f = fixture(),
