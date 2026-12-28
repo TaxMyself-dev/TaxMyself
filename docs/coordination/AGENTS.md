@@ -26,7 +26,7 @@ obtains an exclusive reservation for an existing slot or queues the task.
 The worker verifies the assignment, implements,
 tests, documents locally, and returns commit hashes without pushing. The task
 manager reviews the result. The primary integration manager integrates reviewed
-commits one at a time, runs combined checks, fast-forwards clean `main`, pushes,
+commits one at a time, runs combined checks, obtains explicit post-review approval from Elazar, fast-forwards clean `main`, pushes,
 verifies remote refs, updates the task file and `MANAGER_STATE.md`, and releases
 the reservation after verifying delivery and the local handoff.
 Routine commands run in the current worktree without pre-emptive escalation.

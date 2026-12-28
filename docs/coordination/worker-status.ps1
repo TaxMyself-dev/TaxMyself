@@ -12,7 +12,7 @@ function Read-PoolGit([string]$Directory, [string[]]$Arguments) {
 $common = Read-PoolGit $PSScriptRoot @('rev-parse', '--path-format=absolute', '--git-common-dir')
 $pool = Join-Path $common 'keepintax-pool'
 $inventory = @(Get-Content -Raw -LiteralPath "$pool/inventory.json" | ConvertFrom-Json)
-$workers = @($inventory | Where-Object { $_.role -cmatch '^W[1-5]$' } | Sort-Object role)
+$workers = @($inventory | Where-Object { $_.role -cmatch '^W[0-9]+$' } | Sort-Object role)
 foreach ($key in 'role','path','branch') {
     if ($inventory.Count -ne 7 -or @($inventory | Group-Object $key).Count -ne 7) {
         throw "Expected seven unique values for $key in the pool inventory"

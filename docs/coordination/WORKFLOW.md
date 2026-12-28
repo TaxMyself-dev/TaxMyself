@@ -4,7 +4,7 @@ This is the binding runbook for every task manager, the primary integration
 manager, and every delegated worker chat. `main` is the version Elazar runs.
 `codex/integration` is the primary integration manager's staging branch.
 The [seven-worktree procedure](WORKTREE_POOL.md) is mandatory for all
-managers and workers. Keep main and integration separate from W1–W5.
+managers and workers. Keep main and integration separate from the fixed worker slots.
 Reuse the same directory and branch for every assignment of that slot.
 Identify each change by task ID, owner and exact base and result commits.
 
@@ -87,7 +87,7 @@ the outgoing chat or use a fork carrying the previous history.
 2. After the worker confirms it stopped, verify release and archive the finished
    worker chat in the app. Preserve its history and the task record. If an app
    action is unavailable, record the pending step and report it accurately.
-3. Open a fresh local chat in the same project with a title containing the slot,
+3. Open a fresh local chat in the same project with a title containing the assigned worker identifier, slot,
    task ID and short title. If an ID is needed before claiming, send a wait-only
    prompt. Follow Phase A and the pool procedure with the new chat as owner.
    Never let two chats act on one reservation.
@@ -108,7 +108,7 @@ the outgoing chat or use a fork carrying the previous history.
    current `origin/main` or on a reviewed integration commit explicitly named
    in the task file. Record the exact base commit there.
 5. Follow [claim and dispatch](WORKTREE_POOL.md#claim-and-dispatch). Reserve
-   one W1–W5 pair and fast-forward its fixed branch to that exact base.
+   one fixed worker pair and fast-forward its fixed branch to that exact base.
    A divergent or held branch stays blocked. Never repoint it to free space.
    Record ownership before dispatch. If full, leave the task queued. The
    primary manager handles dedicated governance edits on idle integration.
@@ -165,6 +165,10 @@ Documentation updated:
 
 ## Phase C — manager review and integration
 
+Show Elazar the worker change, commit, checks, risks and how to preview it first.
+Before integration obtain his explicit approval for that revision. Record scope and SHA.
+Material changes require another review. Scheduled runs stop at review.
+
 1. The task manager marks its task file `WORKER_COMPLETE`; capture worktree path
    and commit hashes.
 2. Inspect the full diff, `git show --check`, security boundaries, business
@@ -197,9 +201,9 @@ Documentation updated:
    exact failure and require the changed modules' focused checks plus build to
    pass.
 
-## Phase D — automatic main delivery
+## Phase D — reviewed main delivery
 
-When every gate in `QUALITY_GATES.md` passes and the action is within
+Only after Elazar reviews the exact candidate and explicitly approves integration and push, when every gate in `QUALITY_GATES.md` passes and the action is within
 `AUTHORITY.md` and `PRODUCTION_POLICY.md`:
 
 1. Confirm `codex/integration` and the user's `main` checkout are clean.
@@ -217,5 +221,5 @@ When every gate in `QUALITY_GATES.md` passes and the action is within
 
 ## Stop conditions
 
-Stop automatic integration and notify Elazar when a stop condition from
+Stop integration and notify Elazar when a stop condition from
 `AUTHORITY.md`, `QUALITY_GATES.md`, or `PRODUCTION_POLICY.md` applies.

@@ -2,7 +2,7 @@
 
 Elazar authorizes a task manager to carry an approved task through delegated
 implementation and task review without repeated approval. The primary
-integration manager may then integrate, verify, and perform a normal Git push.
+integration manager must first obtain Elazar's explicit approval after review of the exact revision before integration or push.
 
 ## No repeated approval for the standard workflow
 
@@ -10,8 +10,7 @@ Once Elazar approves a task, every ordinary delivery operation listed below is
 pre-authorized for that task. The manager must execute the workflow continuously
 and must not pause to ask Elazar again for each command or phase. This includes
 worker creation, isolated dependency installation, tests, builds, staging,
-local commits, fetches, non-destructive integration, fast-forwarding, normal
-pushes, documentation updates, task-state updates, and verified slot reuse
+local commits, fetches, worker-only fast-forwards, documentation updates, task-state updates, and verified slot reuse
 under [WORKTREE_POOL.md](WORKTREE_POOL.md).
 
 If the Codex host displays an operating-system or sandbox permission dialog,
@@ -30,14 +29,16 @@ standard operation does not repeatedly interrupt Elazar.
 - Add focused tests, builds, validation, and documentation.
 - Reject or return incomplete worker output for correction.
 - Resolve purely additive documentation conflicts while preserving all entries.
-- Create local commits and integrate verified worker commits.
-- The primary integration manager may fast-forward and push
+- Create local commits. Integration and push require separate post-review authorization.
+- Only after Elazar reviews and explicitly approves that revision for integration and push may the primary manager fast-forward and push
   `codex/integration` and `main` after all workflow gates pass, then update the
   clean local `main` checkout for Elazar's visual test.
 - Only the primary integration manager releases a verified slot. Retain the
   worktree, branch and local configuration. Workers cannot change allocations.
 
 ## Explicit approval is required before
+
+- Integrating or pushing changes to main. Task approval and dashboard status do not authorize this. Scheduled runs never integrate or push.
 
 - Changing a business requirement or choosing between materially different UX
   outcomes that Elazar did not already decide.
