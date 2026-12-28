@@ -299,11 +299,47 @@ const claimAgentChatAnswer: AgentDatabaseFunction = async (
 
 // The chat list without its messages: each conversation with the start of
 // its first user message (its title until named), newest first.
-const listAgentChatConversations: AgentDatabaseFunction = async ({
-  database,
-  scope,
-}) => {
+const listAgentChatConversations: AgentDatabaseFunction = async (
+  { database, scope },
+  args
+) => {
   const userId = userIdOf(scope, "list_agent_chat_conversations");
+
+  // Filters only narrow the authenticated actor/owner pair. They never set
+  // the business for a tool call or reassign a mixed-business conversation.
+  const params: AgentSqlParameter[] = [userId];
+  const filters: string[] = [];
+  const business = textOf(args.business) ?? "";
+
+  if (business.length > 0) {
+    filters.push(
+      args.unassigned === true
+        ? "(c.business_number=? OR c.business_number IS NULL)"
+        : "c.business_number=?"
+    );
+    params.push(business);
+  } else if (args.unassigned === true) {
+    filters.push("c.business_number IS NULL");
+  }
+
+  const words = textOf(args.words)?.trim() ?? "";
+
+  if (words.length > 0) {
+    filters.push(`(LOCATE(LOWER(?),LOWER(c.name))>0 OR EXISTS (
+       SELECT 1 FROM agent_chat_messages sm,
+       JSON_TABLE(sm.parts, '$[*]' COLUMNS (
+         type VARCHAR(100) PATH '$.type', message_text LONGTEXT PATH '$.text'
+       )) AS part
+       WHERE sm.user_id=c.user_id AND sm.conversation_id=c.id AND part.type='text'
+         AND LOCATE(LOWER(?),LOWER(part.message_text))>0))`);
+    params.push(words, words);
+  }
+
+  if (business.length > 0 || args.unassigned === true) {
+    filters.push(
+      "EXISTS (SELECT 1 FROM agent_chat_messages mm WHERE mm.conversation_id=c.id AND mm.user_id=c.user_id)"
+    );
+  }
 
   const { rows } = await database.query(
     `SELECT
@@ -328,10 +364,11 @@ const listAgentChatConversations: AgentDatabaseFunction = async ({
          SELECT 1 FROM agent_chat_messages m WHERE m.conversation_id = c.id
        ) AS has_messages
      FROM agent_chat_conversations c
-     WHERE c.user_id = ?
-     ORDER BY c.created_at DESC
+     WHERE c.user_id = ? ${filters.map((item) => `AND ${item}`).join(" ")}
+     ORDER BY COALESCE((SELECT MAX(latest.created_at) FROM agent_chat_messages latest
+         WHERE latest.conversation_id=c.id AND latest.user_id=c.user_id), c.created_at) DESC, c.id DESC
      LIMIT 200`,
-    [userId]
+    params
   );
 
   return rows.map((row) => ({

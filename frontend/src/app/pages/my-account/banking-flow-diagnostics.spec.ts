@@ -24,8 +24,7 @@ describe('banking readiness diagnostic logging',()=>{
   }));
   it('records a completed readiness response and verified profile before enabling pull',()=>{
     const log=spyOn(console,'info');const p=page({status:'completed'});
-    Object.assign(p,{authService:{restoreUserData:()=>of({hasOpenBanking:true})},hasOpenBanking:signal(false),
-      agentConsentReturn:signal(false),isDelegatedClientView:()=>false});
+    Object.assign(p,{authService:{restoreUserData:()=>of({hasOpenBanking:true})},hasOpenBanking:signal(false)});
     p.pollForWebhookReady();expect(p.feezbackDialogStatus()).toBe('prompt');
     const text=log.calls.allArgs().map(a=>a[0]).join(' ');
     expect(text).toContain('readiness_response');expect(text).toContain('readiness_profile');

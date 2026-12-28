@@ -21,7 +21,6 @@
         [buttonSize]="ButtonSize.ICON" [attr.aria-expanded]="mobileNavigationOpen()"
         aria-controls="mobile-main-navigation" (onButtonClicked)="mobileNavigationOpen.set(true)" />
       <span class="mobile-nav-divider" aria-hidden="true"></span>
-      <app-agent-bell />
       <app-p-button icon="pi pi-cog" buttonText="הגדרות" [iconOnly]="true" variant="text"
         [buttonColor]="ButtonColor.TRANSPARET" [buttonSize]="ButtonSize.ICON"
         (onButtonClicked)="openSettings()" />
@@ -89,7 +88,7 @@
       </div>
     </ng-template>
     <ng-template pTemplate="end" >
-        <div class="top-nav-buttons"><app-whatsapp-support /><app-agent-bell />
+        <div class="top-nav-buttons"><app-whatsapp-support />
             @if (isInstalledPwa()) {
                 <app-p-button icon="pi pi-refresh" buttonText="רענון" [iconOnly]="true" variant="text"
                     [buttonSize]="ButtonSize.SMALL" [disabled]="isRefreshing()" (onButtonClicked)="refreshApp()" />

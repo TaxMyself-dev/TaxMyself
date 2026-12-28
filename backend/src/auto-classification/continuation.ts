@@ -95,7 +95,7 @@ function waiting(row: Item) {
   return (
     row.state === 'waiting' &&
     row.failureKind !== 'manual' && row.failureKind !== 'unclassified' &&
-    row.label === 'clarification' &&
+    (row.label === 'clarification' || row.label == null) &&
     !!row.question &&
     !!Number(row.eligible)
   );
@@ -180,7 +180,7 @@ export async function readItems(
   ids?: string[],
 ): Promise<Item[]> {
   const demo = await verifiedDemoOwner(db, owner, business);
-  return db.query(
+  const rows: Item[] = await db.query(
     `SELECT i.id,i.state,i.question,i.reason,i.updated_at AS updated,c.note,
     JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.clarificationKind')) AS failureKind,
     CASE WHEN i.state='classified' AND t.privateOverride=1 THEN 'private'
@@ -200,11 +200,19 @@ export async function readItems(
     ${
       ids
         ? 'i.id IN (' + ids.map(() => '?').join(',') + ')'
-        : "(i.state='waiting' OR ((i.state IN ('pending','retry') OR i.updated_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)) AND JSON_EXTRACT(i.display_json,'$.continuation.run') IS NOT NULL))"
+        : `(i.state IN ('waiting','failed')
+            OR (i.state='resolved' AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.clarificationKind')) IN ('manual','unclassified') AND t.id IS NULL)
+            OR ((i.state IN ('pending','retry') OR i.updated_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)) AND JSON_EXTRACT(i.display_json,'$.continuation.run') IS NOT NULL))`
     }
     ORDER BY c.transactionDate DESC,i.id ${ids ? 'FOR UPDATE' : ''}`,
     [owner, business, ...(ids || [])],
   );
+  // The old inbox treated failed rows as questions. Preserve this for reads,
+  // draft versions and locked submission without rewriting historical records.
+  return rows.map(row => row.state === 'failed' ? {
+    ...row, state: 'waiting', label: 'clarification',
+    question: row.question || 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?',
+  } : row);
 }
 
 function transactionDetails(row: Item) {
@@ -259,6 +267,9 @@ export function overview(rows: Item[], details: boolean, display?: (ids: string[
     count: questions.length,
     drafts: questions.filter(complete).length,
     retryable: open.filter(technical).length,
+    manualReviewCount: rows.filter(row => !!Number(row.eligible) &&
+      (row.state === 'waiting' || row.state === 'resolved') &&
+      (row.failureKind === 'manual' || row.failureKind === 'unclassified')).length,
     cursor,
     items: details
       ? questions.slice(0, 300).map((group) => {
@@ -342,13 +353,13 @@ export async function saveDraft(
   };
   await db.query(
     `UPDATE agent_auto_items SET display_json=JSON_SET(display_json,'$.continuation',CAST(? AS JSON))
-    WHERE owner_uid=? AND business_number=? AND id=? AND state='waiting'`,
+    WHERE owner_uid=? AND business_number=? AND id=? AND state IN ('waiting','failed')`,
     [JSON.stringify(meta), owner, business, row.id],
   );
   return { version: groupVersion([{ ...row, progress: meta }, ...group.slice(1)]) };
 }
 
-// Caller holds the owner and consent locks. No model calls under transaction locks.
+// Caller holds the owner and schedule locks. No model calls under transaction locks.
 export async function queueAnswers(
   db: EntityManager,
   owner: string,
@@ -428,7 +439,7 @@ export async function queueAnswers(
     const result = await db.query(
       `UPDATE agent_auto_items SET display_json=JSON_SET(display_json,'$.continuation',CAST(? AS JSON)),
       answer=COALESCE(?,answer),state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3)
-      WHERE owner_uid=? AND business_number=? AND id=? AND state='waiting'`,
+      WHERE owner_uid=? AND business_number=? AND id=? AND state IN ('waiting','failed')`,
       [JSON.stringify(next), retry ? null : answer, owner, business, row.id],
     );
     if (Number(result.affectedRows) !== 1) throw new ConflictException('Question changed');

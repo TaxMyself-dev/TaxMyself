@@ -14,7 +14,7 @@ const preflightOnly=process.env.LIVE_CLASSIFICATION_PREFLIGHT_ONLY==='1';
 process.env.NODE_ENV='production';process.env.SKIP_BOOT_SEED='true';
 require('ts-node/register/transpile-only');require('tsconfig-paths/register');
 const {DataSource,In}=require('typeorm');
-const {guardQuery,restoreDisabled}=require('./lib/initial-classification-guard.cjs');
+const {guardQuery,requireStarted}=require('./lib/initial-classification-guard.cjs');
 const {createWriteTiming}=require('./lib/classification-write-timing.cjs');
 const {readReplayIds,readComparisonProof,readLargeComparisonProof,comparisonRows,resetReplay}=require('./lib/classification-replay-reset.cjs');
 const {withPerformanceProbe}=require('../src/shared/performance-probe');
@@ -34,7 +34,7 @@ const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)??'undefined')
 function fail(message){throw Error(message);}
 async function measure(name,work){const start=performance.now();try{return await work();}finally{report.phases[name]=(report.phases[name]||0)+performance.now()-start;checkpoint();}}
 function observe(obj,name,label){const original=obj[name].bind(obj);obj[name]=(...args)=>measure(label,()=>original(...args));}
-let db,lock,server,owner,business,restoreVersion,write=false,clock,work,child,sessionFile,recoverReplay,deleteScope,connector,quotaPool,diagnostic;
+let db,lock,server,owner,business,write=false,clock,work,child,sessionFile,recoverReplay,deleteScope,connector,quotaPool,diagnostic;
 const selected=new Set(),selectedCacheIds=new Set();
 const completedWrites=new Set();
 let active=0,peak=0,finishRequested=false;
@@ -123,7 +123,7 @@ let active=0,peak=0,finishRequested=false;
   if((variant!=='baseline'||process.env.LIVE_CLASSIFICATION_BASELINE_COHORT)&&
       process.env.LIVE_CLASSIFICATION_BASELINE_COHORT!==report.cohortHash)
     fail('PAIRED_COHORT_CHANGED');
-  if(!before.pref[0]?.enabled)fail('STANDING_CONSENT_REQUIRED');
+  requireStarted(before.pref[0],owner);
  }
  if(paired&&process.env.LIVE_CLASSIFICATION_TARGET_QUALITY==='1'){
   if(variant!=='grounded'||!preflightOnly)fail('TARGET_QUALITY_REQUIRES_READ_ONLY_GROUNDED_MODE');
@@ -181,9 +181,12 @@ let active=0,peak=0,finishRequested=false;
  }
  let pref;
  if(!preflightOnly){
+ requireStarted(before.pref[0],owner);
+ // These destructive replay modes previously depended on suspending automation.
+ // Fail before reset or classification until a safe isolated runner is available.
+ if(replay&&!paired)fail('REPLAY_REQUIRES_ISOLATED_SCHEDULER');
  write=true;
  if(replay){
-  if(before.pref[0]?.enabled&&!paired)fail('PAUSE_STANDING_CONSENT_BEFORE_REPLAY');
   recoverReplay=await resetReplay({db,owner,business,ids:replayIds,window,before,proof,
     authorizeDelete:async(sql,params,run)=>{
       deleteScope={sql,params};
@@ -200,11 +203,8 @@ let active=0,peak=0,finishRequested=false;
   const update=await manager.query("UPDATE agent_auto_items SET state='pending',reason=NULL,question=NULL,retry_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND state='failed' AND external_id IN ("+candidates.map(()=>'?').join(',')+')',[owner,...candidates.map(c=>c.externalTransactionId)]);
   if(update.affectedRows!==expected)fail('RETRY_SCOPE_CHANGED');
  });
- if(!paired){
-  if(!before.pref[0]?.enabled)restoreVersion=before.pref.length?Number(before.pref[0].version)+1:1;
-  await automation.authorizeOnboarding(user,business);
- }
- [pref]=await db.query('SELECT enabled,version FROM agent_auto_preferences WHERE owner_uid=?',[owner]);if(!pref?.enabled)fail('CONSENT_REQUIRED');
+ [pref]=await db.query('SELECT owner_uid,classification_started,version FROM agent_auto_preferences WHERE owner_uid=?',[owner]);
+ requireStarted(pref,owner);
  report.mapPreparationMs=await(async()=>{const t=performance.now();await preview.prewarmForOnboarding(user,business);return performance.now()-t;})();
  }
  if(detailed){
@@ -321,10 +321,9 @@ let active=0,peak=0,finishRequested=false;
     report.preStartRecovery={restored};
    }catch(error){report.preStartRecovery={error:error.code||error.name};process.exitCode=1;}
   }
-  if(restoreVersion){let connection;try{connection=await require('mysql2/promise').createConnection({host:process.env.DB_HOST,port:Number(process.env.DB_PORT),user:process.env.DB_USERNAME,password:process.env.DB_PASSWORD,database:process.env.DB_DATABASE,connectTimeout:10000});report.consentRestore=await restoreDisabled(connection,owner,restoreVersion);if(!report.consentRestore.disabled){process.exitCode=1;report.error??={message:'CONSENT_RESTORE_REVIEW_REQUIRED'};}}catch(error){report.consentRestore={error:error.code||error.name};process.exitCode=1;}finally{await connection?.end().catch(()=>{});}}
   if(server)await new Promise(r=>server.close(r));if(lock){await lock.query('SELECT RELEASE_LOCK(?)',['keepintax:auto-classification:v1']).catch(()=>{});await lock.release();}
   if(db?.isInitialized)await db.destroy();await quotaPool?.end();connector?.close();await closeQuotaPool();if(sessionFile&&fs.existsSync(sessionFile))fs.unlinkSync(sessionFile);
   if(detailed){const detailFile=path.join(dir,'progressive-live-'+runId+'-write-timing.json');fs.writeFileSync(detailFile,JSON.stringify(detailed.events,null,2),{mode:0o600,flag:'wx'});report.writeTiming={file:path.basename(detailFile),events:detailed.events.length};}
-  report.finishedAt=new Date().toISOString();checkpoint();console.log(JSON.stringify({stage:'measurement-finished',report:path.basename(file),firstCommittedMs:report.firstCommittedMs,workerCompletionMs:report.workerCompletionMs,browser:report.browser,outcomes:report.selectedOutcomes,error:report.error,consentRestore:report.consentRestore}));
+  report.finishedAt=new Date().toISOString();checkpoint();console.log(JSON.stringify({stage:'measurement-finished',report:path.basename(file),firstCommittedMs:report.firstCommittedMs,workerCompletionMs:report.workerCompletionMs,browser:report.browser,outcomes:report.selectedOutcomes,error:report.error}));
  }
 })();

@@ -257,7 +257,7 @@ export class HomeBetaComponent {
   readonly showInvitation = computed(() => !!this.business()?.businessNumber &&
     (!this.bankConnected() || this.data()?.connected === false));
   readonly continuationScope = computed(() => this.canConnect() && this.bankConnected() &&
-    this.agent.onboardingContext() === this.owner() && this.business()?.businessNumber
+    this.agent.context() === this.owner() && this.business()?.businessNumber
     ? [JSON.stringify([this.owner(),this.business().businessNumber])] : []);
 
   canStartSetup(): boolean {

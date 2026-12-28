@@ -24,7 +24,7 @@ export async function resetDemoClassifications(db: DataSource, owner: string, bu
     const cache = await runner.query('SELECT * FROM full_transactions_cache WHERE userId=? FOR UPDATE', [owner]);
     const rules = await runner.query('SELECT id FROM classified_transactions WHERE userId=? FOR UPDATE', [owner]);
     if (rules.length || slim.some((r: any) => r.confirmed || r.isLocked || r.matched_document_id || r.isRejected || r.hasPhysicalDocument || r.reviewDisposition) || cache.some((r: any) => r.confirmed || r.isLocked)) throw new ConflictException('קיימים נתונים מוגנים; לא בוצע איפוס.');
-    await runner.query('UPDATE agent_auto_preferences SET enabled=false,version=version+1,scan_cursor=0,last_error=NULL WHERE owner_uid=?', [owner]);
+    await runner.query('UPDATE agent_auto_preferences SET classification_started=false,version=version+1,scan_cursor=0,last_error=NULL WHERE owner_uid=?', [owner]);
     await runner.query('DELETE FROM agent_auto_items WHERE owner_uid=?', [owner]);
     await runner.query('DELETE FROM slim_transactions WHERE userId=?', [owner]);
     await runner.query("UPDATE full_transactions_cache SET category=NULL,subCategory=NULL,sub_category_id=NULL,classificationSource=NULL,classificationType=NULL,privateOverride=false,isRecognized=false,vatPercent=0,taxPercent=0,isEquipment=false,reductionPercent=0,vatReportingDate=NULL,annualReportingYear=NULL,reportScope='pnl' WHERE userId=?", [owner]);

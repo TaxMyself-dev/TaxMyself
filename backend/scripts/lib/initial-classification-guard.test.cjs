@@ -14,12 +14,11 @@ test('approved writes require the exact demo owner parameter',()=>{
   assert.throws(()=>guardQuery('UPDATE slim_transactions SET category=? WHERE userId=?',['cat','other'],{write:true,owner:'demo'}));
 });
 
-test('restores only the exact consent version and preserves concurrent changes',async()=>{
-  const {restoreDisabled}=require('./initial-classification-guard.cjs');
-  const calls=[];let n=0;
-  const connection={query:async(...args)=>{calls.push(args);return n++===0?[{affectedRows:1}]:[[{enabled:0,version:15}]];}};
-  assert.deepEqual(await restoreDisabled(connection,'demo',14),{changed:true,disabled:true,version:15});
-  assert.match(calls[0][0],/owner_uid=\? AND enabled=true AND version=\?/);assert.deepEqual(calls[0][1],['demo',14]);
-  let i=0;const changed={query:async()=>i++===0?[{affectedRows:0}]:[[{enabled:1,version:16}]]};
-  assert.deepEqual(await restoreDisabled(changed,'demo',14),{changed:false,disabled:false,version:16});
+test('diagnostics reject missing, disabled, wrong-owner or stale legacy setup',()=>{
+  const {requireStarted}=require('./initial-classification-guard.cjs');
+  const row={owner_uid:'demo',version:1,classification_started:1};
+  for (const candidate of [undefined,{...row,owner_uid:'other'}, {...row,version:0},
+    {...row,classification_started:0,enabled:1},{owner_uid:'demo',version:1,enabled:1}])
+    assert.throws(()=>requireStarted(candidate,'demo'),/INITIAL_CLASSIFICATION_START_REQUIRED/);
+  assert.doesNotThrow(()=>requireStarted(row,'demo'));
 });

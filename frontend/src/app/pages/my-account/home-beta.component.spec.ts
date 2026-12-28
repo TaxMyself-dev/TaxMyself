@@ -271,7 +271,7 @@ describe('Home beta', () => {
       providers: [
         provideRouter([]),
         { provide: SetupCollectionService, useValue: collection },
-        { provide: MyAgentService, useValue: { onboardingContext: () => 'demo', setupOwnerContext: () => 'demo' } },
+        { provide: MyAgentService, useValue: { context: () => 'demo', onboardingContext: () => 'demo', setupOwnerContext: () => 'demo' } },
         provideHttpClient(withInterceptors([(request, next) => request.url.endsWith('/agent-automation/continuation')
           ? of(new HttpResponse({body:{count:0,batch:null}})) : next(request)])),
         provideHttpClientTesting(),
@@ -566,6 +566,7 @@ describe('Home beta', () => {
       {businessName:'תמר — אדריכלות (הדגמה)', businessNumber:'123'} as any,
     ]);
     const uid='onboarding-demo-licensed-v1';
+    spyOn(TestBed.inject(MyAgentService), 'context').and.returnValue(uid);
     spyOn(TestBed.inject(MyAgentService), 'onboardingContext').and.returnValue(uid);
     f.componentRef.setInput('owner',uid);
     collection.jobs.set([{key:'mail:m',kind:'mail',demoAttemptId:'m',state:'running',label:'Gmail',startedAt:'now',
@@ -1691,6 +1692,7 @@ describe('Home beta', () => {
       f.detectChanges();
       expect(button()).toBeNull();
       const uid = 'onboarding-demo-' + profile + '-v1';
+      spyOn(TestBed.inject(MyAgentService), 'context').and.returnValue(uid);
       spyOn(TestBed.inject(MyAgentService), 'onboardingContext').and.returnValue(uid);
       f.componentRef.setInput('owner', uid);
       page.period.set(periodFor(new Date(2026, 11, 15), 0, profile === 'exempt'));

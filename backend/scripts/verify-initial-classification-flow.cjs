@@ -8,7 +8,7 @@ if(!['--inspect','--run'].includes(mode)||!['exempt','licensed'].includes(key)||
 process.env.NODE_ENV='production';process.env.SKIP_BOOT_SEED='true';
 require('ts-node/register/transpile-only');require('tsconfig-paths/register');
 const {DataSource}=require('typeorm');
-const {guardQuery,restoreDisabled}=require('./lib/initial-classification-guard.cjs');
+const {guardQuery,requireStarted}=require('./lib/initial-classification-guard.cjs');
 const load=(p,n)=>require('../src/'+p)[n];
 const {ONBOARDING_IDENTITIES}=require('../src/demo-data/onboarding/registration.fixture');
 const {assertDemoIdentity}=require('../src/demo-data/onboarding/connection.domain');
@@ -21,7 +21,7 @@ const dir=path.join(__dirname,'../../.test-tmp'),runId=crypto.randomUUID(),file=
 fs.mkdirSync(dir,{recursive:true});
 const hash=v=>crypto.createHash('sha256').update(JSON.stringify(v)??'undefined').digest('hex');
 const checkpoint=()=>fs.writeFileSync(file,JSON.stringify(report,null,2));
-let db,preflightLock,restoreVersion,write=false,phase='inspect';
+let db,preflightLock,write=false,phase='inspect';
 function fail(message){throw Error(message);}
 async function measure(name,work){const start=performance.now();try{return await work();}finally{report.phases[name]=(report.phases[name]||0)+performance.now()-start;checkpoint();}}
 function observe(obj,name,label){const original=obj[name].bind(obj);obj[name]=(...args)=>measure(label,async()=>{try{return await original(...args);}catch(e){report.errors.push({phase:label,name:e.name,code:e.code||null,message:String(e.message).slice(0,300)});throw e;}});}
@@ -90,8 +90,8 @@ function observe(obj,name,label){const original=obj[name].bind(obj);obj[name]=(.
     const before={protected:await protectedState(),cache,slim:await db.query('SELECT * FROM slim_transactions WHERE userId=? ORDER BY id',[owner]),items:await db.query('SELECT * FROM agent_auto_items WHERE owner_uid=? ORDER BY id',[owner]),preferences:await db.query('SELECT * FROM agent_auto_preferences WHERE owner_uid=?',[owner]),snapshot};
     const backup=path.join(dir,'initial-classification-flow-'+runId+'-before.json');const serialized=JSON.stringify(before,null,2);fs.writeFileSync(backup,serialized,{flag:'wx',mode:0o600});if(hash(fs.readFileSync(backup,'utf8'))!==hash(serialized))fail('BACKUP_VERIFY_FAILED');report.backup=path.basename(backup);
     const allowed=new Set(snapshot.rows.map(row=>row.externalId));
-    if(!before.preferences[0]?.enabled) restoreVersion=before.preferences.length?Number(before.preferences[0].version)+1:1;
-    write=true;phase='warm';await measure('authorize',()=>automation.authorizeOnboarding(user,business));
+    requireStarted(before.preferences[0],owner);
+    write=true;phase='warm';
     await measure('prewarm',()=>preview.prewarmForOnboarding(user,business));
     await preflightLock.query('SELECT RELEASE_LOCK(?)',['keepintax:auto-classification:v1']);await preflightLock.release();preflightLock=null;
     const dispatches=[],originalTick=automation.tick.bind(automation);
@@ -117,11 +117,5 @@ function observe(obj,name,label){const original=obj[name].bind(obj);obj[name]=(.
     console.log(JSON.stringify({stage:'verified',...report.outcomes,modelCalls:report.modelCalls,repeatUnchanged:report.repeatUnchanged,repeatNoModel:report.repeatNoModel,phases:report.phases}));
   }catch(error){report.error={name:error.name,code:error.code||null,message:String(error.message).slice(0,300)};process.exitCode=1;console.error(JSON.stringify({stage:'failed',error:report.error}));}
   finally{
-    if(restoreVersion){let connection;try{
-      connection=await require('mysql2/promise').createConnection({host:process.env.DB_HOST,port:Number(process.env.DB_PORT),user:process.env.DB_USERNAME,password:process.env.DB_PASSWORD,database:process.env.DB_DATABASE,connectTimeout:10000});
-      report.consentRestore=await restoreDisabled(connection,owner,restoreVersion);
-      if(!report.consentRestore.disabled){report.error??={name:'Error',message:'CONCURRENT_CONSENT_CHANGE_REQUIRES_REVIEW'};process.exitCode=1;}
-    }catch(error){report.consentRestore={error:error.code||error.name};report.error??={name:'Error',message:'CONSENT_RESTORE_FAILED'};process.exitCode=1;}
-    finally{if(connection)await connection.end().catch(()=>{});}}
     report.finishedAt=new Date().toISOString();checkpoint();if(preflightLock){await preflightLock.query('SELECT RELEASE_LOCK(?)',['keepintax:auto-classification:v1']).catch(()=>{});await preflightLock.release();}if(db?.isInitialized)await db.destroy();await closeQuotaPool();console.log(JSON.stringify({report:path.basename(file),error:report.error||null}));}
 })();

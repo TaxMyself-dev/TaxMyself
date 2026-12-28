@@ -287,68 +287,15 @@ export class AutoClassificationService {
     );
     return {
       available: true,
-      enabled: !!prefs[0]?.enabled && Number(prefs[0]?.classification_started) === 1,
+      classificationStarted: Number(prefs[0]?.classification_started) === 1,
       connected: await this.connected(owner),
       businesses: readiness,
       unlinked,
       bills,
       counts,
       pending: Number(pending[0]?.count ?? 0),
-      noticeSeen: !!prefs[0]?.notice_seen,
       lastError: prefs[0]?.last_error ?? null,
     };
-  }
-  async consent(user: AgentHarnessUser, enabled: boolean) {
-    await this.check(user);
-    if (typeof enabled !== 'boolean') throw new BadRequestException();
-    if (enabled) {
-      if (!(await this.connected(user.firebaseId)))
-        throw new ConflictException('נדרש חיבור פעיל לבנקאות פתוחה');
-      const businesses = await this.domain.ownerBusinesses(user);
-      let ready = false;
-      for (const b of businesses) {
-        const profile = await this.profile(user.firebaseId, b.businessNumber);
-        if (profile.missing.some((field) => field.key === 'vatReportingType'))
-          throw new ConflictException(
-            'יש להשלים תקופת דיווח מע״מ לכל עסק שאינו פטור',
-          );
-        if (!profile.missing.length) ready = true;
-      }
-      if (!ready)
-        throw new ConflictException(
-          'יש להשלים את שדות החובה בהיכרות לפני הפעלת הסיווג',
-        );
-      const unassigned = await this.db.query(
-        'SELECT id FROM source s WHERE s.userId=? AND s.billId IS NULL AND ' +
-          ACTIVE_SETUP_SOURCE_SQL +
-          ' LIMIT 1',
-        [user.firebaseId],
-      );
-      if (unassigned.length)
-        throw new ConflictException(
-          'יש לשייך את אמצעי התשלום לחשבונות לפני הפעלת הסיווג',
-        );
-    }
-    await this.db.transaction(async (manager) => {
-      await manager.getRepository(User).findOne({
-        where: { firebaseId: user.firebaseId },
-        lock: { mode: 'pessimistic_write' },
-      });
-      await manager.query(
-        `INSERT INTO agent_auto_preferences(owner_uid,enabled,version,notice_seen) VALUES (?,?,1,true)
-        ON DUPLICATE KEY UPDATE enabled=VALUES(enabled),version=version+1,changed_at=NOW(3),scan_cursor=0,next_scan_at=NOW(3),notice_seen=true,last_error=NULL`,
-        [user.firebaseId, enabled],
-      );
-    });
-    return this.status(user);
-  }
-  async dismiss(user: AgentHarnessUser) {
-    await this.check(user);
-    await this.db.query(
-      'INSERT INTO agent_auto_preferences(owner_uid,notice_seen) VALUES (?,true) ON DUPLICATE KEY UPDATE notice_seen=true',
-      [user.firebaseId],
-    );
-    return { ok: true };
   }
   async start(user: AgentHarnessUser, onboardingBusiness?: string, telemetry?: ClassificationTelemetry, window?: OnboardingRange) {
     await this.check(user);
@@ -371,15 +318,19 @@ export class AutoClassificationService {
           [user.firebaseId],
         );
         if (unassigned.length) throw new ConflictException('יש לשייך את כל אמצעי התשלום המחוברים לפני הפעלת הסיווג');
+        // A historical scheduler row can also come from a dismissed dialog.
+        // Verify this business again under lock before recording its first start.
+        if (!(await this.readyForClassification(user.firebaseId, onboardingBusiness, db, true)))
+          throw new ConflictException('יש לאשר את הבנת העסק ולהשלים את פרטי החובה');
       }
       const result = await db.query(
         'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=' + nextScan +
           (explicit ? ',classification_started=true' : '') +
-          ' WHERE owner_uid=? AND enabled=true' + (explicit ? '' : ' AND classification_started=true'),
+          ' WHERE owner_uid=?' + (explicit ? '' : ' AND classification_started=true'),
         [user.firebaseId],
       );
       if (!result.affectedRows)
-        throw new ConflictException('יש ללחוץ על ״התחל סיווג״ בתהליך ההיכרות ולוודא שהסיווג האוטומטי פעיל');
+        throw new ConflictException('יש ללחוץ על ״התחל סיווג״ בתהליך ההיכרות');
       if (onboardingBusiness && telemetry) {
         await appendClassificationAudit(db, {
           owner: user.firebaseId, runId: telemetry.runId, business: onboardingBusiness, event: 'queued',
@@ -421,7 +372,7 @@ export class AutoClassificationService {
     );
     return {
       queued: true,
-      message: 'הסיווג נוסף לתור. התקדמות ובירורים מופיעים בהגדרות, הסוכן שלי.',
+      message: 'הסיווג נוסף לתור. התקדמות ובירורים מופיעים בדף הבית.',
     };
   }
   async inbox(user: AgentHarnessUser, before?: string, unreadOnly = false) {
@@ -543,15 +494,12 @@ export class AutoClassificationService {
     await this.continuationAccess(user, business);
     const owner = user.firebaseId;
     const analysis = this.onboardingAnalyses.get(JSON.stringify([owner, business]));
-    const [pref] = await this.db.query(
-      'SELECT enabled,last_error FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true', [owner]);
     const rows = await readItems(this.db, owner, business);
     const labels = details && onboardingDemoKey(owner) === 'licensed'
       ? await webinarDisplayLabels(this.db, owner, business, rows.map(row => row.merchant)) : undefined;
     return {
       ...overview(rows, details, labels?.group),
       active: analysis?.status === 'running' || !!analysis?.saving,
-      paused: !pref?.enabled,
     };
   }
 
@@ -566,11 +514,8 @@ export class AutoClassificationService {
         if (!account?.hasOpenBanking) throw new ForbiddenException('BANKING_REQUIRED');
         if (action === 'draft') return saveDraft(manager, owner, business, body as Change);
         const [pref] = await manager.query(
-          'SELECT enabled FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE', [owner]);
-        const [approved] = await manager.query(
-          "SELECT f.id FROM agent_onboarding_profiles p JOIN agent_onboarding_facts f ON f.profile_id=p.id WHERE p.owner_uid=? AND p.scope_key=? AND f.status='active' AND f.value_text IS NOT NULL AND f.statement LIKE ? LIMIT 1 FOR UPDATE",
-          [owner, business, APPROVED_BUSINESS_PREFIX + '%']);
-        if (!pref?.enabled || !approved || (await this.profile(owner, business, manager, true)).missing.length)
+          'SELECT version FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE', [owner]);
+        if (!pref || !(await this.readyForClassification(owner, business, manager, true)))
           throw new ConflictException('AUTOMATION_NOT_READY');
         if (overview(await readItems(manager, owner, business), false).batch?.pending)
           throw new ConflictException('ALREADY_RUNNING');
@@ -606,11 +551,11 @@ export class AutoClassificationService {
         lock: { mode: 'pessimistic_write' },
       });
       const [pref] = await manager.query(
-        'SELECT enabled FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE',
+        'SELECT version FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE',
         [user.firebaseId],
       );
-      if (!pref?.enabled)
-        throw new ConflictException('יש ללחוץ על ״התחל סיווג״ בתהליך ההיכרות ולוודא שהסיווג האוטומטי פעיל');
+      if (!pref)
+        throw new ConflictException('יש ללחוץ על ״התחל סיווג״ בתהליך ההיכרות');
       const result = await manager.query(
         `UPDATE agent_auto_items SET display_json=JSON_REMOVE(display_json,'$.continuation'),answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('waiting','failed') AND ${visibleOutcome()}`,
         [answer.trim(), id, user.firebaseId],
@@ -667,18 +612,18 @@ export class AutoClassificationService {
         return;
       const prefs = requestedOwner
         ? await this.db.query(
-            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND classification_started=true AND owner_uid=? LIMIT 1',
+            'SELECT * FROM agent_auto_preferences WHERE classification_started=true AND owner_uid=? LIMIT 1',
             [requestedOwner],
           )
         : timingOwners
         ? await this.db.query(
-            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND classification_started=true AND next_scan_at<=NOW(3) AND owner_uid IN (' +
+            'SELECT * FROM agent_auto_preferences WHERE classification_started=true AND next_scan_at<=NOW(3) AND owner_uid IN (' +
               timingOwners.map(() => '?').join(',') +
               ') ORDER BY next_scan_at,owner_uid LIMIT 1',
             timingOwners,
           )
         : await this.db.query(
-            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND classification_started=true AND next_scan_at<=NOW(3) ORDER BY next_scan_at,owner_uid LIMIT 1',
+            'SELECT * FROM agent_auto_preferences WHERE classification_started=true AND next_scan_at<=NOW(3) ORDER BY next_scan_at,owner_uid LIMIT 1',
           );
       if (!prefs.length) return;
       const pref = prefs[0],
@@ -796,7 +741,7 @@ export class AutoClassificationService {
           }
         }
         // Synthetic accounts without approved understanding must wait, never
-        // fall back to the legacy model or infer consent from registration.
+        // fall back to the legacy model or infer readiness from registration.
         if (demo) return;
         const handled = await this.db.query(
           `SELECT i.id FROM agent_auto_items i JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id
@@ -905,7 +850,7 @@ export class AutoClassificationService {
   async process(
     owner: string,
     id: number,
-    consentVersion: number,
+    scheduleVersion: number,
     ruleOnly = false,
     onSaved?: () => void,
     onboardingRange?: OnboardingRange,
@@ -1066,14 +1011,14 @@ export class AutoClassificationService {
         const [permission] = await this.db.query(
           'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true', [owner],
         );
-        if (!permission?.enabled || Number(permission.version) !== consentVersion) return 'skip';
+        if (!permission || Number(permission.version) !== scheduleVersion) return 'skip';
         let result = await attempt();
         if (!result && !item.answer) {
           await this.check(user);
           const [pref] = await this.db.query(
             'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true', [owner],
           );
-          if (!pref?.enabled || Number(pref.version) !== consentVersion) return 'skip';
+          if (!pref || Number(pref.version) !== scheduleVersion) return 'skip';
           result = await attempt();
         }
         if (!result) {
@@ -1102,7 +1047,7 @@ export class AutoClassificationService {
         subCategoryId: target.id,
       });
       // Prepare still uses a signed snapshot for eligibility/display, but this separate
-      // standing-consent boundary does NOT pretend a chat card was approved.
+      // automated classification boundary does NOT pretend a chat card was approved.
       const dto = JSON.parse(JSON.parse(prepared.proposal).payload).dto;
       if (dismissed || rule?.privateOverride) dto.privateOverride = true;
       await this.processing.classifyPendingForAgent(
@@ -1118,8 +1063,8 @@ export class AutoClassificationService {
             lock: { mode: 'pessimistic_write' },
           });
           if (
-            !pref?.enabled ||
-            Number(pref.version) !== consentVersion ||
+            !pref ||
+            Number(pref.version) !== scheduleVersion ||
             !ownerRow ||
             !(await this.billing.hasModuleAccess(
               owner,
@@ -1245,6 +1190,16 @@ export class AutoClassificationService {
       });
     });
   }
+  private async readyForClassification(
+    owner: string, business: string, db: DataSource | EntityManager, lock: boolean,
+  ) {
+    const [approved] = await db.query(
+      "SELECT f.id FROM agent_onboarding_profiles p JOIN agent_onboarding_facts f ON f.profile_id=p.id WHERE p.owner_uid=? AND p.scope_key=? AND f.status='active' AND f.value_text IS NOT NULL AND f.statement LIKE ? LIMIT 1" +
+        (lock ? ' FOR UPDATE' : ''),
+      [owner, business, APPROVED_BUSINESS_PREFIX + '%'],
+    );
+    return !!approved && !(await this.profile(owner, business, db, lock)).missing.length;
+  }
   async authorizeOnboarding(user: AgentHarnessUser, business: string) {
     await this.check(user);
     if (
@@ -1254,36 +1209,30 @@ export class AutoClassificationService {
     )
       throw new BadRequestException('נדרש עסק');
     await this.domain.resolveBusiness(user, business);
-    const approved = await this.db.query(
-      "SELECT f.id FROM agent_onboarding_profiles p JOIN agent_onboarding_facts f ON f.profile_id=p.id WHERE p.owner_uid=? AND p.scope_key=? AND f.status='active' AND f.value_text IS NOT NULL AND f.statement LIKE ? LIMIT 1",
-      [user.firebaseId, business, APPROVED_BUSINESS_PREFIX + '%'],
-    );
-    if (
-      !approved.length ||
-      (await this.profile(user.firebaseId, business)).missing.length
-    )
+    if (!(await this.readyForClassification(user.firebaseId, business, this.db, false)))
       throw new ConflictException('יש לאשר את הבנת העסק ולהשלים את פרטי החובה');
-    // Explicit standing consent may precede connection. Worker still requires verified banking and every write gate.
+    // Register the schedule before the bank import. Only onboarding/start can
+    // record the first start, and refreshing this schedule cannot reset it.
     await this.db.transaction(async (manager) => {
       await manager.getRepository(User).findOne({
         where: { firebaseId: user.firebaseId },
         lock: { mode: 'pessimistic_write' },
       });
       await manager.query(
-        'INSERT INTO agent_auto_preferences(owner_uid,enabled,version,notice_seen) VALUES (?,true,1,true) ON DUPLICATE KEY UPDATE version=IF(enabled,version,version+1),enabled=true,notice_seen=true,scan_cursor=0,next_scan_at=NOW(3),last_error=NULL',
+        'INSERT INTO agent_auto_preferences(owner_uid,version) VALUES (?,1) ON DUPLICATE KEY UPDATE scan_cursor=0,next_scan_at=NOW(3),last_error=NULL',
         [user.firebaseId],
       );
-      // A demo imports multiple pages after consent. Reserve the first pass
+      // A demo imports multiple pages after setup. Reserve the first pass
       // for the explicit dispatch after all selected sources have arrived.
       if (onboardingDemoKey(user.firebaseId)) {
         await verifiedDemoOwner(manager, user.firebaseId, business);
         await manager.query(
-          'UPDATE agent_auto_preferences SET next_scan_at=DATE_ADD(NOW(3),INTERVAL 3 MINUTE) WHERE owner_uid=? AND enabled=true',
+          'UPDATE agent_auto_preferences SET next_scan_at=DATE_ADD(NOW(3),INTERVAL 3 MINUTE) WHERE owner_uid=?',
           [user.firebaseId],
         );
       }
     });
-    return { authorized: true };
+    return { scheduled: true };
   }
   async startOnboarding(user: AgentHarnessUser, business: string, runId?: string, requestId?: string) {
     if (typeof runId !== 'string' || !CLASSIFICATION_RUN_ID.test(runId))
@@ -1609,7 +1558,7 @@ export class AutoClassificationService {
   async processApprovedBatch(
     owner: string,
     business: string,
-    consentVersion: number,
+    scheduleVersion: number,
     admissionDeadline = Date.now() + 120_000,
     options?: { groundedResponse?: boolean; overlapOutcomeChecks?: boolean; groupRunner?: QueryRunner },
     analysis?: DeferredOnboardingAnalysis,
@@ -1617,7 +1566,7 @@ export class AutoClassificationService {
     let completed = 0;
     let finish: Awaited<ReturnType<typeof beginActivity>> | undefined;
     try {
-      const result = await this.runApprovedBatch(owner, business, consentVersion, admissionDeadline, options, analysis, {
+      const result = await this.runApprovedBatch(owner, business, scheduleVersion, admissionDeadline, options, analysis, {
         start: async total => {
           if (!analysis) finish = await beginActivity(this.db, owner, business, 'classify', total);
         },
@@ -1632,7 +1581,7 @@ export class AutoClassificationService {
   }
 
   private async runApprovedBatch(
-    owner: string, business: string, consentVersion: number, admissionDeadline: number,
+    owner: string, business: string, scheduleVersion: number, admissionDeadline: number,
     options: Parameters<AutoClassificationService['processApprovedBatch']>[4],
     analysis: DeferredOnboardingAnalysis | undefined,
     activity: { start(total: number): Promise<void>; saved(): void },
@@ -1643,12 +1592,12 @@ export class AutoClassificationService {
     await this.check(user);
     if (!(await this.connected(owner))) return;
     const [authorization] = await this.db.query(
-      "SELECT pref.enabled,pref.version,f.id FROM agent_auto_preferences pref JOIN agent_onboarding_profiles p ON p.owner_uid=pref.owner_uid AND p.scope_key=? JOIN agent_onboarding_facts f ON f.profile_id=p.id AND f.status='active' AND f.value_text IS NOT NULL AND f.statement LIKE ? WHERE pref.owner_uid=? AND pref.classification_started=true",
+      "SELECT pref.version,f.id FROM agent_auto_preferences pref JOIN agent_onboarding_profiles p ON p.owner_uid=pref.owner_uid AND p.scope_key=? JOIN agent_onboarding_facts f ON f.profile_id=p.id AND f.status='active' AND f.value_text IS NOT NULL AND f.statement LIKE ? WHERE pref.owner_uid=? AND pref.classification_started=true",
       [business, APPROVED_BUSINESS_PREFIX + '%', owner],
     );
     if (
-      !authorization?.enabled ||
-      Number(authorization.version) !== consentVersion
+      !authorization ||
+      Number(authorization.version) !== scheduleVersion
     )
       return;
     const profile = await this.profile(owner, business);
@@ -1751,9 +1700,9 @@ export class AutoClassificationService {
         trace?.count('rule_rows');
         if (analysis) {
           markAnalyzed(row.id);
-          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true, activity.saved, window));
+          analysis.writes.push(() => this.process(owner, row.id, scheduleVersion, true, activity.saved, window));
         } else {
-          await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true, activity.saved));
+          await timed('prepare.rule_processing', () => this.process(owner, row.id, scheduleVersion, true, activity.saved));
         }
         continue;
       }
@@ -1930,10 +1879,10 @@ export class AutoClassificationService {
           }
           if (analysis) {
             markAnalyzed(transactionId);
-            analysis.writes.push(() => this.process(owner, transactionId, consentVersion, true, activity.saved, window));
+            analysis.writes.push(() => this.process(owner, transactionId, scheduleVersion, true, activity.saved, window));
           } else {
             existingRuleWrites.push(async () => {
-              await this.process(owner, transactionId, consentVersion, true, activity.saved);
+              await this.process(owner, transactionId, scheduleVersion, true, activity.saved);
             });
           }
           return false;
@@ -2010,13 +1959,13 @@ export class AutoClassificationService {
         ) => {
           if (demo && (await verifiedDemoOwner(manager, owner, business))?.generation !== demo.generation)
             throw new ConflictException('WEBINAR_RESET');
-          const [pref] = await timed('write.lock_consent', () => manager.query(
+          const [pref] = await timed('write.lock_schedule', () => manager.query(
             'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE',
             [owner],
           ));
           if (
-            !pref?.enabled ||
-            Number(pref.version) !== consentVersion ||
+            !pref ||
+            Number(pref.version) !== scheduleVersion ||
             slim ||
             current.businessNumber !== business ||
             !current.billId ||
@@ -2029,7 +1978,7 @@ export class AutoClassificationService {
           ) {
             diagnostic?.('write.stale_checks', () => ({
               transactionId: row.id,
-              consentEnabled: !!pref?.enabled, consentMatches: Number(pref?.version) === consentVersion,
+              classificationStarted: !!pref, scheduleMatches: Number(pref?.version) === scheduleVersion,
               classified: !!slim, businessMatches: current.businessNumber === business,
               hasBill: !!current.billId, outgoing: Number(current.amount) < 0,
               locked: !!current.isLocked, categorized: !!current.category,
@@ -2435,10 +2384,10 @@ export class AutoClassificationService {
                 if (!(await this.connected(owner)))
                   throw new ConflictException('BANKING_CHANGED');
                 const [pref] = await this.db.query(
-                  'SELECT enabled,version FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true',
+                  'SELECT version FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true',
                   [owner],
                 );
-                if (!pref?.enabled || Number(pref.version) !== consentVersion)
+                if (!pref || Number(pref.version) !== scheduleVersion)
                   throw new ConflictException('CONSENT_CHANGED');
                 const latest = await this.profile(owner, business);
                 if (latest.missing.length || latest.version !== profile.version)

@@ -9,6 +9,28 @@ block automatic classification. An explicit read-only understanding preview is n
 stored history. See [owner setup contract](../../../docs/features/owner-onboarding-setup.md)
 for named accounts, source ownership, connection returns and pending schema approval.
 
+## Editing the selected business in My Agent
+
+The owner setup read returns the selected business's `answers`, `version`,
+`approvedSummary` and ordered `businessNotes`. The displayed summary is the
+opening line of the stored approval. New approvals normalize line breaks in
+the model's summary before appending the supporting facts.
+
+For an edit, send the complete answers and `businessNotes` array to
+`POST /api/agent-setup/understanding` with the business number and version.
+The list accepts up to 10 entries of 500 characters each, capped at 2,000
+characters in JSON. An empty array clears existing notes on confirmation.
+The server submits notes as narrative sources to the existing model.
+Clarification requests carry only the signed continuation, scope, version
+and reply. Preview and cancellation leave the stored profile intact.
+
+Only the authenticated owner's confirmation at
+`POST /api/agent-setup/understanding/accept` commits the signed draft.
+The same versioned proposal updates this business's questionnaire, active
+notes and approved summary together. Replacing a note removes the previous
+text from active memory and retains history under the existing correction
+policy. Edits never change the personal profile or banking configuration.
+
 ## Legacy conversational interface
 
 KeepInTax has one agent system. `/agent/onboarding` is an interface-specific

@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": { "skipLibCheck": true, "types": ["jasmine","node"] },
+  "include": ["src/app/components/my-agent/*.spec.ts","src/app/components/ai-chat/conversation-history.spec.ts","src/app/pages/settings-new/settings-new.page.spec.ts","src/**/*.d.ts"],
+  "files": ["src/test.ts","src/polyfills.ts"]
+}

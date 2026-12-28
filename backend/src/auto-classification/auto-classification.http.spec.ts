@@ -18,12 +18,7 @@ describe('automatic classification HTTP authorization', () => {
     const service: any = {
       status: async (user: any) => {
         assertSelf(user);
-        return { enabled: false };
-      },
-      consent: async (user: any, enabled: boolean) => {
-        assertSelf(user);
-        write(enabled);
-        return { enabled };
+        return { classificationStarted: false };
       },
       start: async (user: any) => {
         assertSelf(user);
@@ -38,6 +33,7 @@ describe('automatic classification HTTP authorization', () => {
         {
           provide: AgentDomainService,
           useValue: {
+            assertOnboardingAccess: async (user: any) => assertSelf(user),
             assertAiAccess: async (user: any) => {
               if (user.actorFirebaseId === 'regular')
                 throw new ForbiddenException('AI module access required');
@@ -86,39 +82,30 @@ describe('automatic classification HTTP authorization', () => {
     await app?.close();
   });
   beforeEach(() => write.mockClear());
-  it('rejects an anonymous opt-in', async () => {
-    await request(app.getHttpServer())
-      .post('/api/agent-automation/consent')
-      .send({ enabled: true })
-      .expect(401);
+  it('keeps the retired consent and notification endpoints unavailable', async () => {
+    for (const path of ['consent', 'dismiss', 'notifications/id/read', 'notifications/id/reply'])
+      await request(app.getHttpServer())
+        .post('/api/agent-automation/' + path)
+        .set('Authorization', 'Bearer owner')
+        .send({enabled: true})
+        .expect(404);
+    await request(app.getHttpServer()).get('/api/agent-automation/notifications')
+      .set('Authorization', 'Bearer owner').expect(404);
     expect(write).not.toHaveBeenCalled();
   });
-  it('permits owner consent only with a boolean DTO', async () => {
-    await request(app.getHttpServer())
-      .post('/api/agent-automation/consent')
-      .set('Authorization', 'Bearer owner')
-      .send({ enabled: true })
-      .expect(201);
-    expect(write).toHaveBeenCalledWith(true);
-  });
-  it('refuses a forged owner/business scope in the body', async () => {
-    await request(app.getHttpServer())
-      .post('/api/agent-automation/consent')
-      .set('Authorization', 'Bearer owner')
-      .send({ enabled: true, owner: 'victim' })
-      .expect(400);
+  it('rejects an anonymous start', async () => {
+    await request(app.getHttpServer()).post('/api/agent-automation/start').expect(401);
     expect(write).not.toHaveBeenCalled();
   });
-  it('denies a current delegate even with expense approval scope', async () => {
+  it('denies a delegate access to continuation even with expense approval scope', async () => {
     await request(app.getHttpServer())
-      .post('/api/agent-automation/consent')
+      .get('/api/agent-automation/continuation?business=biz')
       .set('Authorization', 'Bearer owner')
       .set('x-client-user-id', 'client')
-      .send({ enabled: true })
       .expect(403);
     expect(write).not.toHaveBeenCalled();
   });
-  it('denies represented-client start as well as opt-in', async () => {
+  it('denies represented-client start', async () => {
     await request(app.getHttpServer())
       .post('/api/agent-automation/start')
       .set('Authorization', 'Bearer owner')
@@ -130,7 +117,7 @@ describe('automatic classification HTTP authorization', () => {
   it('denies users without AI all automation surfaces even with a valid token', async () => {
     for (const path of [
       '/api/agent-automation',
-      '/api/agent-automation/notifications',
+      '/api/agent-automation/continuation?business=biz',
       '/api/agent-automation/notifications/id',
     ])
       await request(app.getHttpServer())
@@ -138,9 +125,9 @@ describe('automatic classification HTTP authorization', () => {
         .set('Authorization', 'Bearer regular')
         .expect(403);
     await request(app.getHttpServer())
-      .post('/api/agent-automation/consent')
+      .post('/api/agent-automation/start')
       .set('Authorization', 'Bearer regular')
-      .send({ enabled: true })
+      .send({})
       .expect(403);
     expect(write).not.toHaveBeenCalled();
   });

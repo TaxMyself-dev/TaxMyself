@@ -1,53 +1,239 @@
-<div class="agent" dir="rtl">
- <header>@if(api.onboardingContext()){<app-p-button buttonText="הגדרת העסק והאוטומציה" [buttonColor]="buttonColor.WHITE_BORDER" [buttonSize]="buttonSize.AUTO" routerLink="/agent/setup" />}<h2>הסוכן שלי</h2><p>סיווג התנועות שלך, עם ההיכרות של הסוכן איתך ועם העסק.</p></header>
- @if(error()){<p class="error" role="alert">{{error()}}</p><button type="button" (click)="refresh()">נסה שוב</button>}
- @if(loading()){<p role="status">טוען את הסוכן שלך…</p>}
- @if(status();as s){
-  @if(!s.available){<p>הסיווג האוטומטי עדיין אינו זמין בסביבה הזאת.</p>}
-  @else{
-   <div class="permission"><div><h3>סיווג אוטומטי באמצעות AI</h3><p>לכל העסקים שלך. הסיווג יוצר כללים קבועים לתנועות תואמות קיימות ועתידיות. אישור הוצאות נשאר בידיך.</p></div>
-    <label class="switch"><input type="checkbox" role="switch" [checked]="s.enabled" [disabled]="busy() || (!s.enabled && !ready())" (change)="toggle($event)" />{{s.enabled?'מופעל':'כבוי'}}</label>
-   </div>
-   @if(s.enabled){<p class="status" role="status">{{ready()?'הסוכן מטפל בתנועות הזכאיות בהדרגה. כשיש ספק הוא משאיר הודעה.':'ההרשאה שמורה. הסיווג ממתין להשלמת התנאים.'}}</p>}
-   @if(!s.connected){<p>נדרש חיבור פעיל לבנקאות פתוחה. <a routerLink="/billing/open-banking">לחיבור</a></p>}
-   @for(b of s.businesses;track b.number){@if(b.missing.length){<p><strong>{{b.name}}:</strong> ההיכרות עדיין חסרה. @if(api.onboardingContext()){<a routerLink="/agent/setup" [queryParams]="{businessNumber:b.number}">להשלמת ההיכרות</a>}</p><ul>@for(f of b.missing;track f.key){<li>{{f.label}}</li>}</ul>}}
-   @if(s.unlinked.length){<section class="sources"><h3>אמצעי תשלום שעדיין לא משויכים</h3><p>אפשר לסווג רק תנועות שאמצעי התשלום שלהן משויך לחשבון.</p>
-    @for(source of s.unlinked;track source.id){<div class="source"><span>{{source.sourceName}}{{source.connectionRole==='spouse'?' · בן/בת הזוג':''}}</span><app-p-button [buttonText]="'שייך לחשבון'" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.AUTO" [disabled]="busy()" (onButtonClicked)="associate(source)" /></div>}
-   </section>}
-   <div class="progress"><h3>התקדמות הסיווג</h3><p>{{s.pending || 0}} תנועות משויכות עדיין ללא סיווג</p><div class="counts">@for(c of s.counts;track c.state){<span>{{label(c.state)}}: {{c.count}}</span>}</div><button type="button" [disabled]="busy() || !s.enabled || !ready()" (click)="start()">סווג את התנועות הממתינות</button></div>
-   @if(s.lastError){<p role="status">הסיווג ממתין לחיבור או לניסיון נוסף. ההחלטות שכבר נשמרו נשארות בתוקף.</p>}
-   <details class="messages" [open]="messagesExpanded()" (toggle)="messagesExpanded.set($any($event.target).open)">
-    <summary class="messages-toggle"><h3>הודעות מהסוכן</h3><span>{{messagesExpanded()?'הסתר הודעות':'הצג הודעות'}}</span><i class="pi pi-chevron-down" aria-hidden="true"></i></summary>
-    <div class="messages-content">
-    @if(!notices().length){<p>אין הודעות כרגע. כאן יופיעו עדכוני הסיווג ושאלות להשלמה.</p>}
-    @for(n of notices();track n.id){<details class="notice-card" [id]="'agent-notice-'+n.id" [class.unread]="!n.read_at" [class.selected]="selected()===n.id" [open]="selected()===n.id">
-     <summary>
-      <div class="notice-preview"><div class="message-heading"><strong>{{label(n.state)}}</strong>@if(!n.read_at){<span class="new-badge">חדש · לא נקרא</span>}<time>{{n.updated_at | date:'dd/MM/yyyy HH:mm'}}</time></div>
-       <p><strong>{{n.display.merchant}}</strong> · {{n.display.amount | number:'1.2-2'}} {{n.display.currency}} · {{n.display.date | date:'dd/MM/yyyy'}}</p>
-       <small>{{n.display.account}} · {{paymentLabel(n)}}</small>
-      </div><i class="pi pi-chevron-down" aria-hidden="true"></i>
-     </summary>
-     <div class="notice-body"><small>עסק {{n.business_number}}</small>
-      @if(n.category){<p>{{n.category}} / {{n.sub_category}}</p>}<p>{{n.reason}}</p>
-      @if(n.question && n.state==='waiting'){<p class="question">{{n.question}}</p>}
-      @if(n.state==='waiting'){
-       <label [for]="'reply-'+n.id">התשובה שלך</label><textarea [id]="'reply-'+n.id" [(ngModel)]="answers[n.id]" maxlength="2000" rows="2"></textarea>
-       @if(!s.enabled){<p class="reply-help" [id]="'reply-help-'+n.id">הסיווג האוטומטי כבוי. שליחה תפעיל אותו לכל התנועות הזכאיות ותעביר את תשובתך לבדיקה. @if(!ready()){יש להשלים תחילה את תנאי ההיכרות והחיבור לבנקאות פתוחה.}</p>}
-       <app-p-button class="reply-button" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.AUTO" [attr.aria-describedby]="!s.enabled?'reply-help-'+n.id:null" [disabled]="busy() || (!s.enabled && !ready()) || !answers[n.id]?.trim()" [isLoading]="busy()" (onButtonClicked)="reply(n)" [buttonText]="s.enabled?'שלח והמשך בדיקה':'הפעל סיווג אוטומטי ושלח לבדיקה'" />
-      }
-      @if(n.state!=='classified'){<a routerLink="/agent/chat" [queryParams]="{classificationNotice:n.id}">לבדיקה וסיווג בצ׳אט</a>}
-      @if(!n.read_at){<button type="button" class="text" [disabled]="busy()" (click)="mark(n)">סמן כנקרא</button>}
-     </div>
-    </details>}
-
-    @if(more()){<button type="button" [disabled]="busy()" (click)="loadMore()">הודעות קודמות</button>}
+<div dir="rtl" class="agent">
+  <h2>הסוכן שלי</h2>
+  @if(!access.context()){
+  <p>ההיכרות והשיחות זמינות לבעל החשבון בלבד.</p>
+  } @else { @if(profile();as p){
+  <div class="line heading">
+    <div>
+      <h3>{{ business()?.name || p.businessNumber }}</h3>
+      <span>@if(type()){ {{ type() }} · }{{ p.businessNumber }}</span>
     </div>
-   </details>
-  }
- }
+    @if(businesses().length>1){
+    <app-input-select
+      [parentForm]="selector"
+      controlName="business"
+      labelText="בחירת עסק"
+      ariaLabel="בחירת עסק"
+      [items]="businesses()"
+      [showClear]="false"
+      [disabled]="busy()"
+      size="new-settings-select"
+      (onChangeInputSelect)="load($any($event))"
+    />
+    }
+  </div>
+  <nav aria-label="הסוכן שלי">
+    <app-p-button
+      buttonText="היכרות וזיכרון"
+      [buttonSize]="S.AUTO"
+      [buttonColor]="history() ? C.TRANSPARET : C.WHITE_BORDER"
+      [attr.aria-current]="!history() ? 'page' : null"
+      (onButtonClicked)="history.set(false)"
+    />
+    <app-p-button
+      buttonText="פעילות ושיחות"
+      [buttonSize]="S.AUTO"
+      [buttonColor]="history() ? C.WHITE_BORDER : C.TRANSPARET"
+      [attr.aria-current]="history() ? 'page' : null"
+      (onButtonClicked)="history.set(true)"
+    />
+  </nav>
+  } @if(!editing && noteIndex===null && error()){
+  <p role="alert">{{ error() }}</p>
+  <app-p-button
+    buttonText="נסה שוב"
+    [buttonSize]="S.AUTO"
+    variant="text"
+    (onButtonClicked)="load(profile()?.businessNumber)"
+  />} @if(message()){
+  <p role="status">{{ message() }}</p>
+  } @if(busy()&&!editing&&noteIndex===null){
+  <p role="status">טוען את פרטי העסק…</p>
+  } @else { @if(profile();as p){ @if(history()){
+  <section>
+    <app-conversation-history
+      [businessNumber]="p.businessNumber"
+      [singleBusiness]="businesses().length === 1"
+    />
+  </section>
+  }@else{
+  <section class="summary">
+    <div class="line">
+      <h2>מה הבנתי על העסק שלך</h2>
+      @if(access.context()){
+      <app-p-button
+        buttonText="הוספת מידע"
+        icon="pi pi-plus"
+        [buttonSize]="S.AUTO"
+        [buttonColor]="C.WHITE_BORDER"
+        (onButtonClicked)="editNote(-1)"
+      />
+      }
+    </div>
+    @if(p.approvedSummary){
+    <p class="copy">{{ p.approvedSummary }}</p>
+    } @else {
+    <p>עדיין אין סיכום מאושר לעסק הזה.</p>
+    } @if(access.setupOwnerContext() && (!p.approvedSummary || incomplete())){
+    <a routerLink="/agent/setup" [queryParams]="{ businessNumber: p.businessNumber }"
+      >להשלמת ההיכרות עם העסק</a
+    >
+    } @if(p.businessNotes?.length){
+    <details [open]="expanded" (toggle)="expanded = $any($event.target).open">
+      <summary>המידע שהוספת ({{ p.businessNotes.length }})</summary>
+      @for(note of p.businessNotes;track $index){
+      <div class="line">
+        <p class="copy">{{ note }}</p>
+        @if(access.context()){<app-p-button
+          buttonText="עריכת מידע"
+          variant="text"
+          icon="pi pi-pencil"
+          [iconOnly]="true"
+          [buttonSize]="S.ICON"
+          (onButtonClicked)="editNote($index)"
+        />}
+      </div>
+      }
+    </details>
+    }
+  </section>
+  <section>
+    <h2>התשובות שלך בשאלון ההיכרות</h2>
+    <div class="grid">
+      @for(q of visible(p.answers);track q.key){
+      <div class="line field">
+        <div>
+          <h4>{{ q.text }}</h4>
+          <span class="copy">{{ display(q, p.answers) }}</span>
+        </div>
+        @if(access.context()){
+        <app-p-button
+          [buttonText]="'עריכה · ' + q.text"
+          variant="text"
+          icon="pi pi-pencil"
+          [iconOnly]="true"
+          [buttonSize]="S.ICON"
+          (onButtonClicked)="edit(q)"
+        />
+        }
+      </div>
+      } @if(period()){
+      <div>
+        <h4>תקופת דיווח מע״מ</h4>
+        <span>{{ period() }} · לעריכה באזור העסקים שלי</span>
+      </div>
+      }
+    </div>
+  </section>
+  } @if(editing || noteIndex!==null){
+  <p-dialog
+    [visible]="true"
+    [modal]="true"
+    [rtl]="true"
+    [draggable]="false"
+    [resizable]="false"
+    [closable]="!busy()"
+    [closeOnEscape]="!busy()"
+    (visibleChange)="!$event && !busy() && cancel()"
+    appendTo="body"
+    [style]="{ width: 'min(540px,95vw)' }"
+    [header]="
+      review()
+        ? 'אישור ההיכרות עם העסק'
+        : editing
+        ? 'עריכת תשובה'
+        : noteIndex === -1
+        ? 'הוספת מידע'
+        : 'עריכת מידע'
+    "
+  >
+    <div class="editor" dir="rtl">
+      <strong>{{ business()?.name }}</strong>
+      @if(busy()&&!review()){
+      <p role="status">מכינים סיכום מעודכן…</p>
+      } @if(error()){
+      <p role="alert">{{ error() }}</p>
+      } @if(review();as draft){
+      <app-understanding-preview
+        [profile]="draft.output"
+        [busy]="busy()"
+        [reviewMode]="true"
+        (answer)="preview(false, $event)"
+        (confirm)="accept()"
+        (defer)="cancel()"
+      />
+      }@else{ @if(editing){ @for(q of fields();track q.key){ @if(q.options){
+      <app-input-select
+        [parentForm]="values"
+        [controlName]="q.key"
+        [labelText]="q.text"
+        [ariaLabel]="q.text"
+        [items]="q.options"
+        [showClear]="false"
+        [filter]="false"
+        [disabled]="busy()"
+        size="new-settings-select"
+      />
+      @if(values.controls[q.key].value==='other'){
+      <label
+        >פירוט אחר<textarea
+          pTextarea
+          [formControl]="values.controls[q.key + 'Other']"
+          [readOnly]="busy()"
+          rows="3"
+          maxlength="1500"
+        ></textarea>
+      </label>
+      } }@else{
+      <label
+        >{{ q.text
+        }}<textarea
+          pTextarea
+          [formControl]="values.controls[q.key]"
+          [readOnly]="busy()"
+          rows="4"
+          [attr.maxlength]="q.key === 'businessStory' ? 2000 : 1500"
+        ></textarea>
+      </label>
+      } } }@else{
+      <textarea
+        pTextarea
+        aria-label="מידע על העסק"
+        placeholder="מה תרצה לעדכן או לשנות?"
+        [formControl]="note"
+        [readOnly]="busy()"
+        rows="4"
+        maxlength="500"
+      ></textarea>
+      }
+      <small>השינויים יישמרו רק לאחר אישור הסיכום המעודכן.</small>
+      }
+      <div class="line">
+        @if(!review()){
+        <app-p-button
+          buttonText="הצגת סיכום מעודכן"
+          [buttonSize]="S.AUTO"
+          [buttonColor]="C.BLACK"
+          [isLoading]="busy()"
+          [disabled]="busy() || (!editing && !note.value.trim())"
+          (onButtonClicked)="preview()"
+        />
+        @if(noteIndex!==null && noteIndex>=0){<app-p-button
+          buttonText="מחיקת הפרט"
+          [buttonSize]="S.AUTO"
+          [buttonColor]="C.RED_OUTLINE"
+          [disabled]="busy()"
+          (onButtonClicked)="preview(true)"
+        />} }
+        <app-p-button
+          buttonText="ביטול"
+          [buttonSize]="S.AUTO"
+          variant="text"
+          [disabled]="busy()"
+          (onButtonClicked)="cancel()"
+        />
+      </div>
+    </div>
+  </p-dialog>
+  } } } }
 </div>
-
-@if (associationRow(); as row) {
- <app-account-association-dialog [isVisible]="!addingAccount()" [accounts]="transactions.accountsList()" [rowData]="row" (visibleChange)="closeAssociation($event)" (openAddBillClicked)="addingAccount.set($event)" />
- @if (addingAccount()) { <app-add-bill2 [isVisible]="true" (visibleChange)="closeAddAccount($event)" /> }
-}

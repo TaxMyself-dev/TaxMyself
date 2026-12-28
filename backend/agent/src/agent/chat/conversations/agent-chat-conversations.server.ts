@@ -35,10 +35,15 @@ export interface StoredAgentChatConversation {
 export const readStoredAgentChatConversations = Effect.fn(
   "readStoredAgentChatConversations"
 )(function* readStoredAgentChatConversations(
-  supabase: UserSupabaseClient
+  supabase: UserSupabaseClient,
+  filters: {
+    business?: string;
+    unassigned?: boolean;
+    words?: string;
+  } = {}
 ): Effect.fn.Return<StoredAgentChatConversation[], SupabaseQueryError> {
   const { data: rows } = yield* runSupabaseQuery("AGENT_CHAT_READ_FAILED", () =>
-    supabase.rpc("list_agent_chat_conversations")
+    supabase.rpc("list_agent_chat_conversations", filters)
   );
 
   return rows.map((row) => ({

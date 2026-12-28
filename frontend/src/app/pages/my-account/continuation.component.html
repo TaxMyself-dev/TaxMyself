@@ -1,7 +1,7 @@
 @if (disconnected()) {
 <p role="status">לא ניתן לעדכן כרגע את מצב ההבהרות. ננסה שוב אוטומטית.</p>
-} @if (status(); as s) { @if (s.count || s.batch?.pending || notice() || error()) {
-@if (compact() && s.count && !s.batch?.pending && !s.paused && !notice() && !error()) {
+} @if (status(); as s) { @if (s.count || s.retryable || s.manualReviewCount || s.batch?.pending || notice() || error()) {
+@if (compact() && s.count && !s.batch?.pending && !s.retryable && !s.manualReviewCount && !notice() && !error()) {
   <app-p-button [buttonText]="s.count === 1 ? 'המשך סיווג · שאלה אחת' : 'המשך סיווג · ' + s.count + ' שאלות'"
     [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [isLoading]="busy()" (onButtonClicked)="open()" />
 } @else {
@@ -25,8 +25,12 @@
     } @else if (s.count) {
     <strong>{{ s.count === 1 ? 'נשארה שאלה אחת להבהרה' : 'נשארו ' + s.count + ' שאלות להבהרה' }}</strong>
     <span>כמה תשובות קצרות יעזרו לסוכן להשלים את הסיווג.</span>
-    } @if (s.paused && (s.count || s.batch?.pending)) {
-    <a routerLink="/settings" [queryParams]="{ section: 'agent' }">הסיווג מושהה. מעבר להגדרות הסוכן</a>
+    }
+    @if (s.manualReviewCount) {
+      <a routerLink="/transactions">{{ s.manualReviewCount === 1 ? 'תנועה אחת דורשת סיווג ידני' : s.manualReviewCount + ' תנועות דורשות סיווג ידני' }} · מעבר לתזרים</a>
+    }
+    @if (s.retryable && !s.batch?.pending) {
+      <span>{{ s.retryable === 1 ? 'תקלה טכנית מנעה סיווג של תנועה אחת.' : 'תקלה טכנית מנעה סיווג של ' + s.retryable + ' תנועות.' }}</span>
     }
     @if (notice()) { <span>{{ notice() }}</span> } @if (!visible() && error()) {
     <span role="alert">{{ error() }}</span> }
@@ -40,6 +44,10 @@
     [isLoading]="busy()"
     (onButtonClicked)="open()"
   />
+  }
+  @if (s.retryable && !s.batch?.pending) {
+    <app-p-button buttonText="ניסיון נוסף" [buttonColor]="color.WHITE_BORDER" [buttonSize]="size.AUTO"
+      [disabled]="busy()" (onButtonClicked)="retryTechnical()" />
   }
 </section>
 }

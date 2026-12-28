@@ -26,6 +26,8 @@ describe("SetupBankConsentComponent", () => {
       consent.querySelectorAll<HTMLButtonElement>(".bank-consent-actions button"),
     );
     expect(checkbox.checked).toBeFalse();
+    expect(checkbox.closest('label')?.textContent).not.toContain('הסיווג האוטומטי');
+    expect(consent.querySelector('.bank-consent-points')?.textContent).toContain('לסיווג אוטומטי');
     const terms = consent.querySelector<HTMLAnchorElement>('a')!;
     expect(terms.textContent).toBe('תנאי השימוש');
     expect(terms.getAttribute('href')).toBe('/assets/legal/open-banking-terms-v1.html');

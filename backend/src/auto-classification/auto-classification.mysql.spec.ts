@@ -360,7 +360,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       resourceId: 'verified-resource',
     });
     await profile(demo);
-    await service.consent(autoIdentity(owner), true);
+    await db.query('INSERT INTO agent_auto_preferences(owner_uid,version) VALUES (?,1)', [owner]);
     expect(Number((await db.query('SELECT classification_started FROM agent_auto_preferences WHERE owner_uid=?', [owner]))[0].classification_started)).toBe(0);
     await db.query('UPDATE agent_auto_preferences SET classification_started=true WHERE owner_uid=?', [owner]);
     model.decide.mockClear();
@@ -389,21 +389,28 @@ suite('automatic classifier on disposable real MySQL', () => {
     const restarted = createWorker();
     await restarted.tick(owner);
     expect(model.decide).not.toHaveBeenCalled();
-    expect((await restarted.status(autoIdentity(owner))).enabled).toBe(false);
+    expect((await restarted.status(autoIdentity(owner))).classificationStarted).toBe(false);
     jest.spyOn(restarted as any, 'readOnboardingBankReadiness').mockResolvedValue({ status:'ready', window:onboardingWindow() });
     jest.spyOn(restarted, 'tick').mockResolvedValue(undefined);
+    await expect(restarted.startOnboarding(autoIdentity(owner), business, randomUUID())).rejects.toThrow('הבנת העסק');
+    await db.query(
+      `INSERT INTO agent_onboarding_facts(id,profile_id,scope_kind,statement,value_text,answer_state,change_kind,date_precision,evidence,change_id)
+       SELECT ?,id,'business',?,'approved','known','assert','unknown','synthetic',?
+       FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=?`,
+      [randomUUID(), APPROVED_BUSINESS_PREFIX + 'test', randomUUID(), owner, business],
+    );
     await restarted.startOnboarding(autoIdentity(owner), business, randomUUID());
     await db.query('UPDATE agent_auto_preferences SET classification_started=false WHERE owner_uid=?', [owner]);
-    await service.consent(autoIdentity(owner), true);
+    await db.query('UPDATE agent_auto_preferences SET next_scan_at=NOW(3) WHERE owner_uid=?', [owner]);
     const reset = createWorker();
-    expect((await reset.status(autoIdentity(owner))).enabled).toBe(false);
+    expect((await reset.status(autoIdentity(owner))).classificationStarted).toBe(false);
     await reset.tick(owner);
     expect(model.decide).not.toHaveBeenCalled();
     expect(await db.query("SELECT id FROM agent_auto_audit_events WHERE event='queued'")).toHaveLength(2);
     await restarted.startOnboarding(autoIdentity(owner), business, randomUUID());
     await db.query('DELETE FROM agent_auto_audit_events');
     const next = createWorker();
-    expect((await next.status(autoIdentity(owner))).enabled).toBe(true);
+    expect((await next.status(autoIdentity(owner))).classificationStarted).toBe(true);
     await next.tick(owner);
     expect(model.decide).toHaveBeenCalledTimes(1);
   });
@@ -790,10 +797,10 @@ suite('automatic classifier on disposable real MySQL', () => {
     expect(await db.getRepository(ClassifiedTransactions).count()).toBe(0);
     expect(await db.getRepository(SlimTransaction).count()).toBe(0);
   });
-  it('revocation during real model work prevents a write', async () => {
+  it('a new schedule generation during real model work prevents a write', async () => {
     const row = await transaction('revoke');
     model.decide.mockImplementation(async () => {
-      await service.consent(autoIdentity(owner), false);
+      await db.query('UPDATE agent_auto_preferences SET version=version+1 WHERE owner_uid=?', [owner]);
       return { kind: 'rule', subCategoryId: 5, reason: 'r', question: null };
     });
     await service.process(owner, row.id, 1);

@@ -1,3 +1,4 @@
+import { businessNotes } from './business-notes';
 import { bankingAttemptPhase, isBankingAttempt } from '../feezback/onboarding-banking-progress';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
 import { waitForBankingSources } from '../feezback/banking-source-updates';
@@ -258,6 +259,7 @@ export class SetupController {
     );
     const webinar = await verifiedDemoOwner(this.db, scope.owner, scope.business);
     if (webinar) await this.domain.assertAiAccess(user);
+    const approved = approvedBusinessFact(snapshot.facts);
     const answers = {
       ...setupFromFields(snapshot.fields),
       ...setupAdditionalFromFacts(snapshot.facts),
@@ -268,7 +270,10 @@ export class SetupController {
       businessNumber: scope.business,
       setupDeferred: snapshot.setupDeferred === true,
       setupResume: snapshot.setupResume,
-      businessUnderstood: !!approvedBusinessFact(snapshot.facts),
+      businessUnderstood: !!approved,
+      // The approved text contains the summary followed by supporting facts.
+      approvedSummary: approved?.value_text?.split('\n', 1)[0]?.trim() || null,
+      businessNotes: businessNotes(snapshot.facts),
       businesses: [...scope.directory].sort((a, b) =>
         Number(b.businessNumber === primary?.businessNumber) - Number(a.businessNumber === primary?.businessNumber),
       ).map((b) => ({

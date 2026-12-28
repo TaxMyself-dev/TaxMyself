@@ -89,6 +89,8 @@ describe('disconnected open banking keeps durable classifications', () => {
 
   it('nightly cleanup deletes transient cache tables only, preserving source/rule/slim/expense data', async () => {
     const query = builder();
+    query.delete = jest.fn().mockReturnValue(query);
+    query.from = jest.fn().mockReturnValue(query);
     const manager = {
       createQueryBuilder: jest.fn((entity: any) => {
         const qb = builder();
@@ -103,7 +105,10 @@ describe('disconnected open banking keeps durable classifications', () => {
     await processor.handleDailyCacheCleanup();
     expect(manager.createQueryBuilder).toHaveBeenCalledWith(UserSyncState, 'uss');
     expect(manager.createQueryBuilder).toHaveBeenCalledWith(User, 'u');
-    expect(manager.delete.mock.calls.map(call => call[0])).toEqual([FullTransactionCache, UserTransactionCacheState]);
+    expect(query.from).toHaveBeenCalledWith(FullTransactionCache);
+    expect(query.where).toHaveBeenCalledWith('userId IN (:...userIds)', { userIds: [uid] });
+    expect(query.andWhere).toHaveBeenCalledWith(expect.stringContaining('p.classification_started=true'));
+    expect(manager.delete.mock.calls.map(call => call[0])).toEqual([UserTransactionCacheState]);
     expect(query.set).toHaveBeenCalledWith(expect.objectContaining({ fullProcessStatus: 'empty', fullRowsWritten: 0 }));
   });
 });

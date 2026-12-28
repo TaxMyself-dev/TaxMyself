@@ -44,7 +44,7 @@ describe('settings navigation entry', () => {
     openAi.calls.reset();
     isOpen.set(false);
     installed.set(false);refreshing.set(false);refresh=jasmine.createSpy().and.returnValue(Promise.resolve());
-    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),provideHttpClient(),provideHttpClientTesting(),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,setupOwnerContext:setupOwner,unread:signal(0)}},
+    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),provideHttpClient(),provideHttpClientTesting(),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,setupOwnerContext:setupOwner}},
       {provide:AiChatWarmupService,useValue:{prepare:()=>{}}},
       {provide:SettingsMenuService,useValue:{isMobile,isOpen}},
       {provide:AiChatService,useValue:{owner:aiOwner,isOpen:()=>false,open:openAi}},
@@ -54,6 +54,17 @@ describe('settings navigation entry', () => {
       {provide:AppRefreshService,useValue:{isRefreshing:refreshing,refreshSharedState:refresh}},
     ]});
   });
+  for (const mobile of [true, false]) {
+    it('does not load the old agent inbox in ' + (mobile ? 'mobile' : 'desktop') + ' navigation', () => {
+      isMobile.set(mobile);
+      aiOwner.set('owner');
+      const fixture = TestBed.createComponent(TopNavComponent);
+      fixture.componentRef.setInput('profile', { firebaseId: 'owner' });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('app-agent-bell')).toBeNull();
+      TestBed.inject(HttpTestingController).expectNone(r => r.url.includes('/notifications'));
+    });
+  }
   it('anchors the dashboard reminder to the AI trigger and restores focus on close', async () => {
     const router = TestBed.inject(Router);
     spyOnProperty(router, 'url').and.returnValue('/my-account');

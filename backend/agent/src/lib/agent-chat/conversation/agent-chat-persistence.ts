@@ -60,14 +60,29 @@ const conversationInput = Schema.Struct({
  * as on a link hover.
  */
 export const listAgentChatConversations = createServerFn({ method: "GET" })
-  .validator(toStandardSchema(userIdServerInput))
+  .validator(
+    toStandardSchema(
+      Schema.Struct({
+        ...userIdServerInput.fields,
+        business: Schema.optional(
+          Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(100))
+        ),
+        unassigned: Schema.optional(Schema.Boolean),
+        words: Schema.optional(Schema.Trim.check(Schema.isMaxLength(200))),
+      })
+    )
+  )
   .handler(
     async ({ data }) =>
       await runAppRequest(
         Effect.gen(function* listAgentChatConversationsHandler() {
           const supabase = yield* createOwnedSupabaseClient(data.userId);
 
-          return yield* readStoredAgentChatConversations(supabase);
+          return yield* readStoredAgentChatConversations(supabase, {
+            business: data.business ?? "",
+            unassigned: data.unassigned ?? false,
+            words: data.words ?? "",
+          });
         })
       )
   );

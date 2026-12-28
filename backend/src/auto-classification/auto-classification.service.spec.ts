@@ -15,7 +15,7 @@ import { ClassifiedTransactions } from '../transactions/classified-transactions.
 import { ModuleName } from '../enum';
 import { FIELDS } from '../agent-onboarding/onboarding.domain';
 import { emptySetup, setupValues } from '../agent-onboarding/setup.domain';
-describe('standing-consent classifier', () => {
+describe('automatic classifier', () => {
   const old = { ...process.env };
   afterEach(() => {
     process.env = { ...old };
@@ -86,7 +86,7 @@ describe('standing-consent classifier', () => {
         if (sql.startsWith('SELECT s.id')) return [{ id: 3 }];
         if (sql.startsWith('SELECT * FROM agent_auto_items')) return [item];
         if (sql.startsWith('SELECT * FROM agent_auto_preferences'))
-          return [{ enabled: true, version: 1 }];
+          return [{ version: 1 }];
         if (sql.startsWith('SELECT state')) return [{ state: item.state }];
         if (sql.startsWith("UPDATE agent_auto_items SET state='waiting'") || sql.startsWith("UPDATE agent_auto_items SET state='resolved'")) return { affectedRows: 1 };
         return [];
@@ -210,7 +210,7 @@ describe('standing-consent classifier', () => {
       item,
     };
   }
-  it('refuses enabling consent when another non-exempt business lacks its reporting period', async () => {
+  it('does not register a business missing the required reporting period', async () => {
     const f = setup();
     f.domain.ownerBusinesses.mockResolvedValue([
       { businessNumber: 'ready' },
@@ -227,8 +227,8 @@ describe('standing-consent classifier', () => {
         context: { personal: '', business: '' },
       }));
     await expect(
-      f.service.consent(autoIdentity('owner'), true),
-    ).rejects.toThrow('תקופת דיווח');
+      f.service.authorizeOnboarding(autoIdentity('owner'), 'missing'),
+    ).rejects.toThrow('פרטי החובה');
     expect(f.db.query).not.toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO agent_auto_preferences'),
       expect.anything(),
@@ -284,12 +284,12 @@ describe('standing-consent classifier', () => {
     await f.service.process('owner', 1, 1);
     expect(f.model.decide).not.toHaveBeenCalled();
   });
-  it('rechecks consent after model work and refuses revoked or newer consent', async () => {
+  it('rechecks the schedule version after model work', async () => {
     const f = setup();
     const query = f.db.query.getMockImplementation();
     f.db.query.mockImplementation(async (sql: string, ...args: any[]) =>
       sql.startsWith('SELECT * FROM agent_auto_preferences')
-        ? [{ enabled: false, version: 2 }]
+        ? [{ version: 2 }]
         : query(sql, ...args),
     );
     await f.service.process('owner', 1, 1);
@@ -392,7 +392,7 @@ describe('standing-consent classifier', () => {
       expect.arrayContaining(['האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?']),
     );
   });
-  it('is available without feature flags but still requires owner consent', async () => {
+  it('exposes only the initial start status and never a consent setting', async () => {
     const f = setup();
     process.env.AGENT_AUTO_CLASSIFICATION_ENABLED = 'false';
     process.env.AGENT_ONBOARDING_ENABLED = 'false';
@@ -404,7 +404,9 @@ describe('standing-consent classifier', () => {
     );
     const status = await f.service.status(autoIdentity('owner'));
     expect(status.available).toBe(true);
-    expect(status.enabled).toBe(false);
+    expect(status).toMatchObject({ classificationStarted: false });
+    expect(status).not.toHaveProperty('enabled');
+    expect(status).not.toHaveProperty('noticeSeen');
     expect(
       f.db.query.mock.calls.every(([sql]) => sql.trim().startsWith('SELECT')),
     ).toBe(true);
@@ -412,7 +414,7 @@ describe('standing-consent classifier', () => {
       f.service.status({ ...autoIdentity('owner'), actorFirebaseId: 'agent' }),
     ).rejects.toThrow();
   });
-  it('start never enables consent', async () => {
+  it('a direct start cannot create or change the initial start receipt', async () => {
     const f = setup();
     f.db.query.mockResolvedValue({ affectedRows: 0 });
     await expect(f.service.start(autoIdentity('owner'))).rejects.toBeInstanceOf(
@@ -420,7 +422,7 @@ describe('standing-consent classifier', () => {
     );
     expect(
       f.db.query.mock.calls.every(
-        ([sql]: [string]) => !sql.includes('enabled=true,'),
+        ([sql]: [string]) => !sql.includes('INSERT') && !sql.split(' WHERE ')[0].includes('classification_started=true'),
       ),
     ).toBe(true);
   });
@@ -566,7 +568,7 @@ describe('standing-consent classifier', () => {
     expect(f.model.decide).not.toHaveBeenCalled();
     expect(f.write).not.toHaveBeenCalled();
   });
-  it('does not run background classification for a non-admin with old consent', async () => {
+  it('does not run background classification for a non-admin with a previous start', async () => {
     const f = setup();
     f.domain.assertAiAccess.mockRejectedValue(
       new ForbiddenException('Admin access required'),
@@ -578,7 +580,7 @@ describe('standing-consent classifier', () => {
     });
     f.db.query.mockImplementation(async (sql: string) =>
       sql.startsWith('SELECT * FROM agent_auto_preferences')
-        ? [{ owner_uid: 'owner', enabled: true, version: 1, scan_cursor: 0 }]
+        ? [{ owner_uid: 'owner', version: 1, scan_cursor: 0 }]
         : [],
     );
     await f.service.tick();
@@ -717,7 +719,15 @@ describe('standing-consent classifier', () => {
     expect(audits[1][5]).toBe('409');
   });
 
-  it('requires an approved profile before onboarding consent can be recorded', async () => {
+  it('registers a schedule without changing the initial start, version or any opt-in', async () => {
+    const f = setup();
+    jest.spyOn(f.service, 'profile').mockResolvedValue({missing: []} as any);
+    await f.service.authorizeOnboarding(autoIdentity('owner'), 'biz');
+    const insert = f.db.query.mock.calls.find(([sql]) => sql.startsWith('INSERT INTO agent_auto_preferences'));
+    expect(insert[1]).toEqual(['owner']);
+    expect(insert[0]).not.toMatch(/enabled|notice_seen|classification_started|version=/);
+  });
+  it('requires an approved profile before registering the schedule', async () => {
     const f = setup();
     // No approved fact supplied by this fixture: a complete old questionnaire alone is insufficient.
     f.db.query.mockImplementation(async () => []);
@@ -741,12 +751,12 @@ describe('standing-consent classifier', () => {
       'deductedExpenses',
     ]);
     await expect(
-      f.service.consent(autoIdentity('owner'), true),
-    ).rejects.toThrow('יש להשלים');
+      f.service.authorizeOnboarding(autoIdentity('owner'), 'biz'),
+    ).rejects.toThrow('פרטי החובה');
     expect(f.model.decide).not.toHaveBeenCalled();
   });
 
-  it('dispatches an explicitly requested owner immediately, only after enabled consent', async () => {
+  it('dispatches an explicitly requested owner immediately, only after the initial start', async () => {
     const f = setup();
     const tick = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
     f.db.query.mockResolvedValue({ affectedRows: 1 });
@@ -773,7 +783,7 @@ describe('standing-consent classifier', () => {
     (f.service as any).preview = {};
     f.db.query.mockImplementation(async (sql: string) =>
       sql.startsWith('SELECT * FROM agent_auto_preferences')
-        ? [{ owner_uid: 'owner', version: 1, enabled: true }]
+        ? [{ owner_uid: 'owner', version: 1 }]
         : sql.includes('MAX(f.value_text)')
         ? [{ scope_key: 'biz', value_text: 'approved' }]
         : [],
@@ -814,8 +824,15 @@ describe('standing-consent classifier', () => {
     const wake = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
     let fail = true;
     let unassigned = true;
+    let approved = false;
+    jest.spyOn(f.service, 'profile').mockResolvedValue({ missing: [] } as any);
     const receipts = [];
     f.db.query.mockImplementation(async (sql, args) => {
+      if (sql.startsWith('SELECT f.id FROM agent_onboarding_profiles')) {
+        expect(sql).toContain('FOR UPDATE');
+        expect(args.slice(0, 2)).toEqual(['owner', 'biz']);
+        return approved ? [{ id: 'approved' }] : [];
+      }
       if (sql.includes('LEFT JOIN bill b ON b.id=s.billId')) return unassigned ? [{ id: 7 }] : [];
       if (sql.startsWith('UPDATE agent_auto_preferences')) {
         expect(sql).toContain('SET scan_cursor=0,next_scan_at=NOW(3),classification_started=true WHERE');
@@ -830,12 +847,15 @@ describe('standing-consent classifier', () => {
     await expect(f.service.startOnboarding(user, 'biz', id)).rejects.toThrow('לשייך');
     expect(wake).not.toHaveBeenCalled();
     unassigned = false;
+    await expect(f.service.startOnboarding(user, 'biz', id)).rejects.toThrow('הבנת העסק');
+    expect(wake).not.toHaveBeenCalled();
+    approved = true;
     await expect(f.service.startOnboarding(user, 'biz', id)).rejects.toThrow('audit unavailable');
     expect(wake).not.toHaveBeenCalled();
     fail = false;
     await f.service.startOnboarding(user, 'biz', id);
     expect(receipts).toEqual([['owner', id, 'biz', 'queued', null, null]]);
-    expect(f.db.transaction).toHaveBeenCalledTimes(3);
+    expect(f.db.transaction).toHaveBeenCalledTimes(4);
     expect(wake).toHaveBeenCalledWith('owner');
   });
 
@@ -941,7 +961,7 @@ describe('standing-consent classifier', () => {
     );
     let catalog: any[] = [category],
       rules: any[] = [],
-      enabled = true,
+      started = true,
       purpose = 'business';
     const catalogFor = jest
       .spyOn(f.service as any, 'catalogFor')
@@ -999,11 +1019,11 @@ describe('standing-consent classifier', () => {
       if (sql.startsWith('SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN'))
         return [{ count: 3 }];
       if (
-        sql.startsWith('SELECT pref.enabled') ||
-        sql.startsWith('SELECT enabled,version') ||
+        sql.startsWith('SELECT pref.version') ||
+        sql.startsWith('SELECT version FROM agent_auto_preferences') ||
         sql.startsWith('SELECT * FROM agent_auto_preferences')
       )
-        return [{ enabled, version: 1 }];
+        return started ? [{ version: 1 }] : [];
       if (sql.startsWith('SELECT c.id,t.id'))
         return rows.map((r) => ({ id: r.id }));
       if (sql.startsWith('SELECT s.id')) return [{ id: 3, usageType: purpose }];
@@ -1107,7 +1127,7 @@ describe('standing-consent classifier', () => {
         beforeWrite = fn;
       },
       change: (kind: string) => {
-        if (kind === 'consent') enabled = false;
+        if (kind === 'schedule reset') started = false;
         if (kind === 'source') purpose = 'home';
         if (kind === 'profile') profile.version = 'changed';
         if (kind === 'catalog') catalog = [];
@@ -2149,7 +2169,7 @@ describe('standing-consent classifier', () => {
     expect(f.effects).toHaveLength(changed ? 0 : 1);
   });
   it.each([
-    'consent',
+    'schedule reset',
     'source',
     'profile',
     'catalog',
@@ -2222,9 +2242,9 @@ describe('standing-consent classifier', () => {
           : {},
       );
       f.db.query.mockImplementation(async (sql: string) =>
-        sql.startsWith('SELECT pref.enabled') ||
-        sql.startsWith('SELECT enabled,version')
-          ? [{ enabled: true, version: 1, id: 'approved' }]
+        sql.startsWith('SELECT pref.version') ||
+        sql.startsWith('SELECT version FROM agent_auto_preferences')
+          ? [{ version: 1, id: 'approved' }]
           : sql.startsWith('SELECT c.id,t.id')
           ? rows.map((row) => ({
               id: row.id,
@@ -2291,8 +2311,8 @@ describe('standing-consent classifier', () => {
       await expect(admission.beforeSend()).resolves.toBeUndefined();
       const currentQuery = f.db.query.getMockImplementation();
       f.db.query.mockImplementation(async (sql: string, args: any[]) =>
-        sql.startsWith('SELECT enabled,version')
-          ? [{ enabled: false, version: 2 }]
+        sql.startsWith('SELECT version FROM agent_auto_preferences')
+          ? [{ version: 2 }]
           : currentQuery(sql, args),
       );
       await expect(admission.beforeSend()).rejects.toThrow('CONSENT_CHANGED');

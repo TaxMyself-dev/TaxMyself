@@ -59,13 +59,7 @@ import {
 import { StartupService } from "../../services/startup.service";
 import { environment } from "src/environments/environment";
 import { OnboardingDemoConnector, isWebinarOwner } from "../onboarding-demo-provider/onboarding-demo-connector.service";
-const additionalQuestions = [
-  {key:'paidPremises',text:'יש לך משרד, סטודיו, חנות או מקום עסק נוסף שאתה משלם עליו?'},
-  {key:'businessTravelAbroad',text:'נסיעות לחו״ל במסגרת העסק?'},
-  {key:'subcontractors',text:'עובד עם פרילנסרים או ספקי משנה?'},
-  {key:'imports',text:'מייבא סחורה או ציוד מחו״ל?'},
-  {key:'deductedExpenses',text:'האם יש עמלות או הוצאות שמקוזזות ישירות מהתשלומים שאתה מקבל?'}
-] as const;
+import { additionalQuestions } from "./setup-questions";
 interface Answers {
   paidPremises?: string; paidPremisesOther?:string;
   businessTravelAbroad?:string; businessTravelAbroadOther?:string;
@@ -377,8 +371,6 @@ export class SetupComponent implements OnDestroy {
     this.bankConnecting.set(true);
     this.bankConsentError.set('');
     try {
-      if (this.state()?.businessUnderstood) await this.authorizeAutomation();
-      if (!this.valid(owner, generation)) return;
       await this.bank(new BankingConsentNavigation(owner));
       if (this.valid(owner, generation)) {
         if (this.error()) this.bankConsentError.set(this.error());
@@ -529,7 +521,7 @@ export class SetupComponent implements OnDestroy {
     return this.fallbackClassificationActive(result?.byBusiness?.get(this.state()?.businessNumber) ?? result);
   }
   private hasPendingClassification(result: {pending?: number} | null) {
-    return Number(result?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled);
+    return Number(result?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.classificationStarted);
   }
   private fallbackClassificationActive(result = this.results()) {
     if (this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing();
@@ -1119,7 +1111,7 @@ export class SetupComponent implements OnDestroy {
       if (!owner) return;
       let dispatch = !this.classificationRequested() && !this.processing();
       if (!state.devExperiment && !state.syntheticConnections && !this.processing() &&
-          (this.status()?.enabled || this.classificationRequested())) {
+          (this.status()?.classificationStarted || this.classificationRequested())) {
         // Step 1 does not poll results. Recheck before reusing a previous run.
         this.busy.set(true);
         try {
@@ -1242,7 +1234,7 @@ export class SetupComponent implements OnDestroy {
       });
     }
   }
-  async authorizeAutomation(findDocuments = false) {
+  async scheduleClassification(findDocuments = false) {
     const s = this.state();
     if (!s?.businessUnderstood) throw Error("BUSINESS_UNDERSTANDING_REQUIRED");
     await firstValueFrom(
@@ -1291,7 +1283,7 @@ export class SetupComponent implements OnDestroy {
         shouldCollect = !experiment.run?.pullStatus;
       }
       const ordinaryBanking = !s.devExperiment && !s.syntheticConnections;
-      await this.authorizeAutomation();
+      await this.scheduleClassification();
       if (!this.valid(owner, generation)) return false;
       this.classificationRequested.set(true);
       this.startPolling();
@@ -1899,7 +1891,7 @@ export class SetupComponent implements OnDestroy {
       }
       // Re-evaluate ordinary returns against persisted results, even after a server restart.
       const checkResults = !marker && !currentBankReturn && this.needsBankReadiness() &&
-        (this.step() === 1 || this.step() === 3) && this.status()?.enabled &&
+        (this.step() === 1 || this.step() === 3) && this.status()?.classificationStarted &&
         this.status()?.connected && this.state()?.businessUnderstood && !this.state()?.accountsNeedSetup &&
         !this.needsSourceAssignment() && !this.status()?.businesses?.some(b => b.missing.length) &&
         !this.error();
@@ -2151,7 +2143,7 @@ export class SetupComponent implements OnDestroy {
       !!this.status()?.businesses?.some((b) => b.missing.length) ||
       this.needsSourceAssignment() ||
       !this.status()?.connected ||
-      !this.status()?.enabled ||
+      !this.status()?.classificationStarted ||
       !this.hasConnectedMail()
     );
   }
@@ -2528,7 +2520,7 @@ export class SetupComponent implements OnDestroy {
       }
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
-      await this.authorizeAutomation(!this.state()?.syntheticConnections);
+      await this.scheduleClassification(!this.state()?.syntheticConnections);
       if (!this.valid(owner, generation)) return;
       const status = await this.agent.status();
       if (this.valid(owner, generation)) {
@@ -2543,7 +2535,7 @@ export class SetupComponent implements OnDestroy {
     } catch {
       if (this.valid(owner, generation))
         this.error.set(
-          "האוטומציה לא הופעלה. בדוק את הפרטים וההרשאות ונסה שוב."
+          "לא הצלחנו להשלים את ההגדרה. אפשר לנסות שוב."
         );
     } finally {
       if (this.valid(owner, generation)) {

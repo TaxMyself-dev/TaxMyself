@@ -164,12 +164,14 @@ textarea:focus {
 a {
   color: #135f60;
 }
+.navigation,
+.send {
+  flex-wrap: wrap;
+}
 @media (max-width: 560px) {
   .line {
     gap: 8px;
   }
-  .navigation,
-  .send,
   .payment .line {
     flex-wrap: wrap;
   }

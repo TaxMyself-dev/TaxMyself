@@ -9,7 +9,7 @@ export function conversationKey(scope:ConversationScope,id:string):string {retur
 export class ConversationStore {
  readonly changes=new Subject<{key:string;name?:string;deleted?:boolean}>();
  readonly deleting=signal<ReadonlySet<string>>(new Set());
- async list(scope:ConversationScope):Promise<ConversationRow[]> {const rows=await callDevAgentFunction(scope.apiUrl,scope.auth,'listAgentChatConversations',{userId:scope.context.agentUserId});return Array.isArray(rows)?rows as ConversationRow[]:[];}
+ async list(scope:ConversationScope,filters:{business?:string;unassigned?:boolean;words?:string}={}):Promise<ConversationRow[]> {const rows=await callDevAgentFunction(scope.apiUrl,scope.auth,'listAgentChatConversations',{userId:scope.context.agentUserId,...filters});return Array.isArray(rows)?rows as ConversationRow[]:[];}
  async rename(scope:ConversationScope,id:string,name:string):Promise<void>{
   name=name.trim();if(!name || name.length>120)throw new Error('INVALID_NAME');
   await callDevAgentFunction(scope.apiUrl,scope.auth,'changeAgentChatConversation',{userId:scope.context.agentUserId,conversationId:id,change:{name}},'POST');

@@ -4,7 +4,6 @@ import { SetupReminderService } from '../../pages/agent-setup/setup-reminder.ser
 import { OnboardingInvitationComponent } from '../../pages/agent-onboarding/onboarding-invitation.component';
 import { AiChatService } from '../ai-chat/ai-chat.service';
 import { WhatsappSupportComponent, whatsappSupportUrl } from '../whatsapp-support/whatsapp-support.component';
-import { AgentBellComponent } from '../my-agent/agent-bell.component';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, inject, input, signal, ViewChild } from '@angular/core';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { DrawerModule } from 'primeng/drawer';
@@ -31,7 +30,7 @@ import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
     standalone: true,
     templateUrl: './topNav.component.html',
     styleUrls: ['./topNav.component.scss'],
-    imports: [OnboardingInvitationComponent, WhatsappSupportComponent, AgentBellComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent, DrawerModule, DatePipe, NgTemplateOutlet, RouterLink, RouterLinkActive, AccountImageComponent],
+    imports: [OnboardingInvitationComponent, WhatsappSupportComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent, DrawerModule, DatePipe, NgTemplateOutlet, RouterLink, RouterLinkActive, AccountImageComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TopNavComponent {

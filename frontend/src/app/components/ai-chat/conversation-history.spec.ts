@@ -49,6 +49,21 @@ describe('conversation names and history',()=>{
   fixture.destroy();
  });
  it('ignores an old rename completion after switching conversations',async()=>{const c=new ConversationNameComponent();let finish!:()=>void;c.conversationId='old';c.draft='old name';c.editing=true;c.rename=()=>new Promise(resolve=>finish=resolve);const pending=c.save();c.conversationId='new';c.ngOnChanges({conversationId:{}});c.editing=true;c.draft='new draft';finish();await pending;expect(c.editing).toBeTrue();expect(c.draft).toBe('new draft');});
+ it('limits recent conversations and message search to the chosen business and opens the assistant',async()=>{
+  const store=new ConversationStore(),panel={owner:()=> 'owner',openConversation:jasmine.createSpy()};
+  spyOn(window,'fetch').and.callFake(async()=>new Response(JSON.stringify({userId:'owner'})));
+  const list=spyOn(store,'list').and.resolveTo([{id:'one',name:'דלק',createdAt:'today'}]);
+  TestBed.configureTestingModule({imports:[ConversationHistoryComponent],providers:[provideRouter([]),{provide:MyAgentService,useValue:{context:()=> 'owner'}},{provide:AngularFireAuth,useValue:{idToken:of('token')}},{provide:ConversationStore,useValue:store},{provide:AiChatService,useValue:panel}]});
+  TestBed.overrideComponent(ConversationHistoryComponent,{add:{providers:[{provide:AngularFireAuth,useValue:{idToken:of('token')}}]}});
+  TestBed.overrideProvider(AngularFireAuth,{useValue:{idToken:of('token')}});
+  const f=TestBed.createComponent(ConversationHistoryComponent),c=f.componentInstance;
+  f.componentRef.setInput('businessNumber','123');f.detectChanges();await f.whenStable();
+  c.query='דלק';await c.load();f.detectChanges();
+  expect(list.calls.mostRecent().args[1]).toEqual({business:'123',unassigned:false,words:'דלק'});
+  expect(f.nativeElement.querySelector('details')).toBeNull();
+  c.open('one');expect(panel.openConversation).toHaveBeenCalledWith('one');
+  c.toggleScope();await c.load();expect(list.calls.mostRecent().args[1].unassigned).toBeTrue();expect(list.calls.mostRecent().args[1].business).toBeUndefined();f.destroy();
+ });
  it('isolates history by owner and makes no requests when viewing a client',async()=>{
   const owner=signal<string|null>('owner'),store=new ConversationStore();let finish!:(rows:any[])=>void;let started!:()=>void;const ready=new Promise<void>(resolve=>started=resolve);
   spyOn(window,'fetch').and.resolveTo(new Response(JSON.stringify({userId:'owner'})));spyOn(store,'list').and.callFake(()=>{started();return new Promise(resolve=>finish=resolve);});

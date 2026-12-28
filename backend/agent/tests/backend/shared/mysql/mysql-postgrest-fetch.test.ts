@@ -278,6 +278,29 @@ describe("mysql postgrest gateway", () => {
     assert.strictEqual(chat.error?.code, "42501");
   });
 
+  it("scopes recent chat search before the limit and keeps words literal", async () => {
+    const { database, statements } = fakeDatabase(() => ({ rows: [] }));
+    const client = createUserDatabaseClient(database, userId, null);
+
+    const { error } = await client.rpc("list_agent_chat_conversations", {
+      business: "987",
+      words: "50%_",
+    });
+
+    assert.isNull(error);
+    assert.deepEqual(statements[0]?.params, [userId, "987", "50%_", "50%_"]);
+    assert.include(
+      statements[0]?.sql ?? "",
+      "c.user_id = ? AND c.business_number=?"
+    );
+    assert.include(statements[0]?.sql ?? "", "MAX(latest.created_at)");
+    await client.rpc("list_agent_chat_conversations", { unassigned: true });
+    assert.include(
+      statements[1]?.sql ?? "",
+      "c.user_id = ? AND c.business_number IS NULL"
+    );
+  });
+
   it("counts with count: exact, head: true", async () => {
     const { database, statements } = fakeDatabase(() => ({
       rows: [{ count: 7 }],

@@ -37,7 +37,7 @@ describe('home clarification dialog', () => {
   function setup(initial?: Record<string, unknown>) {
     document.documentElement.classList.add('hydrated');
     const changed = jasmine.createSpy();
-    const agent = { onboardingContext: () => 'owner', inbox: jasmine.createSpy().and.resolveTo({}) };
+    const agent = { context: () => 'owner', onboardingContext: () => null };
     TestBed.configureTestingModule({
       imports: [ContinuationComponent],
       providers: [
@@ -135,6 +135,34 @@ describe('home clarification dialog', () => {
     http.verify();
   }));
 
+  it('allows an entitled owner outside the setup rollout to load an existing question', fakeAsync(() => {
+    const { f, c, http, agent } = setup({ count: 1 });
+    expect(agent.onboardingContext()).toBeNull();
+    c.open();
+    http.expectOne(r => r.url.endsWith('/agent-automation/continuation') && r.params.get('details') === '1')
+      .flush({ count: 1, items: [question('legacy')] });
+    flushMicrotasks();
+    expect(c.current.id).toBe('legacy');
+    f.destroy();
+    http.verify();
+  }));
+
+  it('keeps technical retry available after a rejected request', fakeAsync(() => {
+    const state = { count: 0, retryable: 1, batch: null };
+    const { f, c, http, request } = setup(state);
+    c.retryTechnical();
+    request('retry').flush({ message: 'AUTOMATION_NOT_READY' }, { status: 409, statusText: 'Not ready' });
+    flushMicrotasks();
+    request().flush(state);
+    flushMicrotasks();
+    f.detectChanges();
+    expect(c.busy()).toBeFalse();
+    expect(f.nativeElement.querySelector('[role=alert]').textContent).toContain('פרטי העסק');
+    expect(f.nativeElement.querySelector('button').disabled).toBeFalse();
+    f.destroy();
+    http.verify();
+  }));
+
   it('collapses only the ordinary clarification prompt on mobile', fakeAsync(() => {
     const { f, c, http } = setup({count: 15, batch: null});
     f.componentRef.setInput('compact', true);
@@ -142,26 +170,29 @@ describe('home clarification dialog', () => {
     const host: HTMLElement = f.nativeElement;
     expect(host.querySelector('.card')).toBeNull();
     expect(host.querySelector('button')?.textContent).toContain('המשך סיווג · 15 שאלות');
-    c.status.set({...c.status()!, paused: true});
+    c.status.set({...c.status()!, manualReviewCount: 2});
     f.detectChanges();
-    expect(host.querySelector('.card a')?.textContent).toContain('הסיווג מושהה');
+    expect(host.querySelector('.card a')?.textContent).toContain('2 תנועות דורשות סיווג ידני');
+    expect(host.querySelector('.card a')?.getAttribute('href')).toBe('/transactions');
     f.destroy();
     http.verify();
   }));
 
-  it('shows only the clarification prompt for mixed results and hides manual-only results', fakeAsync(() => {
+  it('shows an aggregate manual action without listing individual transactions', fakeAsync(() => {
     const { f, c, http } = setup({
-      count: 9, drafts: 2, batch: null,
+      count: 9, drafts: 2, batch: null, manualReviewCount: 1,
       manualReview: [{ id: 'manual-1', merchant: 'ספק לדוגמה', date: '2026-11-30' }],
     });
     const root: HTMLElement = f.nativeElement;
     expect(root.querySelector('.card strong')?.textContent).toBe('נשארו 9 שאלות להבהרה');
     expect(root.querySelector('.card span')?.textContent).toContain('כמה תשובות קצרות');
-    expect(root.querySelector('.card a')).toBeNull();
+    expect(root.querySelector('.card a')?.textContent).toContain('תנועה אחת דורשת סיווג ידני');
+    expect(root.textContent).not.toContain('ספק לדוגמה');
     expect(root.querySelector('.card button')?.textContent).toContain('המשך סיווג');
     c.status.set({...c.status()!, count: 0});
     f.detectChanges();
-    expect(root.querySelector('.card')).toBeNull();
+    expect(root.querySelector('.card a')).toBeTruthy();
+    expect(root.querySelector('.card button')).toBeNull();
     http.verify();
     f.destroy();
   }));
@@ -183,7 +214,7 @@ describe('home clarification dialog', () => {
     }));
   }
   for (const count of [0, 11]) {
-    it(`hides unresolved outcomes while retaining ${count} unanswered questions`, fakeAsync(() => {
+    it(`permits retry for technical failures while retaining ${count} unanswered questions`, fakeAsync(() => {
       const batch = { run: 'r', pending: 23, total: 23, business: 0, private: 0, waiting: 0 };
       const { f, request, http } = setup({ count, batch });
       tick(4000);
@@ -198,9 +229,21 @@ describe('home clarification dialog', () => {
       if (count) {
         expect(root.querySelector('.card')?.textContent).toContain('נשארו 11 שאלות להבהרה');
         expect(root.querySelector('.card button')?.textContent).toContain('המשך סיווג');
-      } else {
-        expect(root.querySelector('.card')).toBeNull();
       }
+      expect(root.textContent).toContain('תקלה טכנית מנעה סיווג של 23 תנועות');
+      const retry = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.includes('ניסיון נוסף'))!;
+      retry.click();
+      retry.click();
+      const queued = request('retry');
+      expect(queued.request.method).toBe('POST');
+      expect(queued.request.body).toEqual({});
+      queued.flush({ run: 'again', queued: 23 });
+      flushMicrotasks();
+      request().flush({ count, batch: { ...batch, run: 'again' } });
+      flushMicrotasks();
+      f.detectChanges();
+      expect(root.querySelector('.checking')).toBeTruthy();
+      expect(root.textContent).not.toContain('ניסיון נוסף');
       f.destroy();
       http.verify();
     }));
@@ -429,7 +472,7 @@ describe('home clarification dialog', () => {
   it('stops queued writes after an owner switch', fakeAsync(() => {
     const { c, f, http, agent } = setup();
     c.inputText('עסק');
-    agent.onboardingContext = () => 'other';
+    agent.context = () => 'other';
     tick(601);
     f.destroy();
     http.verify();

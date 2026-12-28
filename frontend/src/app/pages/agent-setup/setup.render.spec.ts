@@ -66,7 +66,7 @@ describe("owner setup full page composition", () => {
             reply: jasmine.createSpy('reply').and.resolveTo(),
             status: async () => ({
               connected: false,
-              enabled: false,
+              classificationStarted: false,
               businesses: [],
             }),
           },
@@ -221,7 +221,7 @@ describe("owner setup full page composition", () => {
       const readMail = spyOn(TestBed.inject(IntegrationsService), 'getGmailSyncStatus').and.returnValue(mailStatus);
       const close = spyOn(component, 'close').and.callThrough();
       const finish = spyOn(component, 'finish').and.callThrough();
-      const authorize = spyOn(component, 'authorizeAutomation').and.resolveTo();
+      const authorize = spyOn(component, 'scheduleClassification').and.resolveTo();
       const start = spyOn(component.collection, 'start').and.resolveTo();
       spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
       fixture.detectChanges();
@@ -934,7 +934,7 @@ describe("owner setup full page composition", () => {
     component.status.set({...component.status()!, connected:true, businesses:[]});
     const previousRow = {id:40,merchantName:'ספק קודם',category:'עסק',subCategory:'ציוד',amount:-12,currency:'ILS'};
     component.results.set({pending:36,counts:[{state:'classified',count:1}],rows:[previousRow]});
-    const authorize = spyOn(component,'authorizeAutomation').and.resolveTo();
+    const authorize = spyOn(component,'scheduleClassification').and.resolveTo();
     fixture.detectChanges();
     http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
     fixture.detectChanges();

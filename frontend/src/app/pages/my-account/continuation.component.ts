@@ -48,7 +48,8 @@ interface Status {
   count: number;
   drafts: number;
   active: boolean;
-  paused: boolean;
+  retryable?: number;
+  manualReviewCount?: number;
   batch: Batch | null;
   items?: Question[];
   cursor?: string;
@@ -231,7 +232,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
     return false;
   }
   private live() {
-    return !this.destroyed && this.agent.onboardingContext() === this.owner();
+    return !this.destroyed && this.agent.context() === this.owner();
   }
   ngOnInit() {
     void this.refresh();
@@ -274,12 +275,13 @@ export class ContinuationComponent implements OnInit, OnDestroy {
         old &&
         ((old.active && !next.active) ||
           old.count !== next.count ||
+          old.retryable !== next.retryable ||
+          old.manualReviewCount !== next.manualReviewCount ||
           old.batch?.pending !== next.batch?.pending ||
           old.batch?.run !== next.batch?.run)
       ) {
         this.cache.invalidate(JSON.stringify([this.owner(), null, this.business()]));
         this.transactions.notifyClassificationChanged(this.owner());
-        void this.agent.inbox(undefined, true).catch(() => undefined);
       }
     } catch {
       if (this.live() && request === this.request) {
@@ -415,6 +417,44 @@ export class ContinuationComponent implements OnInit, OnDestroy {
       this.busy.set(false);
     }
   }
+  async retryTechnical() {
+    const state = this.status();
+    if (!this.live() || this.busy() || this.visible() || !state?.retryable || state.batch?.pending) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.notice.set('');
+    clearTimeout(this.timer);
+    ++this.request;
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{ run: string; queued: number }>(this.url + '/retry', {}, { params: this.params })
+          .pipe(timeout(30000))
+      );
+      if (this.live() && result.queued) this.trackBatch(result);
+    } catch (err) {
+      if (this.live()) this.error.set(
+        err instanceof HttpErrorResponse && err.error?.message === 'AUTOMATION_NOT_READY'
+          ? 'כדי לנסות שוב יש להשלים את פרטי העסק ואת שיוך אמצעי התשלום.'
+          : 'לא הצלחנו להתחיל את הבדיקה. אפשר לנסות שוב.'
+      );
+    } finally {
+      this.busy.set(false);
+      if (this.live()) void this.refresh();
+    }
+  }
+  private trackBatch(result: { run: string; queued: number }) {
+    this.status.update(s => s && ({
+      ...s,
+      batch: {
+        run: result.run,
+        total: result.queued,
+        pending: result.queued,
+        business: 0,
+        private: 0,
+        waiting: 0,
+      },
+    }));
+  }
   async submit() {
     if (this.locked || !this.answered || this.unfinished || this.reviewCreation(this.items)) return;
     this.busy.set(true);
@@ -437,17 +477,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
       this.visible.set(false);
       this.items = [];
       if (result.skipped) this.notice.set(result.skipped + ' שאלות השתנו ולא נשלחו שוב.');
-      this.status.update((s) => ({
-        ...s!,
-        batch: {
-          run: result.run,
-          total: result.queued,
-          pending: result.queued,
-          business: 0,
-          private: 0,
-          waiting: 0,
-        },
-      }));
+      this.trackBatch(result);
       void this.refresh();
     } catch (err) {
       if (!this.live()) return;
@@ -460,7 +490,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
         err instanceof HttpErrorResponse && err.error?.message === 'CATEGORY_NOT_READY'
           ? 'יש לבדוק שהקטגוריה זמינה לעסק ושהמיפוי החשבונאי הושלם.'
           : err instanceof HttpErrorResponse && err.error?.message === 'AUTOMATION_NOT_READY'
-          ? 'כדי לשלוח יש להשלים את הגדרת הסוכן ולהפעיל סיווג אוטומטי.'
+          ? 'כדי לשלוח יש להשלים את פרטי העסק ואת שיוך אמצעי התשלום.'
           : 'לא התקבל אישור לשליחה. בדקו את מצב התנועות ונסו שוב.'
       );
       void this.refresh();

@@ -235,11 +235,11 @@
       </section>
 
       @if (agentAccess.canAccessAi()) {
-      <section class="panel agent-panel" data-settings-section="agent" id="new-agent" aria-label="הסוכן שלי">
-        @if (agentActivated()) { <app-my-agent /><app-conversation-history /> }
+      <section class="agent-panel" data-settings-section="agent" id="new-agent" aria-label="הסוכן שלי">
+        @if (agentActivated()) { <app-my-agent /> }
         @else {
           <h2>הסוכן שלי</h2>
-          <p class="empty-state">סיווג התנועות שלך והודעות מהסוכן יופיעו כאן בעת מעבר לאזור זה.</p>
+          <p class="empty-state">כאן אפשר לעדכן את ההיכרות עם העסק ולחזור לשיחות עם הסוכן.</p>
         }
       </section>
       }

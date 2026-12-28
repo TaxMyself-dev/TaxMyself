@@ -15,7 +15,6 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { IsBoolean, IsString, MaxLength } from 'class-validator';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { AuthenticatedRequest } from '../interfaces/authenticated-request.interface';
 import {
@@ -24,12 +23,6 @@ import {
 } from './auto-classification.service';
 import { assertSelf } from './auto-classification.policy';
 import { CLASSIFICATION_MILESTONES, CLASSIFICATION_RUN_ID, emitClassification } from './classification-telemetry';
-class ConsentDto {
-  @IsBoolean() enabled: boolean;
-}
-class ReplyDto {
-  @IsString() @MaxLength(2000) answer: string;
-}
 function identity(req: AuthenticatedRequest) {
   return {
     ...autoIdentity(req.user.firebaseId),
@@ -129,42 +122,13 @@ export class AutoClassificationController {
   @Post('onboarding/reset-demo') resetDemo(@Req() r: AuthenticatedRequest, @Body() body: {businessNumber: string}) {
     return this.service.resetOnboardingDemo(identity(r), body.businessNumber);
   }
-  @Post('consent') consent(
-    @Req() r: AuthenticatedRequest,
-    @Body() body: ConsentDto,
-  ) {
-    return this.service.consent(identity(r), body.enabled);
-  }
-  @Post('dismiss') dismiss(@Req() r: AuthenticatedRequest) {
-    return this.service.dismiss(identity(r));
-  }
   @Post('start') start(@Req() r: AuthenticatedRequest) {
     return this.service.start(identity(r));
-  }
-  @Get('notifications') inbox(
-    @Req() r: AuthenticatedRequest,
-    @Query('before') before?: string,
-    @Query('unreadOnly') unreadOnly?: string,
-  ) {
-    return this.service.inbox(identity(r), before, unreadOnly === 'true');
   }
   @Get('notifications/:id') notice(
     @Req() r: AuthenticatedRequest,
     @Param('id') id: string,
   ) {
     return this.service.notice(identity(r), id);
-  }
-  @Post('notifications/:id/read') read(
-    @Req() r: AuthenticatedRequest,
-    @Param('id') id: string,
-  ) {
-    return this.service.read(identity(r), id);
-  }
-  @Post('notifications/:id/reply') reply(
-    @Req() r: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Body() b: ReplyDto,
-  ) {
-    return this.service.reply(identity(r), id, b.answer);
   }
 }

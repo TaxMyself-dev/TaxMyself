@@ -2359,12 +2359,15 @@ export class TransactionProcessingService {
         if (eligibleUserIds.length === 0) return;
 
         // Step 2 — delete cache rows for eligible users only.
-        const cacheResult = process.env.AGENT_AUTO_CLASSIFICATION_ENABLED === 'true'
-          ? await manager.createQueryBuilder().delete().from(FullTransactionCache)
-            .where('userId IN (:...userIds)',{userIds:eligibleUserIds})
-            .andWhere(`NOT (amount < 0 AND (category IS NULL OR category = '') AND EXISTS (SELECT 1 FROM agent_auto_preferences p WHERE p.owner_uid=full_transactions_cache.userId AND p.enabled=true))`)
-            .execute()
-          : await manager.delete(FullTransactionCache, { userId: In(eligibleUserIds) });
+        // The home questionnaire needs the original transaction details until
+        // classification finishes. The scheduler no longer uses a feature flag.
+        const cacheResult = await manager.createQueryBuilder().delete().from(FullTransactionCache)
+          .where('userId IN (:...userIds)', { userIds: eligibleUserIds })
+          .andWhere(`NOT (amount < 0 AND (category IS NULL OR category = '') AND EXISTS (
+            SELECT 1 FROM agent_auto_preferences p
+            WHERE p.owner_uid=full_transactions_cache.userId AND p.classification_started=true
+          ))`)
+          .execute();
         cacheDeleted = cacheResult.affected ?? 0;
 
         // Step 3 — delete cache-state rows for eligible users only.

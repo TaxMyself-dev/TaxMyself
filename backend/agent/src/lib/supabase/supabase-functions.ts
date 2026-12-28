@@ -88,7 +88,11 @@ export interface SupabaseFunctions {
     }[];
   };
   list_agent_chat_conversations: {
-    Args: Record<string, never>;
+    Args: {
+      business?: string;
+      unassigned?: boolean;
+      words?: string;
+    };
     Returns: {
       id: string;
       name: string | null;

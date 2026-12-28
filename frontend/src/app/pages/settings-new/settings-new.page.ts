@@ -3,7 +3,6 @@ import { WebinarConnectionsComponent } from '../onboarding-demo-provider/webinar
 import { PaymentIdentityComponent, PaymentListDirective } from '../../shared/payment-identity';
 import { transferFields, transferBankOptions, TransferDetails, trimmedTransferDetails } from '../../shared/transfer-details';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
-import { ConversationHistoryComponent } from '../../components/ai-chat/conversation-history.component';
 import { MyAgentComponent } from '../../components/my-agent/my-agent.component';
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
@@ -43,7 +42,7 @@ export function activePersonalSection(businessTop: number, viewportTop: number, 
 
 @Component({
   selector: 'app-settings-new', standalone: true,
-  imports: [WebinarConnectionsComponent, PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, ConversationHistoryComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
+  imports: [WebinarConnectionsComponent, PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
   templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss', './business-settings-section.scss'],
 })
 export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, OnDestroy {

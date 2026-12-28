@@ -1,5 +1,7 @@
+import { businessNotes, noteChanges, validateBusinessNotes } from './business-notes';
 import { verifiedDemoOwner } from '../demo-data/onboarding/access';
 import {
+  SetupAnswers,
   setupAdditionalValues,
   setupAdditionalMissing,
   setupAdditionalFromFacts,
@@ -51,10 +53,12 @@ export interface PreviewRequest {
   businessNumber: string;
   version: { person: number; business: number };
   answers?: unknown;
+  businessNotes?: unknown;
   continuation?: string;
   reply?: string;
 }
 interface Continuation {
+  settings?: { answers: SetupAnswers; notes: string[] };
   output?: UnderstandingOutput;
   operationId?: string;
   demoGeneration?: number;
@@ -100,11 +104,11 @@ export class UnderstandingPreviewService {
   }
   private sign(data: Continuation) {
     const text = Buffer.from(JSON.stringify(data)).toString('base64url');
-    return (
-      text +
-      '.' +
-      createHmac('sha256', this.secret).update(text).digest('base64url')
-    );
+    const token = text + '.' +
+      createHmac('sha256', this.secret).update(text).digest('base64url');
+    if (token.length > 64000)
+      throw new BadRequestException('המידע ארוך מדי. יש לקצר את פרטי העסק ולנסות שוב.');
+    return token;
   }
   private decode(raw: string): Continuation {
     try {
@@ -147,6 +151,7 @@ export class UnderstandingPreviewService {
             'businessNumber',
             'version',
             'answers',
+            'businessNotes',
             'continuation',
             'reply',
           ].includes(k),
@@ -187,9 +192,11 @@ export class UnderstandingPreviewService {
       const binding = await current();
       const demo = await verifiedDemoOwner(this.db, scope.owner, scope.business);
       let input: UnderstandingInput;
+      let settings: Continuation['settings'];
       if (body.continuation) {
         if (
           body.answers !== undefined ||
+          body.businessNotes !== undefined ||
           typeof body.reply !== 'string' ||
           !body.reply.trim() ||
           body.reply.length > 1500
@@ -204,6 +211,7 @@ export class UnderstandingPreviewService {
           prior.version.business !== body.version.business
         )
           throw new BadRequestException('הבדיקה אינה שייכת לפרופיל הנוכחי.');
+        settings = prior.settings;
         const count =
           prior.input.sources.filter((s) => s.kind === 'clarification').length +
           1;
@@ -253,12 +261,19 @@ export class UnderstandingPreviewService {
           clarificationBudgetRemaining: 2,
           userDeferred: false,
         };
+        if (body.businessNotes !== undefined) {
+          settings = { answers, notes: validateBusinessNotes(body.businessNotes) };
+        }
         if (answers.businessStory)
           input.sources.push({
             id: 'narrative',
             kind: 'narrative',
             text: answers.businessStory,
           });
+        const notes = settings?.notes ?? businessNotes(latest!.facts ?? []);
+        notes.forEach((text, index) => input.sources.push({
+          id: 'business-note-' + index, kind: 'narrative', text,
+        }));
       }
       const result = demo ? { output: demoUnderstanding(input) } : this.costs
         ? await this.costs.measure(
@@ -286,7 +301,7 @@ export class UnderstandingPreviewService {
       await current();
       const corrections = result.output.answerCorrections;
       const correctedAnswers = result.output.status === 'ready' && corrections?.length
-        ? correctedSetupAnswers({
+        ? correctedSetupAnswers(settings?.answers ?? {
             ...setupFromFields(latest!.fields),
             ...setupAdditionalFromFacts(latest!.facts),
           }, corrections, input)
@@ -300,6 +315,7 @@ export class UnderstandingPreviewService {
           business: scope.business,
           version: body.version,
           input,
+          settings,
           output: result.output,
           operationId: randomUUID(),
           demoGeneration: demo?.generation,
@@ -357,19 +373,19 @@ export class UnderstandingPreviewService {
     )
       throw new ConflictException('הפרופיל השתנה. יש לבדוק מחדש.');
     const text = [
-      prior.output.summary,
+      prior.output.summary.replace(/\s+/g, ' ').trim(),
       ...prior.output.facts
         .filter((f) => f.state === 'supported')
         .map((f) => f.value),
     ].join('\n');
-    if (text.length > 2900)
+    if (text.length > 2000)
       throw new BadRequestException('יש למקד את תיאור העסק לפני שמירה');
     const old = approvedBusinessFact(snapshot.facts),
       statement = APPROVED_BUSINESS_PREFIX + text;
     const corrections = prior.output.answerCorrections || [];
     const corrected = corrections.length
       ? correctedSetupAnswers(
-          {
+          prior.settings?.answers ?? {
             ...setupFromFields(snapshot.fields),
             ...setupAdditionalFromFacts(snapshot.facts),
           },
@@ -377,8 +393,15 @@ export class UnderstandingPreviewService {
           prior.input,
         )
       : null;
-    const answerFacts = corrections.length
-      ? setupFacts(corrected!, snapshot.fields, snapshot.facts).flatMap(
+    const settings = prior.settings;
+    // A settings preview is read-only. Only its signed answers and notes can
+    // be committed alongside the revised summary. Onboarding has already
+    // saved the form, so there only explicit clarification patches apply.
+    const answers = settings
+      ? { ...(corrected ?? settings.answers), businessStory: settings.answers.businessStory }
+      : corrected;
+    const answerFacts = answers
+      ? setupFacts(answers, snapshot.fields, snapshot.facts).flatMap(
           (fact) => {
             const related = corrections.filter(
               (c) =>
@@ -399,10 +422,11 @@ export class UnderstandingPreviewService {
                     ),
                   },
                 ]
-              : [];
+              : settings ? [fact] : [];
           },
         )
       : [];
+    if (settings) answerFacts.push(...noteChanges(settings.notes, snapshot.facts));
     const message = [
       statement,
       ...answerFacts.map((f) => f.statement),
@@ -474,7 +498,8 @@ function demoUnderstanding(input: UnderstandingInput): UnderstandingOutput {
       evidence: [{ sourceId: id, quote: text }],
     });
   }
-  const story = input.sources.find(source => source.kind === 'narrative')?.text;
+  const story = input.sources.filter(source => source.kind === 'narrative')
+    .map(source => source.text).join(' ');
   const correction = [...input.sources].reverse().find(source => source.kind === 'clarification')?.text;
   const activity = facts.find(f => f.id === 'activity')?.value;
   const workplace = facts.find(f => f.id === 'workplace')?.value;
@@ -486,7 +511,7 @@ function demoUnderstanding(input: UnderstandingInput): UnderstandingOutput {
   ].filter(Boolean).join(' ');
   // Keep the signed description and its supporting facts within the approval limit.
   const summary = description.slice(0, 900);
-  let remaining = 2900 - summary.length;
+  let remaining = 2000 - summary.length;
   const supported = facts.filter(f => {
     if (f.value.length + 1 > remaining) return false;
     remaining -= f.value.length + 1;

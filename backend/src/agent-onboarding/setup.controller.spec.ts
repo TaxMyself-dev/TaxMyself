@@ -92,6 +92,22 @@ describe('owner setup API', () => {
       snapshot,
     };
   }
+  it('returns the current business summary and ordered notes separately from personal and old facts', async () => {
+    const f = fixture();
+    const fact = { scope_kind: 'business', status: 'active', field_key: null };
+    const notes = { ...fact, statement: 'מידע נוסף מהגדרות העסק: א', value_text: '["א","ב"]' };
+    f.snapshot.facts = [
+      { ...notes, scope_kind: 'person', value_text: '["פרטי"]' },
+      { ...notes, status: 'corrected', value_text: '["ישן"]' },
+      notes,
+      { ...fact, statement: 'פרופיל עסקי מאושר: העסק', value_text: 'העסק\nפירוט עובדתי' },
+    ];
+    const result = await f.service.read(req, 'biz');
+    expect(result).toMatchObject({ businessNumber: 'biz', businessUnderstood: true,
+      approvedSummary: 'העסק', businessNotes: ['א', 'ב'] });
+    expect(f.profiles.readMemory).toHaveBeenCalledWith(expect.objectContaining({ firebaseId: 'owner' }), 'biz');
+  });
+
   it('persists deferral on the authenticated owner only, and resumes without touching business approval', async () => {
     const f = fixture();
     f.snapshot.setupDeferred = true;

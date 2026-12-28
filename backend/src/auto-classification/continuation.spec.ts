@@ -24,7 +24,10 @@ describe('home continuation', () => {
   });
   function fixture(rows: any[]) {
     const query = jest.fn(async (sql: string, values: any[]) => {
-      if (sql.startsWith('SELECT enabled FROM agent_auto_preferences')) return [{ enabled: true }];
+      if (sql.startsWith('SELECT version FROM agent_auto_preferences')) {
+        expect(sql).toContain('classification_started=true FOR UPDATE');
+        return [{ version: 1 }];
+      }
       if (sql.startsWith('SELECT f.id FROM agent_onboarding_profiles')) return [{ id: 1 }];
       if (sql.startsWith('SELECT')) {
         expect(values.slice(0, 2)).toEqual(['owner', 'biz']);
@@ -170,6 +173,36 @@ describe('home continuation', () => {
     expect(overview([a, b], true)).toMatchObject({ count: 2, drafts: 2 });
   });
 
+  it('keeps legacy questions visible without including a classified or unrelated row', async () => {
+    const item = row('old', { label: null });
+    const rows = [item, row('other', { label: 'business' }), row('closed', { eligible: 0 })];
+    expect(overview(rows, true)).toMatchObject({ count: 1, items: [{ id: 'old' }] });
+    const db = fixture(rows);
+    const saved = await saveDraft(db, 'owner', 'biz', {
+      id: item.id, version: version(item), draft: 'ציוד', cursor: item.id,
+    });
+    await expect(queueAnswers(db,'owner','biz',{ items:[{ id:item.id,version:saved.version }] }))
+      .resolves.toMatchObject({ queued: 1 });
+  });
+  it('restores the legacy failed fallback question even when no label or text was saved', async () => {
+    const item = row('failed', {state:'failed', label:null, question:null});
+    const db = fixture([item]);
+    const service = Object.assign(Object.create(AutoClassificationService.prototype), {
+      db, continuationAccess: async () => {}, onboardingAnalyses: new Map(),
+    });
+    const page = await service.continuation(autoIdentity('owner'), 'biz', true);
+    expect(page.items[0].question).toContain('עסקית או פרטית');
+    expect(page).not.toHaveProperty('paused');
+    await saveDraft(db, 'owner', 'biz', { id:item.id, cursor:item.id, version:page.items[0].version, draft:'ציוד' });
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining("AND state IN ('waiting','failed')"), expect.anything());
+  });
+  it('counts unresolved manual rows only when the transaction still needs classification', () => {
+    expect(overview([
+      row('one', { state: 'resolved', failureKind: 'unclassified' }),
+      row('two', { state: 'waiting', failureKind: 'manual', eligible: 0 }),
+      row('three', { state: 'classified', failureKind: 'manual' }),
+    ], false)).toMatchObject({ count: 0, manualReviewCount: 1 });
+  });
   it('separates technical failures and retries without fabricating an answer', async () => {
     const item = row('1', { reason: 'בדיקת הסיווג לא הושלמה; לא הוצע סיווג' });
     expect(overview([item], true)).toMatchObject({ retryable: 1, count: 0 });

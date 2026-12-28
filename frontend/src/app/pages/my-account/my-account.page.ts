@@ -37,7 +37,6 @@ import { IMobileCardConfig, IItemNavigate, IRowDataTable, ISelectItem, ITransact
 import { SharedModule } from 'src/app/shared/shared.module';
 import { buildTransactionColumns } from 'src/app/shared/transaction-columns.config';
 import { captureSetupBankReturn, ownerSetupReturn } from '../../services/owner-setup-return';
-import { AgentConsentComponent } from '../../components/my-agent/agent-consent.component';
 import { TransactionsService } from '../transactions/transactions.page.service';
 import { OpenBankingNavigationService } from 'src/app/services/open-banking-navigation.service';
 import { FeezbackService } from 'src/app/services/feezback.service';
@@ -54,7 +53,7 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
   templateUrl: './my-account.page.html',
   styleUrls: ['./my-account.page.scss'],
   standalone: true,
-  imports: [SubscriptionHistoryNoticeComponent, TrialHistoryNoticeComponent, HomeBetaComponent, AgentConsentComponent, AccountImageComponent, OpenBankingErrorComponent, DirectCardNoticeComponent,
+  imports: [SubscriptionHistoryNoticeComponent, TrialHistoryNoticeComponent, HomeBetaComponent, AccountImageComponent, OpenBankingErrorComponent, DirectCardNoticeComponent,
     CommonModule,
     FormsModule,
     IonicModule,
@@ -85,7 +84,6 @@ export class MyAccountPage implements OnInit {
       this.accessService.canAccessModule(ModuleName.AI);
   }
 
-  readonly agentConsentReturn=signal(false);
   readonly directNoticeRefresh = signal(0);
   readonly bankingError = signal<BankingSupportError | null>(null);
   private readonly fullSyncRetryStarting=signal(false);
@@ -981,7 +979,6 @@ export class MyAccountPage implements OnInit {
                   this.traceBanking('readiness_profile', {hasOpenBanking:!!user?.hasOpenBanking});
                   this.hasOpenBanking.set(!!user?.hasOpenBanking);
                   this.feezbackDialogStatus.set(user?.hasOpenBanking ? 'prompt' : 'failure');
-                  if(user?.hasOpenBanking && !this.isDelegatedClientView())this.agentConsentReturn.set(true);
                   if (!user?.hasOpenBanking) this.feezbackDialogTitle.set('לא נמצא חיבור פעיל לבנקאות הפתוחה.');
                 },
                 error: () => {

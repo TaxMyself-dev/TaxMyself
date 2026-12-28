@@ -47,6 +47,13 @@ describe("owner setup state and tenant boundaries", () => {
     ],
     unassigned: [7],
   });
+  const assigned = () => ({
+    ...data(),
+    businessUnderstood: true,
+    missing: [],
+    unassigned: [],
+    sources: [{ ...data().sources[0], billId: 2 }],
+  });
   beforeEach(() => {
     localStorage.removeItem("keepintax.setup.entry:owner");
     sessionStorage.removeItem("keepintax.setup.return");
@@ -79,7 +86,7 @@ describe("owner setup state and tenant boundaries", () => {
             loadSetupAccess: () => undefined,
             status: async () => ({
               connected: true,
-              enabled: false,
+              classificationStarted: false,
               businesses: [],
             }),
             consent,
@@ -239,7 +246,7 @@ describe("owner setup state and tenant boundaries", () => {
   });
   it("keeps the selected home business and proceeds to banking after approval without a stored step", async () => {
     await load();
-    spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, enabled:false, businesses:[]} as any);
+    spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, classificationStarted:false, businesses:[]} as any);
     component.visible.set(false);
     Object.defineProperty(TestBed.inject(Router), "url", {
       value: "/agent/setup?from=home-beta&businessNumber=second", configurable: true,
@@ -261,7 +268,7 @@ describe("owner setup state and tenant boundaries", () => {
     it("keeps the bank step after deferring without connecting and continuing from " + path, async () => {
       owner.set(null); fixture.detectChanges();
       http.expectOne(base).flush(data());
-      spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, enabled:false, businesses:[]} as any);
+      spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, classificationStarted:false, businesses:[]} as any);
       owner.set("owner"); fixture.detectChanges();
       const approved = {...data(), businessUnderstood:true, missing:[], unassigned:[], sources:[],
         answers:{...data().answers,activity:"צילום"}};
@@ -452,7 +459,7 @@ describe("owner setup state and tenant boundaries", () => {
   ] as const) {
     it('checks stored classification on re-entry: '+label, async () => {
       await load(); component.visible.set(false);
-      spyOn(TestBed.inject(MyAgentService),'status').and.resolveTo({enabled:true,connected:true,businesses:[]} as any);
+      spyOn(TestBed.inject(MyAgentService),'status').and.resolveTo({classificationStarted:true,connected:true,businesses:[]} as any);
       Object.defineProperty(TestBed.inject(Router),'url',{value:'/agent/setup',configurable:true});
       const opening = component.maybeOpen();
       http.expectOne(base).flush({...data(),businessUnderstood:true,missing:[],unassigned:[],sources:[{...data().sources[0],billId:2}]});
@@ -575,6 +582,7 @@ describe("owner setup state and tenant boundaries", () => {
   });
   it("requires explicit banking consent before leaving setup", async () => {
     await load();
+    component.state.update(state => ({ ...state!, businessUnderstood: true }));
     const bank = spyOn(component, "bank").and.resolveTo();
     component.requestBank();
     expect(component.bankConsentVisible()).toBeTrue();
@@ -582,6 +590,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(bank).not.toHaveBeenCalled();
     component.bankConsentChecked.set(true);
     component.confirmBank();
+    http.expectNone(request => request.url.includes('agent-automation/onboarding/authorize'));
     expect(bank).toHaveBeenCalledWith(jasmine.objectContaining({ ownerId: 'owner' }));
   });
   it("retries a failed direct entry and leaves for home on explicit deferral", async () => {
@@ -609,7 +618,7 @@ describe("owner setup state and tenant boundaries", () => {
   it("resumes at banking for one approved business without a connection", async () => {
     owner.set(null); fixture.detectChanges();
     http.expectOne(base).flush(data());
-    spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, enabled:false, businesses:[]} as any);
+    spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, classificationStarted:false, businesses:[]} as any);
     owner.set("owner"); fixture.detectChanges();
     http.expectOne(base).flush({...data(), businessUnderstood:true, missing:[], sources:[], unassigned:[]});
     await fixture.whenStable();
@@ -764,7 +773,7 @@ describe("owner setup state and tenant boundaries", () => {
     }
     await flushBankReadiness("partial");
     expect(start.disabled).toBeFalse();
-    expect(fixture.nativeElement.querySelector('.bank-pull-warning').textContent).toContain('משיכה חלקית');
+    expect(fixture.nativeElement.querySelector('.bank-pull-warning').textContent).toContain('חלק מהתנועות לא התקבלו. אפשר לסווג את התנועות הזמינות.');
     start.click();
     await Promise.resolve();
     expect(dispatch).toHaveBeenCalledTimes(1);
@@ -774,12 +783,12 @@ describe("owner setup state and tenant boundaries", () => {
       {provider:"GOOGLE",connected:true}, {provider:"MICROSOFT",connected:true}]) {
     it("decides home versus incomplete setup before revealing the workspace for "+JSON.stringify(account), async () => {
       await load(); fixture.destroy();
-      spyOn(TestBed.inject(MyAgentService),"status").and.resolveTo({enabled:true,connected:true,businesses:[]} as any);
+      spyOn(TestBed.inject(MyAgentService),"status").and.resolveTo({classificationStarted:true,connected:true,businesses:[]} as any);
       spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:account?[account]:[]} as any));
       fixture=TestBed.createComponent(SetupComponent);component=fixture.componentInstance;
       fixture.detectChanges();fixture.detectChanges();
       expect(fixture.nativeElement.querySelector(".setup-resolving")).toBeTruthy();
-      http.expectOne(base).flush({...data(),businessUnderstood:true,missing:[],unassigned:[]});
+      http.expectOne(base).flush(assigned());
       if (!account?.connected || account.remoteDisconnectPending) {
         await new Promise(resolve => setTimeout(resolve, 0));
         http.expectOne(r => r.url.endsWith('/onboarding/bank-readiness')).flush({status:'waiting'});
@@ -803,17 +812,17 @@ describe("owner setup state and tenant boundaries", () => {
   }
   it("waits for demo verification before deciding whether setup is complete", async () => {
     await load(); fixture.destroy();
-    spyOn(TestBed.inject(MyAgentService),"status").and.resolveTo({enabled:true,connected:true,businesses:[]} as any);
+    spyOn(TestBed.inject(MyAgentService),"status").and.resolveTo({classificationStarted:true,connected:true,businesses:[]} as any);
     spyOn(TestBed.inject(OnboardingDemoConnector),"current").and.resolveTo({mailboxes:[{provider:"gmail",authorization:"verified"}]});
     fixture=TestBed.createComponent(SetupComponent);component=fixture.componentInstance;fixture.detectChanges();
-    http.expectOne(base).flush({...data(),syntheticConnections:true,businessUnderstood:true,missing:[],unassigned:[]});
+    http.expectOne(base).flush({...assigned(),syntheticConnections:true});
     await fixture.whenStable();
     expect(component.hasConnectedMail()).toBeTrue();
     expect(component.visible()).toBeFalse();
   });
   it("rechecks the mailbox before finishing even after an earlier success", async () => {
     await load();
-    component.state.set({...data(),missing:[],unassigned:[]});
+    component.state.set(assigned());
     component.mailStatus.set({accounts:[{provider:"GOOGLE",connected:true}]} as any);
     const start=spyOn(component.collection,"start");
     await component.finish();
@@ -834,7 +843,7 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectOne(base).flush({...data(),setupDeferred:true});
     await fixture.whenStable(); fixture.detectChanges();
     component.state.update(state=>({...state!,businessUnderstood:true,missing:[],sources:[],unassigned:[]}));
-    component.status.update(status=>({...status!,connected:true,enabled:true}));
+    component.status.update(status=>({...status!,connected:true,classificationStarted:true}));
     component.mailStatus.set({accounts:[{provider:"GOOGLE",connected:true}]} as any);
     fixture.detectChanges();
     expect(TestBed.inject(SetupReminderService).owner()).toBeNull();
@@ -866,7 +875,7 @@ describe("owner setup state and tenant boundaries", () => {
         component.state.set(profile);
         component.step.set(step);
         component.introductionSection.set(section);
-        const status = {connected: step !== 1, enabled: step === 2, businesses: []};
+        const status = {connected: step !== 1, classificationStarted: step === 2, businesses: []};
         const mail = {accounts: verified ? [{provider:"GOOGLE", connected:true}] : []};
         component.status.set(status as any);
         component.mailStatus.set(mail as any);
@@ -946,7 +955,7 @@ describe("owner setup state and tenant boundaries", () => {
     component.state.set({
       ...data(), businessUnderstood: true, missing: [], unassigned: [], sources: [],
     });
-    component.status.set({ connected: true, enabled: true, businesses: [] } as any);
+    component.status.set({ connected: true, classificationStarted: true, businesses: [] } as any);
     component.mailStatus.set({ accounts: [{provider: "GOOGLE", connected: true}] } as any);
     fixture.detectChanges();
     expect(reminder.unfinishedOwner()).toBeNull();
@@ -1172,7 +1181,9 @@ describe("owner setup state and tenant boundaries", () => {
     await load();
     component.state.set({ ...data(), missing: [] });
     expect(component.canEnable()).toBeFalse();
-    component.state.set({ ...data(), missing: [], unassigned: [] });
+    component.state.set({ ...assigned(), sources: data().sources });
+    expect(component.canEnable()).toBeFalse();
+    component.state.set(assigned());
     expect(component.canEnable()).toBeTrue();
   });
   it("warns instead of enabling when an unassigned source remains", async () => {
@@ -1183,9 +1194,9 @@ describe("owner setup state and tenant boundaries", () => {
   });
   it("opens the new home for the onboarded business while mail collection runs", async () => {
     await load();
-    component.state.set({ ...data(), missing: [], unassigned: [] });
+    component.state.set(assigned());
     spyOn<any>(component, "saveProfile").and.resolveTo();
-    const authorize = spyOn(component, "authorizeAutomation").and.resolveTo();
+    const authorize = spyOn(component, "scheduleClassification").and.resolveTo();
     spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:[{provider:"GOOGLE",connected:true}]} as any));
     const collection = spyOn(component.collection, "start").and.returnValue(new Promise(() => {}));
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
@@ -1200,9 +1211,9 @@ describe("owner setup state and tenant boundaries", () => {
   });
   it("retries a failed mailbox start but does not start a second active import", async () => {
     await load();
-    component.state.set({ ...data(), missing: [], unassigned: [] });
+    component.state.set(assigned());
     spyOn<any>(component, "saveProfile").and.resolveTo();
-    spyOn(component, "authorizeAutomation").and.resolveTo();
+    spyOn(component, "scheduleClassification").and.resolveTo();
     spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
     spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:[{provider:"MICROSOFT",connected:true}]} as any));
     const mailJob = { kind: "mail" as const, key: "mail:1", label: "Gmail", startedAt: "2026-12-21T22:00:00Z" };
@@ -1541,8 +1552,8 @@ describe("owner setup state and tenant boundaries", () => {
   for (const pending of [0, 1]) {
     it('checks current results before re-entry with ' + pending + ' new transactions', async () => {
       await load();
-      component.state.set({...data(), businessUnderstood:true, missing:[], unassigned:[]});
-      component.status.update(status => ({...status!, enabled:true}));
+      component.state.set(assigned());
+      component.status.update(status => ({...status!, classificationStarted:true}));
       component.step.set(1);
       component.classificationRequested.set(pending > 0);
       component.results.set({pending:1 - pending, importedOutgoingCount:253, rows:[]});
@@ -1568,8 +1579,8 @@ describe("owner setup state and tenant boundaries", () => {
   }
   it('does not dispatch or navigate on a failed re-entry check', async () => {
     await load();
-    component.state.set({...data(), businessUnderstood:true, missing:[], unassigned:[]});
-    component.status.update(status => ({...status!, enabled:true}));
+    component.state.set(assigned());
+    component.status.update(status => ({...status!, classificationStarted:true}));
     component.step.set(1);
     component['bankReadiness'].set('ready');
     const dispatch = spyOn(component, 'collectAndClassify');
@@ -1980,7 +1991,7 @@ describe("owner setup state and tenant boundaries", () => {
   for (const incomplete of [true, false]) {
     it('dispatches once after a terminal bank pull (partial: ' + incomplete + ')', async () => {
       await load();
-      component.state.set({...data(), businessUnderstood:true, missing:[], unassigned:[]});
+      component.state.set(assigned());
       const collection = spyOn((component as any).collection, 'startBankForClassification');
       spyOn(component, 'readResults').and.resolveTo();
       component.step.set(1);

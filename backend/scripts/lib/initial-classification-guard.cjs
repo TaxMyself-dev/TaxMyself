@@ -8,12 +8,10 @@ function guardQuery(sql, parameters, { write, owner }) {
   if (!write || !match || !writable.has(match[1].toLowerCase())) throw Error('FLOW_WRITE_FORBIDDEN');
   if (match[1].toLowerCase() !== 'ai_cost_events' && !parameters?.includes(owner)) throw Error('FLOW_OWNER_SCOPE_REQUIRED');
 }
-async function restoreDisabled(connection,owner,expectedVersion) {
-  if (!owner || !Number.isInteger(expectedVersion) || expectedVersion<1) throw Error('RESTORE_SCOPE_REQUIRED');
-  const sql='UPDATE agent_auto_preferences SET enabled=false,version=version+1 WHERE owner_uid=? AND enabled=true AND version=?';
-  const args=[owner,expectedVersion];guardQuery(sql,args,{write:true,owner});
-  const [result]=await connection.query(sql,args);
-  const [rows]=await connection.query('SELECT enabled,version FROM agent_auto_preferences WHERE owner_uid=?',[owner]);
-  return {changed:result.affectedRows===1,disabled:rows.length===1&&!rows[0].enabled,version:rows[0]?.version};
+// Never start classification or change an owner's schedule on behalf of a diagnostic.
+function requireStarted(row, owner) {
+  if (!owner || row?.owner_uid !== owner || Number(row.classification_started) !== 1 ||
+      !Number.isSafeInteger(Number(row.version)) || Number(row.version) < 1)
+    throw Error('INITIAL_CLASSIFICATION_START_REQUIRED');
 }
-module.exports={guardQuery,restoreDisabled};
+module.exports={guardQuery,requireStarted};

@@ -78,19 +78,14 @@ See `docs/tasks/active/settings-personal-redesign.md` for validation and limits.
   and cancel pending animation when the page is destroyed.
 - Reloading/reopening starts at account. Do not persist unsaved forms or pixels.
 
-## My Agent (2026-11-19)
+## My Agent (2026-12-28)
 
-The agent section loads the shared MyAgentComponent on first visit, preserves
-the existing scrolling/session navigation, and supports section=agent plus an
-owned notice ID. The shared bell and verified banking-return offer use the same
-owner-only API. Never keep a prior owner's data after owner/view-as changes.
-Rule source labels are additive; original creator and latest editor differ.
-
-AI module: show the agent sidebar link and panel only with AI entitlement,
-including section=agent deep links. MyAgentService gates status polling, the
-bell and banking-return consent offer by module access and owner identity.
-Chat, onboarding and automation are also available under the main AI menu;
-their routes use ModuleAccessGuard. Ordinary settings remain available.
+The first visit to section=agent loads MyAgentComponent and the owner's selected
+business. Preserve AI entitlement, owner isolation, the shared app-input-select,
+read-only approved summary, editable business notes and conditional questionnaire.
+The profile and notes commit together after the user accepts a signed preview.
+The child owns ConversationHistoryComponent, search and the open-chat action.
+Keep classification questions on home and bank/mail controls in their own areas.
 
 ## Business bank transfer defaults (2026-11-25)
 Each existing business card has a separate bank account section (bank, branch,
@@ -124,7 +119,7 @@ The single-column layout uses each card's natural height. Section edit/delete
 icons use the shared info button variant.
 
 ## Combined chat and business settings
-The standalone settings page must import both ConversationHistoryComponent and
+The standalone settings page imports MyAgentComponent and
 BusinessDocumentNumberingComponent. Preserve the existing AI conversation-history
 section alongside the separate business bank/numbering sections and their scoped
 business-settings-section.scss styles when merging feature branches.
