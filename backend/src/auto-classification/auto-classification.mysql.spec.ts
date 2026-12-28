@@ -545,6 +545,96 @@ suite('automatic classifier on disposable real MySQL', () => {
       gate.mockRestore();
     }
   }, 120000);
+  // Opt-in replay, never connects to a provider. Keep preparation and checks outside the timer.
+  if (process.env.SAVE_REPLAY === '1') it.each([
+    [24, 0], [381, 0], [881, 0], [24, 14], [24, 56],
+  ])('replays identical onboarding decisions (%i rows, %i ms per SQL call)', async (count, latency) => {
+    await db.query(
+      `INSERT INTO agent_onboarding_facts(id,profile_id,scope_kind,statement,value_text,answer_state,change_kind,date_precision,evidence,change_id)
+       SELECT ?,id,'business',?,'approved','known','assert','unknown','synthetic',?
+       FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=?`,
+      [randomUUID(), APPROVED_BUSINESS_PREFIX + 'test', randomUUID(), owner, business],
+    );
+    const target = { ...category, account: { ...category.account, isActive: true, reportScope: 'pnl' } };
+    (service as any).catalog = { getMergedExpenseCatalog: async () => [target] };
+    const rows: any[] = [];
+    const questions = new Set<number>();
+    for (let i = 0; i < count; i++) {
+      const merchant = 'Replay merchant ' + i;
+      const externalId = 'replay-' + i;
+      const { id } = await transaction(externalId, { merchantName: merchant });
+      if (i % 3 === 2) questions.add(id);
+      rows.push({ id, externalId, merchant, accountId: billId, accountPurpose: 'business',
+        sourceType: 'CREDIT_CARD', amount: -50, date: '2026-11-01', snapshotId: externalId });
+    }
+    (service as any).billing = { ...(service as any).billing, hasModulesAccess: async () => true };
+    (service as any).preview = {
+      readForAutomation: async (_u, _b, excluded) => ({
+        rows: rows.filter(row => !excluded.includes(row.id)).slice(0, 300),
+      }),
+      bulkForAutomation: async (_user, body, admission) => {
+        const results = body.requests.map(({transactionId}) => ({
+          transactionId, status: 200, result: { modelCalled: true, decision: questions.has(transactionId)
+            ? { purpose: 'clarify', reason: 'review', question: 'Which purchase?' }
+            : { purpose: 'business', reason: 'software', classification: { status: 'selected', subCategoryId: 5 } } },
+        }));
+        for (let i = 0; i < results.length; i += 18) await admission.onGroup(results.slice(i, i + 18));
+        return { results };
+      },
+    };
+    const analysis: any = {
+      window: { from: '2026-10-01', to: '2026-12-26' }, runId: randomUUID(), status: 'running', saving: false,
+      rows: new Map(), visited: new Set(), progress: { total: 0, completed: 0 }, writes: [],
+    };
+    try {
+      do {
+        await service.processApprovedBatch(owner, business, 1, Infinity, undefined, analysis);
+      } while (analysis.more && analysis.visited.size < count);
+      expect(analysis.progress.completed).toBe(count);
+      let queries = 0;
+      const create = db.createQueryRunner.bind(db);
+      const queryKinds = new Map<string, number>();
+      const hook = jest.spyOn(db, 'createQueryRunner').mockImplementation(mode => {
+        const runner = create(mode);
+        const query = runner.query.bind(runner);
+        runner.query = async (...args: any[]) => {
+          queries++;
+          const sql = String(args[0]);
+          const key = sql.match(/(?:FROM|INTO|UPDATE) `?([a-z_]+)/i)?.[1] ?? sql.split(' ')[0];
+          queryKinds.set(key, (queryKinds.get(key) || 0) + 1);
+          if (latency) await new Promise(resolve => setTimeout(resolve, latency));
+          return query(...args);
+        };
+        return runner;
+      });
+      const started = performance.now();
+      const checkpoints: number[] = [];
+      try {
+        for (const write of analysis.writes) {
+          await write();
+          checkpoints.push(Math.round(performance.now() - started));
+        }
+      } finally { hook.mockRestore(); }
+      const elapsed = Math.round(performance.now() - started);
+      const items = await db.query('SELECT external_id AS id,state FROM agent_auto_items ORDER BY external_id');
+      const slims = await db.getRepository(SlimTransaction).find();
+      const rules = await db.getRepository(ClassifiedTransactions).find();
+      console.log('SAVE_REPLAY', JSON.stringify({ count, latency, elapsed, queries, checkpoints, queryKinds: Object.fromEntries(queryKinds),
+        classified: slims.length, rules: rules.length, items: items.length, incomplete: !!analysis.incomplete }));
+      expect(analysis.incomplete).toBeFalsy();
+      expect(items).toEqual(rows.map(r => ({id:r.externalId,state:questions.has(r.id)?'waiting':'classified'}))
+        .sort((a,b) => a.id.localeCompare(b.id)));
+      expect(slims.map(s => s.externalTransactionId).sort()).toEqual(rows.filter(r => !questions.has(r.id)).map(r => r.externalId).sort());
+      expect(slims.every(s => s.classificationSource === 'SYSTEM' && s.subCategoryId === 5 && !s.confirmed)).toBe(true);
+      expect(rules.map(rule => rule.transactionName).sort()).toEqual(rows.filter(r => !questions.has(r.id)).map(r => r.merchant).sort());
+      const cache = await db.getRepository(FullTransactionCache).find();
+      expect(cache.filter(row => row.category).map(row => row.externalTransactionId).sort())
+        .toEqual(slims.map(s => s.externalTransactionId).sort());
+      expect(await db.query("SELECT outcome,COUNT(*) n FROM agent_auto_audit_events WHERE event='outcome' GROUP BY outcome ORDER BY outcome")
+        .then(rows => rows.map(row => [row.outcome,Number(row.n)]))).toEqual([['classified',count-questions.size],['waiting',questions.size]]);
+      expect(await db.getRepository(Expense).count()).toBe(0);
+    } finally { await analysis.ruleClaims?.close(); }
+  }, 300000);
   it('scopes 881 debits to 287 before pagination and retains history for ordinary automation', async () => {
     await registerOwner('auto-qa-owner', '999410012');
     const range = { from: '2026-10-01', to: '2026-12-26' };
@@ -656,15 +746,23 @@ suite('automatic classifier on disposable real MySQL', () => {
       release();
       await wake.mock.results[0].value;
       expect(bulk).toHaveBeenCalledTimes(1);
-      expect(bulk.mock.calls[0][1].requests.map(q=>q.answer)).toEqual(
-        rows.map(row=>expect.stringContaining('תשובה '+row.merchant)));
+      // A shared answer has one model leader. Both charges must still commit.
+      const requests = bulk.mock.calls[0][1].requests;
+      expect(requests.map(q => q.answer).sort()).toEqual(['תשובה ספק אחר', 'תשובה ספק משותף'].sort());
+      for (const request of requests) {
+        const row = rows.find(r => r.id === request.transactionId);
+        expect(request.answer).toBe('תשובה ' + row?.merchant);
+      }
       const finished=await service.continuation(user,business,true);
       expect(finished.batch).toMatchObject({pending:0,waiting:0,business:2});
       expect(finished.items).toEqual([]);
       expect(await db.query("SELECT state,question,answer FROM agent_auto_items WHERE owner_uid=? AND id='c'", [owner]))
         .toEqual([{state:'resolved', question:null, answer:'תשובה ספק אחר'}]);
       expect((await service.inbox(user)).items.some(item => item.id === 'c')).toBe(false);
-      expect(await db.getRepository(SlimTransaction).count()).toBe(2);
+      const classified = await db.getRepository(SlimTransaction).findBy({ userId: owner });
+      expect(classified.map(row => row.externalTransactionId).sort()).toEqual(['a', 'b']);
+      expect(classified.every(row => row.classificationSource === 'SYSTEM' && row.subCategoryId === 5)).toBe(true);
+      expect(await db.getRepository(ClassifiedTransactions).count()).toBe(1);
     } finally {
       release();
       await wake.mock.results[0]?.value;

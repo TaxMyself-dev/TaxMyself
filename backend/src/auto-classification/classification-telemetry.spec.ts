@@ -37,6 +37,25 @@ describe('onboarding classification telemetry', () => {
     expect(summary.firstSavedMs).toBeGreaterThanOrEqual(0);
   });
 
+  it('keeps numeric DEV write windows after the detail cap, including the final partial window', async () => {
+    const env = jest.replaceProperty(process, 'env', { ...process.env, DB_DATABASE: 'keepintax-dev', K_SERVICE: '' });
+    try {
+      const trace = new ClassificationTelemetry('explicit', runId);
+      const probe = jest.fn().mockRejectedValueOnce(Error('unavailable')).mockResolvedValue(1);
+      await trace.run(async () => {
+        for (let i = 0; i < 603; i++)
+          await trace.write('classified', trace.clock(), () => timed('write.lock_owner', async () => null), probe);
+      });
+      const windows = records().filter(r => r.phase === 'write.window');
+      expect(windows).toHaveLength(25);
+      expect(probe).toHaveBeenCalledTimes(24);
+      expect(windows[0].probeFailures).toBe(1);
+      expect(windows[1].roundTripMs).toEqual(expect.any(Number));
+      expect(windows[24]).toMatchObject({ through: 603, rows: 3, lock_owner: expect.any(Number) });
+      expect(records().find(r => r.event === 'finished').droppedDetailEvents).toBe(3);
+    } finally { env.restore(); }
+  });
+
   it('correlates the original quota timeout with its group and never logs thrown data', async () => {
     const trace = new ClassificationTelemetry('background', runId);
     const error = Object.assign(Error('secret merchant'), { code: 'ETIMEDOUT', sql: 'private SQL' });

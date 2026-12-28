@@ -212,20 +212,26 @@ export class AutoClassificationService {
     manager: Pick<EntityManager, 'query'> = this.db,
     lock = false,
   ) {
-    const rows: ProfileRow[] = await manager.query(
-      `SELECT * FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key IN ('',?) ORDER BY scope_key${
-        lock ? ' FOR UPDATE' : ''
-      }`,
-      [owner, business],
-    );
+    // The business number is unique. Lock the reporting settings alongside the
+    // profile on every guarded write; a missing registration still fails closed.
+    const rows: (ProfileRow & { businessType?: string; vatReportingType?: string })[] = lock
+      ? await manager.query(
+          `SELECT p.*,b.businessType,b.vatReportingType FROM agent_onboarding_profiles p
+           LEFT JOIN business b ON b.firebaseId=? AND b.businessNumber=?
+           WHERE p.owner_uid=? AND p.scope_key IN ('',?) ORDER BY p.scope_key FOR UPDATE`,
+          [owner, business, owner, business],
+        )
+      : await manager.query(
+          "SELECT * FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key IN ('',?) ORDER BY scope_key",
+          [owner, business],
+        );
     rows.forEach((r) => (r.field_states = decode(r.field_states)));
     const person = rows.find((r) => r.scope_key === ''),
       work = rows.find((r) => r.scope_key === business);
-    const [registration] = await manager.query(
-      'SELECT businessType,vatReportingType FROM business WHERE firebaseId=? AND businessNumber=?' +
-        (lock ? ' FOR UPDATE' : ''),
+    const registration = lock ? work : (await manager.query(
+      'SELECT businessType,vatReportingType FROM business WHERE firebaseId=? AND businessNumber=?',
       [owner, business],
-    );
+    ))[0];
     const supplementalFacts = work
       ? await manager.query(
           "SELECT f.id,f.scope_kind,f.field_key,f.status,f.statement,f.value_text FROM agent_onboarding_facts f JOIN agent_onboarding_profiles p ON p.id=f.profile_id WHERE p.owner_uid=? AND p.scope_key=? AND f.status='active' AND f.field_key IS NULL" +
@@ -2140,7 +2146,7 @@ export class AutoClassificationService {
               owner,
               row.externalId,
               async (current, slim, manager, lockedOwner) => {
-                const currentCatalog = await assertWrite(current, slim, manager, lockedOwner);
+                const currentCatalog = await assertWrite(current, slim, manager, lockedOwner, !!analysis);
                 const target = currentCatalog.find(
                   (subcategory) => subcategory.id === choice.subCategoryId,
                 );
@@ -2293,7 +2299,9 @@ export class AutoClassificationService {
                     continue;
                   }
                   const kind = isClassification(row) ? 'classified' : 'waiting';
-                  await trace.write(kind, enqueuedAt, () => persistEntry(row));
+                  const runner = options?.groupRunner;
+                  await trace.write(kind, enqueuedAt, () => persistEntry(row),
+                    runner ? () => runner.query('SELECT 1') : undefined);
                 } finally {
                   clearPending(row.transactionId);
                 }

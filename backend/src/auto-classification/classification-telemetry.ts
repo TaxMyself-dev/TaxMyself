@@ -109,6 +109,18 @@ export class ClassificationTelemetry {
   private readonly phases: Record<string, Timing> = Object.create(null);
   private readonly counts: Record<string, number> = Object.create(null);
   private dropped = 0;
+  private windowRows = 0;
+  private windowEnd = 0;
+  private windowMs: Record<string, number> = {};
+
+  // Preserve the tail of large DEV runs even when the per-event buffer fills.
+  private flushWriteWindow() {
+    if (!this.windowRows) return;
+    this.stage('write.window', { through: this.windowEnd, rows: this.windowRows, ...this.windowMs });
+    this.windowRows = 0;
+    this.windowMs = {};
+  }
+
   private sequence = 0;
   private peakQueued = 0;
   private activeModel = 0;
@@ -156,7 +168,7 @@ export class ClassificationTelemetry {
     }
     this.details.push({ event, atMs: rounded(this.clock() - this.created), ...fields });
   }
-  async write<T>(kind: string, enqueuedAt: number, work: () => Promise<T>) {
+  async write<T>(kind: string, enqueuedAt: number, work: () => Promise<T>, roundTrip?: () => Promise<unknown>) {
     const ordinal = ++this.sequence, started = this.clock();
     const queueMs = started - enqueuedAt;
     const phases: Record<string, number> = Object.create(null);
@@ -174,6 +186,26 @@ export class ClassificationTelemetry {
       this.sample('write.queue.' + kind, queueMs);
       this.sample('write.execute.' + kind, writeMs);
       if (!ok) this.count('write_errors');
+      if (this.origin === 'explicit' && process.env.DB_DATABASE === 'keepintax-dev' && !process.env.K_SERVICE) {
+        this.windowEnd++;
+        this.windowRows++;
+        for (const key of ['db_transaction_open', 'lock_owner', 'lock_cache', 'preflight', 'catalog_freshness', 'db_transaction']) {
+          this.windowMs[key] = rounded((this.windowMs[key] ?? 0) + (phases['write.' + key] ?? 0));
+        }
+        this.windowMs.executeMs = rounded((this.windowMs.executeMs ?? 0) + writeMs);
+        if (this.windowRows === 25) {
+          // Sample the already open connection outside the payment transaction.
+          // This separates round-trip drift from lock and connection checkout times.
+          if (roundTrip) {
+            const before = this.clock();
+            try {
+              await roundTrip();
+              this.windowMs.roundTripMs = rounded(this.clock() - before);
+            } catch { this.windowMs.probeFailures = 1; }
+          }
+          this.flushWriteWindow();
+        }
+      }
       this.detail('write', { ordinal, kind, queueMs: rounded(queueMs), writeMs: rounded(writeMs), ok, phases });
     }
   }
@@ -237,6 +269,7 @@ export class ClassificationTelemetry {
       throw error;
     } finally {
       loop.disable();
+      this.flushWriteWindow();
       const elapsedMs = rounded(this.clock() - this.created);
       const cpuDelta = process.cpuUsage(cpu);
       const error = !ok || !!(this.counts.model_group_errors || this.counts.model_row_errors ||

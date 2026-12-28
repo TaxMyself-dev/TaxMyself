@@ -128,6 +128,15 @@ describe('agent classification transaction boundary', () => {
     );
     expect(audit).toHaveBeenCalledWith({ id: 7, action });
   });
+  it('rejects an automatic rule targeting a different payment before reuse of locked rows', async () => {
+    const f = setup();
+    const rule = jest.spyOn(TransactionProcessingService.prototype, 'classifyWithRule');
+    await expect(f.service.classifyPendingForAgent('owner', 'tx', async () => ({
+      dto: { externalTransactionId: 'other' } as any, result: {},
+    }), false, {})).rejects.toThrow('does not match locked row');
+    expect(rule).not.toHaveBeenCalled();
+  });
+
   it('does not report a rule when the underlying write is rejected', async () => {
     const f = setup();
     jest.spyOn(TransactionProcessingService.prototype, 'classifyWithRule')

@@ -749,17 +749,17 @@ export class TransactionProcessingService {
       const { result, dto, afterClassification } = await timed('write.preflight', () => preflight(cache, slim?.classificationType === null ? null : slim, manager, owner));
       if (dto) {
         let rule: AppliedAutomaticRule | undefined;
+        if (automatic && dto.externalTransactionId !== externalTransactionId)
+          throw new ConflictException('CLASSIFICATION_STALE: transaction does not match locked row');
         const scoped = this.withManager(manager);
         if (isSingleUpdate) {
           if (automatic?.oneTime) {
-            if (dto.externalTransactionId !== externalTransactionId)
-              throw new ConflictException('CLASSIFICATION_STALE: transaction does not match locked row');
             await timed('write.apply_classification', () => scoped.classifyManually(userId, dto, true, 'SYSTEM', { cache, slim }));
           } else await scoped.classifyManually(userId, dto, true);
         }
         else {
           const applied = automatic
-            ? await scoped.classifyWithRule(userId,{...dto,confirmOverride:false},true,cache.businessNumber,automatic)
+            ? await scoped.classifyWithRule(userId,{...dto,confirmOverride:false},true,cache.businessNumber,automatic,undefined,{ cache, slim })
             : await scoped.classifyWithRule(userId,{...dto,confirmOverride:true},true,cache.businessNumber);
           if (applied.status !== 'applied') throw new ConflictException('CLASSIFICATION_BLOCKED: ' + applied.message);
           if (automatic && afterClassification) {
@@ -1054,9 +1054,11 @@ export class TransactionProcessingService {
     agentBusinessNumber?: string,
     automatic?: { existingRuleId?: number },
     homeHistory?: HomeHistory,
+    // Only the scoped agent path supplies rows locked in the current transaction.
+    locked?: { cache: FullTransactionCache; slim: SlimTransaction | null },
   ): Promise<ClassifyWithRuleResult> {
     // 1. Locate in cache.
-    const cacheRow = await this.cacheRepo.findOne({
+    const cacheRow = locked?.cache ?? await this.cacheRepo.findOne({
       where: { userId, externalTransactionId: dto.externalTransactionId },
     });
     if (!cacheRow) {
@@ -1073,7 +1075,7 @@ export class TransactionProcessingService {
     }
 
     // 3. Load existing slim to check guards.
-    const slim = await this.slimRepo.findOne({
+    const slim = locked ? locked.slim : await this.slimRepo.findOne({
       where: { userId, externalTransactionId: dto.externalTransactionId },
     });
     if (classificationOnly && slim?.confirmed) {
@@ -1119,7 +1121,7 @@ export class TransactionProcessingService {
       commentMatchType: dto.commentMatchType ?? 'equals',
     };
 
-    let rule = await this.rulesRepo.findOne({ where: Object.fromEntries(Object.entries(constraintWhere).map(([key, value]) => [key, value === null ? IsNull() : value])) });
+    let rule = automatic?.existingRuleId ? null : await this.rulesRepo.findOne({ where: Object.fromEntries(Object.entries(constraintWhere).map(([key, value]) => [key, value === null ? IsNull() : value])) });
 
     // Guard: existing rule with same signature → require explicit confirmation before override.
     if (automatic?.existingRuleId) {
@@ -1184,6 +1186,7 @@ export class TransactionProcessingService {
       cacheRow,
       dto.targetPeriodLabel,
       focusBusinessNumber,
+      locked?.slim,
     );
 
     // 5. Upsert slim row with RULE classification.

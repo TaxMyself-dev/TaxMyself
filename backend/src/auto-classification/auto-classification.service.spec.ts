@@ -64,6 +64,8 @@ describe('automatic classifier', () => {
     };
     const db: any = {
       query: jest.fn(async (sql: string) => {
+        if (sql.startsWith('SELECT p.*,b.businessType,b.vatReportingType'))
+          return profiles.map(profile => ({ ...profile, businessType: 'LICENSED', vatReportingType: 'MONTHLY_REPORT' }));
         if (sql.startsWith('SELECT businessType,vatReportingType'))
           return [
             { businessType: 'LICENSED', vatReportingType: 'MONTHLY_REPORT' },
