@@ -2893,3 +2893,7 @@ Local candidate 1f9c34e06. A pending document lacking classification contributes
 ## W5 — dashboard periods and document ZIP
 
 Home uses monthly and annual periods for exempt profiles, preserving two-month and annual periods for others. Read, matching and ZIP share the verified range. Authorized ZIP exports contain documents only. Synthetic PDFs require an active demo identity and generation. No changes to accounting recognition or official reports.
+
+## Agent profile — local integration 2026-12-28
+
+Integrated 6d4fa18bc by fast-forward after reviewing the profile, automation and UI cleanup changes. Source matches the tested feature tree. Diagnostic guards passed 3/3 on main. The classification schedule migration remains pending before rollout. No database, accounting record or remote branch was changed.

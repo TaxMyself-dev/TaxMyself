@@ -1,8 +1,8 @@
 # agent-profile — Business knowledge and recent conversations
 
-- Status: MANAGER_REVIEW
+- Status: VERIFIED (local main)
 - Manager: Codex. Workers: profile, automation, cleanup (finished).
-- Allocation: HELD, user-requested dedicated worktree TaxMyself-agent-profile, branch codex/agent-profile.
+- Allocation: integrated, cleared for cleanup, user-requested dedicated worktree TaxMyself-agent-profile, branch codex/agent-profile.
 - Base: c996c5c45bac641652d7de2c36806982541e6f93, verified against origin/main at allocation.
 - Ports: Karma 9917 and 9876. No application server or live API.
 
@@ -25,4 +25,4 @@ Before release, test with disposable MySQL and a signed-in multi-business owner.
 
 ## Integration
 
-Held for separate user approval of local main integration. No push or production rollout authorized.
+User-approved local fast-forward from c996c5c45 to 6d4fa18bc on 2026-12-28. Identical source tree verified, diff checks clean and all three diagnostic guard tests passed again. No push or production rollout authorized.
