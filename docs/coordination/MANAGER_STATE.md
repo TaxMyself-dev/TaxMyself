@@ -1,5 +1,17 @@
 # Primary manager state
 
+## editable-scopes-card — 2026-12-30
+
+Shmuel approved local integration of 51accf630 on a97be0920. Merge 01d0da80d preserved both patch IDs. Local only. No push.
+Jest passed 214/214. Chrome disconnected after 13 tests on the concurrent run. Isolated retry passed 218/218 with a 120s browser inactivity timeout. Focused TypeScript and Angular template checks only. No new production build, live data or release run.
+
+```sh
+cd backend && npx --no-install jest --runInBand --runTestsByPath src/reports/home-beta.spec.ts src/reports/home-beta.actions.spec.ts src/reports/home-beta.webinar.spec.ts src/auto-classification/auto-classification.service.spec.ts src/auto-classification/continuation.spec.ts
+cd frontend && npx --no-install ng test --watch=false --browsers=ChromeHeadless --progress=false --include=src/app/pages/my-account/home-beta.component.spec.ts --include=src/app/pages/agent-setup/setup.component.spec.ts --ts-config=/tmp/kt-scopes-integration30.json --karma-config=/tmp/kt-scopes-merge30.cjs
+```
+
+The temporary Angular config extends tsconfig.setup-spec.json with both listed specs, polyfills and declarations. Karma uses the project config with a separate port and timeout.
+
 ## Home period and classification defaults — 2026-12-30
 
 Local integration of 86e871b53 on 14e79ecb6. See [verification](../tasks/active/home-period-policy.md). No push. Annual editing stays separate.
