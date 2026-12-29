@@ -69,3 +69,18 @@ describe('cached Gmail MIME keeps live security boundaries',()=>{
     expect(t.execute).toHaveBeenCalledTimes(4);await t.provider.getMessage(account,'m',{fresh:true});expect(t.execute).toHaveBeenCalledTimes(5);
   });
 });
+
+it('passes batch throttling to the scanner instead of issuing single reads', async () => {
+  const previous = process.env.LOCAL_EMAIL_JOBS;
+  process.env.LOCAL_EMAIL_JOBS = 'true';
+  try {
+    const client = {fetchGmailMessageBatch: jest.fn().mockRejectedValue(new EmailProviderError('RATE_LIMIT'))};
+    const integrations = {findByConnectedAccountId: async () => ({status:'ACTIVE',connectionBackend:'COMPOSIO'})};
+    const provider = new ComposioGmailProvider(client as any, integrations as any, {} as any);
+    await expect(provider.getMessageBatch({firebaseId:'a',connectedAccountId:'ca',environment:'dev'},['a','b']))
+      .rejects.toMatchObject({category:'RATE_LIMIT'});
+  } finally {
+    if(previous === undefined) delete process.env.LOCAL_EMAIL_JOBS;
+    else process.env.LOCAL_EMAIL_JOBS = previous;
+  }
+});

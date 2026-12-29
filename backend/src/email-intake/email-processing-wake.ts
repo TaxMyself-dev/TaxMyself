@@ -11,7 +11,16 @@ export class EmailProcessingWake {
   unbind() {
     this.handler = undefined;
   }
-  async notify(id: number, owner: string) {
+  // Two workers plus at most two queued handoffs. SQL is already committed.
+  private readonly pending = new Set<Promise<void>>();
+  async notify(id: number, owner: string, overlap = false) {
+    if (!overlap) return this.deliver(id, owner);
+    while (this.pending.size >= 4) await Promise.race(this.pending);
+    const operation = this.deliver(id, owner);
+    this.pending.add(operation);
+    void operation.finally(() => this.pending.delete(operation));
+  }
+  private async deliver(id: number, owner: string) {
     try {
       await this.handler?.(id, owner);
     } catch {

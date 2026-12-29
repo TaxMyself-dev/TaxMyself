@@ -301,9 +301,25 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         emailAccessScope.run({ ...emailAccessScope.getStore(), itemId: item.id }, runItem);
       const scanStage = <T>(name: string, action: () => Promise<T>) =>
         traceEmailStage(this.logger, 'email.scan.item', name, action);
+      const initialGmail = run.sync_type === 'INITIAL' && integration.provider === IntegrationProvider.GOOGLE;
+      // One lease only. A retry must rediscover the folder for upload recovery.
+      const staging = initialGmail ? new Map<string, Promise<string>>() : undefined;
+      const localBatch = initialGmail && concurrency >= 3 && process.env.LOCAL_EMAIL_JOBS === 'true'
+        && process.env.COMPOSIO_ENVIRONMENT === 'dev' && process.env.NODE_ENV !== 'production';
+      let nextReadAt = 0;
       const processMessage = (item: EmailItem) => inItem(item, async () => {
         metadataFailureStage = 'load_message';
         if (!hasEmailMemoryHeadroom()) return;
+        if (initialGmail && concurrency >= 4 && !localBatch) {
+          // Pace full reads (~80/min sustained), leaving headroom for attachments.
+          const now = Date.now();
+          const start = Math.max(now, nextReadAt);
+          nextReadAt = start + 750;
+          if (start > now) {
+            await new Promise(resolve => setTimeout(resolve, start - now));
+            if (!canAdmit()) return;
+          }
+        }
         progressed = true;
         try {
           const parts = await metrics.measure('read_message', () => scanStage('read_message', () => this.reader.durableParts(integration, item.message_id, undefined, 'attachments')));
@@ -333,11 +349,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               integration, item.message_id, item.part_path,
             )));
             itemStage = 'store_attachment';
-            const result = await metrics.measure('store_attachment', () => scanStage('store_attachment', () => this.storage.accept(run, item, bytes)));
+            const result = await metrics.measure('store_attachment', () => scanStage('store_attachment', () => this.storage.accept(run, item, bytes, { staging })));
             itemStage = 'finish_attachment';
-            await this.store.finishItem(
-              run, token, item, result.duplicate ? 'DUPLICATE' : 'IMPORTED', result.id,
-            );
+            await metrics.measure('finish_attachment', () => this.store.finishItem(
+              run, token, item, result.duplicate ? 'DUPLICATE' : 'IMPORTED', result.id, undefined, initialGmail,
+            ));
           } catch (error) {
             if (error instanceof EmailRuleBlockedError) {
               await this.store.finishItem(run,token,item,'FILTERED');
@@ -369,13 +385,35 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         stage = 'scan_lanes';
         const initialMessages = await this.store.items(run.id, 'message', 1);
         const needsMetadata = initialMessages.length > 0 || run.scan_state !== 'DONE';
-        const metadataSlots = needsMetadata ? (concurrency >= 5 ? 2 : 1) : 0;
+        const backlog = initialGmail && needsMetadata && concurrency >= 4
+          ? await this.store.items(run.id, 'part', 4, 'attachment') : [];
+        const parallelReads = !localBatch && (concurrency >= 5 ||
+          (initialGmail && concurrency >= 4 && backlog.length < 4));
+        const metadataSlots = needsMetadata ? (parallelReads ? 2 : 1) : 0;
+        const attempted = new Set<string>();
+        let batchEnabled = localBatch;
         const fileSlots = concurrency - metadataSlots;
         let pageInFlight: Promise<void> | undefined;
         const nextMessage = async (started: ReadonlySet<string>): Promise<EmailItem | undefined> => {
           while (canAdmit()) {
             const items = await this.store.items(run.id, 'message', 20);
             const item = items.find(item => !started.has(item.id));
+            if (item && batchEnabled && !attempted.has(item.message_id)) {
+              // Warm the bounded provider cache. Individual reads still reauthorize
+              // every sender and recover missing, malformed or evicted entries.
+              const ids = items.map(row => row.message_id).filter(id => !attempted.has(id)).slice(0, 5);
+              if (ids.length > 1) {
+                const delay = nextReadAt - Date.now();
+                if (delay > 0) {
+                  await new Promise(resolve => setTimeout(resolve, Math.min(delay, Math.max(0, admissionDeadline - Date.now()))));
+                }
+                if (!canAdmit()) return;
+                nextReadAt = Date.now() + 750 * ids.length;
+                ids.forEach(id => attempted.add(id));
+                const fetched = await metrics.measure('batch_messages', () => this.reader.durableMessageBatch(integration, ids));
+                if (!fetched.size) batchEnabled = false;
+              }
+            }
             if (item) return item;
             if (items.length) return;
             if (!pageInFlight) { const pendingPage = (async () => {

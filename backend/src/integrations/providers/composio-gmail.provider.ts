@@ -105,7 +105,11 @@ export class ComposioGmailProvider extends EmailProvider {
           messages.set(id, message);
         } catch { /* Let the individual path apply the established sender/ownership error handling. */ }
       }
-    } catch { /* A rejected proxy or unreadable response leaves all messages for individual reads. */ }
+    } catch (error) {
+      // Do not amplify throttling or bypass an authorization failure with single reads.
+      if (error instanceof EmailProviderError && ['RATE_LIMIT', 'AUTH', 'CONFIG'].includes(error.category)) throw error;
+      // Unsupported proxy or unreadable response: recover via the normal read path.
+    }
     return messages;
   }
 

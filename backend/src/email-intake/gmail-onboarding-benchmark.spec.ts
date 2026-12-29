@@ -7,134 +7,349 @@ import { EmailIntakeStorage } from './email-intake.storage';
 import { EmailIntakeStore } from './email-intake.store';
 import { EmailProcessingWake } from './email-processing-wake';
 
-const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-const bytes = (n: number) => Buffer.from(('%PDF-synthetic-' + (n % 166)).padEnd(128, '.'));
-const business = (n: number) => n % 2 ? 'A' : 'B';
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+const bytes = (n: number) =>
+  Buffer.from(('%PDF-synthetic-' + (n % 166)).padEnd(128, '.'));
+const business = (n: number) => (n % 2 ? 'A' : 'B');
 
 // No application bootstrap, credentials, sockets, real mail or DB. Time is virtual.
-async function simulate(size: number) {
-  const run: any = { id:'fixture', firebase_id:'synthetic', integration_id:1, business_number:'A',
-    sync_type:'INITIAL', scan_state:'READY', started_at:new Date(), query_text:'has:attachment' };
-  const account = {status:'ACTIVE',provider:'GOOGLE',connectionBackend:'COMPOSIO',connectedAccountId:'fake',firebaseId:run.firebase_id};
-  const integrations:any = {findOwnedByIdOrThrow:async()=>account,findByConnectedAccountId:async()=>account,markSyncSuccess:async()=>{}};
-  const messages = new Map<string,any>();
-  const expected = new Map<string,string>();
-  for(let i=0;i<size;i++){
-    const id=String(i), n=Math.floor(i*248/629);
-    const hasPart=Math.floor((i+1)*248/629)>n;
-    const name=n>=177?'ignore.txt':'invoice.pdf';
-    const part={mimeType:n>=177?'text/plain':'application/pdf',filename:name,body:{size:128,attachmentId:String(n)}};
-    messages.set(id,{id,messageId:id,threadId:id,payload:{mimeType:'multipart/mixed',body:{size:0},
-      headers:[{name:'From',value:business(n)+'@example.invalid'}],parts:hasPart?[part]:[]}});
-    if(hasPart)expected.set(id,n>=177?'FILTERED':n===176?'BLOCKED':n>=166?'DUPLICATE':'IMPORTED');
+async function simulate(size: number, partial = false) {
+  const run: any = {
+    id: 'fixture',
+    firebase_id: 'synthetic',
+    integration_id: 1,
+    business_number: 'A',
+    sync_type: 'INITIAL',
+    scan_state: 'READY',
+    started_at: new Date(),
+    query_text: 'has:attachment',
+  };
+  const account = {
+    status: 'ACTIVE',
+    provider: 'GOOGLE',
+    connectionBackend: 'COMPOSIO',
+    connectedAccountId: 'fake',
+    firebaseId: run.firebase_id,
+  };
+  const integrations: any = {
+    findOwnedByIdOrThrow: async () => account,
+    findByConnectedAccountId: async () => account,
+    markSyncSuccess: async () => {},
+  };
+  const messages = new Map<string, any>();
+  const expected = new Map<string, string>();
+  for (let i = 0; i < size; i++) {
+    const id = String(i),
+      n = Math.floor((i * 248) / 629);
+    const hasPart = Math.floor(((i + 1) * 248) / 629) > n;
+    const name = n >= 177 ? 'ignore.txt' : 'invoice.pdf';
+    const part = {
+      mimeType: n >= 177 ? 'text/plain' : 'application/pdf',
+      filename: name,
+      body: { size: 128, attachmentId: String(n) },
+    };
+    messages.set(id, {
+      id,
+      messageId: id,
+      threadId: id,
+      payload: {
+        mimeType: 'multipart/mixed',
+        body: { size: 0 },
+        headers: [{ name: 'From', value: business(n) + '@example.invalid' }],
+        parts: hasPart ? [part] : [],
+      },
+    });
+    if (hasPart)
+      expected.set(
+        id,
+        n >= 177
+          ? 'FILTERED'
+          : n === 176
+          ? 'BLOCKED'
+          : n >= 166
+          ? 'DUPLICATE'
+          : 'IMPORTED',
+      );
   }
-  let reads=0,batches=0,folders=0,uploads=0,pages=0;
-  const client:any={
-    assertAccount:async()=>sleep(80),
-    fetchGmailMessageBatch:async(_:unknown,ids:string[])=>{
-      batches++;await sleep(1100+ids.length*40);return new Map(ids.map(id=>[id,messages.get(id)]));
+  let reads = 0,
+    batches = 0,
+    folders = 0,
+    uploads = 0,
+    pages = 0;
+  const client: any = {
+    assertAccount: async () => sleep(80),
+    fetchGmailMessageBatch: async (_: unknown, ids: string[]) => {
+      batches++;
+      await sleep(1100 + ids.length * 40);
+      return new Map(
+        (partial ? ids.slice(1) : ids).map((id) => [id, messages.get(id)]),
+      );
     },
-    execute:async(_:unknown,tool:string,args:any)=>{
-      if(tool==='GMAIL_FETCH_EMAILS'){
-        pages++;await sleep(300);const start=Number(args.page_token||0);
-        return {messages:[...messages.keys()].slice(start,start+50).map(messageId=>({messageId})),
-          nextPageToken:start+50<size?String(start+50):undefined};
+    execute: async (_: unknown, tool: string, args: any) => {
+      if (tool === 'GMAIL_FETCH_EMAILS') {
+        pages++;
+        await sleep(300);
+        const start = Number(args.page_token || 0);
+        return {
+          messages: [...messages.keys()]
+            .slice(start, start + 50)
+            .map((messageId) => ({ messageId })),
+          nextPageToken: start + 50 < size ? String(start + 50) : undefined,
+        };
       }
-      if(tool==='GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID'){reads++;await sleep(1000);return messages.get(args.message_id);}
-      if(tool!=='GMAIL_GET_ATTACHMENT')throw Error(tool);
-      await sleep(500);return {file:{s3url:args.attachment_id}};
+      if (tool === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID') {
+        reads++;
+        await sleep(1000);
+        return messages.get(args.message_id);
+      }
+      if (tool !== 'GMAIL_GET_ATTACHMENT') throw Error(tool);
+      await sleep(500);
+      return { file: { s3url: args.attachment_id } };
     },
   };
-  const provider=new ComposioGmailProvider(client,integrations,{download:async(id:string)=>{
-    await sleep(300);return id==='176'?Buffer.alloc(0):bytes(Number(id));
-  }} as any);
-  const reader=new GmailReaderService(integrations,provider);
-  const rows:any[]=[], works=new Map<string,any>(), times:number[]=[];
-  const wake=new EmailProcessingWake();
-  const free=[0,0],prepared=new Set<number>();
-  wake.bind(async id=>{
-    if(prepared.has(id))return;
-    const index=free[0]<=free[1]?0:1;
-    free[index]=Math.max(Date.now(),free[index])+1800;
-    await sleep(free[index]-Date.now());prepared.add(id);
+  const provider = new ComposioGmailProvider(client, integrations, {
+    download: async (id: string) => {
+      await sleep(300);
+      return id === '176' ? Buffer.alloc(0) : bytes(Number(id));
+    },
+  } as any);
+  const reader = new GmailReaderService(integrations, provider);
+  const rows: any[] = [],
+    works = new Map<string, any>(),
+    times: number[] = [];
+  const wake = new EmailProcessingWake();
+  const free = [0, 0],
+    prepared = new Set<number>();
+  wake.bind(async (id) => {
+    if (prepared.has(id)) return;
+    const index = free[0] <= free[1] ? 0 : 1;
+    free[index] = Math.max(Date.now(), free[index]) + 1800;
+    await sleep(free[index] - Date.now());
+    prepared.add(id);
   });
-  const store:any=new EmailIntakeStore({} as any,wake);
-  Object.assign(store,{
-    enabled:()=>true,leaseRun:async()=> 'token',transaction:async(fn:any)=>fn({}),fencedRun:async()=>run,
-    query:async(sql:string,args:any[])=>{
-      if(sql.startsWith('SELECT * FROM email_import_runs'))return [run];
-      if(sql.startsWith('UPDATE email_import_items')){
-        const item=rows.find(r=>r.id===args[3]);
-        Object.assign(item,{state:args[0],importId:args[1]});
-        if(args[0]==='IMPORTED')times.push(Date.now());
-      }else if(sql.startsWith('INSERT IGNORE')){
-        const fields=sql.slice(sql.indexOf('(')+1,sql.indexOf(')')).split(',');
-        const row=Object.fromEntries(fields.map((key,i)=>[key,args[i]]));
-        const key=JSON.stringify([row.firebase_id,row.business_number,row.content_hash]);
-        if(!works.has(key))works.set(key,{...row,id:works.size+1});
-      }else if(sql.startsWith('SELECT * FROM imported_documents'))return [works.get(JSON.stringify(args))];
-      else if(!sql.startsWith('UPDATE email_import_runs SET lease_')&&!sql.includes('integration_finalized_at'))throw Error(sql);
-      return {affectedRows:1};
+  const store: any = new EmailIntakeStore({} as any, wake);
+  Object.assign(store, {
+    enabled: () => true,
+    leaseRun: async () => 'token',
+    transaction: async (fn: any) => fn({}),
+    fencedRun: async () => run,
+    query: async (sql: string, args: any[]) => {
+      if (sql.startsWith('SELECT * FROM email_import_runs')) return [run];
+      if (sql.startsWith('UPDATE email_import_items')) {
+        const item = rows.find((r) => r.id === args[3]);
+        Object.assign(item, { state: args[0], importId: args[1] });
+        if (args[0] === 'IMPORTED') times.push(Date.now());
+      } else if (sql.startsWith('INSERT IGNORE')) {
+        const fields = sql
+          .slice(sql.indexOf('(') + 1, sql.indexOf(')'))
+          .split(',');
+        const row = Object.fromEntries(fields.map((key, i) => [key, args[i]]));
+        const key = JSON.stringify([
+          row.firebase_id,
+          row.business_number,
+          row.content_hash,
+        ]);
+        if (!works.has(key)) works.set(key, { ...row, id: works.size + 1 });
+      } else if (sql.startsWith('SELECT * FROM imported_documents'))
+        return [works.get(JSON.stringify(args))];
+      else if (
+        !sql.startsWith('UPDATE email_import_runs SET lease_') &&
+        !sql.includes('integration_finalized_at')
+      )
+        throw Error(sql);
+      return { affectedRows: 1 };
     },
-    claimWork:async()=> 'claim',work:async(id:number)=>[...works.values()].find(w=>w.id===id),
-    updateWork:async(work:any,_:unknown,changes:any)=>Object.assign(work,changes),
-    savePage:async(_:unknown,_t:string,ids:string[],cursor?:string)=>{
-      run.scan_state=cursor?'PAGING':'DONE';run.page_token=cursor;
-      for(const id of ids)rows.push({id:'m'+id,message_id:id,kind:'message',state:'DISCOVERED'});
+    claimWork: async () => 'claim',
+    work: async (id: number) => [...works.values()].find((w) => w.id === id),
+    updateWork: async (work: any, _: unknown, changes: any) =>
+      Object.assign(work, changes),
+    savePage: async (
+      _: unknown,
+      _t: string,
+      ids: string[],
+      cursor?: string,
+    ) => {
+      run.scan_state = cursor ? 'PAGING' : 'DONE';
+      run.page_token = cursor;
+      for (const id of ids)
+        rows.push({
+          id: 'm' + id,
+          message_id: id,
+          kind: 'message',
+          state: 'DISCOVERED',
+        });
     },
-    items:async(_:unknown,kind:string,limit:number)=>rows.filter(r=>r.kind===kind&&r.state==='DISCOVERED').slice(0,limit),
-    recordParts:async(_:unknown,_t:string,item:any,parts:any[])=>{
-      item.state='SCANNED';
-      for(const part of parts)rows.push({kind:'part',id:'p'+item.id,message_id:item.message_id,part_path:part.path,
-        filename:part.filename,mime_type:part.mimeType,source_metadata_json:part.metadata,state:part.skip?'FILTERED':'DISCOVERED'});
+    items: async (_: unknown, kind: string, limit: number) =>
+      rows
+        .filter((r) => r.kind === kind && r.state === 'DISCOVERED')
+        .slice(0, limit),
+    recordParts: async (_: unknown, _t: string, item: any, parts: any[]) => {
+      item.state = 'SCANNED';
+      for (const part of parts)
+        rows.push({
+          kind: 'part',
+          id: 'p' + item.id,
+          message_id: item.message_id,
+          part_path: part.path,
+          filename: part.filename,
+          mime_type: part.mimeType,
+          source_metadata_json: part.metadata,
+          state: part.skip ? 'FILTERED' : 'DISCOVERED',
+        });
     },
-    summary:async()=>({messages:{},attachments:{}}),
-    refreshRun:async()=>({pull:run.scan_state==='DONE'&&!rows.some(r=>r.state==='DISCOVERED')?'COMPLETE':'RUNNING'}),
-    retryItem:async()=>{throw Error('unexpected retry');},
+    summary: async () => ({ messages: {}, attachments: {} }),
+    refreshRun: async () => ({
+      pull:
+        run.scan_state === 'DONE' && !rows.some((r) => r.state === 'DISCOVERED')
+          ? 'COMPLETE'
+          : 'RUNNING',
+    }),
+    retryItem: async () => {
+      throw Error('unexpected retry');
+    },
   });
-  const storage=new EmailIntakeStorage(store,
-    {findOneBy:async(scope:any)=>({...scope,driveFolderId:scope.businessNumber,driveInboxFolderId:'inbox'})} as any,
-    {findOneBy:async(x:any)=>works.get(JSON.stringify([x.firebaseId,x.businessNumber,x.contentHash]))} as any,
-    {ensureIntakeStaging:async(folder:string)=>{folders++;await sleep(350);return folder+'-staging';},
-      findProtectedUploads:async()=>{await sleep(350);return [];},
-      uploadProtectedFile:async()=>{await sleep(900);return 'file'+(++uploads);}} as any,{} as any,
-    {inspect:async()=>({kind:'readable'})} as any,
-    {initial:async(_:string,_id:number,from:string)=>({initialBusiness:from[0]})} as any);
-  const scanner=new EmailIntakeRunsService(store,reader,integrations,{} as any,storage);
-  for(let step=0;step<100;step++){
-    await scanner.step(run,4);
-    if((await store.refreshRun()).pull==='COMPLETE')break;
+  const storage = new EmailIntakeStorage(
+    store,
+    {
+      findOneBy: async (scope: any) => ({
+        ...scope,
+        driveFolderId: scope.businessNumber,
+        driveInboxFolderId: 'inbox',
+      }),
+    } as any,
+    {
+      findOneBy: async (x: any) =>
+        works.get(
+          JSON.stringify([x.firebaseId, x.businessNumber, x.contentHash]),
+        ),
+    } as any,
+    {
+      ensureIntakeStaging: async (folder: string) => {
+        folders++;
+        await sleep(350);
+        return folder + '-staging';
+      },
+      findProtectedUploads: async () => {
+        await sleep(350);
+        return [];
+      },
+      uploadProtectedFile: async () => {
+        await sleep(900);
+        return 'file' + ++uploads;
+      },
+    } as any,
+    {} as any,
+    { inspect: async () => ({ kind: 'readable' }) } as any,
+    {
+      initial: async (_: string, _id: number, from: string) => ({
+        initialBusiness: from[0],
+      }),
+    } as any,
+  );
+  const scanner = new EmailIntakeRunsService(
+    store,
+    reader,
+    integrations,
+    {} as any,
+    storage,
+  );
+  for (let step = 0; step < 100; step++) {
+    await scanner.step(run, 4);
+    if ((await store.refreshRun()).pull === 'COMPLETE') break;
   }
-  const pull=Date.now();
-  while(prepared.size<works.size&&Date.now()<pull+600000)await sleep(100);
+  const pull = Date.now();
+  while (prepared.size < works.size && Date.now() < pull + 600000)
+    await sleep(100);
   expect(prepared.size).toBe(works.size);
-  expect(rows.filter(r=>r.state==='SCANNED')).toHaveLength(size);
-  const parts=rows.filter(r=>r.kind==='part');
+  expect(rows.filter((r) => r.state === 'SCANNED')).toHaveLength(size);
+  const parts = rows.filter((r) => r.kind === 'part');
   expect(parts).toHaveLength(expected.size);
-  for(const item of parts){
+  for (const item of parts) {
     expect(item.state).toBe(expected.get(item.message_id));
-    if(item.importId){
-      const n=Math.floor(Number(item.message_id)*248/629),work=await store.work(item.importId);
-      expect([work.firebase_id,work.business_number,work.drive_folder_id,work.content_hash]).toEqual([
-        run.firebase_id,business(n),business(n)+'-staging',createHash('sha256').update(bytes(n)).digest('hex')]);
+    if (item.importId) {
+      const n = Math.floor((Number(item.message_id) * 248) / 629),
+        work = await store.work(item.importId);
+      expect([
+        work.firebase_id,
+        work.business_number,
+        work.drive_folder_id,
+        work.content_hash,
+      ]).toEqual([
+        run.firebase_id,
+        business(n),
+        business(n) + '-staging',
+        createHash('sha256').update(bytes(n)).digest('hex'),
+      ]);
     }
   }
-  expect(uploads).toBe([...expected.values()].filter(s=>s==='IMPORTED').length);
-  return {size,pull,preparedAt:Math.max(pull,...free),first:times[0],maxGap:Math.max(...times.slice(1).map((v,i)=>v-times[i])),
-    pages,reads,batches,folders,uploads};
+  expect(uploads).toBe(
+    [...expected.values()].filter((s) => s === 'IMPORTED').length,
+  );
+  return {
+    size,
+    pull,
+    preparedAt: Math.max(pull, ...free),
+    first: times[0],
+    maxGap: Math.max(...times.slice(1).map((v, i) => v - times[i])),
+    pages,
+    reads,
+    batches,
+    folders,
+    uploads,
+  };
 }
 
-it.each([50,629])('offline Gmail intake, %i messages',async size=>{
-  const env=process.env;
-  process.env={...env,EMAIL_SCAN_CONCURRENCY:'4',LOCAL_EMAIL_JOBS:'false',COMPOSIO_ENVIRONMENT:'dev'};
-  jest.useFakeTimers({now:0});
-  jest.spyOn(Logger.prototype,'debug').mockImplementation(()=>{});
-  const logs=jest.spyOn(Logger.prototype,'log').mockImplementation(()=>{});
-  try{
-    let done=false;
-    const result=simulate(size).finally(()=>{done=true;});
-    for(let i=0;i<15000&&!done;i++)await jest.advanceTimersToNextTimerAsync();
-    expect(done).toBe(true);
-    console.info('synthetic-ms',await result);
-  }finally{jest.restoreAllMocks();jest.useRealTimers();process.env=env;}
-},30000);
+it.each([
+  [50, false, false],
+  [629, false, false],
+  [629, true, false],
+  [50, true, true],
+] as const)(
+  'offline Gmail intake, %i messages, local batch %s, partial %s',
+  async (size, local, partial) => {
+    const env = process.env;
+    process.env = {
+      ...env,
+      EMAIL_SCAN_CONCURRENCY: '4',
+      LOCAL_EMAIL_JOBS: String(local),
+      COMPOSIO_ENVIRONMENT: 'dev',
+    };
+    jest.useFakeTimers({ now: 0 });
+    jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => {});
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    try {
+      let done = false;
+      const result = simulate(size, partial);
+      void result.then(
+        () => {
+          done = true;
+        },
+        () => {
+          done = true;
+        },
+      );
+      for (let i = 0; i < 15000 && !done; i++)
+        await jest.advanceTimersToNextTimerAsync();
+      expect(done).toBe(true);
+      const metrics = await result;
+      if (local) expect(metrics.batches).toBeGreaterThan(0);
+      else expect(metrics.batches).toBe(0);
+      if (partial)
+        expect(metrics.reads).toBeGreaterThanOrEqual(metrics.batches);
+      if (size === 629) {
+        expect(metrics.uploads).toBe(166);
+        expect(metrics.first).toBeLessThanOrEqual(5780);
+        expect(metrics.pull).toBeLessThan(668820);
+        expect(metrics.preparedAt).toBeLessThan(668820);
+        expect(metrics.folders).toBeLessThan(166);
+      }
+      console.info('synthetic-ms', metrics);
+    } finally {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+      process.env = env;
+    }
+  },
+  30000,
+);

@@ -90,3 +90,16 @@ describe('post-commit immediate handoff (offline)', () => {
     );
   });
 });
+
+it('overlaps committed imports but applies backpressure at four pending handoffs', async () => {
+  const wake = new EmailProcessingWake();
+  const release: Array<() => void> = [];
+  wake.bind(() => new Promise<void>(resolve => release.push(resolve)));
+  for (let id = 1; id <= 4; id++) await wake.notify(id, 'owner', true);
+  const fifth = wake.notify(5, 'owner', true);
+  expect(release).toHaveLength(4);
+  release.shift()!();
+  await fifth;
+  expect(release).toHaveLength(4);
+  for (const finish of release) finish();
+});

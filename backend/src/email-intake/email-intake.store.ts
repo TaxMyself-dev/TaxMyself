@@ -364,6 +364,7 @@ export class EmailIntakeStore implements OnModuleInit {
     state: string,
     importId?: number,
     error?: string,
+    overlapPreparation = false,
   ) {
     await this.transaction(async (m) => {
       await this.fencedRun(run, token, m);
@@ -374,7 +375,7 @@ export class EmailIntakeStore implements OnModuleInit {
       );
     });
     if (importId && ['IMPORTED', 'DUPLICATE'].includes(state))
-      await this.processingWake?.notify(importId, run.firebase_id);
+      await this.processingWake?.notify(importId, run.firebase_id, overlapPreparation);
   }
   async beginLink(run:EmailRun,token:string,item:EmailItem){
     return this.transaction(async m=>{
