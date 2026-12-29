@@ -2897,3 +2897,20 @@ Home uses monthly and annual periods for exempt profiles, preserving two-month a
 ## Agent profile — local integration 2026-12-28
 
 Integrated 6d4fa18bc by fast-forward after reviewing the profile, automation and UI cleanup changes. Source matches the tested feature tree. Diagnostic guards passed 3/3 on main. The classification schedule migration remains pending before rollout. No database, accounting record or remote branch was changed.
+
+## 2026-12-29 — Local integration of evidence matching and OpenAI development
+
+Combined onboarding 4d37f7e1c, evidence 5b0ce1429 and developer settings
+2985e9160. The five conflict resolutions preserve onboarding session progress,
+classification isolation and both preview sources while adding pair-specific
+matching, installment tracking, review and corrections. Home separates pending
+suggestions from ongoing searches on both mobile and desktop.
+
+Verified executable tree a3c5a484c. Backend unchanged from 4e2d02a8d:
+780 tests in 39 suites plus five selected isolated MySQL onboarding checks.
+Chrome passed 105 Home and 173 setup tests. Angular and Nest builds passed.
+The initial Angular style budget failure was resolved by extracting the
+recommendation styles without changing thresholds. Development profile and
+agent OCR protocol checked in seven local checkouts. No live provider run,
+production access, historical corrections or push. Main port checks confirmed
+4200, 3000 and http://localhost:3000/.
