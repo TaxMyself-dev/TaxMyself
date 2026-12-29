@@ -82,6 +82,7 @@ describe("owner setup state and tenant boundaries", () => {
           provide: MyAgentService,
           useValue: {
             context: () => owner(),
+            beginSetup: async (business: string) => ({business, state: 'setup'}),
             setupOwnerContext: () => owner(),
             loadSetupAccess: () => undefined,
             status: async () => ({

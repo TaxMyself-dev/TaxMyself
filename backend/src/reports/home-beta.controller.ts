@@ -55,6 +55,7 @@ import { OnboardingDemoConnections } from '../demo-data/onboarding/connection.se
 import { webinarMissingIds, webinarMonth } from '../demo-data/onboarding/webinar-scenario';
 import { webinarZipDownload } from '../demo-data/onboarding/webinar-zip';
 import { webinarMerchantLabel } from '../demo-data/onboarding/webinar-merchants';
+import { readOnboarding, patchOnboarding } from '../shared/onboarding-isolation';
 import { parseHomeMailRunIds, readHomeMailRun } from './home-mail-run';
 
 export async function betaEligible(
@@ -138,9 +139,28 @@ export class HomeBetaController {
     return { ok: true };
   }
 
+  @Post('onboarding/acknowledge')
+  async acknowledge(@Req() req: AuthenticatedRequest, @Body() body: {business: string; key: string}) {
+    if (req.user.role !== 'user' || req.isDelegatedAccess || req.isAdminImpersonation) throw new ForbiddenException();
+    const { uid } = await this.scope(req, body.business, true);
+    const session = await readOnboarding(this.db, uid);
+    if (!session || session.key !== body.key || session.business !== body.business ||
+        session.saving || !['completed','failed'].includes(session.state)) throw new ConflictException();
+    return {ok: await patchOnboarding(this.db, uid, session.key, {acknowledged:true}, undefined, session.state)};
+  }
+
   private async read(req: AuthenticatedRequest, bn: string, period: string, overviewOnly = false, mailRuns?: string) {
     const ctx = await this.scope(req, bn, overviewOnly);
-    const range = homePeriod(period, isExemptBusinessType(ctx.business.businessType));
+    const self = req.user.role === 'user' && !req.isDelegatedAccess && !req.isAdminImpersonation;
+    const session = self && (overviewOnly || period === 'intro') && !onboardingDemoKey(ctx.uid)
+      ? await readOnboarding(this.db, ctx.uid) : null;
+    const intro = session?.business === bn ? session : null;
+    if (period === 'intro' && !intro) throw new BadRequestException('תקופת היכרות לא זמינה');
+    const range = period === 'intro' && intro
+      ? {from: intro.startDate, until: new Date(Date.parse(intro.endDate) + 86400000).toISOString().slice(0,10)}
+      : homePeriod(period, isExemptBusinessType(ctx.business.businessType));
+    if (session) mailRuns = intro && intro.state !== 'setup' && period === 'intro'
+      ? intro.runIds.join(',') : undefined;
     const { uid, owner, banking, expenses } = ctx;
     // Read run progress first so a match already reported by the run is included in the overview.
     const mailRun = mailRuns && expenses && req.user.role === 'user' && !req.isDelegatedAccess
@@ -298,6 +318,11 @@ export class HomeBetaController {
       payments,
       docs,
       mailRun,
+      onboarding: intro ? {
+        key: intro.key, business: intro.business, startDate: intro.startDate, endDate: intro.endDate,
+        saving: intro.saving, savingFailed: intro.savingFailed, state: intro.state, acknowledged: intro.acknowledged,
+      } : undefined,
+      onboardingBusiness: session && !session.acknowledged ? session.business : undefined,
       result: {
         ...summary,
         readyCount: eligible.length,
@@ -323,7 +348,7 @@ export class HomeBetaController {
     @Query('mailRuns') mailRuns?: string,
     @Query('webinarStart') webinarStart?: string,
   ) {
-    const { ctx, payments, docs, result, mailRun } = await this.read(req, bn, period, true, mailRuns);
+    const { ctx, payments, docs, result, mailRun, onboarding, onboardingBusiness } = await this.read(req, bn, period, true, mailRuns);
     const initialMonth = webinarStart === '1' && onboardingDemoKey(ctx.uid) && !req.isAdminImpersonation
       ? await new OnboardingDemoConnections(this.db).withOwner(req, async (_manager, root) => {
           if (root.business_number !== bn) throw new ForbiddenException();
@@ -331,7 +356,7 @@ export class HomeBetaController {
         })
       : undefined;
     const key = onboardingDemoKey(ctx.uid);
-    const overview = { ...result, mailRun, initialMonth, hideUnassigned: !!key || isDemoEmail(ctx.owner.email) };
+    const overview = { ...result, mailRun, onboarding, onboardingBusiness, initialMonth, hideUnassigned: !!key || isDemoEmail(ctx.owner.email) };
     if (key && !req.isAdminImpersonation && !req.isDelegatedAccess && result.rows.length) {
       if (!initialMonth) await verifiedDemoOwner(this.db, ctx.uid, bn);
       const missing = webinarMissingIds(key);

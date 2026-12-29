@@ -612,6 +612,58 @@ describe('Home beta', () => {
     expect(f.nativeElement.textContent).not.toContain('מחפשים מסמכים במייל');
     f.destroy();
   });
+  it('resumes the server session on another device and releases the summary only on a saved snapshot', fakeAsync(() => {
+    const { f, http, overview, view } = setup();
+    const session = {key:'session',business:'123',startDate:'2026-10-01',endDate:'2026-12-27',
+      state:'running',saving:true,acknowledged:false};
+    const home = f.componentInstance;
+    const root: HTMLElement = f.nativeElement;
+    overview.flush({...view,onboarding:session});
+    f.detectChanges();
+    expect(home.period().key).toBe('intro');
+    expect(home.introPeriod()?.label).toContain('01.10.2026');
+    const active = {...view,onboarding:session,mailRun:{ids:['server'],active:true,scanning:true,documents:[]}};
+    http.expectOne(r=>r.params.get('period')==='intro').flush(active);
+    f.detectChanges();
+    expect(root.querySelector('app-onboarding-ai-stack')).not.toBeNull();
+    expect(root.querySelector('.hero')).toBeNull();
+    expect(root.querySelector('app-continuation')).toBeNull();
+    tick(4000);
+    const terminal = {...active,onboarding:{...session,state:'completed',saving:false},
+      rows:[{...view.rows[0],documentId:17},view.rows[1]],
+      mailRun:{ids:['server'],active:false,scanning:false,documents:[
+        {key:'17:0',id:17,state:'matched',name:'ספק'},
+        {key:'18:0',importId:18,id:null,state:'attention',name:'קובץ לבדיקה',hasFile:true}
+      ]}};
+    http.expectOne(r=>r.params.get('period')==='intro').flush(terminal);
+    f.detectChanges();
+    expect(root.querySelector('.hero')).not.toBeNull();
+    expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('הסתיימה בהצלחה');
+    expect(root.querySelector('.new-match')).not.toBeNull();
+    home.openResults('matches');
+    expect(home.visible().map(r=>r.id)).toEqual([view.rows[0].id]);
+    http.expectOne(r=>r.url.endsWith('/onboarding/acknowledge')).flush({ok:true});
+    home.openResults('review');
+    f.detectChanges();
+    expect(root.textContent).toContain('קובץ לבדיקה');
+    home.showSummary('closed');
+    f.detectChanges();
+    expect(root.querySelector('app-onboarding-ai-stack')).toBeNull();
+    expect(root.textContent).toContain('סיכום תקופת ההיכרות');
+    f.destroy();
+  }));
+
+  it('keeps a dismissed introduction available without taking over a later visit', () => {
+    const {f,overview,view}=setup();
+    overview.flush({...view,onboarding:{key:'done',business:'123',state:'completed',saving:false,
+      startDate:'2026-10-01',endDate:'2026-12-27',acknowledged:true}});
+    f.detectChanges();
+    expect(f.componentInstance.period().key).not.toBe('intro');
+    expect(f.componentInstance.introPeriod()?.label).toContain('תקופת ההיכרות');
+    expect(f.nativeElement.querySelector('app-onboarding-ai-stack')).toBeNull();
+    f.destroy();
+  });
+
   it('shows only this onboarding run, including concurrent work and genuine matches', () => {
     const {f,http,overview,view,collection}=setup(true,'LICENSED',true);
     const root:HTMLElement=f.nativeElement;

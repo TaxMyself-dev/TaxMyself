@@ -861,6 +861,32 @@ describe('automatic classifier', () => {
     expect(wake).toHaveBeenCalledWith('owner');
   });
 
+  it('recovers only the pinned run after a restart and releases saving after its writes settle', async () => {
+    const f = dispatcher();
+    const fallback = f.db.query.getMockImplementation();
+    const id = '00000000-0000-4000-8000-000000000001';
+    const updates: any[] = [];
+    f.db.query.mockImplementation(async (sql, args) => {
+      if (sql.startsWith('SELECT *, DATE_FORMAT(start_date')) return [{session_key:'key',business_number:'biz',
+        live_save:1, saving_run:id, first_day:'2026-10-01',last_day:'2026-12-25',state:'running'}];
+      if (sql.startsWith('UPDATE onboarding_sessions')) { updates.push(args); return {affectedRows:1}; }
+      return fallback(sql,args);
+    });
+    let applied = false;
+    f.batch.mockImplementationOnce(async (...args) => {
+      const analysis = args[5];
+      expect(analysis.window).toEqual({from:'2026-10-01',to:'2026-12-25'});
+      analysis.writes.push(async () => {
+        expect(updates).toHaveLength(0);
+        applied = true;
+      });
+      return false;
+    });
+    await f.service.tick();
+    expect(applied).toBe(true);
+    expect(updates).toEqual([[false,null,false,'owner','key',id]]);
+  });
+
   it('continues approved batches without a timer gap and retains the advisory lock', async () => {
     const f = dispatcher();
     f.batch

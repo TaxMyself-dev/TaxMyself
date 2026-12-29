@@ -1861,6 +1861,19 @@ export class SetupComponent implements OnDestroy {
       if (resume && resume.businessNumber !== this.state()?.businessNumber) {
         if (!await this.load(resume.businessNumber, owner, generation) || !this.valid(owner, generation)) return;
       }
+      const entryState = this.state();
+      if (entryState?.businessNumber && !entryState.syntheticConnections && !entryState.devExperiment &&
+          this.hasAiAccess() && !isWebinarOwner(owner)) {
+        const session = await this.agent.beginSetup(entryState.businessNumber);
+        if (!this.valid(owner, generation)) return;
+        if (session.state !== 'setup') {
+          this.dismiss();
+          await this.router.navigate(['/my-account'], {
+            queryParams: { onboarding: 'documents', businessNumber: session.business }, replaceUrl: true,
+          });
+          return;
+        }
+      }
       const navResume = entry?.get("from") === ONBOARDING_RESUME_NAV_SOURCE && !!resume;
       const showWelcome = !navResume && !marker && !currentBankReturn && (!!resume || this.incomplete());
       const resumeRequiresAi = !this.hasAiAccess() && !!resume?.step;

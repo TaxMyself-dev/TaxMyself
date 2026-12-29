@@ -158,6 +158,19 @@ describe('home beta', () => {
     const snapshot = await (controller as any).read(req, '123', '2026M11');
     expect(snapshot.range).toEqual(range);
     expect(snapshot.result.linked).toBe(1);
+    await expect((controller as any).read(req,'123','intro')).rejects.toMatchObject({status:400});
+    const session={session_key:'key',business_number:'123',state:'running',first_day:'2026-10-01',
+      last_day:'2026-12-27',run_ids:['11111111-1111-1111-1111-111111111111'],live_save:1};
+    db.query.mockResolvedValueOnce([session]);
+    const live=await (controller as any).read(req,'123','intro',true,'foreign');
+    expect(live.range).toEqual({from:'2026-10-01',until:'2026-12-28'});
+    expect(live.onboarding).toMatchObject({key:'key',saving:true});
+    expect(db.query).toHaveBeenCalledWith(expect.stringContaining('FROM email_import_runs'),['demo',session.run_ids[0]]);
+    db.query.mockResolvedValueOnce([session]);
+    await expect(controller.acknowledge(req,{business:'123',key:'key'})).rejects.toMatchObject({status:409});
+    db.query.mockResolvedValueOnce([{...session,live_save:0,state:'completed'}]).mockResolvedValueOnce({affectedRows:1});
+    await expect(controller.acknowledge(req,{business:'123',key:'key'})).resolves.toEqual({ok:true});
+    await expect(controller.acknowledge({...req,isDelegatedAccess:true},{business:'123',key:'key'})).rejects.toMatchObject({status:403});
     expect(tx.andWhere).toHaveBeenCalledWith('c.transactionDate>=:from AND c.transactionDate<:until', range);
     expect(docs.andWhere).toHaveBeenCalledWith(expect.stringContaining('d.date>=:from AND d.date<:until'),
       expect.objectContaining({...range, linkedIds:[7]}));

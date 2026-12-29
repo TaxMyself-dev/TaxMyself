@@ -176,9 +176,9 @@ article i + h2 {
 .pending-summary {
   display: grid; gap: 12px; padding: 22px; border-radius: 16px; background: #f4f7fc;
   div { display: grid; gap: 10px; }
-  span { background: #dce5f4; border-radius: 8px; height: 16px; width: 64%; }
-  span:first-child { width: 34%; height: 24px; }
-  span:last-child { width: 47%; }
+  div span { background: #dce5f4; border-radius: 8px; height: 16px; width: 64%; }
+  div span:first-child { width: 34%; height: 24px; }
+  div span:last-child { width: 47%; }
   button { justify-self: start; background: none; border: 0; color: #254c86; font: inherit;
     text-decoration: underline; padding: 8px 0; cursor: pointer; }
 }
@@ -627,3 +627,9 @@ article i + h2 {
     &:focus-within { outline: 2px solid #166753; }
   }
 }
+
+.intro-stack, .list-tabs { scroll-margin-top: 90px; }
+.payment.new-match { animation: intro-linked 2.8s ease-out; }
+@keyframes intro-linked { 0%, 45% { background-color: #d9fae9; } 100% { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .payment.new-match { animation: none; } }
+.pending-summary { text-align: center; color: #164e45; }

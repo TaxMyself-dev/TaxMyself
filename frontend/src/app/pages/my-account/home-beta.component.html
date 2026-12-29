@@ -8,6 +8,21 @@
   }
 </ng-template>
 <section dir="rtl" [class.mobile-home]="mobile() && data()?.banking && !showInvitation()" [attr.aria-label]="showInvitation() ? 'היכרות עם ניהול הוצאות' : 'סיכום התקופה'">
+  @if (introVisible()) {
+    <div #summaryAnchor class="intro-stack">
+      <app-onboarding-ai-stack [runKey]="intro()!.key" [documents]="introDocs()" [state]="stackState()"
+        [message]="introMessage()" [scanning]="data()?.mailRun?.scanning ?? (stackState() === 'running')"
+        [saving]="savingOnArrival()" [minimized]="presentation() === 'mini' && !introActive()"
+        [canRetry]="stackState() === 'failed' && !retrying()" (retry)="retryIntro()"
+        (matches)="openResults('matches')" (review)="openResults('review')"
+        (minimize)="showSummary('mini')" (dismiss)="showSummary('closed')" (expand)="showSummary('full')" />
+    </div>
+  } @else if (intro() && intro()?.state !== 'setup' && period().key === 'intro') {
+    <app-p-button buttonText="סיכום תקופת ההיכרות" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="showSummary('full')" />
+  }
+  @if (intro()?.savingFailed) {
+    <p role="alert">שמירת הסיווגים לא הושלמה. הסיכום כולל רק את התנועות שנשמרו.</p>
+  }
   @if (onboardingCard(); as card) {
     <div class="onboarding-progress" [class.needs-help]="card.stopped" role="status" aria-live="polite">
       <div class="progress-copy">
@@ -110,7 +125,8 @@
   @if (holdSummary()) {
     <div class="pending-summary">
       <div aria-hidden="true"><span></span><span></span><span></span></div>
-      <button type="button" (click)="revealPartial.set(true)">להצגת הנתונים שנשמרו עד עכשיו</button>
+      <b>@if (data()?.rows?.length) { {{data()?.rows?.length}} תנועות נקלטו · }שומרים את סיווגי התנועות</b>
+      <span>ההוצאות והשאלות להבהרה יוצגו בסיום השמירה.</span>
     </div>
   }
   @if (!holdSummary() && data(); as d) {
@@ -151,7 +167,7 @@
               @if (d.total !== null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
               @else { <small>חסר שער המרה</small> }
             </div>
-            @if (d.expenses && d.missing) {
+            @if (d.expenses && d.missing && !introActive()) {
               <div class="missing-line">
                 <span>{{d.missing === 1 ? 'הוצאה אחת ללא מסמך' : d.missing + ' הוצאות ללא מסמך'}}</span>
                 <app-p-button buttonText="להשלמה" icon="pi pi-arrow-left" variant="text" [buttonSize]="size.AUTO"
@@ -175,7 +191,7 @@
                 <span class="no-document" [style.width.%]="100*(d.notRequired || 0)/d.businessCount"></span>
               </div>
               <div class="legend">
-                <span>{{d.linked}} עם מסמך</span><span [hidden]="!d.rejected">{{d.rejected}} נדחו</span><span>{{d.missing}} חסר מסמך</span>
+                <span>{{d.linked}} עם מסמך</span><span [hidden]="!d.rejected">{{d.rejected}} נדחו</span><span>{{d.missing}} {{introActive() ? 'עדיין בחיפוש' : 'חסר מסמך'}}</span>
                 @if (d.notRequired; as count) { <span class="no-document">{{count}} לא נדרש מסמך</span> }
                 @if (d.businessCount-d.linked-(d.rejected || 0)-d.missing-(d.notRequired || 0); as rest) { <span>{{rest}} לבדיקה</span> }
               </div>
@@ -222,7 +238,7 @@
       </div>
       @let showSearch = !mobile() || !d.expenses || searchOpen() || (tab() === 'tx' ? query() : documentQuery());
       @if(d.expenses) {
-        @if(!mobile() && d.missing){
+        @if(!mobile() && d.missing && !introActive()){
           <div class="notice completion">
             <div><b>{{d.missing===1 ? 'חסר מסמך לתשלום עסקי אחד' : 'חסר מסמך ל־'+d.missing+' תשלומים עסקיים'}}
                 @if(missingTotal();as amount){ בסך <bdi>{{amount | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
@@ -233,9 +249,13 @@
               (onButtonClicked)="showMissing()" />
           </div>
         }
-        <div class="notice list-tabs">
+        <div class="notice list-tabs" #resultAnchor>
+          @if (resultFilter()) {
+            <b>{{resultFilter() === 'matches' ? 'התאמות מהסריקה' : 'מסמכים מהסריקה לבדיקה'}}</b>
+            <app-p-button buttonText="חזרה לסיכום" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="showSummary('full')" />
+          }
           <app-segmented-control [options]="tabs()" [allowEmpty]="false" ariaLabel="תנועות ומסמכים"
-            [ngModel]="tab()" (valueChange)="tab.set($event)" />
+            [ngModel]="tab()" (valueChange)="resultFilter.set(null); tab.set($event)" />
           @if (mobile()) {
             <app-p-button [buttonText]="searchOpen() ? 'סגירת חיפוש' : 'חיפוש'" [iconOnly]="true"
               [icon]="searchOpen() ? 'pi pi-times' : 'pi pi-search'" variant="text" [buttonSize]="size.ICON"
@@ -288,7 +308,7 @@
       </ng-template>
       <div class="payment-head transaction-grid" aria-hidden="true"><span>פרטי התנועה</span><span>מקור התשלום</span><span>סיווג</span><span>מסמך</span><span>סכום</span></div>
       @for (row of visible().slice(0,limit());track row.id) {
-        <div class="payment transaction-grid" (click)="openListRow(row)">
+        <div class="payment transaction-grid" [class.new-match]="hasRunMatch(row, freshMatches())" (click)="openListRow(row)">
           @let hasDocument = !!(row.documentIds?.length || row.documentId);
           @let notRequired = row.kind === 'private' || row.evidence === 'not-required';
           @if (mobile()) {
@@ -298,7 +318,7 @@
                 @if (row.kind === 'private') {
                   {{hasDocument ? 'יש מסמך' : 'לא נדרש מסמך'}}
                   @if (classificationLabel(row); as label) { · {{label}} }
-                } @else if (d.expenses && row.kind === 'business' && row.evidence === 'missing') {ללא מסמך}
+                } @else if (d.expenses && row.kind === 'business' && row.evidence === 'missing') { {{introActive() ? 'בחיפוש' : 'ללא מסמך'}} }
                 @else if (d.expenses && notRequired) {לא נדרש מסמך}
                 @else { {{classificationLabel(row) || (row.annual ? 'דוח שנתי' : row.kind === 'income' ? 'הכנסה' : 'טרם סווגה')}} }
               </small>
@@ -311,7 +331,7 @@
             @let showStatus = d.expenses || row.kind === 'private';
             <span [class.missing]="showStatus && !hasDocument && !notRequired" [class.linked]="showStatus && hasDocument"
               [class.not-required]="showStatus && !hasDocument && notRequired">
-              {{showStatus ? (hasDocument ? 'יש מסמך' : notRequired ? 'לא נדרש מסמך' : 'חסר מסמך') : '—'}}
+              {{showStatus ? (hasDocument ? 'יש מסמך' : notRequired ? 'לא נדרש מסמך' : introActive() ? 'בחיפוש' : 'חסר מסמך') : '—'}}
             </span>
           }
           @if (row.amount == null) { <bdi>—</bdi> }
@@ -352,6 +372,17 @@
         @if(d.mode!=='represented'){<p class="linked">אפשר להעביר לרואה החשבון גם מסמכים ללא תנועה.</p>}
         <div class="payment-head" aria-hidden="true"><span>פרטי המסמך</span><span>שיוך לתשלום</span>
           <span>{{d.mode==='represented'?'מצב אישור':'סיווג'}}</span><span>סכום</span></div>
+        @if (resultFilter() === 'review') {
+          @for (item of missingReview(); track item.key) {
+            <div class="payment">
+              <b>{{item.name}}</b><span>לבדיקה בארכיון</span>
+              @if (item.hasFile && item.importId) {
+                <app-p-button buttonText="לצפייה במסמך" [buttonSize]="size.AUTO" (onButtonClicked)="importPreview.set(item.importId)" />
+              }
+              <app-p-button buttonText="לארכיון" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="archive()" />
+            </div>
+          }
+        }
         @for(doc of visibleDocs().slice(0,docLimit());track doc.id){
           <div class="payment" (click)="documentDetail.set(doc)">
             @if (mobile()) {
@@ -367,7 +398,7 @@
             <app-p-button [buttonText]="'פרטי המסמך '+doc.name" icon="pi pi-chevron-left" variant="text" [iconOnly]="true"
               [buttonSize]="size.ICON" (onButtonClicked)="documentDetail.set(doc)" />
           </div>
-        } @empty {<p>אין מסמכים בתצוגה הזו.</p>}
+        } @empty { @if (resultFilter() !== 'review' || !missingReview().length) { <p>אין מסמכים בתצוגה הזו.</p> } }
         @if(visibleDocs().length>docLimit()){
           <app-p-button buttonText="מסמכים נוספים" [buttonSize]="size.AUTO" (onButtonClicked)="docLimit.set(docLimit()+20)" />
         }
@@ -558,8 +589,8 @@
     </div>
   </p-dialog>
 }
-@if (preview()) {
+@if (preview() || importPreview()) {
   <p-dialog header="מסמך מקור" [visible]="true" [modal]="true" [rtl]="true" [style]="{width:'min(820px,96vw)'}" (visibleChange)="closeDocumentPreview()">
-    <app-document-file-preview [documentId]="preview()" [businessNumber]="business().businessNumber" />
+    <app-document-file-preview [documentId]="preview()" [mailImportId]="importPreview()" [businessNumber]="business().businessNumber" />
   </p-dialog>
 }

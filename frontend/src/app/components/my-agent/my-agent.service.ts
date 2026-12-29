@@ -49,6 +49,10 @@ export class MyAgentService {
   const profile=this.auth.getRealUserDataFromLocalStorage();
   return profile?.firebaseId===owner && (profile.role?.includes('ADMIN') || profile.isDemo===true) ? owner : null;
  }
+ beginSetup(businessNumber: string) {
+   return firstValueFrom(this.http.post<{state: 'setup'|'running'|'completed'|'failed'; business: string}>(
+     environment.apiUrl.replace(/\/?$/, '/')+'api/agent-setup/begin', {businessNumber}));
+ }
  async status() { const owner=this.context();if(!owner)throw new Error('OWNER_REQUIRED');const result=await firstValueFrom(this.http.get<AgentStatus>(this.base));if(owner!==this.context())throw new Error('IDENTITY_CHANGED');return result; }
  start() {return firstValueFrom(this.http.post(this.base+'/start',{}));}
  notice(id:string){return firstValueFrom(this.http.get<AgentNotice>(this.base+'/notifications/'+encodeURIComponent(id)));}

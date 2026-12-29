@@ -58,6 +58,8 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
   );
   return {
     ids: ownedIds,
+    scanning: runs.some(run => ['RUNNING', 'RETRY'].includes(run.pull)),
+    delayed: runs.some(run => run.pull === 'RETRY'),
     active: runs.some(run => run.error !== 'USER_CANCELLED' && run.pull !== 'FAILED' &&
       (['RUNNING', 'RETRY'].includes(run.pull) || ['RUNNING', 'WAITING'].includes(run.processing))),
     attention: runs.some(run => run.error === 'USER_CANCELLED' ||

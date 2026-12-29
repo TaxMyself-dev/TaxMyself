@@ -509,6 +509,15 @@ export class SetupCollectionService {
       catch { if (live()) this.update(jobs[0].key, {state:'failed'}); }
     }
   }
+  async retryHomeMail(owner: string) {
+    if (!this.valid(owner)) return;
+    const status = await firstValueFrom(this.mail.getGmailSyncStatus());
+    if (!this.valid(owner)) return;
+    const account = status.accounts.find(a => a.connected);
+    if (!account) throw new Error('NO_CONNECTED_MAILBOX');
+    await firstValueFrom(this.mail.startRecentMailboxImport(account.id, 'retry-onboarding'));
+  }
+
   private async requestMailbox(owner: string, revision: number, key: string, id: number) {
     if (!this.valid(owner) || revision !== this.revision) return;
     try {

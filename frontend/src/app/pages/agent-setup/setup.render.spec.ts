@@ -61,6 +61,7 @@ describe("owner setup full page composition", () => {
           provide: MyAgentService,
           useValue: {
             context: () => "owner",
+            beginSetup: async (business: string) => ({business, state: 'setup'}),
             setupOwnerContext: () => "owner",
             loadSetupAccess: () => undefined,
             reply: jasmine.createSpy('reply').and.resolveTo(),

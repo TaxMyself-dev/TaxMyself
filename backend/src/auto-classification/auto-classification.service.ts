@@ -1,4 +1,5 @@
 import { beginActivity } from '../transactions/automation-activity';
+import { patchOnboarding, readOnboarding } from '../shared/onboarding-isolation';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { clarificationReply, dismissalReason, miscellaneousId } from './clarification-reply';
 import { webinarDecision } from './webinar-decisions';
@@ -124,6 +125,7 @@ interface OnboardingRecurringRule {
 }
 
 interface DeferredOnboardingAnalysis {
+  sessionKey?: string;
   window: OnboardingRange;
   runId: string;
   status: 'running' | 'complete' | 'failed';
@@ -305,6 +307,7 @@ export class AutoClassificationService {
   }
   async start(user: AgentHarnessUser, onboardingBusiness?: string, telemetry?: ClassificationTelemetry, window?: OnboardingRange) {
     await this.check(user);
+    let sessionKey: string | undefined;
     const explicit = !!onboardingBusiness && !!telemetry;
     const webinar = onboardingDemoKey(user.firebaseId) && await verifiedDemoOwner(this.db, user.firebaseId, onboardingBusiness);
     const nextScan = webinar ? 'DATE_ADD(NOW(3),INTERVAL 3 MINUTE)' : 'NOW(3)';
@@ -338,6 +341,18 @@ export class AutoClassificationService {
       if (!result.affectedRows)
         throw new ConflictException('יש ללחוץ על ״התחל סיווג״ בתהליך ההיכרות');
       if (onboardingBusiness && telemetry) {
+        if (!onboardingDemoKey(user.firebaseId) && !experimentRun(user.firebaseId)) {
+          const session = await readOnboarding(db, user.firebaseId, true);
+          if (session?.state === 'setup') {
+            sessionKey = session.key;
+            if (session.saving && session.savingRun !== telemetry.runId)
+              throw new ConflictException('הסיווג הקודם עדיין נשמר');
+            await patchOnboarding(db, user.firebaseId, session.key, {
+              business: onboardingBusiness, savingRun: telemetry.runId, saving: true, savingFailed: false,
+              ...(window ? {startDate: window.from, endDate: window.to} : {}),
+            });
+          }
+        }
         await appendClassificationAudit(db, {
           owner: user.firebaseId, runId: telemetry.runId, business: onboardingBusiness, event: 'queued',
         });
@@ -350,7 +365,7 @@ export class AutoClassificationService {
       const previous = this.initialOnboardingDispatches.get(user.firebaseId);
       const key = JSON.stringify([user.firebaseId, onboardingBusiness]);
       const analysis: DeferredOnboardingAnalysis = {
-        window: window ?? onboardingWindow(),
+        sessionKey, window: window ?? onboardingWindow(),
         runId: trace.runId, status: 'running', saving: false, rows: new Map(), visited: new Set(), writes: [],
         progress: { total: 0, completed: 0 },
       };
@@ -597,6 +612,8 @@ export class AutoClassificationService {
     this.busy = true;
     let locked = false;
     let claimedAnalysis: DeferredOnboardingAnalysis | undefined;
+    let claimedOwner: string | undefined;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
     try {
       await runner.connect();
       locked =
@@ -634,7 +651,33 @@ export class AutoClassificationService {
       if (!prefs.length) return;
       const pref = prefs[0],
         owner = pref.owner_uid;
-      const onboarding = this.initialOnboardingDispatches.get(owner);
+      // The DB lock serializes recovery across instances. A lost in-memory queue
+      // is rebuilt only for the original owner, window and classification run.
+      const session = !onboardingDemoKey(owner) && !experimentRun(owner)
+        ? await readOnboarding(this.db, owner) : null;
+      let onboarding = this.initialOnboardingDispatches.get(owner);
+      if (onboarding?.analysis.sessionKey && (!session?.saving ||
+          session.key !== onboarding.analysis.sessionKey || session.savingRun !== onboarding.analysis.runId)) {
+        this.initialOnboardingDispatches.delete(owner);
+        onboarding.analysis.status = 'failed';
+        onboarding = undefined;
+      }
+      if (!onboarding && session?.saving && session.savingRun) {
+        const analysis: DeferredOnboardingAnalysis = {
+          sessionKey: session.key, runId: session.savingRun, status: 'running', saving: false,
+          window: {from: session.startDate, to: session.endDate}, rows: new Map(),
+          visited: new Set(), writes: [], progress: { total: 0, completed: 0 },
+        };
+        this.onboardingAnalyses.set(JSON.stringify([owner, session.business]), analysis);
+        onboarding = {business: session.business, telemetry: new ClassificationTelemetry('explicit', session.savingRun), analysis};
+      }
+      claimedOwner = owner;
+      const lease = onboarding?.analysis;
+      if (lease?.sessionKey) {
+        const sessionKey = lease.sessionKey;
+        heartbeat = setInterval(() => void patchOnboarding(this.db, owner, sessionKey,
+          {saving: true}, lease.runId).catch(() => this.logger.warn('ONBOARDING_SAVE_HEARTBEAT_FAILED')), 60_000);
+      }
       claimedAnalysis = onboarding?.analysis;
       const onboardingBusiness = onboarding?.business;
       this.initialOnboardingDispatches.delete(owner);
@@ -797,7 +840,14 @@ export class AutoClassificationService {
     } catch (error) {
       this.logger.warn('AUTO_CLASSIFICATION_WORKER_UNAVAILABLE ' + diagnosticCode(error));
     } finally {
+      if (heartbeat) clearInterval(heartbeat);
       if (claimedAnalysis?.status === 'running') claimedAnalysis.status = 'failed';
+      if (claimedOwner && claimedAnalysis?.sessionKey) {
+        await patchOnboarding(this.db, claimedOwner, claimedAnalysis.sessionKey, {
+          saving: false, savingRun: null,
+          savingFailed: claimedAnalysis.status !== 'complete' || !!claimedAnalysis.incomplete,
+        }, claimedAnalysis.runId).catch(() => this.logger.warn('ONBOARDING_SAVE_FINALIZE_FAILED'));
+      }
       if (locked)
         await runner
           .query('SELECT RELEASE_LOCK(?)', [lockName])
