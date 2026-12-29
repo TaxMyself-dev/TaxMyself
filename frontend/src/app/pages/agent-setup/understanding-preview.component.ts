@@ -38,6 +38,7 @@ export interface UnderstandingPreview {
 })
 export class UnderstandingPreviewComponent implements OnChanges {
   @Input() profile: UnderstandingPreview | null = null;
+  @Input() pendingNotes: readonly string[] = [];
   @Input() ownerName = "";
   @Input() webinar = false;
   @Input() busy = false;

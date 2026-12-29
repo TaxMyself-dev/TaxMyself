@@ -40,6 +40,20 @@ describe("business understanding presentation", () => {
       providers: [provideNoopAnimations(), provideRouter([])],
     })
   );
+  it("shows exact pending text separately and clears it on a fresh preview", () => {
+    const f = TestBed.createComponent(UnderstandingPreviewComponent);
+    const notes = ["אני גר בירושלים ויש לי שני ילדים", "<b>שורה</b>\nועוד שורה"];
+    f.componentRef.setInput("profile", data());
+    f.componentRef.setInput("pendingNotes", notes);
+    f.detectChanges();
+    const box = f.nativeElement.querySelector(".summary + .pending-notes");
+    expect(box.textContent).toContain("מידע נוסף שיישמר בזיכרון לאחר האישור");
+    expect(Array.from(box.querySelectorAll("p"), (el: HTMLElement) => el.textContent)).toEqual(notes);
+    expect(box.querySelector("b")).toBeNull();
+    f.componentRef.setInput("pendingNotes", []);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector(".pending-notes")).toBeNull();
+  });
   it("shows webinar suppliers, vehicle use and relevant expense examples before expanding the details", () => {
     const f = TestBed.createComponent(UnderstandingPreviewComponent);
     const facts = [['activity','אדריכלות'], ['workplace','מהבית וגם ממשרד'],

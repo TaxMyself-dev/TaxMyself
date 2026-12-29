@@ -28,11 +28,11 @@ export function validateBusinessNotes(input: unknown): string[] {
     !Array.isArray(input) ||
     input.length > 10 ||
     input.some(
-      (note) => typeof note !== 'string' || !note.trim() || note.length > 500,
+      (note) => typeof note !== 'string' || !note.trim() || note.length > 1500,
     )
   )
     throw new BadRequestException(
-      'אפשר להוסיף עד 10 פרטים בני 500 תווים כל אחד.',
+      'אפשר להוסיף עד 10 פרטים בני 1,500 תווים כל אחד.',
     );
   const notes = input.map((note) => note.trim());
   if (JSON.stringify(notes).length > 2000)

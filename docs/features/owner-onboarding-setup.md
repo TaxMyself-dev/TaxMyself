@@ -490,6 +490,10 @@ After a ready clarification the server projects the validated correction
 against current version-bound answers. The form reflects that draft on Back.
 Accept revalidates the signed corrections and commits them with the summary.
 The narrative is independent. Preview itself does not save changes.
+The shared review shows pendingNotes below the business summary. Confirmation
+also saves the original clarification text in the selected business’s notes,
+regardless of whether it changes a questionnaire answer. Settings notes and
+replies use the same signed draft and atomic profile commit.
 
 For ordinary banking returns outside provider callbacks, a connected, enabled
 owner with approved introductions and assigned sources can skip to mail when a

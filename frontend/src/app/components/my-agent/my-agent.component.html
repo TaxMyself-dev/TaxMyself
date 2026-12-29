@@ -156,6 +156,7 @@
       } @if(review();as draft){
       <app-understanding-preview
         [profile]="draft.output"
+        [pendingNotes]="draft.pendingNotes ?? []"
         [busy]="busy()"
         [reviewMode]="true"
         (answer)="preview(false, $event)"
@@ -203,7 +204,7 @@
         [formControl]="note"
         [readOnly]="busy()"
         rows="4"
-        maxlength="500"
+        maxlength="1500"
       ></textarea>
       }
       <small>השינויים יישמרו רק לאחר אישור הסיכום המעודכן.</small>

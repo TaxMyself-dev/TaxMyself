@@ -404,12 +404,14 @@ describe("owner setup state and tenant boundaries", () => {
     expect(fixture.nativeElement.textContent).toContain('אין בעיה, מעדכנים את הפרטים');
     http.expectOne(base+"/understanding").flush({
       output:{...profile(),summary:'יש רכב. הכול מדויק, או שיש משהו שתרצה לתקן?'},
+      pendingNotes:['יש לי רכב עסקי ופרטי'],
       continuation:'second',correctedAnswers:{vehicle:'yes',vehicleUse:'mixed',subcontractors:'yes'},
     });
     await update; fixture.detectChanges();
     expect(component.understandingDialog()).toBeTrue();
     const summary = fixture.nativeElement.querySelector('.summary');
     expect(summary.querySelector('br')).toBeTruthy();
+    expect(summary.nextElementSibling.textContent).toContain('יש לי רכב עסקי ופרטי');
     expect(summary.textContent.split('הכול מדויק').length).toBe(2);
     await component.backFromSetup();
     expect(component.form.getRawValue()).toEqual(jasmine.objectContaining({

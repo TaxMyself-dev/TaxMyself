@@ -18,11 +18,20 @@ the model's summary before appending the supporting facts.
 
 For an edit, send the complete answers and `businessNotes` array to
 `POST /api/agent-setup/understanding` with the business number and version.
-The list accepts up to 10 entries of 500 characters each, capped at 2,000
+The list accepts up to 10 entries of 1,500 characters each, capped at 2,000
 characters in JSON. An empty array clears existing notes on confirmation.
 The server submits notes as narrative sources to the existing model.
 Clarification requests carry only the signed continuation, scope, version
 and reply. Preview and cancellation leave the stored profile intact.
+
+The response includes pendingNotes separately from the business-only model
+output. The owner sees new or edited notes and clarification replies below
+the summary before confirmation, both in settings and in setup. Each new
+reply is prepended once, with surrounding whitespace trimmed. The signed
+sources determine the approved notes even when the model omits them.
+The server checks the combined size before model work and never truncates
+notes. Previously saved notes remain editable under the selected business.
+This is a per-business memory, including when the note has personal content.
 
 Only the authenticated owner's confirmation at
 `POST /api/agent-setup/understanding/accept` commits the signed draft.
