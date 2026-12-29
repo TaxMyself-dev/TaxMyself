@@ -32,15 +32,10 @@ export class OnboardingAiStackComponent implements OnChanges, OnDestroy {
   readonly state = input<OnboardingStackState>('running');
   readonly scanning = input(false);
   readonly saving = input(false);
-  readonly minimized = input(false);
   readonly canRetry = input(false);
   readonly message = input<string | null>(null);
-  readonly matches = output<void>();
-  readonly review = output<void>();
   readonly retry = output<void>();
-  readonly minimize = output<void>();
   readonly dismiss = output<void>();
-  readonly expand = output<void>();
   readonly color = ButtonColor;
   readonly size = ButtonSize;
   readonly finished = computed(() => this.state() === 'complete' && !this.saving());
@@ -119,13 +114,13 @@ export class OnboardingAiStackComponent implements OnChanges, OnDestroy {
       this.lastSupplier = '';
       this.initialized = false;
     }
-    if (!this.running() || this.minimized() || !this.documents()) this.stop();
+    if (!this.running() || !this.documents()) this.stop();
     if (!this.documents()) return;
 
     for (const d of this.stats().matched) {
       if (this.seen.has(d.key)) continue;
       this.seen.add(d.key);
-      if (this.initialized && this.running() && !this.minimized()) this.pendingKeys.add(d.key);
+      if (this.initialized && this.running()) this.pendingKeys.add(d.key);
     }
     this.initialized = true;
     if (!this.celebration()) this.showNext();

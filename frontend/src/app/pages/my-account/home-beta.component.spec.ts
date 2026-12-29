@@ -1067,7 +1067,7 @@ describe('Home beta', () => {
   });
 
   for (const profile of ['exempt','licensed']) {
-    it('uses the shared receipt stack, save hold and result links for ' + profile + ' demo', fakeAsync(() => {
+    it('uses the shared receipt stack, save hold and close icon for ' + profile + ' demo', fakeAsync(() => {
       const {f, http, overview, view, collection} = setup(false,profile.toUpperCase(),true);
       overview.flush(view);
       const uid = 'onboarding-demo-' + profile + '-v1';
@@ -1108,8 +1108,11 @@ describe('Home beta', () => {
       f.detectChanges();
       expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('הסתיימה בהצלחה');
       expect(home.holdSummary()).toBeFalse();
-      home.openResults('matches');
-      expect(home.visible().map(r=>r.id)).toEqual(['a']);
+      expect(root.querySelectorAll('app-onboarding-ai-stack button').length).toBe(1);
+      root.querySelector<HTMLButtonElement>('.close-panel button').click();
+      f.detectChanges();
+      expect(root.querySelector('app-onboarding-ai-stack')).toBeNull();
+      expect(root.textContent).not.toContain('סיכום תקופת ההיכרות');
       const ack = http.expectOne(r=>r.url.endsWith('/onboarding/acknowledge'));
       expect(ack.request.body).toEqual({business:'123',key:'mail'});
       ack.flush({ok:true});
@@ -1195,23 +1198,38 @@ describe('Home beta', () => {
     expect(root.querySelector('.hero')).not.toBeNull();
     expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('הסתיימה בהצלחה');
     expect(root.querySelector('.new-match')).not.toBeNull();
-    home.openResults('matches');
-    expect(home.visible().map(r=>r.id)).toEqual([view.rows[0].id]);
-    http.expectOne(r=>r.url.endsWith('/onboarding/acknowledge')).flush({ok:true});
+    expect(root.querySelectorAll('app-onboarding-ai-stack button').length).toBe(1);
     (home as any).readIntro({...terminal,onboarding:{...terminal.onboarding,acknowledged:true}});
     f.detectChanges();
-    expect(home.presentation()).toBe('mini');
-    home.openResults('review');
-    f.detectChanges();
-    expect(root.textContent).toContain('קובץ לבדיקה');
-    home.showSummary('closed');
+    expect(root.querySelector('app-onboarding-ai-stack')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('.close-panel button').click();
     f.detectChanges();
     expect(root.querySelector('app-onboarding-ai-stack')).toBeNull();
-    expect(root.textContent).toContain('סיכום תקופת ההיכרות');
+    expect(root.textContent).not.toContain('סיכום תקופת ההיכרות');
     f.destroy();
   }));
 
-  it('keeps a dismissed introduction available without taking over a later visit', () => {
+  for (const state of ['running', 'completed']) {
+    it('leaving Home only acknowledges a finished scan, state ' + state, () => {
+      const {f,http,overview,view} = setup();
+      const onboarding = {key:'leaving',business:'123',state,saving:false,acknowledged:false,
+        startDate:'2026-10-01',endDate:'2026-12-27'};
+      overview.flush({...view,onboarding});
+      f.detectChanges();
+      http.expectOne(r => r.params.get('period') === 'intro').flush({...view,onboarding,
+        mailRun:{ids:['r'],active:state==='running',documents:[]}});
+      f.detectChanges();
+      expect(f.nativeElement.querySelector('app-onboarding-ai-stack')).not.toBeNull();
+      f.destroy();
+      if (state === 'completed') {
+        const ack=http.expectOne(r=>r.url.endsWith('/onboarding/acknowledge'));
+        expect(ack.request.body).toEqual({business:'123',key:'leaving'});
+        ack.flush({ok:true});
+      } else http.expectNone(r=>r.url.endsWith('/onboarding/acknowledge'));
+    });
+  }
+
+  it('keeps the period available without reopening a dismissed panel on a later visit', () => {
     const {f,overview,view}=setup();
     overview.flush({...view,onboarding:{key:'done',business:'123',state:'completed',saving:false,
       startDate:'2026-10-01',endDate:'2026-12-27',acknowledged:true}});

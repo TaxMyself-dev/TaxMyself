@@ -315,16 +315,13 @@ export class HomeBetaComponent {
       startDate: session.startDate, endDate: session.endDate};
   });
   private readonly manualPeriod = linkedSignal(() => { this.periodScope(); return false; });
-  // A refresh that echoes our acknowledgement must not undo a local minimize or expand.
-  private readonly presentationKey = computed(() => JSON.stringify([this.intro()?.key, this.intro()?.state]));
-  readonly presentation = linkedSignal<'full'|'mini'|'closed'>(() => {
-    this.presentationKey();
-    return untracked(() => this.intro()?.acknowledged) ? 'closed' : 'full';
+  // Acknowledgement affects future visits. Keep the current panel open across data refreshes.
+  private readonly panelIdentity = computed(() => JSON.stringify([this.intro()?.key, this.intro()?.state]));
+  private readonly panelClosed = linkedSignal(() => {
+    this.panelIdentity();
+    return untracked(() => !!this.intro()?.acknowledged);
   });
-  readonly resultFilter = signal<'matches'|'review'|null>(null);
   readonly retrying = signal(false);
-  readonly importPreview = signal<number|null>(null);
-  readonly resultAnchor = viewChild<ElementRef<HTMLElement>>('resultAnchor');
   readonly summaryAnchor = viewChild<ElementRef<HTMLElement>>('summaryAnchor');
   readonly introActive = computed(() => !!this.intro() &&
     ((this.intro()?.state === 'running' && !this.demoInterrupted()) || this.savingOnArrival()));
@@ -332,7 +329,7 @@ export class HomeBetaComponent {
     this.canReadOverview() && this.onboardingMailArrival() &&
     this.onboardingBusiness() === this.business()?.businessNumber && this.collection.mailActive());
   readonly introVisible = computed(() => this.demoLaunching() || (this.intro() && this.intro()?.state !== 'setup' &&
-    this.period().key === 'intro' && (this.introActive() || this.presentation() !== 'closed')));
+    this.period().key === 'intro' && (this.introActive() || !this.panelClosed())));
   readonly introDocs = computed(() => this.data()?.mailRun?.documents ?? null);
   readonly stackState = computed<OnboardingStackState>(() => {
     const session = this.intro();
@@ -345,17 +342,9 @@ export class HomeBetaComponent {
   readonly introMessage = computed(() => this.stackState() === 'paused'
     ? 'החיפוש מתעכב. ההתקדמות נשמרה וננסה שוב באופן אוטומטי.'
     : this.stackState() === 'failed' ? 'לא הצלחנו להשלים את החיפוש במייל. מה שכבר נקלט נשמר ואפשר להמשיך לעבוד.' : null);
-  private readonly matchedDocIds = computed(() => new Set((this.introDocs() ?? [])
-    .filter(d => d.state === 'matched' && d.id != null).map(d => d.id)));
-  private readonly reviewDocIds = computed(() => new Set((this.introDocs() ?? [])
-    .filter(d => d.state === 'attention' || d.state === 'unmatched').map(d => d.id)));
-  readonly missingReview = computed(() => {
-    const ids = new Set(this.data()?.documents.map(d => d.id));
-    return (this.introDocs() ?? []).filter(d => (d.state === 'attention' || d.state === 'unmatched') &&
-      (d.id == null || !ids.has(d.id)));
-  });
   readonly freshMatches = signal(new Set<number>());
-  hasRunMatch(row: Payment, ids = this.matchedDocIds()) {
+  hasRunMatch(row: Payment) {
+    const ids = this.freshMatches();
     return !!(row.documentId && ids.has(row.documentId)) || !!row.documentIds?.some(id => ids.has(id));
   }
   private readIntro(value: Overview): boolean {
@@ -391,20 +380,15 @@ export class HomeBetaComponent {
     this.http.post(this.base+'onboarding/acknowledge',{business:s.business,key:s.key})
       .subscribe({error:()=>{this.acknowledgedKey='';if(this.intro()?.key===s.key)this.error.set('לא ניתן לשמור את סגירת הסיכום. הוא עשוי להופיע שוב.')}});
   }
-  showSummary(mode: 'mini'|'closed'|'full') {
-    if (mode !== 'full') this.acknowledge();
-    this.presentation.set(mode);
-    this.resultFilter.set(null);
-    if (mode === 'full') afterNextRender(() => this.summaryAnchor()?.nativeElement.scrollIntoView({block:'start'}),{injector:this.injector});
+  dismissSummary() {
+    if (this.introActive()) return;
+    this.acknowledge();
+    this.panelClosed.set(true);
   }
-  openResults(kind: 'matches'|'review') {
-    this.showSummary('mini');
-    this.query.set(''); this.accountId.set(null); this.documentQuery.set('');
-    this.documentLink.set('all'); this.documentStatus.set('all'); this.docLimit.set(20);
-    this.select('all');
-    this.tab.set(kind==='matches'?'tx':'docs');
-    this.resultFilter.set(kind);
-    afterNextRender(() => this.resultAnchor()?.nativeElement.scrollIntoView({block:'start'}), {injector:this.injector});
+  ngOnDestroy() {
+    // On navigation the finished panel may already be above the viewport.
+    if (!document.hidden && this.introVisible() && this.stackState() === 'complete' &&
+        this.data()?.onboarding?.key === this.intro()?.key) this.acknowledge();
   }
   async retryIntro() {
     const key=this.intro()?.key;
@@ -460,7 +444,6 @@ export class HomeBetaComponent {
   });
   closeDocumentPreview(): void {
     this.preview.set(null);
-    this.importPreview.set(null);
   }
 
   private readonly onboardingBusiness = toSignal(this.route.queryParamMap.pipe(
@@ -683,8 +666,7 @@ export class HomeBetaComponent {
     invoice_receipt_pair:'קבלה עם חשבונית משויכת' };
   readonly statusLabels: Record<string,string> = { approved:'אושר', rejected:'נדחה', pending_review:'ממתין לאישור', attached:'שויך לתנועה' };
   private readonly searchedDocuments = computed(() => {
-    const documents = (this.data()?.documents ?? []).filter(d =>
-      this.resultFilter() !== 'review' || this.reviewDocIds().has(d.id));
+    const documents = this.data()?.documents ?? [];
     const term = this.documentQuery().trim().toLowerCase().replace(/,/g, '');
     if (!term) return documents;
     return documents.filter(doc => {
@@ -1015,8 +997,7 @@ export class HomeBetaComponent {
   });
   private readonly estimatesOnly = signal(false);
   readonly visible = computed(() => {
-    const rows = filterPayments(this.searched(), this.filter()).filter(row =>
-      this.resultFilter() !== 'matches' || this.hasRunMatch(row));
+    const rows = filterPayments(this.searched(), this.filter());
     if (this.mobile() || !this.estimatesOnly()) return rows;
     const ids = new Set(this.data()?.calculation?.estimateIds);
     return rows.filter(row => ids.has(row.id));
@@ -1276,7 +1257,6 @@ export class HomeBetaComponent {
         const changed = this.context !== next;
         if (changed) {
           this.context = next;
-          this.resultFilter.set(null);
           this.freshMatches.set(new Set());
           this.completing.set(false);
           this.data.set(null);
