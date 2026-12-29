@@ -1,3 +1,4 @@
+import { modelAttempt, promptVersion, classificationDiagnosticError } from './classification-telemetry';
 import { createQuotaFetch } from '../ai-quota/openai-fetch';
 import { getAgentModelId } from '../agent-harness/agent-model.config';
 import { AiCostsService, CostOwner } from '../ai-costs/ai-costs.service';
@@ -25,18 +26,21 @@ export class AutoClassificationModel {
         question: 'אפשר לבדוק את התנועה דרך הצ׳אט ולבחור סיווג בכרטיס אישור.',
       };
     if (!process.env.OPENAI_API_KEY) throw new Error('MODEL_NOT_CONFIGURED');
-    if(this.costs && owner) return this.costs.measure(owner,{feature:'auto_classification',service:'language_model',operation:'classify',provider:'openai',model:getAgentModelId(),parentId},report=>this.request(input,categoryIds,report));
-    return this.request(input,categoryIds);
+    const diagnostic = modelAttempt(owner?.owner, owner?.business);
+    const invoke = (report?: (usage: any) => Promise<void>) => this.request(input, categoryIds, report, diagnostic, parentId);
+    try {
+      return await (this.costs && owner ? this.costs.measure(owner, {
+        feature: 'auto_classification', service: 'language_model', operation: 'classify', provider: 'openai',
+        model: getAgentModelId(), parentId,
+      }, invoke) : invoke());
+    } catch (error) {
+      diagnostic?.('model.failed', () => classificationDiagnosticError(error));
+      throw error;
+    }
   }
-  private async request(input:unknown,categoryIds:number[],report?:(usage:any)=>Promise<void>) {
-    const response = await createQuotaFetch('background')('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      signal: AbortSignal.timeout(30000),
-      headers: {
-        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+  private async request(input: unknown, categoryIds: number[], report?: (usage: any) => Promise<void>,
+    diagnostic?: ReturnType<typeof modelAttempt>, parentId?: string) {
+    const payload = {
         model: getAgentModelId(),
         store: false,
         input: [
@@ -100,8 +104,22 @@ export class AutoClassificationModel {
             },
           },
         },
-      }),
+      };
+    diagnostic?.('model.input', () => ({
+      input, parentId, model: payload.model, effort: payload.reasoning.effort,
+      maxOutputTokens: payload.max_output_tokens, promptVersion: promptVersion(payload.input[0].content),
+      schema: payload.text.format.schema,
+    }));
+    const response = await createQuotaFetch('background')('https://api.openai.com/v1/responses', {
+      method: 'POST',
+      signal: AbortSignal.timeout(30000),
+      headers: {
+        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
     });
+    diagnostic?.('provider.http', () => ({ status: response.status }));
     if (!response.ok) throw new Error('MODEL_UNAVAILABLE');
     const body = (await response.json()) as {
       usage?: unknown;
@@ -114,6 +132,7 @@ export class AutoClassificationModel {
         content?: { type: string; text?: string }[];
       }[];
     };
+    diagnostic?.('provider.response', () => ({ requestId: body.id, usage: body.usage, status: body.status }));
     if(report) await report({units:openAiUnits(body.usage,false,getAgentModelId()),requestId:body.id});
     const messages =
       body.output?.filter((item) => item.type === 'message') ?? [];
@@ -135,6 +154,11 @@ export class AutoClassificationModel {
       .map((part) => part.text ?? '')
       .join('');
     if (!text) throw new Error('MODEL_INCOMPLETE');
-    return groundedDecision(JSON.parse(text), input, categoryIds);
+    diagnostic?.('model.output', () => ({ output: text }));
+    const raw = JSON.parse(text);
+    diagnostic?.('model.raw', () => ({ raw }));
+    const validated = groundedDecision(raw, input, categoryIds);
+    diagnostic?.('model.validated', () => ({ validated }));
+    return validated;
   }
 }

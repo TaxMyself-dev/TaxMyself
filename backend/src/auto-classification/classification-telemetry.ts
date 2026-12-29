@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { appendFile, mkdir } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { localResearchEnabled, logRoot } from './classification-privacy';
+import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { diagnosticCode, withPerformanceProbe } from '../shared/performance-probe';
@@ -18,60 +19,180 @@ const scopes = new AsyncLocalStorage<ClassificationTelemetry>();
 let localWrites = Promise.resolve();
 let pendingLocalWrites = 0;
 let localLogWarning = false;
-let readyDirectory: string | undefined;
-let readyPrivateDirectory: string | undefined;
+let lost = 0;
+let sequence = 0;
+const workerId = randomUUID();
+const standalone = new AsyncLocalStorage<{ runId: string; rowIds?: number[] }>();
+export function withDiagnosticRun<T>(work: () => T, rowIds?: number[]): T {
+  if (!localResearchEnabled()) return work();
+  return standalone.run({runId: diagnosticRunId() ?? randomUUID(), rowIds}, work);
+}
+export function diagnosticRunId() {
+  return classificationTelemetry()?.runId ?? standalone.getStore()?.runId;
+}
+// Only snapshot the payload on the caller. The private
+// queue has its own capacity, independent of the routine timing log.
+const privateLimit = 4096;
+let writer: Worker | undefined;
+let writerRoot: string | undefined;
+let pendingPrivate = 0;
+let queue: {meta: object; owner: string; business: string; data: string}[] = [];
+let retainedChars = 0;
+const maxChars = 16 * 1024 * 1024;
+let scheduled = false;
+function scheduleDrain() {
+  if (scheduled) return;
+  scheduled = true;
+  setImmediate(() => {
+    scheduled = false;
+    if (!queue.length) return;
+    const batch = queue.splice(0, 32);
+    try {
+      if (!localResearchEnabled()) throw Error('LOCAL_DISABLED');
+      const thread = sink();
+      if (!thread) throw Error('WRITER_UNAVAILABLE');
+      thread.postMessage(batch);
+      if (pendingPrivate === batch.length + queue.length) {
+        thread.ref();
+        watch(thread);
+      }
+    } catch {
+      retainedChars -= batch.reduce((n, e) => n + e.data.length, 0);
+      pendingPrivate -= batch.length;
+      warnLocalLog(batch.length);
+      if (!pendingPrivate) idle();
+    }
+    if (queue.length) scheduleDrain();
+  });
+}
+let retryAfter = 0;
+let watchdog: NodeJS.Timeout | undefined;
+const waiters = new Set<() => void>();
+function idle() {
+  clearTimeout(watchdog);
+  writer?.unref();
+  for (const resolve of waiters) resolve();
+  waiters.clear();
+}
+function failed(thread: Worker) {
+  if (thread !== writer) return;
+  writer = undefined;
+  retryAfter = Date.now() + 5000;
+  if (pendingPrivate) warnLocalLog(pendingPrivate);
+  queue = [];
+  retainedChars = 0;
+  pendingPrivate = 0;
+  idle();
+  void thread.terminate().catch(() => {});
+}
+function watch(thread: Worker) {
+  clearTimeout(watchdog);
+  watchdog = setTimeout(() => failed(thread), 15000);
+  watchdog.unref();
+}
+function sink() {
+  const root = logRoot();
+  if (writer && root === writerRoot) return writer;
+  if (Date.now() < retryAfter) return;
+  if (writer) void writer.terminate().catch(() => {});
+  writer = undefined;
+  const file = require.resolve('./classification-writer');
+  const ts = file.endsWith('.ts');
+  const thread = new Worker(file, {
+    execArgv: ts ? ['-r', require.resolve('ts-node/register/transpile-only')] : [],
+    env: { NODE_ENV: 'development', DB_DATABASE: 'keepintax-dev',
+      ...(process.env.LOCALAPPDATA ? {LOCALAPPDATA: process.env.LOCALAPPDATA} : {}),
+      ...(process.env.HOME ? {HOME: process.env.HOME} : {}),
+      ...(ts ? {TS_NODE_PROJECT: join(__dirname, '../../tsconfig.json')} : {}) },
+  });
+  writer = thread;
+  writerRoot = root;
+  thread.on('error', () => failed(thread));
+  thread.on('exit', () => failed(thread));
+  thread.on('message', ({count, dropped, chars}) => {
+    if (thread !== writer) return;
+    if (dropped) warnLocalLog(dropped);
+    retainedChars -= chars;
+    pendingPrivate -= count;
+    if (!pendingPrivate) idle();
+    else watch(thread);
+  });
+  return thread;
+}
 
-function warnLocalLog() {
+// Explicit drain for tests and offline measurement only. Never called by a request.
+export async function flushClassificationLogs() {
+  await Promise.all([localWrites, pendingPrivate && new Promise<void>(resolve => waiters.add(resolve))]);
+}
+
+let readyDirectory: string | undefined;
+
+
+function warnLocalLog(count = 1) {
+  lost += count;
   if (localLogWarning) return;
   localLogWarning = true;
   try { console.warn('ONBOARDING_CLASSIFICATION_LOCAL_LOG_UNAVAILABLE'); } catch { /* best effort */ }
 }
 
-function appendLocalLog(line: string, utcDate: string, privateLog = false) {
+function appendLocalLog(line: string, utcDate: string) {
   if (process.env.DB_DATABASE !== 'keepintax-dev' || process.env.K_SERVICE ||
       process.env.NODE_ENV === 'test') return;
   if (pendingLocalWrites >= 2048) {
     warnLocalLog();
     return;
   }
-  const stateHome = process.env.LOCALAPPDATA || join(homedir(), '.local', 'state');
-  const directory = join(stateHome, 'Keepintax', 'logs',
-    privateLog ? 'classification-private-dev' : 'classification-dev');
+  const directory = join(logRoot(), 'classification-dev');
   pendingLocalWrites++;
   localWrites = localWrites.then(async () => {
-    if ((privateLog ? readyPrivateDirectory : readyDirectory) !== directory) {
+    if (readyDirectory !== directory) {
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      if (privateLog) readyPrivateDirectory = directory;
-      else readyDirectory = directory;
+      readyDirectory = directory;
     }
     await appendFile(join(directory, utcDate + '.jsonl'), line + '\n', { mode: 0o600 });
   }).catch(() => {
-    if (privateLog) readyPrivateDirectory = undefined;
-    else readyDirectory = undefined;
+    readyDirectory = undefined;
     warnLocalLog();
   }).finally(() => { pendingLocalWrites--; });
 }
 
 export function classificationDiagnostic(owner: string | undefined, business: string | undefined) {
-  if (!owner || !business || process.env.DB_DATABASE !== 'keepintax-dev' ||
-      process.env.K_SERVICE || process.env.NODE_ENV === 'production' ||
-      process.env.NODE_ENV === 'test' ||
-      owner !== process.env.CLASSIFICATION_DIAGNOSTIC_OWNER ||
-      business !== process.env.CLASSIFICATION_DIAGNOSTIC_BUSINESS) return undefined;
-
+  if (!owner || !business || !localResearchEnabled()) return undefined;
+  const trace = classificationTelemetry();
+  const runId = diagnosticRunId() ?? randomUUID();
+  const rowIds = standalone.getStore()?.rowIds;
   return (phase: string, data: () => Record<string, unknown>) => {
+    if (!localResearchEnabled()) return;
     try {
-      const at = new Date().toISOString();
-      const line = JSON.stringify({
-        at, phase, runId: classificationTelemetry()?.runId,
-        group: groupScope.getStore(), owner, business, ...data(),
-      });
-      appendLocalLog(line, at.slice(0, 10), true);
-    } catch {
-      warnLocalLog();
-    }
+      const at = Date.now();
+      const seq = ++sequence;
+      if (pendingPrivate >= privateLimit || retainedChars >= maxChars) return warnLocalLog();
+      const meta = {
+        version: 2, at, phase, runId, rowIds, origin: trace?.origin ?? 'standalone',
+        group: groupScope.getStore(), workerId, seq, eventId: workerId + ':' + seq, lost,
+      };
+      // Snapshot now. Callers can mutate ORM rows as soon as this returns.
+      const snapshot = JSON.stringify(data());
+      if (!snapshot || retainedChars + snapshot.length > maxChars) return warnLocalLog();
+      queue.push({ meta, owner, business, data: snapshot });
+      retainedChars += snapshot.length;
+      pendingPrivate++;
+      scheduleDrain();
+    } catch { warnLocalLog(); }
   };
 }
+
+export function modelAttempt(owner?: string, business?: string) {
+  const write = classificationDiagnostic(owner, business);
+  if (!write) return;
+  const attemptId = randomUUID(), start = performance.now();
+  return (phase: string, payload: () => Record<string, unknown>) => write(phase, () => ({
+    ...payload(), attemptId, elapsedMs: rounded(performance.now() - start),
+  }));
+}
+
+export const promptVersion = (instructions: string) =>
+  createHash('sha256').update(instructions).digest('hex');
 
 export function classificationDiagnosticError(error: unknown) {
   if (!(error instanceof Error)) return { code: diagnosticCode(error) };
@@ -80,7 +201,10 @@ export function classificationDiagnosticError(error: unknown) {
     providerHttpStatus?: number; providerOutcome?: string;
   };
   return {
-    name: error.name, message: error.message, code: details.code ?? diagnosticCode(error),
+    code: ['CLASSIFICATION_STALE','SOURCE_CHANGED','CATALOG_CHANGED','RULE_CHANGED','ITEM_CHANGED',
+      'CATEGORY_CHANGED','ANNUAL_DEPOSIT_SOURCE_CHANGED','ANNUAL_REPORT_ALREADY_REPORTED',
+      'INVALID_DECISION','MODEL_INCOMPLETE','MODEL_UNAVAILABLE','WEBINAR_RESET'].includes(error.message)
+        ? error.message : diagnosticCode(error),
     errno: details.errno, sqlState: details.sqlState,
     providerHttpStatus: details.providerHttpStatus, providerOutcome: details.providerOutcome,
   };
@@ -245,6 +369,7 @@ export class ClassificationTelemetry {
         Number.parseInt(this.runId.slice(0, 2), 16) < 26;
       if (this.origin === 'explicit' || this.counts.eligible || error) emitClassification({
         event: 'finished', runId: this.runId, origin: this.origin, ok, error, elapsedMs,
+        ...(localResearchEnabled() ? { workerId, privateSequence: sequence, logLossCount: lost } : {}),
         dispatchWaitMs, requestToQueueMs, workerPreparationMs, firstSavedMs: this.firstSavedMs, counts: this.counts, phases: this.phases,
         peakQueuedWriteTasks: this.peakQueued, peakModelGroups: this.peakModel, pendingDispatches,
         lastClassificationProviderResponseMs: this.lastClassificationProviderResponseMs,

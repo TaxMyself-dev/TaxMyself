@@ -1,3 +1,5 @@
+import { recordClassificationWrite } from '../auto-classification/classification-feedback';
+import { localResearchEnabled } from '../auto-classification/classification-privacy';
 import { overview as questionOverview, readItems } from '../auto-classification/continuation';
 import { recordImport, clearOldActivity, recentActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
@@ -475,6 +477,7 @@ export class TransactionProcessingService {
     // before matching, then lock and recheck before writing any matched rows.
     const unclassified = new Map<number, Partial<FullTransactionCache>>();
     let canApplyRules: boolean | undefined;
+    const importOrigins = localResearchEnabled() ? new Map<string, { source: string; ruleId?: number; externalId?: string }>() : undefined;
     for (const tx of enriched) {
       const fxStamp = fxStampByExternalId.get(tx.externalTransactionId) ?? null;
 
@@ -512,6 +515,7 @@ export class TransactionProcessingService {
         const dupSlim = compositeSlimMap.get(dupKey);
         if (dupSlim) {
           cacheUpserts.push(this.buildCacheRowWithSlim(userId, tx, dupSlim, fxStamp));
+          importOrigins?.set(tx.externalTransactionId, { source: 'duplicate', externalId: dupSlim.externalTransactionId });
           result.skippedDuplicateMatch++;
           continue;
         }
@@ -553,6 +557,7 @@ export class TransactionProcessingService {
         }
       }
       if (matchedRule) {
+        importOrigins?.set(tx.externalTransactionId, { source: 'imported_rule', ruleId: matchedRule.id });
         const classification: Partial<SlimTransaction> = {
           userId,
           externalTransactionId: tx.externalTransactionId,
@@ -599,10 +604,6 @@ export class TransactionProcessingService {
     const duplicates = enriched.filter(tx => (idCount.get(tx.externalTransactionId) ?? 0) > 1);
     if (duplicates.length > 0) {
       console.log(`  ⚠️  Duplicate transactions (${duplicates.length}):`);
-      for (const tx of duplicates) {
-        const date = tx.transactionDate instanceof Date ? tx.transactionDate.toISOString().slice(0, 10) : '—';
-        console.log(`    id=${tx.externalTransactionId}  date=${date}  amount=${tx.amount}`);
-      }
     }
 
     const persist = async (slimRepo: Repository<SlimTransaction>, cacheRepo: Repository<FullTransactionCache>) => {
@@ -700,6 +701,13 @@ export class TransactionProcessingService {
 
     await this.updateCacheState(userId);
 
+    if (localResearchEnabled()) {
+      for (const row of cacheUpserts) {
+        if (row.classificationType && importOrigins?.has(row.externalTransactionId))
+          recordClassificationWrite(this.cacheRepo.manager, userId, row.businessNumber, 'import.overlay', row.externalTransactionId,
+            () => ({ final: { subCategoryId: row.subCategoryId }, classificationType: row.classificationType, decision: importOrigins.get(row.externalTransactionId) }));
+      }
+    }
     if (cacheUpserts.length) await recordImport(this.dataSource, userId, cacheUpserts, slimMap);
     if (cacheUpserts.length && this.documentMatching) {
       try {
@@ -770,6 +778,9 @@ export class TransactionProcessingService {
             Object.assign(result, { ruleId: applied.ruleId, backfillCount: applied.backfillCount });
         }
         await afterClassification?.(rule);
+        recordClassificationWrite(manager, userId, dto.businessNumber ?? cache.businessNumber,
+          automatic ? 'storage.automatic' : 'feedback.agent_card', externalTransactionId,
+          () => ({ transactionId: cache.id, rule, subCategoryId: dto.subCategoryId, previous: slim?.subCategoryId ?? cache.subCategoryId }));
       }
       return result;
     }));
@@ -1019,6 +1030,12 @@ export class TransactionProcessingService {
         vatReportingDate: periodLabel,
       });
     }
+    recordClassificationWrite(this.cacheRepo.manager, userId, businessNumberFinal,
+      origin === 'SYSTEM' ? 'storage.one_time' : 'feedback.manual', dto.externalTransactionId, () => ({
+        transactionId: cacheRow.id, previous: { subCategoryId: slim?.subCategoryId ?? cacheRow.subCategoryId },
+        final: { subCategoryId: dto.subCategoryId, category: dto.category, subCategory: dto.subCategory,
+          privateOverride, isRecognized: dto.isRecognized, vatPercent: dto.vatPercent, taxPercent: dto.taxPercent },
+      }));
   }
 
   /**
@@ -1268,6 +1285,12 @@ export class TransactionProcessingService {
       homeHistory,
     );
 
+    recordClassificationWrite(this.cacheRepo.manager, userId, focusBusinessNumber,
+      automatic ? 'storage.rule' : 'feedback.rule', dto.externalTransactionId, () => ({
+        transactionId: cacheRow.id, ruleId: savedRule.id, backfillCount,
+        previous: { subCategoryId: slim?.subCategoryId ?? cacheRow.subCategoryId },
+        final: { subCategoryId: dto.subCategoryId, category: dto.category, subCategory: dto.subCategory },
+      }));
     return {
       status: 'applied',
       ruleId: savedRule.id,
@@ -1900,6 +1923,9 @@ export class TransactionProcessingService {
         .execute();
     }
 
+    if (localResearchEnabled()) for (const row of slimUpserts)
+      recordClassificationWrite(this.cacheRepo.manager, userId, row.businessNumber, 'rule.backfill_candidate',
+        row.externalTransactionId, () => ({ ruleId: savedRule.id, subCategoryId: row.subCategoryId }));
     return writable.length;
   }
 
@@ -2609,6 +2635,9 @@ export class TransactionProcessingService {
       });
       groups.get(row.businessNumber)!.ids.push(row.externalTransactionId);
     }
+    if (localResearchEnabled()) for (const row of slimRows)
+      recordClassificationWrite(manager, userId, row.businessNumber, 'rule.update_candidate', row.externalTransactionId,
+        () => ({ ruleId, proposed: fields.subCategory }));
     for (const { ids, law } of groups.values()) {
       await manager.getRepository(SlimTransaction).createQueryBuilder().update(SlimTransaction).set({...law,privateOverride:fields.privateOverride,classificationSource:'USER'})
         .where('userId = :userId AND classificationRuleId = :ruleId AND externalTransactionId IN (:...ids)', { userId, ruleId, ids })

@@ -1,6 +1,6 @@
 import { forEachConcurrent } from '../shared/for-each-concurrent';
 import { timed } from '../shared/performance-probe';
-import { classificationDiagnostic, classificationDiagnosticError, classificationTelemetry } from '../auto-classification/classification-telemetry';
+import { withDiagnosticRun, classificationDiagnostic, classificationDiagnosticError, classificationTelemetry } from '../auto-classification/classification-telemetry';
 import { classificationDateSql, OnboardingRange, rangeSql } from '../auto-classification/classification-window';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import {
@@ -403,7 +403,7 @@ export class ClassificationPreviewService {
       throw new ConflictException('בדיקה אחרת עדיין מתבצעת בחשבון הזה');
     this.active.add(user.firebaseId);
     try {
-      return await work();
+      return await withDiagnosticRun(work);
     } finally {
       this.active.delete(user.firebaseId);
     }
@@ -521,11 +521,11 @@ export class ClassificationPreviewService {
     try {
       activityMap = await this.activityFor(user, snapshot, live);
       if (activityMap) input.activityMap = activityMap;
-      decision = await this.model.decide(input, live, {
+      decision = await withDiagnosticRun(() => this.model.decide(input, live, {
         owner: user.firebaseId,
         actor: user.actorFirebaseId,
         business: body.businessNumber,
-      });
+      }), [row.id]);
     } catch (error) {
       if (
         error instanceof ConflictException ||
@@ -800,12 +800,11 @@ export class ClassificationPreviewService {
     assertSelf(user);
     if (onboardingDemoKey(user.firebaseId)) throw new NotFoundException('LIVE_PREVIEW_DISABLED_FOR_DEMO');
     const { body, requests } = this.batchRequest(raw, automation ? 300 : 54);
-    const diagnostic = automation
-      ? classificationDiagnostic(user.firebaseId, body.businessNumber)
-      : undefined;
+
     if (!automation && (admission.onGroup || admission.onOversizedGroup || admission.groundedResponse))
       throw new BadRequestException('INTERNAL_HANDOFF_ONLY');
     return this.exclusive(user, async () => {
+      const diagnostic = classificationDiagnostic(user.firebaseId, body.businessNumber);
       const publications: Promise<void>[] = [];
       const handed = new Set<number>();
       try {
@@ -969,6 +968,7 @@ export class ClassificationPreviewService {
                     business: body.businessNumber,
                   };
                   const decide = async (rows: typeof group) => {
+                    diagnostic?.('preview.group_input', () => ({ rowIds: rows.map(row => row.id) }));
                     const response = automation
                       ? await this.model.decideMany(rows, live, owner, {
                           references: true,
@@ -981,9 +981,9 @@ export class ClassificationPreviewService {
                       throw Error('BULK_ROW_SET_INVALID');
                     return response;
                   };
-                  const run = (rows: typeof group) => trace
+                  const run = (rows: typeof group) => withDiagnosticRun(() => trace
                     ? trace.group(rows.length, plannedAt, () => decide(rows))
-                    : decide(rows);
+                    : decide(rows), rows.map(row => row.id));
                   // An invalid envelope cannot be attributed to individual rows.
                   // A valid envelope lets us keep successful neighbors untouched.
                   const decisions = await run(group).catch((error) => {

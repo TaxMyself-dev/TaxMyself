@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { AutoClassificationController } from './auto-classification.controller';
-import { classificationDiagnostic, ClassificationTelemetry } from './classification-telemetry';
+import { classificationDiagnostic, ClassificationTelemetry, flushClassificationLogs } from './classification-telemetry';
 import { timed } from '../shared/performance-probe';
 
 const runId = '00000000-0000-4000-8000-000000000001';
@@ -60,27 +60,46 @@ describe('onboarding classification telemetry', () => {
     expect(JSON.stringify(records())).not.toContain('sensitive payload');
   });
 
+  it('requires local development, the DEV database and both scope identifiers', () => {
+    const local = { NODE_ENV: 'development', DB_DATABASE: 'keepintax-dev', K_SERVICE: '' };
+    const environment = jest.replaceProperty(process, 'env', local);
+    try {
+      expect(classificationDiagnostic(undefined, 'business')).toBeUndefined();
+      expect(classificationDiagnostic('owner', '')).toBeUndefined();
+      for (const override of [
+        { K_SERVICE: 'cloud' }, { DB_DATABASE: 'other' },
+        { NODE_ENV: 'production' }, { NODE_ENV: 'test' }, { NODE_ENV: undefined },
+      ]) {
+        environment.replaceValue({ ...local, ...override });
+        expect(classificationDiagnostic('owner', 'business')).toBeUndefined();
+      }
+    } finally {
+      environment.restore();
+    }
+  });
+
   it('persists local DEV events and records the classification response before later work', async () => {
     const localAppData = await mkdtemp(join(tmpdir(), 'classification-dev-log-'));
     const environment = jest.replaceProperty(process, 'env', {
       ...process.env, DB_DATABASE: 'keepintax-dev', K_SERVICE: '', LOCALAPPDATA: localAppData,
-      NODE_ENV: 'development', CLASSIFICATION_DIAGNOSTIC_OWNER: 'owner',
-      CLASSIFICATION_DIAGNOSTIC_BUSINESS: 'business',
+      NODE_ENV: 'development',
     });
+    delete process.env.CLASSIFICATION_DIAGNOSTIC_OWNER;
+    delete process.env.CLASSIFICATION_DIAGNOSTIC_BUSINESS;
     const directory = join(localAppData, 'Keepintax', 'logs', 'classification-dev');
     try {
       const telemetry = new ClassificationTelemetry('explicit', runId);
       telemetry.announce();
-      expect(classificationDiagnostic('other-owner', 'business')).toBeUndefined();
-      expect(classificationDiagnostic('owner', 'other-business')).toBeUndefined();
-      process.env.K_SERVICE = 'cloud';
-      expect(classificationDiagnostic('owner', 'business')).toBeUndefined();
-      delete process.env.K_SERVICE;
       await telemetry.run(async () => {
         const diagnostic = classificationDiagnostic('owner', 'business');
         expect(diagnostic).toBeDefined();
         await telemetry.group(1, telemetry.clock(), async () => {
           diagnostic?.('model.example', () => ({ answer: 'private model output' }));
+          // Legacy filters must not silently narrow later runs.
+          process.env.CLASSIFICATION_DIAGNOSTIC_OWNER = 'owner';
+          process.env.CLASSIFICATION_DIAGNOSTIC_BUSINESS = 'business';
+          classificationDiagnostic('owner', 'second')?.('write.waiting', () => ({ reason: 'missing' }));
+          classificationDiagnostic('other', 'second')?.('write.classified', () => ({}));
         });
         telemetry.providerResponse('activity_map');
         telemetry.providerResponse('transaction_bulk');
@@ -102,10 +121,21 @@ describe('onboarding classification telemetry', () => {
         'queued', 'started', 'classification_stage', 'classification_stage',
         'provider_response', 'provider_response', 'finished', 'model_group',
       ]);
+      await flushClassificationLogs();
       const privateDirectory = join(localAppData, 'Keepintax', 'logs', 'classification-private-dev');
-      const [privateFile] = await readdir(privateDirectory);
-      const privateEvent = JSON.parse(await readFile(join(privateDirectory, privateFile), 'utf8'));
-      expect(privateEvent).toMatchObject({ phase: 'model.example', runId, group: 1, answer: 'private model output' });
+      const files = (await readdir(privateDirectory)).filter(name => name.endsWith('.jsonl'));
+      const contents = await Promise.all(files.sort().map(file => readFile(join(privateDirectory, file), 'utf8')));
+      const privateEvents = contents.flatMap(file => file.trim().split('\n').map(line => JSON.parse(line)));
+      expect(privateEvents).toMatchObject([
+        { phase: 'model.example', runId, group: 1, data: { answer: { masked: expect.any(String) } } },
+        { phase: 'write.waiting', runId, group: 1, data: { reason: { masked: expect.any(String) } } },
+        { phase: 'write.classified', runId, group: 1 },
+      ]);
+      expect(privateEvents[0].ownerKey).toBe(privateEvents[1].ownerKey);
+      expect(privateEvents[0].businessKey).not.toBe(privateEvents[1].businessKey);
+      expect(privateEvents[1].ownerKey).not.toBe(privateEvents[2].ownerKey);
+      expect(privateEvents[1].businessKey).not.toBe(privateEvents[2].businessKey);
+      expect(contents.join('')).not.toContain('private model output');
       expect(JSON.stringify(records())).not.toContain('private model output');
       expect(stored.join('')).not.toContain('private model output');
       expect(finished.lastClassificationProviderResponseMs).toBe(response.atMs);

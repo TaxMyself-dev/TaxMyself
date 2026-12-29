@@ -20,7 +20,7 @@ import {
 } from '../shared/onboarding-window';
 import { diagnosticCode, timed, withPerformanceProbe } from '../shared/performance-probe';
 import { appendClassificationAudit } from './classification-audit';
-import { CLASSIFICATION_RUN_ID, ClassificationTelemetry, classificationDiagnostic, classificationDiagnosticError, classificationTelemetry, emitClassification } from './classification-telemetry';
+import { diagnosticRunId, withDiagnosticRun, CLASSIFICATION_RUN_ID, ClassificationTelemetry, classificationDiagnostic, classificationDiagnosticError, classificationTelemetry, emitClassification } from './classification-telemetry';
 import {
   experimentReadyOwners,
   devExperimentEnabled,
@@ -768,16 +768,18 @@ export class AutoClassificationService {
           ORDER BY c.id LIMIT 10`,
           [owner, pref.scan_cursor],
         );
-        let models = 0;
-        for (const { id } of ids) {
-          const result = await this.process(owner, id, Number(pref.version));
-          if (result === 'model') models++;
-          await this.db.query(
-            'UPDATE agent_auto_preferences SET scan_cursor=?,last_error=NULL WHERE owner_uid=? AND version=?',
-            [id, owner, pref.version],
-          );
-          if (models >= 3) break;
-        }
+        await withDiagnosticRun(async () => {
+          let models = 0;
+          for (const { id } of ids) {
+            const result = await this.process(owner, id, Number(pref.version));
+            if (result === 'model') models++;
+            await this.db.query(
+              'UPDATE agent_auto_preferences SET scan_cursor=?,last_error=NULL WHERE owner_uid=? AND version=?',
+              [id, owner, pref.version],
+            );
+            if (models >= 3) break;
+          }
+        });
         if (!ids.length)
           await this.db.query(
             'UPDATE agent_auto_preferences SET scan_cursor=0 WHERE owner_uid=? AND version=?',
@@ -916,9 +918,12 @@ export class AutoClassificationService {
     );
     if (!['pending', 'retry'].includes(item.state) || closedKinds.includes(decode(item.display_json)?.clarificationKind)) return 'skip';
     const audit = {
-      owner, business, runId: classificationTelemetry()?.runId ?? randomUUID(),
+      owner, business, runId: diagnosticRunId() ?? randomUUID(),
       event: 'outcome' as const, transactionId: id,
     };
+    classificationDiagnostic(owner, business)?.('worker.item', () => ({
+      transactionId: id, externalId: cache.externalTransactionId, parentId: String(item.id), attempts: item.attempts,
+    }));
     const askOrFinish = (reason: string, question: string, source: 'model' | 'system' = 'system') =>
       this.issue(item.id, reason, question, audit, item.answer ? 'system' : source, !!item.answer);
     const catalog = await this.catalogFor(owner, business);
@@ -948,6 +953,9 @@ export class AutoClassificationService {
     const once = skippedRule || dismissed || options?.ruleMode === 'once' ||
       (explicit && (!!existing || onboardingRuleGroupKey(cache) === null));
     const rule = dismissed || explicit ? undefined : existing;
+    classificationDiagnostic(owner, business)?.('worker.rule_check', () => ({
+      transactionId: id, externalId: cache.externalTransactionId, ruleId: rule?.id, ruleMatched: !!rule,
+    }));
     if (!rule && !dismissed && ruleOnly) return 'skip';
     if (rule?.businessNumber && rule.businessNumber !== business) {
       await askOrFinish('קיים כלל המשייך את התנועה לעסק אחר', 'יש לבדוק את שיוך העסק בצ׳אט.');
@@ -1000,7 +1008,7 @@ export class AutoClassificationService {
         );
         const attempt = async () => {
           try {
-            const result = await decide();
+            const result = await withDiagnosticRun(decide, [id]);
             return result.invalidEvidence ? null : result;
           } catch (error) {
             if (error instanceof SyntaxError || ['INVALID_DECISION', 'MODEL_INCOMPLETE'].includes(error?.message))
@@ -1665,6 +1673,9 @@ export class AutoClassificationService {
     if (experiment && !experiment.classificationStartedAt)
       changeExperiment(owner, { classificationStartedAt: Date.now() });
     const diagnostic = classificationDiagnostic(owner, business);
+    diagnostic?.('worker.window', () => ({
+      rowIds: eligible.map(row => row.id), profileVersion: profile.version, profile: profile.context,
+    }));
     const caches = new Map<number, FullTransactionCache>();
     const ruleSnapshots = new Map<number, string>();
     const requests = [];
@@ -1696,6 +1707,10 @@ export class AutoClassificationService {
       if (cache.classificationSource === 'USER' || cache.classificationType || cache.category ||
           cache.confirmed || cache.isLocked || cache.businessNumber !== business || cache.billId !== row.accountId) continue;
       const match = !demo && !answer ? this.applicableRule(cache, rules, row.accountPurpose, catalog) : undefined;
+      diagnostic?.('worker.available', () => ({
+        transactionId: row.id, externalId: row.externalId, transaction: row, rules, answer,
+        parentId: item?.itemId, continuationRun: item?.continuationRun, note: cache.note,
+      }));
       if (match?.rule) {
         trace?.count('rule_rows');
         if (analysis) {
@@ -1755,6 +1770,7 @@ export class AutoClassificationService {
     else await prepareWrites();
     if (!requests.length) return !!analysis && snapshot.rows.length === 300;
     const catalogSnapshot = fingerprint(catalog);
+    diagnostic?.('worker.catalog', () => ({ catalogSnapshot, categoryIds: catalog.map(c => c.id) }));
     const recurring = analysis ? (analysis.recurring ??= new Map()) : new Map<string, OnboardingRecurringRule>();
     const database = String(this.db.options?.database ?? process.env.DB_DATABASE ?? '');
     const claims = analysis
@@ -1940,6 +1956,10 @@ export class AutoClassificationService {
     };
     const persistEntry = async (entry: any) => {
       diagnostic?.('write.input', () => ({
+        transactionId: entry.transactionId, externalId: caches.get(entry.transactionId)?.externalTransactionId,
+        source: policyIds.has(entry.transactionId) ? 'policy'
+          : chargeById.get(entry.transactionId)?.leaderId && chargeById.get(entry.transactionId)?.leaderId !== entry.transactionId
+          ? 'recurring' : entry.result?.modelCalled ? 'model' : 'system',
         entry, transaction: snapshot.rows.find(row => row.id === entry.transactionId),
         note: caches.get(entry.transactionId)?.note,
         leader: chargeById.get(entry.transactionId)?.leaderId,
@@ -2027,9 +2047,17 @@ export class AutoClassificationService {
             if (!item || !['pending', 'retry'].includes(item.state))
               throw new ConflictException('ITEM_CHANGED');
           };
+          const checked = () => diagnostic?.('write.checked', () => ({
+            transactionId: row.id, checks: {
+              scheduleMatches: true, businessMatches: true, snapshotMatches: true,
+              banking: true, modules: true, profileMatches: true, sourceMatches: true,
+              catalogMatches: true, rulesMatch: true, itemPending: true,
+            },
+          }));
           if (!overlap) {
             const currentCatalog = await checkCatalog();
             await checkLockedRow();
+            checked();
             return currentCatalog;
           }
           // Catalog reads use the shared pool. The transaction still owns the
@@ -2037,6 +2065,7 @@ export class AutoClassificationService {
           const [catalogCheck, rowCheck] = await Promise.allSettled([checkCatalog(), checkLockedRow()]);
           if (catalogCheck.status === 'rejected') throw catalogCheck.reason;
           if (rowCheck.status === 'rejected') throw rowCheck.reason;
+          checked();
           return catalogCheck.value;
         };
         const proposal = entry.result?.decision;
@@ -2083,18 +2112,24 @@ export class AutoClassificationService {
           trace?.count(exhausted ? 'unclassified' : 'waiting');
           diagnostic?.(exhausted ? 'write.unclassified' : 'write.waiting', () => ({ transactionId: row.id, kind, reason, question }));
         };
+        const explain = (reasonCode: string) => diagnostic?.('write.check', () => ({
+          transactionId: row.id, reasonCode, status: entry.status, subCategoryId: choice?.subCategoryId,
+        }));
         // One stale/error row must not discard later valid neighbors in the group.
         try {
           if (continuationAnswers.has(row.id) && !isClassification(entry)) {
+            explain('unresolved_answer');
             await saveClarification(unresolvedReason, null);
             return;
           }
           if (entry.invalidModelOutput || entry.needsClarification) {
+            explain(entry.needsClarification ? 'missing_information' : 'invalid_output');
             await saveClarification(entry.needsClarification ? 'חסר מידע לסיווג התנועה' : invalidReason, defaultQuestion);
             return;
           }
           if (createRule && shared) await claims.assertHeld(shared.key);
           if (entry.status !== 200 || !proposal) {
+            explain('missing_decision');
             if (entry.status === 200) {
               this.logger.warn({
                 event: 'ONBOARDING_CLASSIFICATION_NO_PROPOSAL',
@@ -2108,16 +2143,24 @@ export class AutoClassificationService {
             return;
           }
           if (choice?.status === 'unavailable') {
+            explain('category_unavailable');
             await saveClarification(choice.reason, proposal.question || choice.question || defaultQuestion,
               !analysis && !proposal.question && !choice.question ? 'technical' : 'question');
             return;
           }
           if (hasDebitCardEvidence(row.merchant, row.note) &&
               choice?.subCategoryName === MONTHLY_CARD_CHARGE) {
+            explain('debit_conflict');
             await saveClarification('זוהה חיוב דביט', 'מה הייתה העסקה שבוצעה בכרטיס הדביט?');
             return;
           }
           if (!isClassification(entry)) {
+            diagnostic?.('write.target_check', () => ({
+              transactionId: row.id, modelCalled: entry.result?.modelCalled, purpose: proposal.purpose,
+              status: choice?.status, subCategoryId: choice?.subCategoryId,
+              catalogContainsId: catalog.some(c => c.id === choice?.subCategoryId),
+            }));
+            explain('purpose_or_catalog');
             const question =
               proposal.question ||
               choice?.question ||
@@ -2198,7 +2241,7 @@ export class AutoClassificationService {
             trace?.count('classified');
             trace?.firstSave();
             diagnostic?.('write.classified', () => ({
-              transactionId: row.id, subCategoryId: choice.subCategoryId, ruleId: saved.ruleId,
+              transactionId: row.id, externalId: row.externalId, subCategoryId: choice.subCategoryId, ruleId: saved.ruleId,
             }));
           } catch (error) {
             trace?.failed('write.classification', error);
