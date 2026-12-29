@@ -2,6 +2,8 @@
 const fs=require('fs'), path=require('path'), os=require('os');
 const assert=require('node:assert/strict');const {createHash}=require('crypto');
 require('dotenv').config({path:path.join(__dirname,'../.env'),override:true});
+if (process.env.DOCUMENT_AI_OPENAI_ONLY === 'true' || process.env.DOCUMENT_AI_PROVIDER === 'openai')
+  throw new Error('Legacy one-off script disabled. Use the OpenAI document queue.');
 require('reflect-metadata');require('ts-node').register({transpileOnly:true,project:path.join(__dirname,'../tsconfig.json')});
 require('tsconfig-paths').register({baseUrl:path.join(__dirname,'..'),paths:{'src/*':['src/*']}});
 const {DataSource,In}=require('typeorm');const {Logger}=require('@nestjs/common');Logger.overrideLogger(false);

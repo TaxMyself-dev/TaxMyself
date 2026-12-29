@@ -138,6 +138,39 @@ describe('scoped and serialized retry requests', () => {
   afterEach(() => {
     process.env = original;
   });
+  function useOpenAi() {
+    delete process.env.ANTHROPIC_API_KEY;
+    Object.assign(process.env, {
+      DOCUMENT_AI_OPENAI_ONLY:'true', DOCUMENT_AI_PROVIDER:'openai', OPENAI_API_KEY:'synthetic',
+      DOCUMENT_AI_OPENAI_MODEL:'gpt-test', DOCUMENT_AI_OPENAI_LIMIT_GROUP:'test-openai',
+      DOCUMENT_AI_OPENAI_PDF_PAGE_TOKENS:'20', DOCUMENT_AI_OPENAI_IMAGE_TOKENS:'20',
+      DOCUMENT_AI_OPENAI_MAX_OUTPUT_TOKENS:'20',
+      OPENAI_QUOTA_PROFILES:JSON.stringify([{group:'test-openai',models:['gpt-test'],rpm:10,tpm:2000,
+        ipm:10,headroomPercent:0,tokenRule:'max_input_output'}]),
+    });
+  }
+  it('retries with only OpenAI credentials and a matching frozen job',async()=>{
+    useOpenAi();
+    const f=fixture();
+    f.jobs.push({id:'job',state:'BLOCKED',drive_file_id:'file',purpose:'GMAIL',context_json:{importId:1},
+      provider:'openai',model:'gpt-test',capacity_key:'test-openai'});
+    expect((await f.service.retryFiles('owner','business',['file'])).retried).toBe(1);
+  });
+  it('never substitutes a legacy key for missing OpenAI credentials',async()=>{
+    useOpenAi();
+    delete process.env.OPENAI_API_KEY;
+    process.env.ANTHROPIC_API_KEY='synthetic';
+    const f=fixture();
+    await expect(f.service.retryFiles('owner','business',['file'])).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(f.execute.mock.calls.some(([sql])=>sql.startsWith('UPDATE'))).toBe(false);
+  });
+  it('does not silently migrate legacy jobs to a different provider',async()=>{
+    useOpenAi();
+    const f=fixture();
+    f.jobs.push({id:'job',state:'BLOCKED',drive_file_id:'file',purpose:'GMAIL',context_json:{importId:1},
+      provider:'anthropic',model:'claude-test',capacity_key:'test'});
+    expect((await f.service.retryFiles('owner','business',['file'])).results[0].status).toBe('CONFIGURATION_MISMATCH');
+  });
   it.each([
     ['NOT_SENT', [], [], true],
     ['UNKNOWN', [], [], false],
