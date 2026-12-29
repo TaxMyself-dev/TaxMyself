@@ -107,6 +107,9 @@
     </div>
   } @else if (stopped && canRetry()) {
     <div class="actions">
+      @if (state() === 'failed' && !saving()) {
+        <app-p-button buttonText="סגירה" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" (onButtonClicked)="dismiss.emit()" />
+      }
       <app-p-button buttonText="ניסיון נוסף" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" (onButtonClicked)="retry.emit()" />
     </div>
   }

@@ -643,6 +643,9 @@ describe('Home beta', () => {
     home.openResults('matches');
     expect(home.visible().map(r=>r.id)).toEqual([view.rows[0].id]);
     http.expectOne(r=>r.url.endsWith('/onboarding/acknowledge')).flush({ok:true});
+    (home as any).readIntro({...terminal,onboarding:{...terminal.onboarding,acknowledged:true}});
+    f.detectChanges();
+    expect(home.presentation()).toBe('mini');
     home.openResults('review');
     f.detectChanges();
     expect(root.textContent).toContain('קובץ לבדיקה');

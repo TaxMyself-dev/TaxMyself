@@ -279,9 +279,11 @@ export class HomeBetaComponent {
       startDate: session.startDate, endDate: session.endDate};
   });
   private readonly manualPeriod = linkedSignal(() => { this.periodScope(); return false; });
+  // A refresh that echoes our acknowledgement must not undo a local minimize or expand.
+  private readonly presentationKey = computed(() => JSON.stringify([this.intro()?.key, this.intro()?.state]));
   readonly presentation = linkedSignal<'full'|'mini'|'closed'>(() => {
-    const session = this.intro();
-    return session?.acknowledged ? 'closed' : 'full';
+    this.presentationKey();
+    return untracked(() => this.intro()?.acknowledged) ? 'closed' : 'full';
   });
   readonly resultFilter = signal<'matches'|'review'|null>(null);
   readonly retrying = signal(false);

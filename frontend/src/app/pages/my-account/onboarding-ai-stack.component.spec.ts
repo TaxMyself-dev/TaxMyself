@@ -97,7 +97,13 @@ describe('OnboardingAiStackComponent', () => {
     expect(root.textContent).toContain('החיבור למייל נקטע');
     const retry = jasmine.createSpy();
     component.retry.subscribe(retry);
-    root.querySelector('button').click();
+    const dismiss = jasmine.createSpy();
+    component.dismiss.subscribe(dismiss);
+    const buttons = Array.from(root.querySelectorAll('button'));
+    buttons.find(b => b.textContent.includes('סגירה'))!.click();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(retry).not.toHaveBeenCalled();
+    buttons.find(b => b.textContent.includes('ניסיון נוסף'))!.click();
     expect(retry).toHaveBeenCalledTimes(1);
     render({state: 'complete', documents: []});
     expect(root.textContent).toContain('לא נמצאו מסמכים');

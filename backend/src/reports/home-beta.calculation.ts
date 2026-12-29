@@ -198,7 +198,7 @@ export function calculateHome(
     (!catalog.length ? paymentById.get(row.id)?.sub : undefined);
   const seen = new Set<string>();
   for (const row of rows) {
-    const year = period === 'intro' ? String(row.date).slice(0, 4) : period.slice(0, 4);
+    const year = period === 'intro' ? new Date(row.date).getUTCFullYear() : period.slice(0, 4);
     const rate = VAT_RATES[Number(year)];
     if (row.kind !== 'business' || row.evidence !== 'missing' || !valid(row.ils) ||
         row.ils >= 0 || seen.has(row.id) || (row.transactionId && linked.has(row.transactionId))) continue;

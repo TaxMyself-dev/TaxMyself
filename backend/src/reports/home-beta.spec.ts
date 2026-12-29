@@ -297,6 +297,12 @@ describe('home beta', () => {
   function project(payments: any[], docs: any[], showVat = true, rules = new Map(), period = '2026-11', catalog: any[] = []) {
     return calculateHome(payments, summarizeHome(payments, docs).rows, docs, period, showVat, rules, catalog);
   }
+  it('uses the transaction year for the onboarding period with either SQL date representation', () => {
+    for (const transactionDate of ['2026-11-04', new Date('2026-11-04T00:00:00Z')]) {
+      expect(project([{ ...missing, transactionDate }], [], true, new Map(), 'intro').estimated)
+        .toEqual({ vat: 9, tax: 54.5 });
+    }
+  });
   it('excludes missing, private and income rows from the document estimate', () => {
     const c = project([payment, missing, { ...missing, externalTransactionId: 'income', amount: 30 },
       { ...missing, externalTransactionId: 'private', sub: { isPrivate: true } }],
