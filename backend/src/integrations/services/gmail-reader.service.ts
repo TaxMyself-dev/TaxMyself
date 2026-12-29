@@ -181,7 +181,9 @@ export class GmailReaderService {
 
   async durableParts(integration: UserIntegration, messageId: string, prefetched?: EmailMessage, source: 'attachments' | 'links' | 'both' = 'both') {
     this.assertUsableIntegration(integration);
-    const message = prefetched?.id === messageId ? prefetched : await this.emailProvider.getMessage(this.accountContext(integration), messageId);
+    const account = this.accountContext(integration);
+    if (source === 'attachments' && integration.provider === IntegrationProvider.GOOGLE) account.attachmentDiscovery = true;
+    const message = prefetched?.id === messageId ? prefetched : await this.emailProvider.getMessage(account, messageId);
     const parts: Array<{path:string;filename:string;mimeType:string;skip?:string;metadata?:Record<string,any>}> = [];
     const header=(key:string)=>message.payload.headers?.find(h=>h.name?.toLowerCase()===key)?.value;
     const subject = header('subject');

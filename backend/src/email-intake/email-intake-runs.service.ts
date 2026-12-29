@@ -1,3 +1,4 @@
+import { gmailScan, InitialGmailReads } from '../integrations/providers/gmail-initial-scan';
 import { LinkDownloader } from './links/link-downloader.service';
 import { EmailRunLifecycleService } from './email-run-lifecycle.service';
 import { emailWorkerLock } from './email-worker-scope';
@@ -29,6 +30,7 @@ import { emailAccessErrorFields, emailAccessScope, recordEmailAccess, traceEmail
 import { EmailProviderError } from '../integrations/providers/email-provider.error';
 @Injectable()
 export class EmailIntakeRunsService implements OnModuleDestroy {
+  private readonly gmailReads = new Map<string, InitialGmailReads>();
   private running = false;
   private wakePending = false;
   private stopping = false;
@@ -243,7 +245,16 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     this.stopping = true;
   }
   async step(run: EmailRun, maxConcurrency = emailScanConcurrency()): Promise<boolean> {
-    return emailAccessScope.run({ runId: run.id, integrationId: run.integration_id }, () => this.runStep(run, maxConcurrency));
+    const execute = () => emailAccessScope.run({ runId: run.id, integrationId: run.integration_id }, () => this.runStep(run, maxConcurrency));
+    if (run.sync_type !== 'INITIAL') return execute();
+    for (const [id, prior] of this.gmailReads) {
+      if (!prior.budget.paused && Date.now() - prior.lastUsed > 600000) this.gmailReads.delete(id);
+    }
+    const reads = this.gmailReads.get(run.id) ?? new InitialGmailReads(run.id);
+    if (reads.budget.paused) return false;
+    this.gmailReads.set(run.id, reads);
+    reads.lastUsed = Date.now();
+    return gmailScan.run({ reads, textOnly: new Map() }, execute);
   }
 
   private async runStep(run: EmailRun, maxConcurrency: number): Promise<boolean> {
@@ -304,22 +315,12 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       const initialGmail = run.sync_type === 'INITIAL' && integration.provider === IntegrationProvider.GOOGLE;
       // One lease only. A retry must rediscover the folder for upload recovery.
       const staging = initialGmail ? new Map<string, Promise<string>>() : undefined;
-      const localBatch = initialGmail && concurrency >= 3 && process.env.LOCAL_EMAIL_JOBS === 'true'
-        && process.env.COMPOSIO_ENVIRONMENT === 'dev' && process.env.NODE_ENV !== 'production';
-      let nextReadAt = 0;
+      const reads = initialGmail ? gmailScan.getStore()?.reads : undefined;
+      const useBatch = reads?.batch && concurrency >= 3;
       const processMessage = (item: EmailItem) => inItem(item, async () => {
         metadataFailureStage = 'load_message';
         if (!hasEmailMemoryHeadroom()) return;
-        if (initialGmail && concurrency >= 4 && !localBatch) {
-          // Pace full reads (~80/min sustained), leaving headroom for attachments.
-          const now = Date.now();
-          const start = Math.max(now, nextReadAt);
-          nextReadAt = start + 750;
-          if (start > now) {
-            await new Promise(resolve => setTimeout(resolve, start - now));
-            if (!canAdmit()) return;
-          }
-        }
+        reads?.prefetched.delete(item.message_id);
         progressed = true;
         try {
           const parts = await metrics.measure('read_message', () => scanStage('read_message', () => this.reader.durableParts(integration, item.message_id, undefined, 'attachments')));
@@ -387,11 +388,13 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         const needsMetadata = initialMessages.length > 0 || run.scan_state !== 'DONE';
         const backlog = initialGmail && needsMetadata && concurrency >= 4
           ? await this.store.items(run.id, 'part', 4, 'attachment') : [];
-        const parallelReads = !localBatch && (concurrency >= 5 ||
+        const parallelReads = !useBatch && (concurrency >= 5 ||
           (initialGmail && concurrency >= 4 && backlog.length < 4));
         const metadataSlots = needsMetadata ? (parallelReads ? 2 : 1) : 0;
-        const attempted = new Set<string>();
-        let batchEnabled = localBatch;
+        // IDs only, across the lease boundary. Cache misses still take the
+        // authorized single path, including entries absent from a partial batch.
+        const attempted = reads?.prefetched ?? new Set<string>();
+        let batchEnabled = useBatch;
         const fileSlots = concurrency - metadataSlots;
         let pageInFlight: Promise<void> | undefined;
         const nextMessage = async (started: ReadonlySet<string>): Promise<EmailItem | undefined> => {
@@ -403,15 +406,10 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               // every sender and recover missing, malformed or evicted entries.
               const ids = items.map(row => row.message_id).filter(id => !attempted.has(id)).slice(0, 5);
               if (ids.length > 1) {
-                const delay = nextReadAt - Date.now();
-                if (delay > 0) {
-                  await new Promise(resolve => setTimeout(resolve, Math.min(delay, Math.max(0, admissionDeadline - Date.now()))));
-                }
                 if (!canAdmit()) return;
-                nextReadAt = Date.now() + 750 * ids.length;
-                ids.forEach(id => attempted.add(id));
                 const fetched = await metrics.measure('batch_messages', () => this.reader.durableMessageBatch(integration, ids));
-                if (!fetched.size) batchEnabled = false;
+                ids.forEach(id => attempted.add(id));
+                if (!fetched.size && reads) reads.batch = batchEnabled = false;
               }
             }
             if (item) return item;
@@ -469,6 +467,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       stage = 'refresh_run';
       const status = await metrics.measure('refresh_run', () => this.store.refreshRun(run, token));
       recordEmailAccess(this.logger, { event: 'email.scan.step', stage, outcome: 'completed', pull: status.pull, progressed });
+      if (status.pull === 'COMPLETE' || status.pull === 'PARTIAL') this.gmailReads.delete(run.id);
       stage = 'finalize_sync';
       if (status.pull === 'COMPLETE' && run.sync_type !== 'MANUAL') {
         let cursor = new Date(run.started_at);

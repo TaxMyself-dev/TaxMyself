@@ -14,7 +14,7 @@ const bytes = (n: number) =>
 const business = (n: number) => (n % 2 ? 'A' : 'B');
 
 // No application bootstrap, credentials, sockets, real mail or DB. Time is virtual.
-async function simulate(size: number, partial = false) {
+async function simulate(size: number, partial = false, dateWindow = false) {
   const run: any = {
     id: 'fixture',
     firebase_id: 'synthetic',
@@ -23,7 +23,7 @@ async function simulate(size: number, partial = false) {
     sync_type: 'INITIAL',
     scan_state: 'READY',
     started_at: new Date(),
-    query_text: 'has:attachment',
+    query_text: dateWindow ? 'after:100 before:200' : 'has:attachment',
   };
   const account = {
     status: 'ACTIVE',
@@ -76,10 +76,30 @@ async function simulate(size: number, partial = false) {
     batches = 0,
     folders = 0,
     uploads = 0,
-    pages = 0;
+    pages = 0,
+    hints = 0,
+    probes = 0;
   const client: any = {
     assertAccount: async () => sleep(80),
-    fetchGmailMessageBatch: async (_: unknown, ids: string[]) => {
+    fetchGmailMessageBatch: async (
+      _: unknown,
+      ids: string[],
+      _download: unknown,
+      metadata = false,
+    ) => {
+      if (metadata) {
+        probes++;
+        await sleep(1100 + ids.length * 40);
+        return new Map(
+          ids.map((id) => {
+            const message = messages.get(id);
+            return [
+              id,
+              { ...message, payload: { headers: message.payload.headers } },
+            ];
+          }),
+        );
+      }
       batches++;
       await sleep(1100 + ids.length * 40);
       return new Map(
@@ -88,6 +108,15 @@ async function simulate(size: number, partial = false) {
     },
     execute: async (_: unknown, tool: string, args: any) => {
       if (tool === 'GMAIL_FETCH_EMAILS') {
+        if (dateWindow && args.query.endsWith(' has:attachment')) {
+          hints++;
+          await sleep(300);
+          return {
+            messages: [...messages.values()]
+              .filter((m) => m.payload.parts.length)
+              .map((m) => ({ messageId: m.id })),
+          };
+        }
         pages++;
         await sleep(300);
         const start = Number(args.page_token || 0);
@@ -265,8 +294,18 @@ async function simulate(size: number, partial = false) {
   expect(rows.filter((r) => r.state === 'SCANNED')).toHaveLength(size);
   const parts = rows.filter((r) => r.kind === 'part');
   expect(parts).toHaveLength(expected.size);
+  expect(new Set(parts.map((part) => part.message_id))).toEqual(
+    new Set(expected.keys()),
+  );
+  expect(
+    new Set(
+      rows.filter((row) => row.kind === 'message').map((row) => row.message_id),
+    ),
+  ).toEqual(new Set(messages.keys()));
   for (const item of parts) {
     expect(item.state).toBe(expected.get(item.message_id));
+    if (['IMPORTED', 'DUPLICATE'].includes(item.state))
+      expect(item.importId).toBeTruthy();
     if (item.importId) {
       const n = Math.floor((Number(item.message_id) * 248) / 629),
         work = await store.work(item.importId);
@@ -293,6 +332,8 @@ async function simulate(size: number, partial = false) {
     first: times[0],
     maxGap: Math.max(...times.slice(1).map((v, i) => v - times[i])),
     pages,
+    hints,
+    probes,
     reads,
     batches,
     folders,
@@ -301,13 +342,14 @@ async function simulate(size: number, partial = false) {
 }
 
 it.each([
-  [50, false, false],
-  [629, false, false],
-  [629, true, false],
-  [50, true, true],
+  [50, false, false, false],
+  [629, false, false, false],
+  [629, false, false, true],
+  [629, true, false, false],
+  [50, true, true, false],
 ] as const)(
-  'offline Gmail intake, %i messages, local batch %s, partial %s',
-  async (size, local, partial) => {
+  'offline Gmail intake, %i messages, local batch %s, partial %s, date window %s',
+  async (size, local, partial, dateWindow) => {
     const env = process.env;
     process.env = {
       ...env,
@@ -320,7 +362,7 @@ it.each([
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     try {
       let done = false;
-      const result = simulate(size, partial);
+      const result = simulate(size, partial, dateWindow);
       void result.then(
         () => {
           done = true;
@@ -333,8 +375,11 @@ it.each([
         await jest.advanceTimersToNextTimerAsync();
       expect(done).toBe(true);
       const metrics = await result;
-      if (local) expect(metrics.batches).toBeGreaterThan(0);
-      else expect(metrics.batches).toBe(0);
+      expect(metrics.batches).toBeGreaterThan(0);
+      if (dateWindow) {
+        expect(metrics.hints).toBe(1);
+        expect(metrics.probes).toBe(1);
+      }
       if (partial)
         expect(metrics.reads).toBeGreaterThanOrEqual(metrics.batches);
       if (size === 629) {

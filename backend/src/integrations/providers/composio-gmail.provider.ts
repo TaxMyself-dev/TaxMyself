@@ -1,3 +1,5 @@
+import { gmailScan } from './gmail-initial-scan';
+import { plainTextOnly } from './gmail-message-batch';
 import { EmailMessageCache } from './email-message-cache';
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -25,6 +27,8 @@ export class ComposioGmailProvider extends EmailProvider {
   }
 
   private async read(account: EmailAccountContext, tool: GmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
+    const scan = gmailScan.getStore();
+    await scan?.reads.budget.take(tool === 'GMAIL_FETCH_EMAILS' ? 5 : tool === 'GMAIL_GET_ATTACHMENT' ? 20 : 60);
     const settings = await this.assertLocalAccount(account,tool==='GMAIL_GET_ATTACHMENT');
     let queryKey:string|undefined;
     if (tool === 'GMAIL_FETCH_EMAILS') {
@@ -44,6 +48,7 @@ export class ComposioGmailProvider extends EmailProvider {
       return queryKey&&typeof data.nextPageToken==='string'&&data.nextPageToken?{...data,nextPageToken:`email-rules-v1.${queryKey}.${Buffer.from(data.nextPageToken).toString('base64url')}`}:data;
     }
     catch (error) {
+      if (error instanceof EmailProviderError && error.category === 'RATE_LIMIT') scan?.reads.budget.throttle(error.details.retryMs);
       if (error instanceof EmailProviderError && error.category === 'AUTH') {
         await this.integrations.expireConnectedAccount(account.connectedAccountId, account.firebaseId);
       }
@@ -60,6 +65,15 @@ export class ComposioGmailProvider extends EmailProvider {
       return id;
     });
     if (data.nextPageToken != null && typeof data.nextPageToken !== 'string') throw new EmailProviderError('CONTRACT');
+    const reads = gmailScan.getStore()?.reads;
+    if (!cursor && reads?.batch) {
+      // Keep the complete date scan authoritative. One bounded hint page only
+      // avoids header probes for likely positives. Never advance its cursor.
+      reads.candidates.clear();
+      reads.probe = false;
+      reads.warmed = false;
+      reads.hintQuery = /^after:\d+ before:\d+$/.test(query) && ids.length ? query + ' has:attachment' : undefined;
+    }
     return { ids, nextPageToken: data.nextPageToken || undefined };
   }
 
@@ -71,7 +85,8 @@ export class ComposioGmailProvider extends EmailProvider {
     await this.assertLocalAccount(account);
     let loaded = false;
     const key = this.messageKey(account, messageId);
-    const message = await this.messages.get(key, async () => {
+    const negative = account.attachmentDiscovery && !options?.fresh && gmailScan.getStore()?.textOnly.get(key);
+    const message = negative || await this.messages.get(key, async () => {
       loaded = true;
       return this.fetchMessage(account, messageId);
     }, options?.fresh);
@@ -91,10 +106,51 @@ export class ComposioGmailProvider extends EmailProvider {
 
   async getMessageBatch(account: EmailAccountContext, ids: readonly string[]): Promise<Map<string, EmailMessage>> {
     const messages = new Map<string, EmailMessage>();
-    if (process.env.LOCAL_EMAIL_JOBS !== 'true' || ids.length < 2) return messages;
+    const scan = gmailScan.getStore();
+    if ((!scan && process.env.LOCAL_EMAIL_JOBS !== 'true') || ids.length < 2) return messages;
     try {
+      // The first group starts delivering files before optional discovery.
+      if (scan?.reads.warmed && scan.reads.hintQuery) {
+        const query = scan.reads.hintQuery;
+        scan.reads.hintQuery = undefined;
+        try {
+          const hint = await this.read(account, 'GMAIL_FETCH_EMAILS', {query, ids_only:true, max_results:500});
+          if (!Array.isArray(hint.messages)) throw new EmailProviderError('CONTRACT');
+          for (const row of hint.messages.slice(0, 500)) {
+            if (typeof row?.messageId === 'string') scan.reads.candidates.add(row.messageId);
+          }
+          scan.reads.probe = true;
+        } catch (error) {
+          if (error instanceof EmailProviderError && ['RATE_LIMIT','AUTH','ACCESS','CONFIG'].includes(error.category)) throw error;
+          scan.reads.probe = false;
+        }
+      }
+      if (scan) scan.reads.warmed = true;
+      const unknown = scan?.reads.probe ? ids.filter(id => !scan.reads.candidates.has(id)) : [];
+      if (scan && unknown.length >= 2) {
+        await scan.reads.budget.take(20 * unknown.length);
+        await this.assertLocalAccount(account);
+        const headers = await this.composio.fetchGmailMessageBatch(account, unknown, url => this.downloads.download(url), true);
+        for (const [id, data] of headers) {
+          if (!unknown.includes(id) || data.id !== id || !plainTextOnly(data.payload)) continue;
+          const senderEmail = data.payload.headers.find((h: any) => h.name.toLowerCase() === 'from')?.value;
+          try { await this.assertLocalAccount({...account, senderEmail}, true); }
+          catch (error) {
+            if (error instanceof EmailRuleBlockedError) continue;
+            throw error;
+          }
+          const negative = {id, threadId: data.threadId, payload: {headers:data.payload.headers}};
+          scan.textOnly.set(this.messageKey(account, id), negative);
+          messages.set(id, negative);
+        }
+        // Stop spending extra quota on header probes in mostly multipart mailboxes.
+        if (messages.size * 3 <= unknown.length) scan.reads.probe = false;
+      }
+      const remaining = ids.filter(id => !messages.has(id));
+      if (remaining.length < 2) return messages;
+      await scan?.reads.budget.take(60 * remaining.length);
       await this.assertLocalAccount(account);
-      const fetched = await this.composio.fetchGmailMessageBatch(account, ids, url => this.downloads.download(url));
+      const fetched = await this.composio.fetchGmailMessageBatch(account, remaining, url => this.downloads.download(url));
       for (const [id, data] of fetched) {
         try {
           const payload = data.payload as EmailPart;
@@ -107,7 +163,8 @@ export class ComposioGmailProvider extends EmailProvider {
       }
     } catch (error) {
       // Do not amplify throttling or bypass an authorization failure with single reads.
-      if (error instanceof EmailProviderError && ['RATE_LIMIT', 'AUTH', 'CONFIG'].includes(error.category)) throw error;
+      if (error instanceof EmailProviderError && error.category === 'RATE_LIMIT') scan?.reads.budget.throttle(error.details.retryMs);
+      if (error instanceof EmailProviderError && ['RATE_LIMIT', 'AUTH', 'ACCESS', 'CONFIG'].includes(error.category)) throw error;
       // Unsupported proxy or unreadable response: recover via the normal read path.
     }
     return messages;

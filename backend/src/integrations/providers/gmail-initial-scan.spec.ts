@@ -1,0 +1,200 @@
+import {
+  GmailReadBudget,
+  InitialGmailReads,
+  gmailScan,
+} from './gmail-initial-scan';
+import {
+  gmailBatchBody,
+  parseGmailMessageBatch,
+  plainTextOnly,
+} from './gmail-message-batch';
+import { ComposioGmailProvider } from './composio-gmail.provider';
+import { GmailReaderService } from '../services/gmail-reader.service';
+import { ComposioClientService } from '../services/composio-client.service';
+
+const text = { name: 'Content-Type', value: 'text/plain; charset=UTF-8' };
+const account = {
+  firebaseId: 'owner',
+  connectedAccountId: 'mailbox',
+  environment: 'dev',
+};
+const integration: any = {
+  ...account,
+  provider: 'GOOGLE',
+  status: 'ACTIVE',
+  connectionBackend: 'COMPOSIO',
+};
+const scope = () => ({
+  reads: new InitialGmailReads('fixture'),
+  textOnly: new Map(),
+});
+
+it('charges per inner read, waits for refill, honors longer throttling and recovers gradually', async () => {
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const b = new GmailReadBudget();
+    await b.take(300);
+    const pending = b.take(95);
+    await jest.advanceTimersByTimeAsync(1000);
+    await pending;
+    b.throttle(90000);
+    await jest.advanceTimersByTimeAsync(89999);
+    await expect(b.take(5)).rejects.toMatchObject({ category: 'RATE_LIMIT' });
+    await jest.advanceTimersByTimeAsync(1);
+    const reduced = b.take(95);
+    await jest.advanceTimersByTimeAsync(2000);
+    await reduced;
+    await jest.advanceTimersByTimeAsync(30000);
+    await b.take(300);
+    const recovering = b.take(95);
+    await jest.advanceTimersByTimeAsync(1653);
+    await recovering;
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('does not mistake missing, multipart, file or conflicting headers for plain mail', () => {
+  for (const headers of [
+    [],
+    [text, text],
+    [{ ...text, value: 'multipart/related' }],
+    [{ ...text, value: 'text/plain; name=file.pdf' }],
+    [text, { name: 'Content-Disposition', value: 'inline' }],
+  ]) {
+    expect(plainTextOnly({ headers })).toBe(false);
+  }
+  expect(plainTextOnly({ headers: [text], filename: 'a.pdf' })).toBe(false);
+  expect(plainTextOnly({ headers: [text], parts: [{}] })).toBe(false);
+  expect(plainTextOnly({ headers: [text] })).toBe(true);
+  const wire = Buffer.from(
+    gmailBatchBody(['a', 'b'], true).base64,
+    'base64',
+  ).toString();
+  expect(wire.match(/format=metadata/g)).toHaveLength(2);
+  const body =
+    '--x\r\nContent-ID: <response-msg-0>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n' +
+    JSON.stringify({ id: 'a', threadId: 'a', payload: { headers: [text] } }) +
+    '\r\n--x--';
+  expect(
+    parseGmailMessageBatch(
+      ['a', 'b'],
+      'multipart/mixed; boundary=x',
+      body,
+      true,
+    ).has('a'),
+  ).toBe(true);
+  expect(
+    parseGmailMessageBatch(['a', 'b'], 'multipart/mixed; boundary=x', body)
+      .size,
+  ).toBe(0);
+  expect(() =>
+    parseGmailMessageBatch(
+      ['a', 'b'],
+      'multipart/mixed; boundary=x',
+      body.replace('200 OK', '429 Limited'),
+    ),
+  ).toThrow('RATE_LIMIT');
+});
+
+it('retains the broad cursor and finds an inline PDF absent from the Gmail attachment hint', async () => {
+  const all = ['first', 'second', 'plain', 'inline', 'named', 'plain2', 'plain3'];
+  const from = { name: 'From', value: 'sender@example.invalid' };
+  const payload = (id: string) =>
+    id.startsWith('plain')
+      ? { headers: [from, text] }
+      : {
+          headers: [from, { name: 'Content-Type', value: 'multipart/mixed' }],
+          parts: [
+            {
+              filename: id + '.pdf',
+              mimeType: 'application/pdf',
+              body: {
+                size: 128,
+                data: Buffer.alloc(128, 42).toString('base64url'),
+              },
+            },
+          ],
+        };
+  const calls: string[][] = [];
+  const client: any = {
+    assertAccount: async () => true,
+    execute: jest.fn(async (_: unknown, tool: string, args: any) => {
+      if (tool !== 'GMAIL_FETCH_EMAILS') throw Error('unexpected single read');
+      const hint = args.query.includes('has:attachment');
+      return {
+        messages: (hint ? ['named'] : all).map((messageId) => ({ messageId })),
+        nextPageToken: hint ? 'ignore' : 'broad',
+      };
+    }),
+    fetchGmailMessageBatch: async (
+      _: unknown,
+      ids: string[],
+      _d: unknown,
+      metadata: boolean,
+    ) => {
+      calls.push(ids);
+      return new Map(
+        ids.map((id) => [
+          id,
+          {
+            id,
+            threadId: id,
+            payload: metadata ? { headers: payload(id).headers } : payload(id),
+          },
+        ]),
+      );
+    },
+  };
+  const integrations: any = {
+    findByConnectedAccountId: async () => integration,
+  };
+  const provider = new ComposioGmailProvider(client, integrations, {} as any);
+  const reader = new GmailReaderService(integrations, provider);
+  await gmailScan.run(scope(), async () => {
+    const page = await reader.durablePage(integration, 'after:100 before:200');
+    expect(page.ids).toEqual(all);
+    expect(page.nextPageToken).toContain(
+      Buffer.from('broad').toString('base64url'),
+    );
+    await reader.durableMessageBatch(integration, page.ids.slice(0, 2));
+    expect(client.execute).toHaveBeenCalledTimes(1);
+    await reader.durableMessageBatch(integration, page.ids.slice(2));
+    expect(calls).toEqual([
+      ['first','second'],
+      ['plain', 'inline', 'plain2', 'plain3'],
+      ['inline', 'named'],
+    ]);
+    for (const id of all) {
+      const parts = await reader.durableParts(
+        integration,
+        id,
+        undefined,
+        'attachments',
+      );
+      expect(parts).toHaveLength(id.startsWith('plain') ? 0 : 1);
+    }
+    expect(
+      await reader.durableDownload(integration, 'inline', 'root.0'),
+    ).toEqual(Buffer.alloc(128, 42));
+  });
+});
+
+it('refuses foreign environments and Outlook before contacting the proxy', async () => {
+  const service = new ComposioClientService();
+  jest.spyOn(service, 'environment').mockReturnValue('dev');
+  const verify = jest
+    .spyOn(service, 'assertAccount')
+    .mockRejectedValue(Error('unexpected'));
+  await gmailScan.run(scope(), async () => {
+    for (const other of [
+      { ...account, environment: 'wrong' },
+      { ...account, toolkit: 'outlook' as const },
+    ]) {
+      await expect(
+        service.fetchGmailMessageBatch(other, ['a', 'b'], jest.fn()),
+      ).rejects.toMatchObject({ category: 'ACCESS' });
+    }
+  });
+  expect(verify).not.toHaveBeenCalled();
+});
