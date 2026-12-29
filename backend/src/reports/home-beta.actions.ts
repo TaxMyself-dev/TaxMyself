@@ -1,3 +1,5 @@
+import { recordManualLink } from './evidence-decisions';
+import { sharedInvoices } from '../transactions/installment-evidence';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { EntityManager, In, IsNull } from 'typeorm';
 import { CatalogContext, CatalogService } from '../bookkeeping/catalog.service';
@@ -169,6 +171,7 @@ export async function linkHomeDocuments(
 ) {
   const { c, s } = await focus(manager, uid, bn, row, true);
   if (!s || s.privateOverride || !ids.length) stale();
+  if (c.installmentNumber > 1 && (await sharedInvoices(manager, uid, bn, [s.id])).has(s.id)) stale();
   const where = { userId: uid, externalTransactionId: row.id };
   const closed = c.confirmed || c.isLocked || s.confirmed || s.isLocked ||
     !!await manager.findOne(Expense, {
@@ -241,6 +244,7 @@ export async function linkHomeDocuments(
     );
     primary = receipt;
   }
+  await recordManualLink(manager, uid, bn, s.id, primary, c);
   await manager.update(
     Doc,
     { id: primary.id, userId: owner, businessNumber: bn },

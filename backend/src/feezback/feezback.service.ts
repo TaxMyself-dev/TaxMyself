@@ -44,6 +44,7 @@ import {
 } from '../transactions/utils/provider-transaction-dedup.util';
 import * as fs from 'fs';
 import * as path from 'path';
+import { parseCardInstallment } from './card-installment';
 import { createHash, randomUUID } from 'crypto';
 
 export interface AdminFeezbackSuspectedDuplicate {
@@ -2328,6 +2329,7 @@ export class FeezbackService {
     let droppedInvalidConsent = 0;
 
     const seenCardIds = new Set<string>();
+    let unrecognizedInstallments = 0;
 
     for (const tx of transactions) {
       const cardResourceId = tx?.__cardMeta?.cardResourceId;
@@ -2346,7 +2348,14 @@ export class FeezbackService {
       if (seenCardIds.has(externalId)) continue;
       seenCardIds.add(externalId);
 
-      const transactionDate = this.parseTxDate(tx, 'CARD');
+      const installment = parseCardInstallment(tx.transactionDetails);
+      const details = typeof tx.transactionDetails === 'object' && tx.transactionDetails
+        ? JSON.stringify(tx.transactionDetails) : tx.transactionDetails || null;
+      if (!installment && /בתשלומים|תשלום.{0,12}\d+.{1,8}\d+/u.test(details)) unrecognizedInstallments++;
+      const transactionDate = this.parseTxDate(tx, 'CARD', installment);
+      const purchaseDate = this.parseDateCandidate(tx.transactionDate)
+        ?? this.parseDateCandidate(tx.acceptorTransactionDateTime);
+      const chargeDate = this.parseDateCandidate(tx.valueDate);
       if (!transactionDate) { droppedInvalidDate++; continue; }
 
       const cardAmountInfo = this.resolveCardAmount(tx);
@@ -2374,15 +2383,24 @@ export class FeezbackService {
         ...this.providerOriginalAmount(tx),
         transactionDate,
         paymentDate: null,
-        providerDedupDate: this.parseDateCandidate(tx?.valueDate),
+        purchaseDate,
+        chargeDate,
+        ...installment,
+        installmentSeriesKey: installment && typeof tx.aspspOriginalId === 'string' && tx.aspspOriginalId.trim()
+          ? createHash('sha256').update(JSON.stringify([cardResourceId, tx.aspspOriginalId.trim()])).digest('hex')
+          : null,
+        providerDedupDate: chargeDate,
         paymentIdentifier: finalPaymentIdentifier,
         billId: null,
         billName: null,
         businessNumber: null,
-        note: tx?.transactionDetails || null,
+        note: details,
       });
     }
 
+    if (unrecognizedInstallments) {
+      this.logger.warn(`[CardNormalize] Unrecognized installment descriptions: ${unrecognizedInstallments}`);
+    }
     if (droppedInvalidConsent > 0) {
       this.logger.warn(`[CardNormalize] Skipped ${droppedInvalidConsent} transactions with unrecognised cardResourceId`);
     }
@@ -2446,20 +2464,14 @@ export class FeezbackService {
     return Array.isArray(response) ? response : [];
   }
 
-  private parseTxDate(tx: any, source: 'BANK' | 'CARD'): Date | null {
-    // Feezback repeats the purchase date across installments. Only an explicit,
-    // valid installment description permits using its individual charge date.
-    if (source === 'CARD' && typeof tx?.transactionDetails === 'string') {
-      const installment = /^תשלום\s+(\d+)\s+מתוך\s+(\d+)$/.exec(tx.transactionDetails.trim());
-      if (installment) {
-        const current = Number(installment[1]);
-        const total = Number(installment[2]);
-        if (Number.isSafeInteger(current) && Number.isSafeInteger(total) &&
-            total > 1 && current >= 1 && current <= total) {
-          const chargeDate = this.parseDateCandidate(tx?.valueDate);
-          if (chargeDate) return chargeDate;
-        }
-      }
+  private parseTxDate(
+    tx: any,
+    source: 'BANK' | 'CARD',
+    installment = source === 'CARD' ? parseCardInstallment(tx?.transactionDetails) : null,
+  ): Date | null {
+    if (source === 'CARD' && installment) {
+      const chargeDate = this.parseDateCandidate(tx?.valueDate);
+      if (chargeDate) return chargeDate;
     }
     const candidates = source === 'CARD'
       ? [tx?.transactionDate, tx?.acceptorTransactionDateTime, tx?.bookingDate, tx?.valueDate]
@@ -2480,6 +2492,12 @@ export class FeezbackService {
       return null;
     }
 
+    // JavaScript rolls invalid ISO calendar days (e.g. Feb 30) into the next month.
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}(?:$|T| )/.test(value)) {
+      const day = value.slice(0, 10);
+      const parsed = new Date(day);
+      if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return null;
+    }
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? null : date;
   }

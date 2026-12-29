@@ -12,7 +12,9 @@ export interface EmailRoutingDecision {
   version: 'recipient-v1';
   initialBusiness: string;
   finalBusiness: string;
-  source: 'SINGLE_BUSINESS' | 'MAILBOX' | 'SENDER_RULE' | 'AI';
+  source: 'SINGLE_BUSINESS' | 'MAILBOX' | 'SENDER_RULE' | 'AI' | 'TRANSACTION';
+  transactionId?: number;
+  previous?: EmailRoutingDecision;
   ruleSender?: string;
   recipient?: {
     name: string | null;
@@ -164,6 +166,7 @@ export function resolveAiBusiness(
 /** Minimal display provenance; do not expose raw model responses or contact details. */
 export function emailRoutingNote(value: unknown): string | null {
   const plan = typeof value === 'string' ? JSON.parse(value) : (value as any);
+  if (plan?.source === 'TRANSACTION') return 'שויך לעסק לפי התנועה המותאמת';
   return plan?.source === 'AI' && plan.initialBusiness !== plan.finalBusiness
     ? `שויך לפי AI — מזהה הלקוח במסמך תואם לעסק ${plan.finalBusiness}`
     : null;

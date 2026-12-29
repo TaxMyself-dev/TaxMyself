@@ -167,9 +167,9 @@
               @if (d.total !== null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
               @else { <small>חסר שער המרה</small> }
             </div>
-            @if (d.expenses && d.missing && !introActive()) {
+            @if (d.expenses && missingCount() && !introActive()) {
               <div class="missing-line">
-                <span>{{d.missing === 1 ? 'הוצאה אחת ללא מסמך' : d.missing + ' הוצאות ללא מסמך'}}</span>
+                <span>{{missingCount() === 1 ? 'הוצאה אחת ללא מסמך' : missingCount() + ' הוצאות ללא מסמך'}}</span>
                 <app-p-button buttonText="להשלמה" icon="pi pi-arrow-left" variant="text" [buttonSize]="size.AUTO"
                   (onButtonClicked)="showMissing()" />
               </div>
@@ -187,11 +187,13 @@
               <div class="progress" aria-hidden="true">
                 <span [style.width.%]="100*d.linked/d.businessCount"></span>
                 <span [style.width.%]="100*(d.rejected || 0)/d.businessCount"></span>
-                <span [style.width.%]="100*d.missing/d.businessCount"></span>
+                <span [style.width.%]="100*missingCount()/d.businessCount"></span>
+                @if (pendingCount()) { <span class="recommended" [style.width.%]="100*pendingCount()/d.businessCount"></span> }
                 <span class="no-document" [style.width.%]="100*(d.notRequired || 0)/d.businessCount"></span>
               </div>
               <div class="legend">
-                <span>{{d.linked}} עם מסמך</span><span [hidden]="!d.rejected">{{d.rejected}} נדחו</span><span>{{d.missing}} {{introActive() ? 'עדיין בחיפוש' : 'חסר מסמך'}}</span>
+                <span>{{d.linked}} עם מסמך</span><span [hidden]="!d.rejected">{{d.rejected}} נדחו</span><span>{{missingCount()}} {{introActive() ? 'עדיין בחיפוש' : 'חסר מסמך'}}</span>
+                @if (pendingCount()) { <span class="recommended">{{pendingCount()}} לאישור שיוך</span> }
                 @if (d.notRequired; as count) { <span class="no-document">{{count}} לא נדרש מסמך</span> }
                 @if (d.businessCount-d.linked-(d.rejected || 0)-d.missing-(d.notRequired || 0); as rest) { <span>{{rest}} לבדיקה</span> }
               </div>
@@ -238,9 +240,9 @@
       </div>
       @let showSearch = !mobile() || !d.expenses || searchOpen() || (tab() === 'tx' ? query() : documentQuery());
       @if(d.expenses) {
-        @if(!mobile() && d.missing && !introActive()){
+        @if(!mobile() && missingCount() && !introActive()){
           <div class="notice completion">
-            <div><b>{{d.missing===1 ? 'חסר מסמך לתשלום עסקי אחד' : 'חסר מסמך ל־'+d.missing+' תשלומים עסקיים'}}
+            <div><b>{{missingCount()===1 ? 'חסר מסמך לתשלום עסקי אחד' : 'חסר מסמך ל־'+missingCount()+' תשלומים עסקיים'}}
                 @if(missingTotal();as amount){ בסך <bdi>{{amount | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
               </b>
               <small>{{d.mode==='represented' ? 'תשלומים אלה לא יעברו לבדיקת רואה החשבון.' : 'תשלומים אלה לא ייכללו בקובץ לרואה החשבון.'}} אפשר לשייך מסמך קיים או להעלות חדש.</small>
@@ -287,6 +289,24 @@
           <ng-container *ngTemplateOutlet="expenseMenu" />
         </div>
       }
+      @if (d.expenses && d.businessCount) {
+        <app-segmented-control class="evidence-summary" [options]="evidenceFilters()" [compact]="true"
+          ariaLabel="סינון לפי מצב שיוך המסמך" [ngModel]="filter()" (valueChange)="select($event || 'all')" />
+      }
+      <ng-template #recommendationBadge let-row>
+        @let first = row.recommendations[0];
+        <span class="recommendation-badge" (click)="$event.stopPropagation()">
+          <app-p-button [buttonText]="row.recommendations.length === 1 ? 'נמצאה התאמה' : 'נמצאו '+row.recommendations.length+' התאמות'"
+            variant="text" severity="help" [buttonSize]="size.AUTO" [disabled]="busy() || loading()"
+            (onButtonClicked)="openRecommendation(row)" />
+          @if (!mobile()) {
+            <span class="recommendation-tip" role="tooltip">
+              <b>{{first.supplier}}</b> · <bdi>{{first.amount | currency:first.currency}}</bdi> · {{first.date | date:'dd.MM.yyyy'}}
+              <br>{{first.reason}}<br>לחצו לבדיקה ואישור
+            </span>
+          }
+        </span>
+      </ng-template>
       <ng-template #paymentSource let-row>
         <div class="payment-source">
           @if (row.method) {
@@ -318,6 +338,8 @@
                 @if (row.kind === 'private') {
                   {{hasDocument ? 'יש מסמך' : 'לא נדרש מסמך'}}
                   @if (classificationLabel(row); as label) { · {{label}} }
+                } @else if (d.expenses && hasRecommendation(row)) {
+                  <ng-container *ngTemplateOutlet="recommendationBadge;context:{$implicit:row}" />
                 } @else if (d.expenses && row.kind === 'business' && row.evidence === 'missing') { {{introActive() ? 'בחיפוש' : 'ללא מסמך'}} }
                 @else if (d.expenses && notRequired) {לא נדרש מסמך}
                 @else { {{classificationLabel(row) || (row.annual ? 'דוח שנתי' : row.kind === 'income' ? 'הכנסה' : 'טרם סווגה')}} }
@@ -329,10 +351,14 @@
             <ng-container *ngTemplateOutlet="paymentSource;context:{$implicit:row}" />
             <span>{{classificationLabel(row) || (row.annual ? 'דוח שנתי' : 'טרם סווגה')}}</span>
             @let showStatus = d.expenses || row.kind === 'private';
+            @if (d.expenses && hasRecommendation(row)) {
+              <ng-container *ngTemplateOutlet="recommendationBadge;context:{$implicit:row}" />
+            } @else {
             <span [class.missing]="showStatus && !hasDocument && !notRequired" [class.linked]="showStatus && hasDocument"
               [class.not-required]="showStatus && !hasDocument && notRequired">
               {{showStatus ? (hasDocument ? 'יש מסמך' : notRequired ? 'לא נדרש מסמך' : introActive() ? 'בחיפוש' : 'חסר מסמך') : '—'}}
             </span>
+            }
           }
           @if (row.amount == null) { <bdi>—</bdi> }
           @else { <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" /> }
@@ -473,7 +499,8 @@
   </p-dialog>
 }
 @if(detail();as row){
-  <p-dialog [header]="sample()?'צירוף מסמך להוצאה':selecting()?'התאמת מסמך לתנועה':'פרטי התנועה'" [modal]="true" [visible]="true" [rtl]="true"
+  <p-dialog [closable]="!busy()" [closeOnEscape]="!busy()"
+    [header]="unlinkStage()==='done'?'השיוך נותק':unlinkStage()?'ניתוק מסמך מהתנועה':sample()?'צירוף מסמך להוצאה':selecting()?'התאמת מסמך לתנועה':'פרטי התנועה'" [modal]="true" [visible]="true" [rtl]="true"
     [style]="{width:selecting()?'min(940px,96vw)':'min(570px,94vw)',maxHeight:'92dvh'}" (visibleChange)="closeDetail()">
     <div class="comparison" [class.split]="selecting()" dir="rtl">
       <div class="details">
@@ -481,6 +508,48 @@
           <strong><ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" /></strong>
         </article>
         @if(data()?.expenses){
+          @if (unlinkStage() === 'done') {
+            <p role="status">המסמך נותק מהתנועה. שניהם נשמרו במערכת.</p>
+            <div class="evidence-actions">
+              @if (undo()) {
+                <app-p-button class="undo-unlink" buttonText="ביטול הניתוק" [buttonSize]="size.AUTO"
+                  [disabled]="busy()" (onButtonClicked)="undoUnlink()" />
+              }
+              @if (currentPayment(); as current) {
+                @if (!current.documentId && canLinkEvidence(current)) {
+                  <app-p-button class="search-after-unlink" buttonText="חיפוש מסמך מתאים" [buttonSize]="size.AUTO"
+                    [disabled]="busy() || loading()" (onButtonClicked)="searchAfterUnlink()" />
+                }
+              }
+              <app-p-button buttonText="סגירה" variant="text" [buttonSize]="size.AUTO" [disabled]="busy()"
+                (onButtonClicked)="closeDetail()" />
+            </div>
+          } @else if (unlinkStage() === 'confirm') {
+            @if (unlinkDocument(); as primary) {
+              <b>{{docLabels[primary.type] || 'מסמך'}} · {{primary.name}} · {{primary.date | date:'dd.MM.yyyy'}}</b>
+              <span>המסמך והתנועה יישמרו במערכת ויהיו זמינים לשיוך מחדש.</span>
+              @if (primary.pairedId) { <span>החשבונית והקבלה יישארו יחד וינותקו מהתנועה.</span> }
+              @if (row.installmentCount > 1) {
+                <span class="notice completion">הניתוק יסיר את המסמך גם משאר התשלומים בעסקה.</span>
+              }
+              <app-input-select [parentForm]="unlinkForm" controlName="unlinkReason" [items]="unlinkReasons"
+                labelText="מה לא התאים?" ariaLabel="סיבת הניתוק" placeholder="בחירת סיבה"
+                [filter]="false" [showClear]="false" [disabled]="busy()" />
+              @if (unlinkSubmitted() && !unlinkForm.controls.unlinkReason.value) {
+                <span role="alert" class="missing">יש לבחור סיבה לניתוק השיוך.</span>
+              }
+              <app-input-text [parentForm]="unlinkForm" controlName="unlinkNote" labelText="פרטים נוספים (לא חובה)"
+                [disabled]="busy()" errorText="ניתן להזין עד 500 תווים." />
+              <div class="evidence-actions">
+                <app-p-button class="confirm-unlink" buttonText="ניתוק שיוך" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO"
+                  [disabled]="busy() || loading()" [isLoading]="busy()" (onButtonClicked)="submitUnlink()" />
+                <app-p-button buttonText="ביטול" variant="text" [buttonSize]="size.AUTO" [disabled]="busy()"
+                  (onButtonClicked)="unlinkStage.set(null); error.set('')" />
+              </div>
+            } @else {
+              <p role="alert">השיוך השתנה. יש לסגור את החלון ולפתוח את התנועה מחדש.</p>
+            }
+          } @else {
           @for(doc of attached();track doc.id){
             <app-p-button [buttonText]="'צפייה ב'+(docLabels[doc.type] || 'מסמך')+' · '+doc.name" icon="pi pi-eye"
               [disabled]="!doc.hasFile" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="preview.set(doc.id)" />
@@ -521,6 +590,12 @@
             <app-p-button buttonText="חזרה לתנועה" variant="text" [buttonSize]="size.AUTO"
               (onButtonClicked)="selecting.set(false);picked.set([]);comparing.set(null)" />
           } @else {
+            @if (unlinkDocument() && !privateDraft() && !movingDraft()) {
+              <app-p-button class="start-unlink" buttonText="ניתוק שיוך" variant="text" [buttonSize]="size.AUTO"
+                [disabled]="busy() || loading()" (onButtonClicked)="startUnlink()" />
+            } @else if (row.sharedFromTransactionId) {
+              <span>המסמך משותף לתשלומי העסקה. ניתן לנתק אותו דרך התשלום הראשון.</span>
+            }
             @if (canLinkEvidence(row) && !privateDraft() && !movingDraft()) {
             <div class="evidence-actions">
               <app-p-button buttonText="שיוך מסמך קיים" icon="pi pi-file" [buttonSize]="size.AUTO"
@@ -538,8 +613,9 @@
             </div>
             }
           }
+          }
         }
-        <div [hidden]="selecting() || sample()">
+        <div [hidden]="selecting() || sample() || !!unlinkStage()">
           @if(row.editable && row.billId==null) {
             <app-p-button buttonText="שיוך חשבון" [buttonSize]="size.AUTO" (onButtonClicked)="edit(row)" />
           } @else if(row.editable && (row.kind==='income' ? data()?.incomeClassificationOptions != null : row.amount<0 && data()?.classificationOptions?.length)){
@@ -585,6 +661,68 @@
           </div>
           <app-document-file-preview [documentId]="doc.id" [businessNumber]="business().businessNumber" />
         </div>
+      }
+    </div>
+  </p-dialog>
+}
+@if (reviewing(); as review) {
+  @let row = review.row;
+  @let doc = review.doc;
+  <p-dialog header="בדיקת התאמה לתנועה" [modal]="true" [visible]="true" [rtl]="true"
+    [closable]="!busy()" [closeOnEscape]="!busy()" [style]="{width:'min(640px,96vw)'}"
+    (visibleChange)="closeRecommendation()">
+    <div class="recommendation-review">
+      @if (row.recommendations.length > 1) {
+        <div class="evidence-actions">
+          @for (option of row.recommendations; track option.documentId; let i = $index) {
+            <app-p-button [buttonText]="(i+1)+'. '+option.supplier+' · '+(option.date|date:'dd.MM.yyyy')"
+              [buttonColor]="option===doc ? color.BLACK : color.WHITE_BORDER_LIGHT"
+              [disabled]="busy() || loading()" [buttonSize]="size.AUTO" (onButtonClicked)="openRecommendation(row, option)" />
+          }
+        </div>
+      }
+      <table>
+        <thead><tr><th></th><th>התנועה</th><th>המסמך</th></tr></thead>
+        <tbody>
+          <tr><th>ספק</th><td>{{row.name}}</td><td>{{doc.supplier}}</td></tr>
+          <tr><th>סכום</th><td><bdi>{{paymentAmount(row) | currency:paymentCurrency(row)}}</bdi></td>
+            <td><bdi>{{doc.amount | currency:doc.currency}}</bdi></td></tr>
+          <tr><th>תאריך</th><td>{{row.date | date:'dd.MM.yyyy'}}</td><td>{{doc.date | date:'dd.MM.yyyy'}}</td></tr>
+        </tbody>
+      </table>
+      @if (row.installmentCount > 1) {
+        <div>העסקה המקורית · {{row.purchaseDate | date:'dd.MM.yyyy'}} · <bdi>{{row.originalAmount | currency:row.originalCurrency}}</bdi></div>
+      }
+      <div class="recommendation-reason">{{doc.reason}}</div>
+      @if (doc.hasFile !== false) {
+        <app-p-button buttonText="צפייה במסמך" icon="pi pi-eye" variant="text" [buttonSize]="size.AUTO"
+          (onButtonClicked)="preview.set(doc.documentId)" />
+      }
+      @if (error()) { <p role="alert">{{error()}}</p> }
+      @if (dismissing()) {
+        <app-input-select [parentForm]="dismissForm" controlName="reason" [items]="unlinkReasons"
+          labelText="למה המסמך לא מתאים לתנועה?" ariaLabel="סיבת דחיית ההמלצה" placeholder="בחירת סיבה"
+          [filter]="false" [showClear]="false" [disabled]="busy()" />
+        @if (dismissSubmitted() && !dismissForm.controls.reason.value) {
+          <span role="alert" class="missing">יש לבחור סיבה לדחיית ההמלצה.</span>
+        }
+        <app-input-text [parentForm]="dismissForm" controlName="note" labelText="פרטים נוספים (לא חובה)"
+          [disabled]="busy()" errorText="ניתן להזין עד 500 תווים." />
+        <div class="evidence-actions">
+          <app-p-button class="confirm-dismiss" buttonText="דחיית ההמלצה" [buttonColor]="color.BLACK"
+            [buttonSize]="size.AUTO" [disabled]="busy() || loading()" (onButtonClicked)="decide('dismiss')" />
+          <app-p-button class="cancel-dismiss" buttonText="ביטול" variant="text" [buttonSize]="size.AUTO"
+            [disabled]="busy()" (onButtonClicked)="cancelDismiss()" />
+        </div>
+      } @else {
+      <div class="evidence-actions">
+        <app-p-button buttonText="אישור שיוך" icon="pi pi-check" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO"
+          [disabled]="busy() || loading()" (onButtonClicked)="decide('accept')" />
+        <app-p-button buttonText="זה לא המסמך" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO"
+          [disabled]="busy() || loading()" (onButtonClicked)="decide('dismiss')" />
+        <app-p-button buttonText="חיפוש מסמך אחר" variant="text" [buttonSize]="size.AUTO"
+          [disabled]="busy() || loading()" (onButtonClicked)="searchInstead()" />
+      </div>
       }
     </div>
   </p-dialog>

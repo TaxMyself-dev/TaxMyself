@@ -3639,3 +3639,80 @@ ALTER TABLE agent_auto_preferences ADD COLUMN classification_started BOOLEAN NOT
 
 -- Apply before deploying the Feezback source lifecycle change.
 ALTER TABLE source ADD COLUMN providerDeletedAt DATETIME(3) NULL;
+
+-- Card installment metadata. Apply separately before the backend rollout.
+-- Existing rows stay nullable until refreshed. No data or history backfill.
+SET @schedule_columns = CONCAT_WS(', ',
+  IF(EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'full_transactions_cache' AND COLUMN_NAME = 'purchaseDate'),
+    NULL, 'ADD COLUMN purchaseDate DATE NULL'),
+  IF(EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'full_transactions_cache' AND COLUMN_NAME = 'chargeDate'),
+    NULL, 'ADD COLUMN chargeDate DATE NULL'),
+  IF(EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'full_transactions_cache' AND COLUMN_NAME = 'installmentNumber'),
+    NULL, 'ADD COLUMN installmentNumber INT UNSIGNED NULL'),
+  IF(EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'full_transactions_cache' AND COLUMN_NAME = 'installmentCount'),
+    NULL, 'ADD COLUMN installmentCount INT UNSIGNED NULL'),
+  IF(EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'full_transactions_cache' AND COLUMN_NAME = 'installmentSeriesKey'),
+    NULL, 'ADD COLUMN installmentSeriesKey CHAR(64) NULL')
+);
+SET @schedule_sql = IF(@schedule_columns = '', 'SELECT 1',
+  CONCAT('ALTER TABLE full_transactions_cache ', @schedule_columns));
+PREPARE schedule_statement FROM @schedule_sql;
+EXECUTE schedule_statement;
+DEALLOCATE PREPARE schedule_statement;
+
+-- Shared invoice evidence for subsequent card installments
+-- Non-financial membership survives cache rotation. No historical writes.
+CREATE TABLE IF NOT EXISTS card_installment_members (
+  owner_uid VARBINARY(255) NOT NULL,
+  external_id VARBINARY(255) NOT NULL,
+  series BINARY(32) NOT NULL,
+  position_no INT UNSIGNED NOT NULL,
+  PRIMARY KEY(owner_uid, external_id),
+  KEY installment_lookup(owner_uid, series, position_no)
+) ENGINE=InnoDB;
+
+-- Pair-specific decisions. Live suggestions are computed from current open rows.
+CREATE TABLE IF NOT EXISTS evidence_decisions (
+  owner_uid VARBINARY(255) NOT NULL,
+  business_number VARBINARY(128) NOT NULL,
+  transaction_id BIGINT NOT NULL,
+  document_id BIGINT NOT NULL,
+  decision ENUM('accept','dismiss','auto') NOT NULL,
+  reason VARCHAR(512) CHARACTER SET utf8mb4 NOT NULL,
+  decided_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY(owner_uid, business_number, transaction_id, document_id),
+  KEY evidence_document(owner_uid, document_id, decision)
+) ENGINE=InnoDB;
+
+-- Append only. No retrospective reconstruction of earlier links or user intent.
+CREATE TABLE IF NOT EXISTS evidence_link_events (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  owner_uid VARBINARY(255) NOT NULL,
+  business_number VARBINARY(128) NOT NULL,
+  transaction_id BIGINT NOT NULL,
+  document_id BIGINT NOT NULL,
+  action ENUM('auto','manual','unlink','undo') NOT NULL,
+  reason VARCHAR(512) CHARACTER SET utf8mb4 NULL,
+  note VARCHAR(1000) CHARACTER SET utf8mb4 NULL,
+  score INT NULL,
+  previous_link VARCHAR(32) CHARACTER SET ascii NULL,
+  undo_hash BINARY(32) NULL,
+  supplier_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  merchant_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY(id),
+  KEY link_tx(owner_uid,transaction_id,id),
+  KEY link_doc(owner_uid,document_id,id),
+  KEY link_pair(owner_uid,transaction_id,document_id,id),
+  KEY link_feedback(owner_uid,action,id)
+) ENGINE=InnoDB;
+
+-- Append a value at the end to preserve every existing enum ordinal.
+ALTER TABLE evidence_link_events
+  MODIFY COLUMN action ENUM('auto','manual','unlink','undo','dismiss') NOT NULL,
+  ALGORITHM=INPLACE, LOCK=NONE;

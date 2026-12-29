@@ -7,7 +7,8 @@ import { ContinuationComponent } from './continuation.component';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { CommonModule } from '@angular/common';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
-import { FormsModule } from '@angular/forms';
+import { FormControl, FormGroup, FormsModule, Validators } from '@angular/forms';
+import { InputSelectComponent } from '../../components/input-select/input-select.component';
 import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
@@ -32,7 +33,24 @@ import { ClassificationOption, ClassificationChange, HomeClassificationComponent
 import { IRowDataTable } from '../../shared/interface';
 
 type Management = 'self' | 'external' | 'undecided' | 'represented';
-type Filter = 'all' | 'business' | 'private' | 'unclassified' | 'missing' | 'linked' | 'other' | 'income' | 'annual';
+interface HomeWriteResult {
+  paired: number;
+  documentId?: number;
+  undoToken?: string;
+  undoSeconds?: number;
+}
+interface Recommendation {
+  documentId: number;
+  supplier: string;
+  amount: number;
+  currency: string;
+  date: string;
+  days: number;
+  reason: string;
+  token: string;
+  hasFile?: boolean;
+}
+type Filter = 'automatic' | 'recommended' | 'all' | 'business' | 'private' | 'unclassified' | 'missing' | 'linked' | 'other' | 'income' | 'annual';
 export interface Payment {
   id: string;
   transactionId: number | null;
@@ -50,6 +68,12 @@ export interface Payment {
   annual: boolean;
   evidence: 'linked' | 'rejected' | 'missing' | 'not-required';
   canAttachDocument?: boolean;
+  canUnlink?: boolean;
+  sharedFromTransactionId?: number;
+  recommendations?: Recommendation[];
+  matchStatus?: string;
+  purchaseDate?: string;
+  installmentCount?: number;
   webinarReceipt?: boolean;
   statementName?: string;
   readOnlyReason?: 'reported' | 'locked' | 'approved' | null;
@@ -178,7 +202,17 @@ export function webinarPeriod(runMonth: string, monthly: boolean) {
   const [year, month] = runMonth.split('-').map(Number);
   return periodFor(new Date(year, month - 2, 1), 0, monthly);
 }
+function hasRecommendation(row: Payment): boolean {
+  return row.kind === 'business' && row.evidence === 'missing' && !!row.transactionId &&
+    !row.documentId && !row.documentIds?.length && !!row.recommendations?.length;
+}
+
 export function filterPayments<T extends Payment>(rows: T[], filter: Filter) {
+  if (filter === 'recommended') return rows.filter(hasRecommendation);
+  if (filter === 'automatic') return rows.filter(row => row.kind === 'business' &&
+    row.evidence === 'linked' && row.matchStatus === 'matched');
+  if (filter === 'missing') return rows.filter(row => row.kind === 'business' &&
+    row.evidence === 'missing' && !hasRecommendation(row));
   if (filter === 'annual') return rows.filter(r => r.annual);
   return rows.filter(
     (r) => filter === 'all' || r.kind === filter || (r.kind === 'business' && r.evidence === filter)
@@ -188,7 +222,7 @@ export function filterPayments<T extends Payment>(rows: T[], filter: Filter) {
 @Component({
   selector: 'app-home-beta',
   standalone: true,
-  imports: [OnboardingAiStackComponent, WorkActivityComponent, ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
+  imports: [OnboardingAiStackComponent, WorkActivityComponent, ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, InputSelectComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
   styleUrls: ['./home-beta.component.scss'],
 })
@@ -523,6 +557,76 @@ export class HomeBetaComponent {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
+  readonly hasRecommendation = hasRecommendation;
+  readonly pendingCount = computed(() => filterPayments(this.data()?.rows ?? [], 'recommended').length);
+  readonly missingCount = computed(() => Math.max(0, (this.data()?.missing ?? 0) - this.pendingCount()));
+  readonly evidenceFilters = computed(() => (['automatic', 'recommended', 'missing'] as const).map(value => ({
+    value, label: this.filterLabels[value], count: filterPayments(this.searched(), value).length,
+  })));
+  private readonly review = signal<{ transactionId: number; token: string; period: string; business: string; owner: string } | null>(null);
+  readonly reviewing = computed(() => {
+    const selection = this.review();
+    const view = this.data();
+    if (!selection || !view?.expenses || selection.period !== this.period().key ||
+        selection.business !== this.business()?.businessNumber || selection.owner !== this.owner()) return null;
+    const row = view.rows.find(item => item.transactionId === selection.transactionId);
+    const doc = row?.recommendations?.find(candidate => candidate.token === selection.token);
+    return doc && hasRecommendation(row) ? { row, doc } : null;
+  });
+  openRecommendation(row: Payment, doc = row.recommendations?.[0]) {
+    if (!hasRecommendation(row) || !doc || this.busy() || this.loading()) return;
+    this.error.set('');
+    this.cancelDismiss();
+    this.review.set({ transactionId: row.transactionId, token: doc.token,
+      period: this.period().key, business: this.business().businessNumber, owner: this.owner() });
+  }
+  closeRecommendation() {
+    this.cancelDismiss();
+    this.review.set(null);
+  }
+  searchInstead() {
+    const current = this.reviewing();
+    if (!current || this.busy() || this.loading()) return;
+    this.closeRecommendation();
+    this.openPayment(current.row);
+    this.startComparison();
+  }
+  readonly dismissing = signal(false);
+  readonly dismissSubmitted = signal(false);
+  readonly dismissForm = new FormGroup({
+    reason: new FormControl<string | null>(null, Validators.required),
+    note: new FormControl('', {nonNullable:true, validators:Validators.maxLength(500)}),
+  });
+  cancelDismiss() {
+    this.dismissing.set(false);
+    this.dismissSubmitted.set(false);
+    this.dismissForm.reset();
+  }
+  decide(decision: 'accept' | 'dismiss') {
+    const current = this.reviewing();
+    if (!current || this.busy() || this.loading()) return;
+    const { row, doc } = current;
+    const {reason, note} = this.dismissForm.getRawValue();
+    if (decision === 'dismiss') {
+      if (!this.dismissing()) {
+        this.error.set('');
+        this.dismissing.set(true);
+        return;
+      }
+      this.dismissSubmitted.set(true);
+      if (this.dismissForm.invalid || !this.unlinkReasons.some(item => item.value === reason)) return;
+    } else if (this.dismissing()) return;
+    this.writes.next({
+      path: 'recommendation',
+      body: { businessNumber: this.business().businessNumber, transactionId: row.transactionId,
+        documentId: doc.documentId, token: doc.token, decision,
+        ...(decision === 'dismiss' ? {reason, ...(note.trim() ? {note:note.trim()} : {})} : {}) },
+      done: () => {
+        this.closeRecommendation();
+        this.message.set(decision === 'accept' ? 'המסמך שויך לתנועה.' : 'המסמך הזה לא יוצע שוב לתנועה הזו.');
+      },
+    });
+  }
   readonly filter = signal<Filter>('all');
   readonly query = signal('');
   readonly limit = signal(20);
@@ -627,7 +731,82 @@ export class HomeBetaComponent {
     return this.paymentCurrency(row) !== 'ILS' && row.ils != null
       ? Math.sign(row.amount) * Math.abs(row.ils) : null;
   }
+  readonly unlinkReasons = [
+    {value:'supplier', name:'בית העסק אינו תואם'},
+    {value:'amount', name:'הסכום אינו תואם'},
+    {value:'date', name:'התאריך אינו תואם'},
+    {value:'installment', name:'זה תשלום אחר לאותו ספק'},
+    {value:'duplicate', name:'המסמך כפול'},
+    {value:'other', name:'סיבה אחרת'},
+  ];
+  readonly unlinkForm = new FormGroup({
+    unlinkReason: new FormControl<string | null>(null, Validators.required),
+    unlinkNote: new FormControl('', {nonNullable:true, validators:Validators.maxLength(500)}),
+  });
+  readonly unlinkStage = signal<'confirm' | 'done' | null>(null);
+  readonly undo = signal<{token:string; expires:number} | null>(null);
+  readonly currentPayment = computed(() => {
+    const row = this.detail();
+    return row?.transactionId && this.data()?.rows.find(r => r.transactionId === row.transactionId && r.id === row.id);
+  });
+  readonly unlinkDocument = computed(() => {
+    const row = this.currentPayment();
+    if (!this.data()?.expenses || !row?.canUnlink || !row.editable || row.sharedFromTransactionId ||
+        row.evidence !== 'linked' || !row.documentId || row.documentId !== this.detail()?.documentId) return null;
+    return this.attached().find(d => d.id === row.documentId && d.status === 'pending_review');
+  });
+  readonly unlinkSubmitted = signal(false);
+  startUnlink() {
+    if (!this.unlinkDocument() || this.busy() || this.loading()) return;
+    this.error.set('');
+    this.message.set('');
+    this.unlinkForm.reset();
+    this.unlinkSubmitted.set(false);
+    this.unlinkStage.set('confirm');
+  }
+  submitUnlink() {
+    if (this.unlinkStage() !== 'confirm' || this.busy() || this.loading() || !this.unlinkDocument()) return;
+    this.unlinkSubmitted.set(true);
+    const {unlinkReason:reason, unlinkNote} = this.unlinkForm.getRawValue();
+    if (!this.unlinkReasons.some(item => item.value === reason) || this.unlinkForm.invalid) return;
+    const note = unlinkNote.trim();
+    const {transactionId, documentId} = this.detail();
+    this.writes.next({
+      path:'unlink',
+      body:{businessNumber:this.business().businessNumber, transactionId, documentId, reason, ...(note ? {note} : {})},
+      done:({undoToken, undoSeconds}) => {
+        this.unlinkForm.reset();
+        this.unlinkStage.set('done');
+        if (undoToken && undoSeconds > 0)
+          this.undo.set({token:undoToken, expires:Date.now() + Math.min(10, undoSeconds) * 1000});
+      },
+    });
+  }
+  undoUnlink() {
+    const undo = this.undo();
+    if (!undo || this.busy() || this.unlinkStage() !== 'done' || Date.now() >= undo.expires) return;
+    const {transactionId,documentId} = this.detail();
+    this.writes.next({
+      path:'undo-unlink',
+      body:{businessNumber:this.business().businessNumber,transactionId,documentId,undoToken:undo.token},
+      done:()=>{this.closeDetail(); this.message.set('השיוך המקורי שוחזר.');},
+    });
+  }
+  searchAfterUnlink() {
+    const row = this.currentPayment();
+    if (this.unlinkStage() !== 'done' || !row || this.busy() || this.loading() ||
+        row.documentId || !this.canLinkEvidence(row)) return;
+    if (hasRecommendation(row)) {
+      this.closeDetail();
+      this.openRecommendation(row);
+      return;
+    }
+    this.openPayment(row);
+    this.startComparison();
+  }
   openPayment(row:Payment, doc?:Evidence) {
+    this.unlinkStage.set(null);
+    this.undo.set(null);
     this.completing.set(false);
     this.sample.set(false);
     this.error.set('');
@@ -640,6 +819,9 @@ export class HomeBetaComponent {
     this.comparing.set(doc??null);
   }
   closeDetail(){
+    this.unlinkStage.set(null);
+    this.undo.set(null);
+    this.unlinkForm.reset();
     this.sample.set(false);
     this.detail.set(null);
     this.picked.set([]);
@@ -683,6 +865,8 @@ export class HomeBetaComponent {
     private: 'הוצאות פרטיות',
     unclassified: 'טרם סווגו',
     missing: 'ללא מסמך',
+    automatic: 'שויכו אוטומטית',
+    recommended: 'ממתינות לאישור שיוך',
     linked: 'עם מסמך',
     income: 'הכנסות',
     annual: 'דוח שנתי',
@@ -887,7 +1071,7 @@ export class HomeBetaComponent {
   private writes = new Subject<{
     path: string;
     body: object;
-    done: (response: { paired: number; documentId?: number }) => void;
+    done: (response: HomeWriteResult) => void;
     failureMessage?: string;
   }>();
   private downloads = new Subject<void>();
@@ -897,6 +1081,12 @@ export class HomeBetaComponent {
   }
 
   constructor() {
+    effect(onCleanup => {
+      const state = this.undo();
+      if (!state) return;
+      const timer = setTimeout(() => this.undo.set(null), Math.max(0, state.expires - Date.now()));
+      onCleanup(() => clearTimeout(timer));
+    });
     this.reads
       .pipe(
         switchMap((background) => {
@@ -940,6 +1130,7 @@ export class HomeBetaComponent {
           const added = value.mailRun.documents.flatMap(d => d.state==='matched' && d.id && !old.has(d.id) ? [d.id] : []);
           if (added.length) this.freshMatches.set(new Set(added));
         }
+        if (!this.reviewing()) this.closeRecommendation();
       });
     this.writes
       .pipe(
@@ -947,7 +1138,7 @@ export class HomeBetaComponent {
           const context = this.context;
           this.busy.set(true);
           this.error.set('');
-          return this.http.post<{ paired: number; documentId?: number }>(this.base + job.path, job.body).pipe(
+          return this.http.post<HomeWriteResult>(this.base + job.path, job.body).pipe(
             switchMap((response) => {
               if (context === this.context) {
                 job.done(response);
@@ -960,7 +1151,17 @@ export class HomeBetaComponent {
                 ? 'הנתונים השתנו. יש לסגור את החלון ולפתוח את התנועה מחדש.'
                 : e.status === 423 ? 'התנועה שייכת לתקופת דיווח נעולה.' :
                   'הפעולה לא הושלמה. יש לבדוק את פרטי התנועה והמסמך ולנסות שוב.'));
-              if (context === this.context && e.status === 409) this.reads.next(true);
+              if (context === this.context && e.status === 409) {
+                if (job.path === 'unlink' || job.path === 'undo-unlink') {
+                  this.closeDetail();
+                  this.error.set('לא ניתן לשנות את השיוך. רשימת התנועות מתעדכנת.');
+                }
+                if (job.path === 'recommendation') {
+                  this.closeRecommendation();
+                  this.error.set('ההתאמה השתנתה. רשימת התנועות מתעדכנת.');
+                }
+                this.reads.next(true);
+              }
               return EMPTY;
             }),
             finalize(() => this.busy.set(false))
@@ -1045,6 +1246,7 @@ export class HomeBetaComponent {
           this.documentLink.set('all');
           this.documentStatus.set('all');
           this.closeDocumentPreview();
+          this.closeRecommendation();
           this.message.set('');
           this.searchOpen.set(false);
           this.accountId.set(null);

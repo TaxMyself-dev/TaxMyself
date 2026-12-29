@@ -401,6 +401,319 @@ describe('Home beta', () => {
     return { f, http, overview, view, files, collection };
   }
 
+  function linkedPayment(mobile=false, overrides={}) {
+    const setupResult = setup(true);
+    const {f,http,overview,view}=setupResult;
+    const row = {...view.rows[0],transactionId:17,billId:4,editable:true,canUnlink:true,
+      evidence:'linked',documentId:9,documentIds:[9],matchStatus:'matched',...overrides};
+    const doc = {id:9,name:'איתוראן',type:'invoice',status:'pending_review',date:'2026-11-10',hasFile:true};
+    const home=f.componentInstance,root=f.nativeElement as HTMLElement;
+    f.componentRef.setInput('mobile',mobile);
+    overview.flush({...view,rows:[row],documents:[doc],missing:0,linked:1});
+    f.detectChanges();
+    home.openPayment(row as any);
+    f.detectChanges();
+    const click=(selector:string)=>{root.querySelector<HTMLButtonElement>(selector+' button').click();f.detectChanges();};
+    const refresh=()=>http.expectOne(r=>r.url.endsWith('/overview')).flush({...view,
+      rows:[{...row,documentId:null,documentIds:[],canUnlink:false,evidence:'missing'}]});
+    return {...setupResult,home,root,row,doc,click,refresh};
+  }
+
+  for (const mobile of [false,true]) {
+    it('requires a reason only on submit and allows other without notes on '+(mobile?'mobile':'desktop'), () => {
+      const {home,root,f,http,click,refresh}=linkedPayment(mobile,{installmentCount:4});
+      click('.start-unlink');
+      const panel=root.querySelector<HTMLElement>('.comparison');
+      if (mobile) panel.style.width='280px';
+      expect(panel.textContent).toContain('שאר התשלומים');
+      expect(panel.querySelector('.confirm-unlink button').hasAttribute('disabled')).toBeFalse();
+      expect(panel.querySelector('[role=alert]')).toBeNull();
+      click('.confirm-unlink');
+      expect(panel.querySelector('[role=alert]').textContent).toContain('יש לבחור סיבה');
+      http.expectNone(r=>r.method==='POST');
+      expect(home.detail().documentId).toBe(9);
+      home.unlinkForm.controls.unlinkReason.setValue('other');
+      f.detectChanges();
+      expect(panel.querySelector('[role=alert]')).toBeNull();
+      click('.confirm-unlink');
+      home.submitUnlink();
+      const post=http.expectOne(r=>r.url.endsWith('/home-beta/unlink'));
+      expect(post.request.body).toEqual({businessNumber:'123',transactionId:17,documentId:9,reason:'other'});
+      post.flush({ok:true,undoToken:'test-undo',undoSeconds:10});
+      refresh();
+      f.detectChanges();
+      expect(panel.textContent).toContain('שניהם נשמרו');
+      expect(panel.querySelector('.start-unlink')).toBeNull();
+      click('.undo-unlink');
+      const undo=http.expectOne(r=>r.url.endsWith('/home-beta/undo-unlink'));
+      expect(undo.request.body).toEqual({businessNumber:'123',transactionId:17,documentId:9,undoToken:'test-undo'});
+      undo.flush({ok:true});
+      expect(home.detail()).toBeNull();
+      expect(home.message()).toContain('שוחזר');
+      refresh();
+      f.destroy();
+      http.verify();
+    });
+  }
+
+  it('expires undo after 10 seconds and searches on the refreshed payment',fakeAsync(()=>{
+    const {home,root,f,http,click,refresh}=linkedPayment();
+    click('.start-unlink');
+    home.unlinkForm.setValue({unlinkReason:'amount',unlinkNote:'a'.repeat(501)});
+    click('.confirm-unlink');
+    http.expectNone(r=>r.method==='POST');
+    home.unlinkForm.controls.unlinkNote.setValue('  ההפרש גדול  ');
+    click('.confirm-unlink');
+    const post=http.expectOne(r=>r.url.endsWith('/unlink'));
+    expect(post.request.body.note).toBe('ההפרש גדול');
+    post.flush({ok:true,undoToken:'temporary',undoSeconds:10});
+    refresh();
+    f.detectChanges();
+    tick(9999);
+    expect(home.undo()).not.toBeNull();
+    tick(1);
+    f.detectChanges();
+    expect(root.querySelector('.undo-unlink')).toBeNull();
+    home.undoUnlink();
+    http.expectNone(r=>r.method==='POST');
+    click('.search-after-unlink');
+    expect(home.detail().documentId).toBeNull();
+    expect(home.selecting()).toBeTrue();
+    f.destroy();
+    http.verify();
+  }));
+
+  it('opens the refreshed recommendation first and lets the user switch to manual search',()=>{
+    const {f,http,home,click,row,view}=linkedPayment();
+    click('.start-unlink');
+    home.unlinkForm.controls.unlinkReason.setValue('supplier');
+    click('.confirm-unlink');
+    http.expectOne(r=>r.url.endsWith('/unlink')).flush({ok:true,undoToken:'temporary',undoSeconds:10});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush({...view,rows:[
+      {...row,documentId:null,documentIds:[],canUnlink:false,evidence:'missing',recommendations:[suggestion]}]});
+    f.detectChanges();
+    click('.search-after-unlink');
+    expect(home.detail()).toBeNull();
+    expect(home.reviewing().doc.documentId).toBe(1234);
+    home.searchInstead();
+    expect(home.selecting()).toBeTrue();
+    expect(home.detail().documentId).toBeNull();
+    f.destroy();
+    http.verify();
+  });
+
+  it('hides unlink on protected, shared or stale payments and blocks direct actions',()=>{
+    const {f,http,home,root,row}=linkedPayment(false,{sharedFromTransactionId:12});
+    expect(root.querySelector('.start-unlink')).toBeNull();
+    expect(root.textContent).toContain('התשלום הראשון');
+    for(const change of [{canUnlink:false},{editable:false},{documentId:12}]) {
+      home.data.set({...home.data(),rows:[{...row,sharedFromTransactionId:null,...change} as any]});
+      f.detectChanges();
+      expect(root.querySelector('.start-unlink')).toBeNull();
+      home.startUnlink();
+      expect(home.unlinkStage()).toBeNull();
+    }
+    f.destroy();
+    http.verify();
+  });
+
+  it('closes stale unlink, refreshes once and never retries automatically',()=>{
+    const {f,http,home,click,refresh}=linkedPayment();
+    click('.start-unlink');
+    home.unlinkForm.controls.unlinkReason.setValue('date');
+    click('.confirm-unlink');
+    http.expectOne(r=>r.url.endsWith('/unlink')).flush({},{status:409,statusText:'Conflict'});
+    expect(home.detail()).toBeNull();
+    expect(home.error()).toContain('לא ניתן לשנות');
+    refresh();
+    f.destroy();
+    http.verify();
+  });
+
+  it('never offers the previous business undo token after switching context',()=>{
+    const {f,http,home,click,refresh,view}=linkedPayment();
+    click('.start-unlink');
+    home.unlinkForm.controls.unlinkReason.setValue('duplicate');
+    click('.confirm-unlink');
+    http.expectOne(r=>r.url.endsWith('/unlink')).flush({ok:true,undoToken:'temporary',undoSeconds:10});
+    refresh();
+    f.detectChanges();
+    home.selected.set('456');
+    f.detectChanges();
+    expect(home.undo()).toBeNull();
+    expect(home.detail()).toBeNull();
+    home.undoUnlink();
+    http.expectOne(r=>r.url.endsWith('/overview')&&r.params.get('business')==='456').flush(view);
+    f.destroy();
+    http.verify();
+  });
+
+  const suggestion = { documentId: 1234, supplier: 'Ituran', amount: 118, currency: 'ILS',
+    date: '2026-10-28', days: 13, token: 'first', reason: 'סכום תואם, פער של 13 ימים' };
+  function suggestions(mobile = false) {
+    const result = setup(true);
+    const {f, overview, view} = result;
+    const row = {...view.rows[0], name:'איתוראן', transactionId:41, recommendations:[
+      suggestion, {...suggestion, supplier:'ספק שני', documentId:1235, token:'second'}]};
+    f.componentRef.setInput('mobile', mobile);
+    overview.flush({...view, businessCount:4, missing:2, linked:2, rows:[row,
+      {...view.rows[0], id:'c', transactionId:42},
+      {...view.rows[0], id:'d', transactionId:43, evidence:'linked', documentId:45, matchStatus:'matched'},
+      {...view.rows[0], id:'e', transactionId:44, evidence:'linked', documentId:46, matchStatus:'manual_link'}]});
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const click = (selector: string) => { root.querySelector<HTMLButtonElement>(selector)!.click(); f.detectChanges(); };
+    return {...result, home:f.componentInstance, root, click};
+  }
+
+  it('splits the three evidence filters, preserves manual links and narrows counters by search', () => {
+    const {home,root,click,http,f} = suggestions();
+    expect(home.evidenceFilters().map(x=>x.count)).toEqual([1,1,1]);
+    expect(home.missingRows().map(row=>row.transactionId)).toEqual([42]);
+    expect(root.querySelector('.recommendation-badge').textContent).toContain('נמצאו 2 התאמות');
+    expect(root.querySelector('[role=tooltip]').textContent).toContain('13 ימים');
+    click('.evidence-summary .segmented-option-wrapper:nth-child(2) button');
+    expect(home.visible().map(row=>row.transactionId)).toEqual([41]);
+    click('.evidence-summary .segmented-option-wrapper:first-child button');
+    expect(home.visible().map(row=>row.transactionId)).toEqual([43]);
+    home.search('איתוראן');
+    expect(home.evidenceFilters().map(x=>x.count)).toEqual([0,1,0]);
+    f.destroy();
+    http.verify();
+  });
+
+  for (const mobile of [false, true]) {
+    it('compares ranked documents and posts only the chosen pair once on '+(mobile?'mobile':'desktop'), () => {
+      const {home,root,click,http,f,view} = suggestions(mobile);
+      click('.recommendation-badge button');
+      expect(home.detail()).toBeNull();
+      expect(home.reviewing().doc.documentId).toBe(1234);
+      expect(root.querySelector('.recommendation-review').textContent).toContain('28.10.2026');
+      click('.recommendation-review .evidence-actions:first-child app-p-button:nth-child(2) button');
+      expect(home.reviewing().doc.documentId).toBe(1235);
+      const decision = mobile ? 'dismiss' : 'accept';
+      click('.recommendation-review .evidence-actions:last-child app-p-button:nth-child('+(mobile?2:1)+') button');
+      if (mobile) {
+        http.expectNone(r=>r.url.endsWith('/recommendation'));
+        home.dismissForm.setValue({reason:'date',note:'  תאריך שגוי  '});
+        click('.confirm-dismiss button');
+      }
+      home.decide(decision);
+      const req = http.expectOne(r=>r.url.endsWith('/home-beta/recommendation'));
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({businessNumber:'123',transactionId:41,documentId:1235,token:'second',decision,...(mobile?{reason:'date',note:'תאריך שגוי'}:{})});
+      req.flush({ok:true});
+      expect(home.reviewing()).toBeNull();
+      http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+      f.destroy();
+      http.verify();
+    });
+  }
+
+  it('requires dismissal feedback, cancels and clears it when selecting another document',()=>{
+    const {home,root,click,http,f,view}=suggestions();
+    const badge = root.querySelector<HTMLElement>('.recommendation-badge');
+    expect(getComputedStyle(badge).backgroundColor).toBe('rgb(241, 234, 255)');
+    expect(getComputedStyle(badge,'::before').backgroundColor).toBe('rgb(124, 58, 237)');
+    expect(getComputedStyle(badge.querySelector('button')).color).toBe('rgb(89, 34, 163)');
+    click('.recommendation-badge button');
+    const reject='.recommendation-review .evidence-actions:last-child app-p-button:nth-child(2) button';
+    click(reject);
+    expect(root.querySelector<HTMLButtonElement>('.confirm-dismiss button').disabled).toBeFalse();
+    click('.confirm-dismiss button');
+    expect(root.textContent).toContain('יש לבחור סיבה לדחיית ההמלצה');
+    home.dismissForm.setValue({reason:'amount',note:'x'.repeat(501)});
+    click('.confirm-dismiss button');
+    http.expectNone(r=>r.url.endsWith('/recommendation'));
+    click('.cancel-dismiss button');
+    expect(home.dismissForm.controls.reason.value).toBeNull();
+    click(reject);
+    home.dismissForm.setValue({reason:'supplier',note:'לא להעביר למסמך אחר'});
+    click('.recommendation-review .evidence-actions:first-child app-p-button:nth-child(2) button');
+    expect(home.dismissing()).toBeFalse();
+    expect(home.dismissForm.controls.note.value).toBe('');
+    click(reject);
+    home.dismissForm.controls.reason.setValue('other');
+    click('.confirm-dismiss button');
+    const post=http.expectOne(r=>r.url.endsWith('/recommendation'));
+    expect(post.request.body).toEqual({businessNumber:'123',transactionId:41,documentId:1235,
+      token:'second',decision:'dismiss',reason:'other'});
+    post.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    f.destroy();
+    http.verify();
+  });
+
+  it('retains a recommendation on close, allows manual search and invalidates on a business switch', () => {
+    const {home,click,http,f,view} = suggestions();
+    click('.recommendation-badge button');
+    home.closeRecommendation();
+    expect(home.pendingCount()).toBe(1);
+    click('.recommendation-badge button');
+    home.searchInstead();
+    expect(home.selecting()).toBeTrue();
+    expect(home.detail().transactionId).toBe(41);
+    home.closeDetail();
+    click('.recommendation-badge button');
+    home.selected.set('456');
+    f.detectChanges();
+    expect(home.reviewing()).toBeNull();
+    home.decide('accept');
+    http.expectOne(r=>r.url.endsWith('/overview') && r.params.get('business')==='456').flush(view);
+    f.destroy();
+    http.verify();
+  });
+
+  it('keeps the touch action above the mobile details overlay and reveals the desktop tooltip on focus', () => {
+    const {root, f, http} = suggestions(true);
+    root.style.width='320px';
+    const badge = root.querySelector<HTMLElement>('.recommendation-badge');
+    const button = badge.querySelector('button');
+    // Karma shares a page with the runner, whose body may not scroll.
+    Object.assign(root.style, {position:'fixed', top:'0', left:'0', zIndex:'99999'});
+    root.style.top = (80 - button.getBoundingClientRect().top)+'px';
+    const rect = button.getBoundingClientRect();
+    expect(rect.width).toBeGreaterThan(0);
+    const hit = document.elementFromPoint(rect.left+rect.width/2, rect.top+rect.height/2);
+    expect(button.contains(hit)).withContext(JSON.stringify([rect,hit?.outerHTML.slice(0,180)])).toBeTrue();
+    expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth + 1);
+    root.style.width='1000px';
+    f.componentRef.setInput('mobile',false);
+    f.detectChanges();
+    const tip = root.querySelector<HTMLElement>('.recommendation-tip');
+    expect(getComputedStyle(tip).display).toBe('none');
+    root.querySelector<HTMLButtonElement>('.recommendation-badge button').focus();
+    expect(getComputedStyle(tip).display).toBe('block');
+    f.destroy();
+    http.verify();
+  });
+
+  it('previews a document outside the visible period and refuses a stale click as the period changes', () => {
+    const {click,home,http,f} = suggestions();
+    click('.recommendation-badge button');
+    click('.recommendation-review > app-p-button button');
+    http.expectOne(r=>r.url.endsWith('/extracted/1234/file')).flush(new Blob(['test'],{type:'application/pdf'}));
+    home.closeDocumentPreview();
+    expect(home.reviewing().doc.documentId).toBe(1234);
+    home.period.set(periodFor(new Date(2023,1,1)));
+    home.decide('accept');
+    expect(home.reviewing()).toBeNull();
+    f.destroy();
+    http.verify();
+  });
+
+  it('refreshes a stale recommendation without automatically retrying the decision', () => {
+    const {home,click,http,f,view} = suggestions();
+    click('.recommendation-badge button');
+    home.decide('accept');
+    http.expectOne(r=>r.url.endsWith('/recommendation')).flush({}, {status:409,statusText:'Conflict'});
+    expect(home.reviewing()).toBeNull();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    expect(home.pendingCount()).toBe(0);
+    f.destroy();
+    http.verify();
+  });
+
   it('reruns matching through the icon beside the last sync time and refreshes the overview in place', () => {
     const { f, http, overview, view } = setup();
     const lastSync = '2026-12-25T08:15:00Z';
@@ -521,6 +834,7 @@ describe('Home beta', () => {
     const badges = (f.nativeElement as HTMLElement).querySelectorAll('.payment .not-required');
     expect(badges.length).toBe(2);
     expect(badges[0].textContent).toContain('לא נדרש מסמך');
+    expect(getComputedStyle(badges[0]).backgroundColor).toBe('rgb(225, 239, 255)');
     http.verify();
   });
 
@@ -1047,7 +1361,7 @@ describe('Home beta', () => {
     await f.whenStable();
     f.detectChanges();
     const root = f.nativeElement as HTMLElement;
-    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('.compact [role="radio"]'));
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('.transaction-filters .compact [role="radio"]'));
     expect(tabs.map(tab => tab.textContent.trim().replace(/\s+/g, ' '))).toEqual(
       ['הכל 2', 'הוצאות עסקיות 1', 'הוצאות פרטיות 1', 'טרם סווגו 0', 'ללא מסמך 1', 'הכנסות 0', 'דוח שנתי 0']);
     expect(tabs[0].getAttribute('aria-checked')).toBe('true');
@@ -1069,7 +1383,7 @@ describe('Home beta', () => {
     overview.flush({ ...view, rows: [...view.rows, unresolved] });
     f.detectChanges();
     const root: HTMLElement = f.nativeElement;
-    const tab = Array.from(root.querySelectorAll<HTMLButtonElement>('.compact [role="radio"]'))
+    const tab = Array.from(root.querySelectorAll<HTMLButtonElement>('.transaction-filters .compact [role="radio"]'))
       .find(button => button.textContent.includes('טרם סווגו'))!;
     expect(tab.textContent).toContain('1');
     tab.click();

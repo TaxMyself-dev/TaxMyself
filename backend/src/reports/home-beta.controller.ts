@@ -1,3 +1,7 @@
+import { requireFeedback } from './match-feedback';
+import { changeLink, checkUnlink, UnlinkRequest } from './home-unlink';
+import { withRecommendations, decideRecommendation, RecommendationAction } from './evidence-recommendations';
+import { sharedInvoices } from '../transactions/installment-evidence';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { HomeFileMove } from './home-beta.move';
 import {
@@ -203,6 +207,14 @@ export class HomeBetaController {
         })
       : null;
     const linkedIds = payments.flatMap(payment => payment.slim?.matchedDocumentId ? [payment.slim.matchedDocumentId] : []);
+    if (expenses) {
+      const secondary = payments.filter(p => p.installmentNumber > 1 && p.slim && !p.slim.matchedDocumentId);
+      const shared = await sharedInvoices(this.db, uid, bn, secondary.map(p => p.slim.id));
+      for (const payment of secondary) {
+        const id = shared.get(payment.slim.id);
+        if (id) { payment.seriesDocumentId = id; linkedIds.push(id); }
+      }
+    }
     const paymentIds = payments.flatMap(payment => payment.slim ? [payment.slim.id] : []);
     const linkedDocScope = [
       ...(linkedIds.length ? ['d.id IN (:...linkedIds)'] : []),
@@ -250,6 +262,7 @@ export class HomeBetaController {
             'd.status',
             'd.source',
             'd.matchedTransactionId',
+            'd.matchStatus',
             'd.documentKind',
             'd.subCategoryId',
             'd.category',
@@ -357,6 +370,12 @@ export class HomeBetaController {
       : undefined;
     const key = onboardingDemoKey(ctx.uid);
     const overview = { ...result, mailRun, onboarding, onboardingBusiness, initialMonth, hideUnassigned: !!key || isDemoEmail(ctx.owner.email) };
+    const canEditLinks = ctx.banking && ctx.expenses && !key && !req.isDelegatedAccess &&
+      !req.isAdminImpersonation && req.user.role === 'user' && req.user.actorFirebaseId === ctx.uid;
+    if (!canEditLinks) overview.rows = overview.rows.map(row => ({...row,canUnlink:false}));
+    if (canEditLinks) {
+      overview.rows = await withRecommendations(this.db, ctx.uid, ctx.owner.index, bn, result.rows, payments);
+    }
     if (key && !req.isAdminImpersonation && !req.isDelegatedAccess && result.rows.length) {
       if (!initialMonth) await verifiedDemoOwner(this.db, ctx.uid, bn);
       const missing = webinarMissingIds(key);
@@ -458,6 +477,38 @@ export class HomeBetaController {
       await transfer.restore();
       throw error;
     }
+  }
+
+  @Post('unlink')
+  unlink(@Req() req: AuthenticatedRequest, @Body() body: UnlinkRequest) {
+    return this.editLink(req,body,false);
+  }
+
+  @Post('undo-unlink')
+  undoUnlink(@Req() req: AuthenticatedRequest, @Body() body: UnlinkRequest) {
+    return this.editLink(req,body,true);
+  }
+
+  private async editLink(req: AuthenticatedRequest, body: UnlinkRequest, undo: boolean) {
+    if (req.isDelegatedAccess || req.isAdminImpersonation || req.user.role !== 'user' ||
+        req.user.actorFirebaseId !== req.user.firebaseId || onboardingDemoKey(req.user.firebaseId)) throw new ForbiddenException();
+    checkUnlink(body,undo);
+    const {uid,owner,banking,expenses} = await this.scope(req,body.businessNumber);
+    if (!banking || !expenses) throw new ForbiddenException();
+    return this.db.transaction(manager=>changeLink(manager,uid,owner.index,body,undo));
+  }
+
+  @Post('recommendation')
+  async recommendation(@Req() req: AuthenticatedRequest, @Body() body: RecommendationAction) {
+    if (req.isDelegatedAccess || req.isAdminImpersonation || req.user.role !== 'user' ||
+        req.user.actorFirebaseId !== req.user.firebaseId || onboardingDemoKey(req.user.firebaseId)) throw new ForbiddenException();
+    if (!body || !['accept','dismiss'].includes(body.decision) ||
+        ![body.documentId, body.transactionId].every(id => Number.isSafeInteger(id) && id > 0) ||
+        typeof body.token !== 'string' || !/^[a-f0-9]{64}$/.test(body.token)) throw new BadRequestException();
+    if (body.decision === 'dismiss') requireFeedback(body,body.decision);
+    const { uid, owner, banking, expenses } = await this.scope(req, body.businessNumber);
+    if (!banking || !expenses) throw new ForbiddenException();
+    return this.db.transaction(manager => decideRecommendation(manager, uid, owner.index, body));
   }
 
   @Post('link')

@@ -20,11 +20,13 @@ describe('queued transaction-link completion (mock DB)', () => {
       },
       slims = { findOne: jest.fn().mockResolvedValue(slim), update: jest.fn() };
     const manager = {
+      query: jest.fn().mockResolvedValue([]),
       getRepository: (entity: any) =>
         entity === ExtractedDocument ? docs : slims,
     };
     const db = { transaction: async (fn: any) => fn(manager) };
     return {
+      manager,
       doc,
       slim,
       docs,
@@ -37,6 +39,14 @@ describe('queued transaction-link completion (mock DB)', () => {
       ),
     };
   }
+  it.each(['queued', 'direct'])('blocks a second primary invoice on a covered installment (%s)', async path => {
+    const t = subject();
+    t.manager.query.mockResolvedValue([{ id: 2, evidenceId: 99 }]);
+    await expect(path === 'queued' ? t.service.linkQueuedDocToTx('owner', 8, 'biz', 1, 2)
+      : t.service.linkDocToTx('owner', 'biz', 1, 2)).rejects.toThrow('already covered');
+    expect(t.docs.update).not.toHaveBeenCalled();
+    expect(t.slims.update).not.toHaveBeenCalled();
+  });
   it('locks and revalidates ownership of both rows inside the transaction', async () => {
     const t = subject();
     await t.service.linkQueuedDocToTx('owner', 8, 'biz', 1, 2);

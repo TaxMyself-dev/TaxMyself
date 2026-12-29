@@ -123,6 +123,8 @@ describe('durable single-pass work and safe deletion (mocks only)', () => {
     };
     await t.worker.runOne(t.work);
     expect(t.documents.extractEmailWork).not.toHaveBeenCalled();
+    expect(t.store.updateWork.mock.invocationCallOrder.at(-1))
+      .toBeLessThan(t.documents.matchAnalyzedEmail.mock.invocationCallOrder[0]);
     expect(t.documents.matchAnalyzedEmail).toHaveBeenCalledWith(t.work);
     expect(t.documents.persistEmailWork.mock.invocationCallOrder[0])
       .toBeLessThan(t.documents.matchAnalyzedEmail.mock.invocationCallOrder[0]);
