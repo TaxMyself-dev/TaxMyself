@@ -58,9 +58,11 @@ describe('home clarification dialog', () => {
     const f = TestBed.createComponent(ContinuationComponent);
     f.componentRef.setInput('owner', 'owner');
     f.componentRef.setInput('business', '123');
+    f.componentRef.setInput('range', '2026-12-01/2026-12-31');
     const http = TestBed.inject(HttpTestingController);
     const request = (path = 'continuation') =>
-      http.expectOne((r) => r.url.endsWith('/' + path) && r.params.get('business') === '123');
+      http.expectOne((r) => r.url.endsWith('/' + path) && r.params.get('business') === '123' &&
+        r.params.get('range') === '2026-12-01/2026-12-31');
     const c = f.componentInstance;
     f.detectChanges();
     request().flush(initial ?? { count: 2, batch: null, active: true });

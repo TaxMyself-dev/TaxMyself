@@ -46,23 +46,27 @@ export class AutoClassificationController {
   }
   @UseGuards(OnboardingAiGuard)
   @Get('continuation')
-  continuation(@Req() r: AuthenticatedRequest, @Query('business') business: string, @Query('details') details: string) {
-    return this.service.continuation(identity(r), business, details === '1');
+  continuation(@Req() r: AuthenticatedRequest, @Query('business') business: string, @Query('details') details: string,
+    @Query('range') range?: string) {
+    return this.service.continuation(identity(r), business, details === '1', range);
   }
   @UseGuards(OnboardingAiGuard)
   @Post('continuation/draft')
-  draft(@Req() r: AuthenticatedRequest, @Query('business') business: string, @Body() body: Change) {
-    return this.service.changeContinuation(identity(r), business, 'draft', body);
+  draft(@Req() r: AuthenticatedRequest, @Query('business') business: string, @Body() body: Change,
+    @Query('range') range?: string) {
+    return this.service.changeContinuation(identity(r), business, 'draft', body, range);
   }
   @UseGuards(OnboardingAiGuard)
   @Post('continuation/submit')
-  submit(@Req() r: AuthenticatedRequest, @Query('business') business: string, @Body() body: Submission) {
-    return this.service.changeContinuation(identity(r), business, 'submit', body);
+  submit(@Req() r: AuthenticatedRequest, @Query('business') business: string, @Body() body: Submission,
+    @Query('range') range?: string) {
+    return this.service.changeContinuation(identity(r), business, 'submit', body, range);
   }
   @UseGuards(OnboardingAiGuard)
   @Post('continuation/retry')
-  retry(@Req() r: AuthenticatedRequest, @Query('business') business: string) {
-    return this.service.changeContinuation(identity(r), business, 'retry');
+  retry(@Req() r: AuthenticatedRequest, @Query('business') business: string,
+    @Query('range') range?: string) {
+    return this.service.changeContinuation(identity(r), business, 'retry', undefined, range);
   }
   @UseGuards(OnboardingAiGuard)
   @Post('onboarding/authorize') async authorizeOnboarding(

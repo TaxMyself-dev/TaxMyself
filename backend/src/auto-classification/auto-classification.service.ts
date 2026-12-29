@@ -512,11 +512,11 @@ export class AutoClassificationService {
     if (!(await this.connected(user.firebaseId))) throw new ForbiddenException('BANKING_REQUIRED');
   }
 
-  async continuation(user: AgentHarnessUser, business: string, details: boolean) {
+  async continuation(user: AgentHarnessUser, business: string, details: boolean, range?: string) {
     await this.continuationAccess(user, business);
     const owner = user.firebaseId;
     const analysis = this.onboardingAnalyses.get(JSON.stringify([owner, business]));
-    const rows = await readItems(this.db, owner, business);
+    const rows = await readItems(this.db, owner, business, undefined, range);
     const labels = details && onboardingDemoKey(owner) === 'licensed'
       ? await webinarDisplayLabels(this.db, owner, business, rows.map(row => row.merchant)) : undefined;
     return {
@@ -525,7 +525,7 @@ export class AutoClassificationService {
     };
   }
 
-  async changeContinuation(user: AgentHarnessUser, business: string, action: 'draft'|'submit'|'retry', body?: Change | Submission) {
+  async changeContinuation(user: AgentHarnessUser, business: string, action: 'draft'|'submit'|'retry', body?: Change | Submission, range?: string) {
     const change = async () => {
       await this.continuationAccess(user, business);
       const owner = user.firebaseId;
@@ -534,14 +534,14 @@ export class AutoClassificationService {
           where: { firebaseId: owner }, lock: { mode: 'pessimistic_write' },
         });
         if (!account?.hasOpenBanking) throw new ForbiddenException('BANKING_REQUIRED');
-        if (action === 'draft') return saveDraft(manager, owner, business, body as Change);
+        if (action === 'draft') return saveDraft(manager, owner, business, body as Change, range);
         const [pref] = await manager.query(
           'SELECT version FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE', [owner]);
         if (!pref || !(await this.readyForClassification(owner, business, manager, true)))
           throw new ConflictException('AUTOMATION_NOT_READY');
         if (overview(await readItems(manager, owner, business), false).batch?.pending)
           throw new ConflictException('ALREADY_RUNNING');
-        return queueAnswers(manager, owner, business, body as Submission, action === 'retry', () => this.catalogFor(owner, business));
+        return queueAnswers(manager, owner, business, body as Submission, action === 'retry', () => this.catalogFor(owner, business), range);
       });
     };
     if (action === 'draft') return change();

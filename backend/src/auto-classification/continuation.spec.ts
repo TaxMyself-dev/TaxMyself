@@ -1,4 +1,4 @@
-import { overview, queueAnswers, saveDraft, version } from './continuation';
+import { readItems, overview, queueAnswers, saveDraft, version } from './continuation';
 import {
   AutoClassificationService,
   autoIdentity,
@@ -34,9 +34,10 @@ describe('home continuation', () => {
         expect(sql).toContain('i.owner_uid=? AND i.business_number=?');
         expect(sql).toContain('t.id IS NULL');
         expect(sql).toContain('t.classificationType IS NOT NULL');
-        return rows.filter(
-          (r) => values.length === 2 || values.slice(2).includes(r.id),
-        );
+        const scoped = sql.includes('c.transactionDate >= ? AND c.transactionDate < DATE_ADD(?, INTERVAL 1 DAY)');
+        const ids = values.slice(scoped ? 4 : 2);
+        return rows.filter(r => (!scoped || (r.date >= values[2] && r.date <= values[3])) &&
+          (!ids.length || ids.includes(r.id)));
       }
       if (sql.startsWith('UPDATE agent_auto_items')) {
         const current = rows.find((r) => r.id === values[values.length - 1]);
@@ -50,6 +51,28 @@ describe('home continuation', () => {
     });
     return { query } as any;
   }
+  it('scopes grouping, drafts, locked submission and retry to inclusive Home dates', async () => {
+    const range = '2026-12-01/2026-12-31';
+    const before = row('old', { date: '2026-11-30' });
+    const current = row('current');
+    const last = row('last', { date: '2026-12-31', failureKind: 'technical' });
+    const after = row('next', { date: '2027-01-01', failureKind: 'technical' });
+    const db = fixture([before, current, last, after]);
+    const scoped = await readItems(db, 'owner', 'biz', undefined, range);
+    expect(scoped.map(item => item.id)).toEqual(['current', 'last']);
+    expect(overview(scoped, false)).toMatchObject({ count: 1, retryable: 1 });
+    const change = { id: current.id, cursor: current.id, draft: 'ארנונה', version: version(current) };
+    const saved = await saveDraft(db, 'owner', 'biz', change, range);
+    await queueAnswers(db, 'owner', 'biz', { items: [{ id: current.id, version: saved.version }] }, false, undefined, range);
+    await queueAnswers(db, 'owner', 'biz', undefined, true, undefined, range);
+    expect([before, current, last, after].map(r => r.state)).toEqual(['waiting', 'pending', 'pending', 'waiting']);
+    expect(db.query.mock.calls.filter(([sql]) => sql.includes('FROM agent_auto_items i'))
+      .every(([, args]) => args[2] === '2026-12-01' && args[3] === '2026-12-31')).toBe(true);
+  });
+  it.each(['2026-02-30/2026-03-01', '2026-03-01/2026-02-01', '', '2026-01-01'])(
+    'rejects invalid Home range %s', async range => {
+      await expect(readItems(fixture([]), 'owner', 'biz', undefined, range)).rejects.toThrow('Invalid continuation');
+    });
   it('resumes on the saved question without enqueueing, rejects stale drafts and hides text in summaries', async () => {
     const a = row('1'),
       b = row('2', { merchant: 'Other shop' }),

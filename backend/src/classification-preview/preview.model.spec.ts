@@ -3,6 +3,7 @@ import {
   MAP_PURPOSE_INSTRUCTIONS,
   CONNECTION_INSTRUCTIONS,
 } from './preview.domain';
+import { bulkInstructions } from './bulk-preview.domain';
 import { ACTIVITY_MAP_INSTRUCTIONS } from './activity-map.domain';
 import { ClassificationTelemetry } from '../auto-classification/classification-telemetry';
 import { PurposePreviewModel } from './preview.model';
@@ -19,6 +20,14 @@ const input = {
   amount: -118,
   currency: 'ILS',
 };
+it('keeps the working-home assumption and insurance distinction in single and bulk prompts', () => {
+  for (const prompt of [PREVIEW_INSTRUCTIONS, bulkInstructions(input, true), bulkInstructions(input, 'grounded')]) {
+    expect(prompt).toContain('without a second address question');
+    expect(prompt).toContain('concrete evidence of a different property');
+    expect(prompt).toContain('איזה ביטוח זה');
+    expect(prompt).toContain('ביטוח רכב');
+  }
+});
 const decision = () => ({
   purpose: 'business',
   reason: 'תוכנה לפעילות העריכה',

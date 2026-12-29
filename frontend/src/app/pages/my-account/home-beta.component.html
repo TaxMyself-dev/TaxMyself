@@ -230,7 +230,7 @@
       </div>
       <div class="home-actions">
         @for (scope of continuationScope(); track scope) {
-          <app-continuation [owner]="owner()" [business]="business().businessNumber" [name]="business().businessName" [compact]="mobile()" />
+          <app-continuation [range]="period().startDate + '/' + period().endDate" [owner]="owner()" [business]="business().businessNumber" [name]="business().businessName" [compact]="mobile()" />
         }
         @if (mobile() && showExport()) {
           @if (!d.exportCount) { <small>{{emptyZipMessage}}</small> }

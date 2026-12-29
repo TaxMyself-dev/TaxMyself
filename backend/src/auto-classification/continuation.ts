@@ -178,7 +178,14 @@ export async function readItems(
   owner: string,
   business: string,
   ids?: string[],
+  range?: string,
 ): Promise<Item[]> {
+  const dates = typeof range === 'string' ? range.split('/') : [];
+  if (range !== undefined && (dates.length !== 2 || dates[0] > dates[1] ||
+    dates.some(day => !/^20\d\d-\d\d-\d\d$/.test(day) || !Number.isFinite(Date.parse(day)) ||
+      new Date(day).toISOString().slice(0, 10) !== day))) {
+    throw new BadRequestException('Invalid continuation date range');
+  }
   const demo = await verifiedDemoOwner(db, owner, business);
   const rows: Item[] = await db.query(
     `SELECT i.id,i.state,i.question,i.reason,i.updated_at AS updated,c.note,
@@ -196,8 +203,9 @@ export async function readItems(
     LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=i.owner_uid
     LEFT JOIN bill b ON b.id=c.billId AND b.id=s.billId AND b.userId=i.owner_uid
     LEFT JOIN slim_transactions t ON t.userId=i.owner_uid AND t.externalTransactionId=i.external_id AND t.classificationType IS NOT NULL
-    WHERE i.owner_uid=? AND i.business_number=? AND
-    ${
+    WHERE i.owner_uid=? AND i.business_number=?
+    ${dates.length ? 'AND c.transactionDate >= ? AND c.transactionDate < DATE_ADD(?, INTERVAL 1 DAY)' : ''}
+    AND ${
       ids
         ? 'i.id IN (' + ids.map(() => '?').join(',') + ')'
         : `(i.state IN ('waiting','failed')
@@ -205,7 +213,7 @@ export async function readItems(
             OR ((i.state IN ('pending','retry') OR i.updated_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)) AND JSON_EXTRACT(i.display_json,'$.continuation.run') IS NOT NULL))`
     }
     ORDER BY c.transactionDate DESC,i.id ${ids ? 'FOR UPDATE' : ''}`,
-    [owner, business, ...(ids || [])],
+    [owner, business, ...dates, ...(ids || [])],
   );
   // The old inbox treated failed rows as questions. Preserve this for reads,
   // draft versions and locked submission without rewriting historical records.
@@ -330,6 +338,7 @@ export async function saveDraft(
   owner: string,
   business: string,
   change: Change,
+  range?: string,
 ) {
   validateItems([change]);
   if (
@@ -339,7 +348,7 @@ export async function saveDraft(
     change.cursor.length > 36
   )
     throw new BadRequestException('Invalid draft');
-  const group = questionGroups(await readItems(db, owner, business))
+  const group = questionGroups(await readItems(db, owner, business, undefined, range))
     .find(([row]) => row.id === change.id);
   const row = group?.[0];
   if (!group || !row || groupVersion(group) !== change.version)
@@ -367,9 +376,10 @@ export async function queueAnswers(
   body: Submission,
   retry = false,
   available?: () => Promise<readonly { id: number; name: string; category: { name: string } }[]>,
+  range?: string,
 ) {
   if (!retry) validateItems(body?.items);
-  const snapshot = await readItems(db, owner, business);
+  const snapshot = await readItems(db, owner, business, undefined, range);
   const groups = retry
     ? snapshot.filter((row) => waiting(row) && technical(row)).slice(0, 300).map((row) => [row])
     : questionGroups(snapshot);
@@ -407,7 +417,7 @@ export async function queueAnswers(
   // Lock and verify the exact selected membership before making any writes.
   for (let start = 0; start < selected.length; start += 300) {
     const chunk = selected.slice(start, start + 300);
-    const locked = await readItems(db, owner, business, chunk.map(({ row }) => row.id));
+    const locked = await readItems(db, owner, business, chunk.map(({ row }) => row.id), range);
     const lockedById = new Map(locked.map((row) => [row.id, row]));
     for (const { row } of chunk) {
       const current = lockedById.get(row.id);
