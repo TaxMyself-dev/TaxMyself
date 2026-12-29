@@ -40,6 +40,7 @@ export interface SetupCollectionJob {
   mailPhase?: "queued" | "searching" | "processing" | "retrying" | "delayed" | "stopping";
   mailActivity?:MailActivity;
   mailError?: string;
+  reviewOnly?: boolean;
 }
 /** Navigation-independent progress, scoped to the authenticated owner and this tab. */
 @Injectable({ providedIn: "root" })
@@ -49,6 +50,8 @@ export class SetupCollectionService {
   private readonly mail = inject(IntegrationsService);
   private readonly demo = inject(OnboardingDemoConnector);
   private readonly http = inject(HttpClient);
+  // The setup host continues result polling while Home is already visible.
+  readonly savingForHome = signal<{owner: string; business: string} | null>(null);
   readonly jobs = signal<SetupCollectionJob[]>([]);
   readonly retainedMailRunIds = signal<string[]>([]);
   readonly starting = signal(false);
@@ -101,6 +104,7 @@ export class SetupCollectionService {
     if (owner !== this.owner || owner !== this.agent.context()) return;
     if (this.timer) clearInterval(this.timer);
     this.revision++;
+    this.savingForHome.set(null);
     this.classifyAfterBank=false;
     this.jobs.set([]); this.starting.set(false); this.queuedMail.set(false); this.startingMail.set(false); this.save();
   }
@@ -110,6 +114,7 @@ export class SetupCollectionService {
     this.revision++;
     this.synthetic = isWebinarOwner(owner);
     this.owner = owner;
+    this.savingForHome.set(null);
     this.retainedMailRunIds.set([]);
     if (owner) {
       try {
@@ -186,7 +191,7 @@ export class SetupCollectionService {
         const phase=run.activity?.phase;
         const terminal=phase==='STOPPED' || phase==='CANCELLED';
         const active=phase ? !['STOPPED','CANCELLED','COMPLETE'].includes(phase) : ['RUNNING','RETRY'].includes(run.pull_state) || ['RUNNING','WAITING'].includes(run.processing_state);
-        return {key:'mail:'+run.integrationId,kind:'mail',label:status.accounts.find(account=>account.id===run.integrationId)?.accountEmail || 'תיבת מייל',integrationId:run.integrationId,runId:run.id,startedAt:run.startedAt || new Date().toISOString(),mailActivity:run.activity,mailError:phase==='CANCELLED'?'USER_STOPPED':phase==='STOPPED'?'WAIT_TIMEOUT':run.error_code || undefined,state:terminal?'failed':active?'pending':run.pull_state==='FAILED'||run.scan_state==='FAILED'?'failed':run.pull_state==='PARTIAL'||run.processing_state==='ATTENTION'?'partial':'success'};
+        return {key:'mail:'+run.integrationId,kind:'mail',label:status.accounts.find(account=>account.id===run.integrationId)?.accountEmail || 'תיבת מייל',integrationId:run.integrationId,runId:run.id,startedAt:run.startedAt || new Date().toISOString(),mailActivity:run.activity,reviewOnly:run.pull_state==='COMPLETE' && run.processing_state==='ATTENTION',mailError:phase==='CANCELLED'?'USER_STOPPED':phase==='STOPPED'?'WAIT_TIMEOUT':run.error_code || undefined,state:terminal?'failed':active?'pending':run.pull_state==='FAILED'||run.scan_state==='FAILED'?'failed':run.pull_state==='PARTIAL'||run.processing_state==='ATTENTION'?'partial':'success'};
       });
       if(!restored.length)return;
       this.jobs.update(jobs=>[...jobs.filter(job=>job.kind!=='mail'),...restored]);this.save();this.poll();
@@ -641,7 +646,7 @@ export class SetupCollectionService {
             } else if (failed) {
               this.update(job.key, { state: "failed", mailError: error || undefined });
             } else if (pull === "PARTIAL" || processing === "ATTENTION") {
-              this.update(job.key, { state: "partial" });
+              this.update(job.key, { state: "partial", reviewOnly: pull === "COMPLETE" && processing === "ATTENTION" });
             } else if (pull === "COMPLETE" && processing === "COMPLETE") {
               if (job.retryOnboarding) {
                 await this.requestMailbox(owner, revision, job.key, job.integrationId!);

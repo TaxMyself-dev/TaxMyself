@@ -191,6 +191,7 @@ export class HomeBetaComponent {
     if (this.webinar() || this.agent.setupOwnerContext() !== this.owner()) return null;
     const business = this.business()?.businessNumber;
     if (!business) return null;
+    if (this.onboardingCard()?.busy || this.savingOnArrival()) return null;
     const { events } = this.activity.current();
     if (!events.some(e => e.business === business)) return null;
     const mail = this.data()?.expenses && this.mailImportStatus();
@@ -337,7 +338,7 @@ export class HomeBetaComponent {
       return { message: 'החיפוש נעצר. נא לפנות לתמיכה.', busy: false };
     }
     if (this.mailRun() || jobs.some(job => job.state === 'success' || job.state === 'partial')) {
-      if (jobs.some(job => job.state === 'partial'))
+      if (jobs.some(job => job.state === 'partial' && !job.reviewOnly))
         return { message: 'החיפוש הסתיים חלקית. כדאי לבדוק את מצב המשיכה בהגדרות המייל.', busy: false };
       // A completed job is authoritative even before Overview catches up.
       if (this.mailRunIds().length && !this.mailRun() && jobs.some(job => job.state === 'success'))
@@ -345,6 +346,50 @@ export class HomeBetaComponent {
       return { message: 'החיפוש הסתיים בהצלחה. ניתן לצפות במסמכים בארכיון.', busy: false };
     }
     return null;
+  });
+  readonly onboardingArrival = computed(() => this.onboardingMailArrival() && !this.webinar() &&
+    this.canReadOverview() && this.agent.onboardingContext() === this.owner() &&
+    !!this.onboardingBusiness() && this.onboardingBusiness() === this.business()?.businessNumber);
+  readonly savingOnArrival = computed(() => {
+    if (!this.onboardingArrival()) return false;
+    const scope = this.collection.savingForHome();
+    return scope?.owner === this.owner() && scope.business === this.onboardingBusiness();
+  });
+  readonly revealPartial = linkedSignal(() => { this.savingOnArrival(); return false; });
+  readonly holdSummary = computed(() => this.savingOnArrival() && !this.revealPartial());
+  readonly onboardingCard = computed(() => {
+    if (!this.onboardingArrival()) return null;
+    const status = this.mailImportStatus();
+    if (!status && !this.savingOnArrival()) return null;
+    const jobs = this.mailJobs();
+    const stopped = jobs.some(j => j.state === 'failed' || j.mailActivity?.phase === 'STOPPED' ||
+      j.mailActivity?.phase === 'CANCELLED');
+    const incomplete = jobs.some(j => j.state === 'partial' && !j.reviewOnly);
+    const run = this.mailRun();
+    const docs = run?.documents ?? [];
+    const matched = docs.filter(d => d.state === 'matched').length;
+    const ready = matched + docs.filter(d => d.state === 'unmatched').length;
+    const review = docs.filter(d => d.state === 'attention').length;
+    const processing = docs.filter(d => d.state === 'processing').length;
+    const busy = !!status?.busy;
+    const phases = jobs.map(j => j.mailActivity?.phase);
+    let title = status?.message ?? 'מכינים את סיכום התנועות';
+    let note = '';
+    if (busy) {
+      if (phases.includes('STOPPING')) title = 'עוצרים את החיפוש במייל';
+      else if (phases.includes('DELAYED') || jobs.some(j => j.mailPhase === 'retrying'))
+        title = 'החיפוש במייל מתעכב';
+      else if (phases.includes('WAITING')) title = 'ממתינים להמשך החיפוש במייל';
+      else if (jobs.some(j => j.state === 'running' && j.mailPhase === 'searching'))
+        title = 'מחפשים חשבוניות וקבלות במייל';
+      note = 'אפשר להמשיך לעבוד במערכת. התוצאות יתעדכנו כאן.';
+    } else if (status && !stopped && !incomplete) {
+      title = 'הסריקה הסתיימה בהצלחה';
+      note = review || run?.attention || jobs.some(j => j.reviewOnly)
+        ? 'יש מסמכים שדורשים טיפול. אפשר לבדוק אותם בארכיון.'
+        : ready ? 'אפשר לצפות במסמכים בארכיון.' : '';
+    }
+    return {title, note, busy, ready, matched, processing, review, stopped: stopped || incomplete};
   });
   readonly loading = signal(false);
   readonly busy = signal(false);
@@ -815,12 +860,17 @@ export class HomeBetaComponent {
         takeUntilDestroyed()
       )
       .subscribe();
+    let wasSaving = false;
     effect(() => {
       const business = this.business()?.businessNumber;
       const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected(), this.canReadOverview()]);
       this.refreshKey();
       this.mailRunIds();
+      this.savingOnArrival();
       untracked(() => {
+        const saving = this.savingOnArrival();
+        if (wasSaving && !saving && !this.revealPartial()) this.data.set(null);
+        wasSaving = saving;
         const changed = this.context !== next;
         if (changed) {
           this.context = next;

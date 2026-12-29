@@ -8,7 +8,28 @@
   }
 </ng-template>
 <section dir="rtl" [class.mobile-home]="mobile() && data()?.banking && !showInvitation()" [attr.aria-label]="showInvitation() ? 'היכרות עם ניהול הוצאות' : 'סיכום התקופה'">
-  @if (!webinar() && canReadOverview() && (!data() || showInvitation() || !data()?.banking) && mailImportStatus(); as status) {
+  @if (onboardingCard(); as card) {
+    <div class="onboarding-progress" [class.needs-help]="card.stopped" role="status" aria-live="polite">
+      <div class="progress-copy">
+        <b>@if (card.busy || savingOnArrival()) { <span class="mail-spinner" aria-hidden="true"></span> }{{card.title}}</b>
+        @if (card.note) { <span>{{card.note}}</span> }
+        @if (savingOnArrival()) {
+          <span>שומרים את סיווגי התנועות. סיכום ההוצאות והשאלות יתעדכן בסיום השמירה.</span>
+        }
+      </div>
+      @if (card.ready || card.processing || card.review) {
+        <dl>
+          @if (card.ready) {
+            <div><dt>מסמכים שזוהו</dt><dd>{{card.ready}}</dd></div>
+            <div class="matches"><dt>הותאמו לתנועות</dt><dd>{{card.matched}}</dd></div>
+          }
+          @if (card.processing) { <div><dt>קבצים בעיבוד</dt><dd>{{card.processing}}</dd></div> }
+          @if (card.review) { <div><dt>דורשים טיפול</dt><dd>{{card.review}}</dd></div> }
+        </dl>
+      }
+    </div>
+  }
+  @if (!onboardingCard() && !webinar() && canReadOverview() && (!data() || showInvitation() || !data()?.banking) && mailImportStatus(); as status) {
     <div class="mail-import">
       <div class="mail-import-status" role="status">
         @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }
@@ -71,7 +92,7 @@
       } @else { <strong>{{b.businessName}}</strong> }
       <span class="spacer"></span>
       <app-menu-button [buttonText]="period().label" [items]="periodItems()" popupClass="home-period-menu" [buttonSize]="size.AUTO" icon="pi pi-calendar" ariaLabel="בחירת תקופה" [disabled]="busy()" />
-      @if ((!mobile() || !data()?.banking) && showExport()) {
+      @if ((!mobile() || !data()?.banking) && showExport() && !holdSummary()) {
         @if (data()?.exportCount) {
           <b class="linked">{{data()?.readyCount ?? data()?.exportCount}} מסמכים מוכנים להעברה</b>
         } @else {
@@ -86,7 +107,13 @@
   @if (message()) { <p role="status">{{message()}}</p> }
   @if (busy()) { <p role="status">הפעולה מתבצעת…</p> }
   @if (loading() && !data()) { <p role="status">טוענים את נתוני העסק…</p> }
-  @if (data(); as d) {
+  @if (holdSummary()) {
+    <div class="pending-summary">
+      <div aria-hidden="true"><span></span><span></span><span></span></div>
+      <button type="button" (click)="revealPartial.set(true)">להצגת הנתונים שנשמרו עד עכשיו</button>
+    </div>
+  }
+  @if (!holdSummary() && data(); as d) {
     @if(d.mode!=='represented' && d.excludedFiles){
       <p role="status">מחוץ ל־ZIP נשארו {{d.excludedFiles}} קבצים שמכילים גם מסמכים אחרים. יש לבדוק אותם בנפרד לפני המסירה.</p>
     }
@@ -161,7 +188,7 @@
           @if (activityNotice(); as update) {
             <app-work-activity [notice]="update" />
           }
-          @if ((!activityNotice() || !mailImportStatus()?.busy) && d.expenses && mailImportStatus(); as status) {
+          @if (!onboardingCard() && (!activityNotice() || !mailImportStatus()?.busy) && d.expenses && mailImportStatus(); as status) {
             <div class="mail-import">
               <div class="mail-import-status" role="status">
                 @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }

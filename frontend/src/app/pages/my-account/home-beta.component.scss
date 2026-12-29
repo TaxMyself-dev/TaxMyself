@@ -150,6 +150,38 @@ article i + h2 {
     bdi { font-weight: 700; font-size: 1.1em; }
   }
 }
+.onboarding-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: clamp(16px, 3cqi, 26px);
+  background: #eff5ff;
+  border: 1px solid #cfdef7;
+  border-radius: 18px;
+  &.needs-help { background: #fff6e5; border-color: #efd9af; }
+  .progress-copy { display: grid; flex: 1 1 280px; gap: 5px; line-height: 1.45; }
+  b { display: flex; align-items: center; gap: 10px; font-size: clamp(18px, 2cqi, 22px); }
+  .mail-spinner { flex-shrink: 0; }
+  dl { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+  dl div {
+    flex: 1 0 104px; display: flex; flex-direction: column-reverse;
+    gap: 4px; padding: 10px; text-align: center; border-radius: 12px; background: #fff;
+  }
+  dt { font-size: 14px; }
+  dd { font-size: 26px; margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .matches dd { color: #096653; }
+}
+.pending-summary {
+  display: grid; gap: 12px; padding: 22px; border-radius: 16px; background: #f4f7fc;
+  div { display: grid; gap: 10px; }
+  span { background: #dce5f4; border-radius: 8px; height: 16px; width: 64%; }
+  span:first-child { width: 34%; height: 24px; }
+  span:last-child { width: 47%; }
+  button { justify-self: start; background: none; border: 0; color: #254c86; font: inherit;
+    text-decoration: underline; padding: 8px 0; cursor: pointer; }
+}
 .mail-import {
   position: relative;
   display: grid;

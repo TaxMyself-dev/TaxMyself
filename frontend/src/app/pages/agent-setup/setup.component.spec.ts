@@ -1203,7 +1203,9 @@ describe("owner setup state and tenant boundaries", () => {
     const collection = spyOn(component.collection, "start").and.returnValue(new Promise(() => {}));
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
 
+    component.results.set({analysis:{runId:'run', status:'complete', saving:true}});
     await component.finish();
+    expect(component.collection.savingForHome()).toEqual({owner:'owner',business:'biz'});
 
     expect(authorize).toHaveBeenCalledWith(true);
     expect(collection).toHaveBeenCalledWith("owner", false, false, true);

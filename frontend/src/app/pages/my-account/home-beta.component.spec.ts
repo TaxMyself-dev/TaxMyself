@@ -5,7 +5,7 @@ import { HomeClassificationComponent } from './home-classification.component';
 import { By } from '@angular/platform-browser';
 import { HomeCalculationComponent } from './home-calculation.component';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
-import { provideRouter, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { ApplicationRef, signal } from '@angular/core';
 import { SetupCollectionJob, SetupCollectionService } from '../agent-setup/setup-collection.service';
@@ -263,13 +263,16 @@ describe('Home beta', () => {
     page.authService.canAdminOperateViewingDemoUser = () => true;
     expect(MyAccountPage.prototype.canReadHomeOverview.call(page)).toBeTrue();
   });
-  function fixture(bankConnected = true, multipleBusinesses = false, businessType = 'LICENSED') {
+  function fixture(bankConnected = true, multipleBusinesses = false, businessType = 'LICENSED', arrival = false) {
     const files = { downloadFile: jasmine.createSpy() };
-    const collection = { retainedMailRunIds: signal<string[]>([]), awaitingMailRun: signal(false), mailActive: signal(false), mailStartFailureMessage: signal<string | null>(null), jobs: signal<SetupCollectionJob[]>([]) };
+    const collection = { savingForHome: signal<{owner:string;business:string}|null>(null), retainedMailRunIds: signal<string[]>([]), awaitingMailRun: signal(false), mailActive: signal(false), mailStartFailureMessage: signal<string | null>(null), jobs: signal<SetupCollectionJob[]>([]) };
     TestBed.configureTestingModule({
       imports: [HomeBetaComponent],
       providers: [
         provideRouter([]),
+        ...(arrival ? [{provide: ActivatedRoute, useValue: {
+          queryParamMap: of(convertToParamMap({onboarding: 'documents', businessNumber: '123'})),
+        }}] : []),
         { provide: SetupCollectionService, useValue: collection },
         { provide: MyAgentService, useValue: { context: () => 'demo', onboardingContext: () => 'demo', setupOwnerContext: () => 'demo' } },
         provideHttpClient(withInterceptors([(request, next) => request.url.endsWith('/agent-automation/continuation')
@@ -365,8 +368,8 @@ describe('Home beta', () => {
     http.verify();
   });
 
-  function setup(multiple = false, businessType = 'LICENSED') {
-    const { f, http, files, collection } = fixture(true, multiple, businessType);
+  function setup(multiple = false, businessType = 'LICENSED', arrival = false) {
+    const { f, http, files, collection } = fixture(true, multiple, businessType, arrival);
     http.expectNone(r => r.method !== 'GET');
     const overview = http.expectOne((r) => r.url.endsWith('/overview') && r.params.get('business') === '123');
     const view = {
@@ -609,6 +612,77 @@ describe('Home beta', () => {
     expect(f.nativeElement.textContent).not.toContain('מחפשים מסמכים במייל');
     f.destroy();
   });
+  it('shows only this onboarding run, including concurrent work and genuine matches', () => {
+    const {f,http,overview,view,collection}=setup(true,'LICENSED',true);
+    const root:HTMLElement=f.nativeElement;
+    const job:SetupCollectionJob={kind:'mail',key:'mail:1',label:'Gmail',state:'running',runId:'now',
+      startedAt:'2026-12-27T12:00:00Z',mailPhase:'searching'};
+    collection.jobs.set([job]);
+    collection.mailActive.set(true);
+    const activity=TestBed.inject(AutomationActivityService);
+    const stop=activity.connect('demo');
+    http.expectOne(r=>r.url.endsWith('/automation-activity')).flush({events:[
+      {id:3,business:'123',kind:'classify',state:'running',total:300,completed:0}
+    ],questions:[]});
+    f.detectChanges();
+    expect(overview.cancelled).toBeTrue();
+    expect(root.textContent).toContain('מחפשים חשבוניות וקבלות');
+    expect(root.querySelector('.onboarding-progress dl')).toBeNull();
+    http.expectOne(r=>r.params.get('mailRuns')==='now').flush({...view,mailRun:{
+      ids:['now'],active:true,attention:false,documents:[
+        {id:1,state:'matched'},{id:2,state:'unmatched'},{id:null,state:'processing'},{id:null,state:'attention'}
+      ]}});
+    f.detectChanges();
+    const card=root.querySelector<HTMLElement>('.onboarding-progress')!;
+    expect(Array.from(card.querySelectorAll('dd'),x=>x.textContent)).toEqual(['2','1','1','1']);
+    expect(root.querySelector('app-work-activity')).toBeNull();
+    expect(root.querySelector('.mail-import')).toBeNull();
+    for(const width of [320,390,1024]) {
+      root.style.width=width+'px';
+      expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth+1);
+    }
+    f.componentInstance.selected.set('456');
+    f.detectChanges();
+    expect(root.querySelector('.onboarding-progress')).toBeNull();
+    stop(); f.destroy();
+  });
+
+  it('withholds provisional totals and questions until the saved overview is read', () => {
+    const {f,http,overview,view,collection}=setup(false,'LICENSED',true);
+    overview.flush({...view,businessCount:0,total:0,rows:[]});
+    collection.savingForHome.set({owner:'demo',business:'123'});
+    f.detectChanges();
+    const root:HTMLElement=f.nativeElement;
+    expect(root.textContent).toContain('שומרים את סיווגי התנועות');
+    expect(root.querySelector('.hero')).toBeNull();
+    expect(root.querySelector('app-continuation')).toBeNull();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush({...view,businessCount:0,total:0,rows:[]});
+    collection.savingForHome.set(null);
+    f.detectChanges();
+    expect(root.querySelector('.hero')).toBeNull();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    f.detectChanges();
+    expect(root.querySelector('.pending-summary')).toBeNull();
+    expect(root.querySelector('.hero')).not.toBeNull();
+    f.destroy();
+  });
+
+  it('separates a completed scan with files to review from an incomplete pull or stop', () => {
+    const {f,overview,view,collection}=setup(false,'LICENSED',true);
+    overview.flush(view);
+    const job:SetupCollectionJob={kind:'mail',key:'mail:1',label:'Gmail',state:'partial',
+      startedAt:'2026-12-27T12:00:00Z',reviewOnly:true};
+    collection.jobs.set([job]); f.detectChanges();
+    const text=()=>f.nativeElement.querySelector('.onboarding-progress').textContent;
+    expect(text()).toContain('הסריקה הסתיימה בהצלחה');
+    expect(text()).toContain('דורשים טיפול');
+    collection.jobs.set([{...job,reviewOnly:false}]); f.detectChanges();
+    expect(text()).toContain('הסתיים חלקית');
+    collection.jobs.set([{...job,state:'failed'}]); f.detectChanges();
+    expect(text()).toContain('החיפוש נעצר');
+    f.destroy();
+  });
+
   it('keeps mail progress visible when a concurrent activity notice was dismissed', () => {
     const {f,http,overview,view,collection}=setup();
     overview.flush(view);

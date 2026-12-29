@@ -1478,6 +1478,9 @@ export class SetupComponent implements OnDestroy {
         if (timing && this.classificationTiming === timing && timing.business === s.businessNumber)
           timing.resultAfterDispatch = true;
         this.results.set(result);
+        const saving = this.collection.savingForHome();
+        if (saving?.owner === owner && saving.business === s.businessNumber && !this.classificationSaving())
+          this.collection.savingForHome.set(null);
         if (this.error() === RESULTS_REFRESH_ERROR) this.error.set("");
         if (signature !== this.resultSignature) {
           this.resultSignature = signature;
@@ -2473,6 +2476,9 @@ export class SetupComponent implements OnDestroy {
     this.stopBankWatch();
     if (!this.classificationActive()) this.stopPolling();
     if (completed) {
+      const business = this.state()?.businessNumber;
+      this.collection.savingForHome.set(this.owner && business && this.classificationSaving()
+        ? { owner: this.owner, business } : null);
       void this.router.navigate(["/my-account"], {
         queryParams: { onboarding: "documents", businessNumber: this.state()?.businessNumber },
       });

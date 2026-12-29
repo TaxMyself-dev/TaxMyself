@@ -242,6 +242,7 @@ describe('onboarding collection boundary',()=>{
     mail.getGmailSyncStatus.and.returnValue(of({ ...status, runs: [old, { ...run, scan_state: 'DONE', pull_state: 'COMPLETE' }] }));
     await service.check();
     expect(job()?.state).toBe('partial');
+    expect(job()?.reviewOnly).toBeTrue();
   });
 
   it('clears progress on owner change and never accepts another owner start',async()=>{await service.start('other',false);expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();owner.set(null);TestBed.flushEffects();expect(service.jobs()).toEqual([]);});
