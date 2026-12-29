@@ -145,6 +145,9 @@ The separate document summary filters automatic matches, transactions awaiting a
 recommendation decision, and missing evidence. Its counts follow the account and
 search selection. Pending recommendations are unlinked until explicit acceptance.
 Dismissal applies only to the suggested pair. See docs/tasks/active/evidence-ui.md.
+For an existing primary link, show unlink only on an editable pending document
+authorized by canUnlink. Require a reason on submit, never a note. Keep the
+confirmation button active before selection. See docs/tasks/active/unlink-ui.md.
 The segmented
 control defaults are unchanged elsewhere. Search narrows counts and rows before
 pagination. Income uses the existing kind. Annual covers annual report scope

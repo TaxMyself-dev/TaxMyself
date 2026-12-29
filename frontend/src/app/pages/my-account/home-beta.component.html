@@ -441,7 +441,8 @@
   </p-dialog>
 }
 @if(detail();as row){
-  <p-dialog [header]="sample()?'צירוף מסמך להוצאה':selecting()?'התאמת מסמך לתנועה':'פרטי התנועה'" [modal]="true" [visible]="true" [rtl]="true"
+  <p-dialog [closable]="!busy()" [closeOnEscape]="!busy()"
+    [header]="unlinkStage()==='done'?'השיוך נותק':unlinkStage()?'ניתוק מסמך מהתנועה':sample()?'צירוף מסמך להוצאה':selecting()?'התאמת מסמך לתנועה':'פרטי התנועה'" [modal]="true" [visible]="true" [rtl]="true"
     [style]="{width:selecting()?'min(940px,96vw)':'min(570px,94vw)',maxHeight:'92dvh'}" (visibleChange)="closeDetail()">
     <div class="comparison" [class.split]="selecting()" dir="rtl">
       <div class="details">
@@ -449,6 +450,48 @@
           <strong><ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" /></strong>
         </article>
         @if(data()?.expenses){
+          @if (unlinkStage() === 'done') {
+            <p role="status">המסמך נותק מהתנועה. שניהם נשמרו במערכת.</p>
+            <div class="evidence-actions">
+              @if (undo()) {
+                <app-p-button class="undo-unlink" buttonText="ביטול הניתוק" [buttonSize]="size.AUTO"
+                  [disabled]="busy()" (onButtonClicked)="undoUnlink()" />
+              }
+              @if (currentPayment(); as current) {
+                @if (!current.documentId && canLinkEvidence(current)) {
+                  <app-p-button class="search-after-unlink" buttonText="חיפוש מסמך מתאים" [buttonSize]="size.AUTO"
+                    [disabled]="busy() || loading()" (onButtonClicked)="searchAfterUnlink()" />
+                }
+              }
+              <app-p-button buttonText="סגירה" variant="text" [buttonSize]="size.AUTO" [disabled]="busy()"
+                (onButtonClicked)="closeDetail()" />
+            </div>
+          } @else if (unlinkStage() === 'confirm') {
+            @if (unlinkDocument(); as primary) {
+              <b>{{docLabels[primary.type] || 'מסמך'}} · {{primary.name}} · {{primary.date | date:'dd.MM.yyyy'}}</b>
+              <span>המסמך והתנועה יישמרו במערכת ויהיו זמינים לשיוך מחדש.</span>
+              @if (primary.pairedId) { <span>החשבונית והקבלה יישארו יחד וינותקו מהתנועה.</span> }
+              @if (row.installmentCount > 1) {
+                <span class="notice completion">הניתוק יסיר את המסמך גם משאר התשלומים בעסקה.</span>
+              }
+              <app-input-select [parentForm]="unlinkForm" controlName="unlinkReason" [items]="unlinkReasons"
+                labelText="מה לא התאים?" ariaLabel="סיבת הניתוק" placeholder="בחירת סיבה"
+                [filter]="false" [showClear]="false" [disabled]="busy()" />
+              @if (unlinkSubmitted() && !unlinkForm.controls.unlinkReason.value) {
+                <span role="alert" class="missing">יש לבחור סיבה לניתוק השיוך.</span>
+              }
+              <app-input-text [parentForm]="unlinkForm" controlName="unlinkNote" labelText="פרטים נוספים (לא חובה)"
+                [disabled]="busy()" errorText="ניתן להזין עד 500 תווים." />
+              <div class="evidence-actions">
+                <app-p-button class="confirm-unlink" buttonText="ניתוק שיוך" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO"
+                  [disabled]="busy() || loading()" [isLoading]="busy()" (onButtonClicked)="submitUnlink()" />
+                <app-p-button buttonText="ביטול" variant="text" [buttonSize]="size.AUTO" [disabled]="busy()"
+                  (onButtonClicked)="unlinkStage.set(null); error.set('')" />
+              </div>
+            } @else {
+              <p role="alert">השיוך השתנה. יש לסגור את החלון ולפתוח את התנועה מחדש.</p>
+            }
+          } @else {
           @for(doc of attached();track doc.id){
             <app-p-button [buttonText]="'צפייה ב'+(docLabels[doc.type] || 'מסמך')+' · '+doc.name" icon="pi pi-eye"
               [disabled]="!doc.hasFile" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="preview.set(doc.id)" />
@@ -489,6 +532,12 @@
             <app-p-button buttonText="חזרה לתנועה" variant="text" [buttonSize]="size.AUTO"
               (onButtonClicked)="selecting.set(false);picked.set([]);comparing.set(null)" />
           } @else {
+            @if (unlinkDocument() && !privateDraft() && !movingDraft()) {
+              <app-p-button class="start-unlink" buttonText="ניתוק שיוך" variant="text" [buttonSize]="size.AUTO"
+                [disabled]="busy() || loading()" (onButtonClicked)="startUnlink()" />
+            } @else if (row.sharedFromTransactionId) {
+              <span>המסמך משותף לתשלומי העסקה. ניתן לנתק אותו דרך התשלום הראשון.</span>
+            }
             @if (canLinkEvidence(row) && !privateDraft() && !movingDraft()) {
             <div class="evidence-actions">
               <app-p-button buttonText="שיוך מסמך קיים" icon="pi pi-file" [buttonSize]="size.AUTO"
@@ -506,8 +555,9 @@
             </div>
             }
           }
+          }
         }
-        <div [hidden]="selecting() || sample()">
+        <div [hidden]="selecting() || sample() || !!unlinkStage()">
           @if(row.editable && row.billId==null) {
             <app-p-button buttonText="שיוך חשבון" [buttonSize]="size.AUTO" (onButtonClicked)="edit(row)" />
           } @else if(row.editable && (row.kind==='income' ? data()?.incomeClassificationOptions != null : row.amount<0 && data()?.classificationOptions?.length)){

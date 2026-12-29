@@ -6,7 +6,8 @@ import { ContinuationComponent } from './continuation.component';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { CommonModule } from '@angular/common';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
-import { FormsModule } from '@angular/forms';
+import { FormControl, FormGroup, FormsModule, Validators } from '@angular/forms';
+import { InputSelectComponent } from '../../components/input-select/input-select.component';
 import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
@@ -31,6 +32,12 @@ import { ClassificationOption, ClassificationChange, HomeClassificationComponent
 import { IRowDataTable } from '../../shared/interface';
 
 type Management = 'self' | 'external' | 'undecided' | 'represented';
+interface HomeWriteResult {
+  paired: number;
+  documentId?: number;
+  undoToken?: string;
+  undoSeconds?: number;
+}
 interface Recommendation {
   documentId: number;
   supplier: string;
@@ -60,6 +67,8 @@ export interface Payment {
   annual: boolean;
   evidence: 'linked' | 'rejected' | 'missing' | 'not-required';
   canAttachDocument?: boolean;
+  canUnlink?: boolean;
+  sharedFromTransactionId?: number;
   recommendations?: Recommendation[];
   matchStatus?: string;
   purchaseDate?: string;
@@ -198,7 +207,7 @@ export function filterPayments<T extends Payment>(rows: T[], filter: Filter) {
 @Component({
   selector: 'app-home-beta',
   standalone: true,
-  imports: [WorkActivityComponent, ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
+  imports: [WorkActivityComponent, ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, InputSelectComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
   styleUrls: ['./home-beta.component.scss'],
 })
@@ -524,7 +533,82 @@ export class HomeBetaComponent {
     return this.paymentCurrency(row) !== 'ILS' && row.ils != null
       ? Math.sign(row.amount) * Math.abs(row.ils) : null;
   }
+  readonly unlinkReasons = [
+    {value:'supplier', name:'בית העסק אינו תואם'},
+    {value:'amount', name:'הסכום אינו תואם'},
+    {value:'date', name:'התאריך אינו תואם'},
+    {value:'installment', name:'זה תשלום אחר לאותו ספק'},
+    {value:'duplicate', name:'המסמך כפול'},
+    {value:'other', name:'סיבה אחרת'},
+  ];
+  readonly unlinkForm = new FormGroup({
+    unlinkReason: new FormControl<string | null>(null, Validators.required),
+    unlinkNote: new FormControl('', {nonNullable:true, validators:Validators.maxLength(500)}),
+  });
+  readonly unlinkStage = signal<'confirm' | 'done' | null>(null);
+  readonly undo = signal<{token:string; expires:number} | null>(null);
+  readonly currentPayment = computed(() => {
+    const row = this.detail();
+    return row?.transactionId && this.data()?.rows.find(r => r.transactionId === row.transactionId && r.id === row.id);
+  });
+  readonly unlinkDocument = computed(() => {
+    const row = this.currentPayment();
+    if (!this.data()?.expenses || !row?.canUnlink || !row.editable || row.sharedFromTransactionId ||
+        row.evidence !== 'linked' || !row.documentId || row.documentId !== this.detail()?.documentId) return null;
+    return this.attached().find(d => d.id === row.documentId && d.status === 'pending_review');
+  });
+  readonly unlinkSubmitted = signal(false);
+  startUnlink() {
+    if (!this.unlinkDocument() || this.busy() || this.loading()) return;
+    this.error.set('');
+    this.message.set('');
+    this.unlinkForm.reset();
+    this.unlinkSubmitted.set(false);
+    this.unlinkStage.set('confirm');
+  }
+  submitUnlink() {
+    if (this.unlinkStage() !== 'confirm' || this.busy() || this.loading() || !this.unlinkDocument()) return;
+    this.unlinkSubmitted.set(true);
+    const {unlinkReason:reason, unlinkNote} = this.unlinkForm.getRawValue();
+    if (!this.unlinkReasons.some(item => item.value === reason) || this.unlinkForm.invalid) return;
+    const note = unlinkNote.trim();
+    const {transactionId, documentId} = this.detail();
+    this.writes.next({
+      path:'unlink',
+      body:{businessNumber:this.business().businessNumber, transactionId, documentId, reason, ...(note ? {note} : {})},
+      done:({undoToken, undoSeconds}) => {
+        this.unlinkForm.reset();
+        this.unlinkStage.set('done');
+        if (undoToken && undoSeconds > 0)
+          this.undo.set({token:undoToken, expires:Date.now() + Math.min(10, undoSeconds) * 1000});
+      },
+    });
+  }
+  undoUnlink() {
+    const undo = this.undo();
+    if (!undo || this.busy() || this.unlinkStage() !== 'done' || Date.now() >= undo.expires) return;
+    const {transactionId,documentId} = this.detail();
+    this.writes.next({
+      path:'undo-unlink',
+      body:{businessNumber:this.business().businessNumber,transactionId,documentId,undoToken:undo.token},
+      done:()=>{this.closeDetail(); this.message.set('השיוך המקורי שוחזר.');},
+    });
+  }
+  searchAfterUnlink() {
+    const row = this.currentPayment();
+    if (this.unlinkStage() !== 'done' || !row || this.busy() || this.loading() ||
+        row.documentId || !this.canLinkEvidence(row)) return;
+    if (hasRecommendation(row)) {
+      this.closeDetail();
+      this.openRecommendation(row);
+      return;
+    }
+    this.openPayment(row);
+    this.startComparison();
+  }
   openPayment(row:Payment, doc?:Evidence) {
+    this.unlinkStage.set(null);
+    this.undo.set(null);
     this.completing.set(false);
     this.sample.set(false);
     this.error.set('');
@@ -537,6 +621,9 @@ export class HomeBetaComponent {
     this.comparing.set(doc??null);
   }
   closeDetail(){
+    this.unlinkStage.set(null);
+    this.undo.set(null);
+    this.unlinkForm.reset();
     this.sample.set(false);
     this.detail.set(null);
     this.picked.set([]);
@@ -783,7 +870,7 @@ export class HomeBetaComponent {
   private writes = new Subject<{
     path: string;
     body: object;
-    done: (response: { paired: number; documentId?: number }) => void;
+    done: (response: HomeWriteResult) => void;
     failureMessage?: string;
   }>();
   private downloads = new Subject<void>();
@@ -793,6 +880,12 @@ export class HomeBetaComponent {
   }
 
   constructor() {
+    effect(onCleanup => {
+      const state = this.undo();
+      if (!state) return;
+      const timer = setTimeout(() => this.undo.set(null), Math.max(0, state.expires - Date.now()));
+      onCleanup(() => clearTimeout(timer));
+    });
     this.reads
       .pipe(
         switchMap((background) => {
@@ -837,7 +930,7 @@ export class HomeBetaComponent {
           const context = this.context;
           this.busy.set(true);
           this.error.set('');
-          return this.http.post<{ paired: number; documentId?: number }>(this.base + job.path, job.body).pipe(
+          return this.http.post<HomeWriteResult>(this.base + job.path, job.body).pipe(
             switchMap((response) => {
               if (context === this.context) {
                 job.done(response);
@@ -851,6 +944,10 @@ export class HomeBetaComponent {
                 : e.status === 423 ? 'התנועה שייכת לתקופת דיווח נעולה.' :
                   'הפעולה לא הושלמה. יש לבדוק את פרטי התנועה והמסמך ולנסות שוב.'));
               if (context === this.context && e.status === 409) {
+                if (job.path === 'unlink' || job.path === 'undo-unlink') {
+                  this.closeDetail();
+                  this.error.set('לא ניתן לשנות את השיוך. רשימת התנועות מתעדכנת.');
+                }
                 if (job.path === 'recommendation') {
                   this.closeRecommendation();
                   this.error.set('ההתאמה השתנתה. רשימת התנועות מתעדכנת.');

@@ -398,6 +398,153 @@ describe('Home beta', () => {
     return { f, http, overview, view, files, collection };
   }
 
+  function linkedPayment(mobile=false, overrides={}) {
+    const setupResult = setup(true);
+    const {f,http,overview,view}=setupResult;
+    const row = {...view.rows[0],transactionId:17,billId:4,editable:true,canUnlink:true,
+      evidence:'linked',documentId:9,documentIds:[9],matchStatus:'matched',...overrides};
+    const doc = {id:9,name:'איתוראן',type:'invoice',status:'pending_review',date:'2026-11-10',hasFile:true};
+    const home=f.componentInstance,root=f.nativeElement as HTMLElement;
+    f.componentRef.setInput('mobile',mobile);
+    overview.flush({...view,rows:[row],documents:[doc],missing:0,linked:1});
+    f.detectChanges();
+    home.openPayment(row as any);
+    f.detectChanges();
+    const click=(selector:string)=>{root.querySelector<HTMLButtonElement>(selector+' button').click();f.detectChanges();};
+    const refresh=()=>http.expectOne(r=>r.url.endsWith('/overview')).flush({...view,
+      rows:[{...row,documentId:null,documentIds:[],canUnlink:false,evidence:'missing'}]});
+    return {...setupResult,home,root,row,doc,click,refresh};
+  }
+
+  for (const mobile of [false,true]) {
+    it('requires a reason only on submit and allows other without notes on '+(mobile?'mobile':'desktop'), () => {
+      const {home,root,f,http,click,refresh}=linkedPayment(mobile,{installmentCount:4});
+      click('.start-unlink');
+      const panel=root.querySelector<HTMLElement>('.comparison');
+      if (mobile) panel.style.width='280px';
+      expect(panel.textContent).toContain('שאר התשלומים');
+      expect(panel.querySelector('.confirm-unlink button').hasAttribute('disabled')).toBeFalse();
+      expect(panel.querySelector('[role=alert]')).toBeNull();
+      click('.confirm-unlink');
+      expect(panel.querySelector('[role=alert]').textContent).toContain('יש לבחור סיבה');
+      http.expectNone(r=>r.method==='POST');
+      expect(home.detail().documentId).toBe(9);
+      home.unlinkForm.controls.unlinkReason.setValue('other');
+      f.detectChanges();
+      expect(panel.querySelector('[role=alert]')).toBeNull();
+      click('.confirm-unlink');
+      home.submitUnlink();
+      const post=http.expectOne(r=>r.url.endsWith('/home-beta/unlink'));
+      expect(post.request.body).toEqual({businessNumber:'123',transactionId:17,documentId:9,reason:'other'});
+      post.flush({ok:true,undoToken:'test-undo',undoSeconds:10});
+      refresh();
+      f.detectChanges();
+      expect(panel.textContent).toContain('שניהם נשמרו');
+      expect(panel.querySelector('.start-unlink')).toBeNull();
+      click('.undo-unlink');
+      const undo=http.expectOne(r=>r.url.endsWith('/home-beta/undo-unlink'));
+      expect(undo.request.body).toEqual({businessNumber:'123',transactionId:17,documentId:9,undoToken:'test-undo'});
+      undo.flush({ok:true});
+      expect(home.detail()).toBeNull();
+      expect(home.message()).toContain('שוחזר');
+      refresh();
+      f.destroy();
+      http.verify();
+    });
+  }
+
+  it('expires undo after 10 seconds and searches on the refreshed payment',fakeAsync(()=>{
+    const {home,root,f,http,click,refresh}=linkedPayment();
+    click('.start-unlink');
+    home.unlinkForm.setValue({unlinkReason:'amount',unlinkNote:'a'.repeat(501)});
+    click('.confirm-unlink');
+    http.expectNone(r=>r.method==='POST');
+    home.unlinkForm.controls.unlinkNote.setValue('  ההפרש גדול  ');
+    click('.confirm-unlink');
+    const post=http.expectOne(r=>r.url.endsWith('/unlink'));
+    expect(post.request.body.note).toBe('ההפרש גדול');
+    post.flush({ok:true,undoToken:'temporary',undoSeconds:10});
+    refresh();
+    f.detectChanges();
+    tick(9999);
+    expect(home.undo()).not.toBeNull();
+    tick(1);
+    f.detectChanges();
+    expect(root.querySelector('.undo-unlink')).toBeNull();
+    home.undoUnlink();
+    http.expectNone(r=>r.method==='POST');
+    click('.search-after-unlink');
+    expect(home.detail().documentId).toBeNull();
+    expect(home.selecting()).toBeTrue();
+    f.destroy();
+    http.verify();
+  }));
+
+  it('opens the refreshed recommendation first and lets the user switch to manual search',()=>{
+    const {f,http,home,click,row,view}=linkedPayment();
+    click('.start-unlink');
+    home.unlinkForm.controls.unlinkReason.setValue('supplier');
+    click('.confirm-unlink');
+    http.expectOne(r=>r.url.endsWith('/unlink')).flush({ok:true,undoToken:'temporary',undoSeconds:10});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush({...view,rows:[
+      {...row,documentId:null,documentIds:[],canUnlink:false,evidence:'missing',recommendations:[suggestion]}]});
+    f.detectChanges();
+    click('.search-after-unlink');
+    expect(home.detail()).toBeNull();
+    expect(home.reviewing().doc.documentId).toBe(1234);
+    home.searchInstead();
+    expect(home.selecting()).toBeTrue();
+    expect(home.detail().documentId).toBeNull();
+    f.destroy();
+    http.verify();
+  });
+
+  it('hides unlink on protected, shared or stale payments and blocks direct actions',()=>{
+    const {f,http,home,root,row}=linkedPayment(false,{sharedFromTransactionId:12});
+    expect(root.querySelector('.start-unlink')).toBeNull();
+    expect(root.textContent).toContain('התשלום הראשון');
+    for(const change of [{canUnlink:false},{editable:false},{documentId:12}]) {
+      home.data.set({...home.data(),rows:[{...row,sharedFromTransactionId:null,...change} as any]});
+      f.detectChanges();
+      expect(root.querySelector('.start-unlink')).toBeNull();
+      home.startUnlink();
+      expect(home.unlinkStage()).toBeNull();
+    }
+    f.destroy();
+    http.verify();
+  });
+
+  it('closes stale unlink, refreshes once and never retries automatically',()=>{
+    const {f,http,home,click,refresh}=linkedPayment();
+    click('.start-unlink');
+    home.unlinkForm.controls.unlinkReason.setValue('date');
+    click('.confirm-unlink');
+    http.expectOne(r=>r.url.endsWith('/unlink')).flush({},{status:409,statusText:'Conflict'});
+    expect(home.detail()).toBeNull();
+    expect(home.error()).toContain('לא ניתן לשנות');
+    refresh();
+    f.destroy();
+    http.verify();
+  });
+
+  it('never offers the previous business undo token after switching context',()=>{
+    const {f,http,home,click,refresh,view}=linkedPayment();
+    click('.start-unlink');
+    home.unlinkForm.controls.unlinkReason.setValue('duplicate');
+    click('.confirm-unlink');
+    http.expectOne(r=>r.url.endsWith('/unlink')).flush({ok:true,undoToken:'temporary',undoSeconds:10});
+    refresh();
+    f.detectChanges();
+    home.selected.set('456');
+    f.detectChanges();
+    expect(home.undo()).toBeNull();
+    expect(home.detail()).toBeNull();
+    home.undoUnlink();
+    http.expectOne(r=>r.url.endsWith('/overview')&&r.params.get('business')==='456').flush(view);
+    f.destroy();
+    http.verify();
+  });
+
   const suggestion = { documentId: 1234, supplier: 'Ituran', amount: 118, currency: 'ILS',
     date: '2026-10-28', days: 13, token: 'first', reason: 'סכום תואם, פער של 13 ימים' };
   function suggestions(mobile = false) {
