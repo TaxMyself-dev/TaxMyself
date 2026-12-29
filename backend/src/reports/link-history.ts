@@ -47,8 +47,14 @@ async function latest(manager: Store, owner: string, field: 'transaction_id' | '
 }
 
 export async function hasUnresolvedUnlink(manager: Store, owner: string, transactionId: number, documentId: number): Promise<boolean> {
-  const payment = await latest(manager, owner, 'transaction_id', transactionId);
-  return payment?.action === 'unlink' || (await latest(manager, owner, 'document_id', documentId))?.action === 'unlink';
+  // Recheck just this pair under the source locks. A different link on either
+  // side invalidates undo, but must neither block a replacement nor clear this veto.
+  if (!transactionId) return false; // A new cache-only payment has no link history.
+  const [event] = await manager.query(
+    "SELECT action FROM evidence_link_events WHERE owner_uid=? AND transaction_id=? AND document_id=? " +
+    "AND action<>'dismiss' ORDER BY id DESC LIMIT 1 FOR UPDATE",
+    [owner, transactionId, documentId]);
+  return event?.action === 'unlink';
 }
 
 export async function lockUndo(manager: Store, owner: string, business: string, transactionId: number,

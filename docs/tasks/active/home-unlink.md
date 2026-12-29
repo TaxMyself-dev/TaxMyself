@@ -24,7 +24,10 @@ and both pointers. Existing recorded pre-history decisions are copied to the
 event stream on first unlink only, preserving their reason and time. Missing
 historical scores stay unknown. User notes are never used for training.
 
-Automatic intake and report matching defer both released sides to the owner.
+Automatic intake and report matching can reuse either released side with a
+different eligible candidate on the next run. Unlinking does not start a run.
+Normal eligibility, score, ambiguity and repeated-feedback checks still apply.
+A replacement on either side invalidates the previous undo token.
 A specific dismissed pair stays suppressed even if either side is reassigned.
 Explicit manual links override that pair decision. Accepted suggestions and
 manual links teach a business-specific name mapping while reciprocal. Repeated

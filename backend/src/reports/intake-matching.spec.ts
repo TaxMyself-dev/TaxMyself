@@ -192,4 +192,21 @@ describe('automatic intake matching', () => {
     expect(await matcher.matchPendingDocuments('owner')).toBe(0);
     expect(docs.update).not.toHaveBeenCalled();
   });
+  it.each([[20,10,0],[20,99,1],[99,10,1]])(
+    'rechecks a concurrent unlink of %i/%i at write time (expected links: %i)',async(oldTx,oldDoc,expected)=>{
+    const {matcher,query,docs,cache,slims}=fixture();
+    const [,preferred]=await cache.find();
+    cache.find.mockResolvedValue([preferred]);
+    // The candidate list predates the unlink. Only the locking read sees it.
+    query.mockImplementation(async(sql:string,keys:unknown[])=>{
+      if (!sql.startsWith('SELECT') || !sql.includes('evidence_link_events')) return [];
+      expect(sql).toContain('FOR UPDATE');
+      expect(keys).toEqual(['owner',20,10]);
+      return oldTx===20 && oldDoc===10 ? [{action:'unlink'}] : [];
+    });
+    expect(await matcher.matchPendingDocuments('owner')).toBe(expected);
+    expect(docs.update).toHaveBeenCalledTimes(expected);
+    expect(slims.update).toHaveBeenCalledTimes(expected);
+  });
+
 });

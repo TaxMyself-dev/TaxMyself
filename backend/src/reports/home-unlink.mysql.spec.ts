@@ -59,12 +59,13 @@ const socketPath=process.env.INSTALLMENT_TEST_SOCKET;
   } as EntityManager);
   const detach=()=>db.transaction(m=>changeLink(fixtureManager(m),'owner',3,vars,false));
   const restore=(undoToken:string)=>db.transaction(m=>changeLink(fixtureManager(m),'owner',3,{...vars,undoToken},true));
-  it('keeps a reciprocal audit trail, blocks both sides, then restores exactly once',async()=>{
+  it('keeps a reciprocal audit trail, blocks only the detached pair, then restores exactly once',async()=>{
     const {undoToken}=await detach();
     expect(await state()).toEqual([{tx:null,doc:null,source:null,status:'pending_review'}]);
     expect(await dismissedPairs(db,'owner',[9])).toEqual(new Set(['7:9']));
-    expect(await hasUnresolvedUnlink(db.manager,'owner',7,10)).toBe(true);
-    expect(await hasUnresolvedUnlink(db.manager,'owner',8,9)).toBe(true);
+    expect(await hasUnresolvedUnlink(db.manager,'owner',7,9)).toBe(true);
+    expect(await hasUnresolvedUnlink(db.manager,'owner',7,10)).toBe(false);
+    expect(await hasUnresolvedUnlink(db.manager,'owner',8,9)).toBe(false);
     await restore(undoToken);
     expect(await state()).toEqual([{tx:7,doc:9,source:'matched',status:'pending_review'}]);
     expect(await dismissedPairs(db,'owner',[9])).toEqual(new Set());

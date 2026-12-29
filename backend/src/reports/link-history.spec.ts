@@ -39,7 +39,7 @@ it('refuses to save an unlink without feedback', async()=>{
   it('a dismissal on another suggestion leaves the original unlink and undo available',async()=>{
     await db.transaction(m=>appendLinkEvent(m,sample));
     await db.transaction(m=>appendLinkEvent(m,{...sample,action:'dismiss',documentId:10,reason:'amount'}));
-    expect(await blocked(7,10)).toBe(true);
+    expect(await blocked(7,10)).toBe(false);
     expect(await blocked(8,10)).toBe(false);
     expect(await undo()).toEqual({previous:sample.previous,reason:sample.reason});
     expect(await db.query("SELECT reason FROM evidence_link_events WHERE action='dismiss'")).toEqual([{reason:'amount'}]);
@@ -55,8 +55,8 @@ it('refuses to save an unlink without feedback', async()=>{
     expect(rows[1]).toMatchObject({action:'unlink',reason:'supplier',note:'הערה',score:1200000});
     expect(rows[1].digest).toHaveLength(64);
     expect(JSON.stringify(rows)).not.toMatch(/Test merchant|Test supplier|synthetic-test-only/);
-    expect(await blocked(7,99)).toBe(true);
-    expect(await blocked(99,9)).toBe(true);
+    expect(await blocked(7,99)).toBe(false);
+    expect(await blocked(99,9)).toBe(false);
     expect(await blocked(7,9,'tenant')).toBe(false);
     await expect(undo('tenant')).rejects.toThrow();
     await expect(undo('Tenant','biz')).rejects.toThrow();
@@ -74,6 +74,26 @@ it('refuses to save an unlink without feedback', async()=>{
     await expect(undo()).rejects.toThrow();
     expect(await blocked(transactionId,documentId)).toBe(false);
     expect(await blocked(7,9)).toBe(true);
+  });
+  it('keeps the original pair blocked across two automatic replacements and further unlinks',async()=>{
+    await db.transaction(m=>appendLinkEvent(m,sample));
+    expect(await blocked(7,9)).toBe(true);
+    expect(await blocked(7,10)).toBe(false);
+    expect(await blocked(8,9)).toBe(false);
+    for (const [transactionId,documentId] of [[7,10],[8,9]]) {
+      const replacement={...sample,transactionId,documentId};
+      await db.transaction(m=>appendLinkEvent(m,{...replacement,action:'auto'}));
+      await expect(undo()).rejects.toThrow();
+      expect(await blocked(7,9)).toBe(true);
+      await db.transaction(m=>appendLinkEvent(m,replacement));
+      expect(await blocked(transactionId,documentId)).toBe(true);
+    }
+    expect(await blocked(7,9)).toBe(true);
+    expect(await blocked(8,10)).toBe(false);
+    await db.transaction(m=>appendLinkEvent(m,{...sample,action:'manual'}));
+    expect(await blocked(7,9)).toBe(false);
+    expect(await blocked(7,10)).toBe(true);
+    expect(await blocked(8,9)).toBe(true);
   });
   it('refuses expired requests and rolls back aborted corrections',async()=>{
     await db.transaction(m=>appendLinkEvent(m,sample));

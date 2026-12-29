@@ -30,14 +30,15 @@ describe('automatic matching of analyzed email', () => {
     const transactions = { createQueryBuilder: () => transactionsQuery,
       findOne: jest.fn().mockResolvedValue(slim), update: jest.fn() };
     const cache = { findOne: jest.fn().mockResolvedValue(freshCache) };
-    const db = { query: jest.fn().mockResolvedValue([]), transaction: jest.fn(async fn => fn({ query: jest.fn().mockResolvedValue([]), getRepository: entity =>
+    const query = jest.fn().mockResolvedValue([]);
+    const db = { query: jest.fn().mockResolvedValue([]), transaction: jest.fn(async fn => fn({ query, getRepository: entity =>
       entity === ExtractedDocument ? docs : entity === SlimTransaction ? transactions : entity === FullTransactionCache ? cache : null,
     })) };
     const matcher = new MatchingService(docs as any, transactions as any, cache as any, db as any);
     const match = () => matcher.matchDocumentsForBusiness('owner', 1, '123',
       { from: new Date('2026-11-07'), to: new Date('2026-11-13T23:59:59Z') },
       { documents: [11], automaticEmail: true });
-    return { match, docs, transactions, db, freshCache, doc, transactionsQuery, docsQuery };
+    return { match, docs, transactions, db, query, freshCache, doc, transactionsQuery, docsQuery };
   }
 
   it('writes both links for one candidate without approving the document', async () => {
@@ -105,4 +106,19 @@ describe('automatic matching of analyzed email', () => {
     expect(await match()).toMatchObject({paired:0});
     expect(db.transaction).not.toHaveBeenCalled();
   });
+  it.each([[41,11,0],[41,99,1],[99,11,1]])(
+    'rechecks a concurrent unlink of %i/%i at write time (expected links: %i)',async(oldTx,oldDoc,expected)=>{
+    const {match,docs,transactions,query}=setup([118]);
+    // The candidate list predates the unlink. Only the locking read sees it.
+    query.mockImplementation(async(sql:string,keys:unknown[])=>{
+      if (!sql.startsWith('SELECT') || !sql.includes('evidence_link_events')) return [];
+      expect(sql).toContain('FOR UPDATE');
+      expect(keys).toEqual(['owner',41,11]);
+      return oldTx===41 && oldDoc===11 ? [{action:'unlink'}] : [];
+    });
+    expect((await match()).paired).toBe(expected);
+    expect(docs.update).toHaveBeenCalledTimes(expected);
+    expect(transactions.update).toHaveBeenCalledTimes(expected);
+  });
+
 });

@@ -8,8 +8,10 @@ Link creation, unlink and undo append events in the same transaction as the
 reciprocal pointers, while holding both source locks. An unlink records the
 previous match type, required reason and optional note. A legacy link without
 an original score keeps that field null. Each payment and document has an
-indexed event stream. A new automatic link waits if either side's latest
-event is an unresolved unlink. The current pair decision independently
+indexed event stream. Automatic matching checks the latest link event for the exact owner,
+transaction and document under lock, using the existing link_pair index.
+An unresolved unlink blocks only that pair. Other candidates remain eligible,
+and linking either side elsewhere does not clear the original veto. The current pair decision independently
 suppresses the specific rejected pair. Undo requires its scoped single-use
 token, latest event on both sides and ten seconds or less on the MySQL clock.
 A successful undo appends another event. Never delete the original event.
