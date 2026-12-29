@@ -52,6 +52,22 @@ export class FullTransactionCache {
   @Column('date')
   transactionDate: Date;
 
+  @Column({ type: 'date', nullable: true })
+  purchaseDate?: Date | null;
+
+  @Column({ type: 'date', nullable: true })
+  chargeDate?: Date | null;
+
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  installmentNumber?: number | null;
+
+  @Column({ type: 'int', unsigned: true, nullable: true })
+  installmentCount?: number | null;
+
+  /** Source-scoped hint only. Some issuers use a different ID per payment. */
+  @Column({ type: 'char', length: 64, nullable: true })
+  installmentSeriesKey?: string | null;
+
   @Column({ type: 'date', nullable: true, default: null })
   paymentDate: Date | null;
 

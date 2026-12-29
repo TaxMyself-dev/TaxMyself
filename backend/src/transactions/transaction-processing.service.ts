@@ -507,7 +507,9 @@ export class TransactionProcessingService {
       // already classified under a different externalTransactionId → treat
       // as the same transaction, overlay that classification, do not create
       // a second slim row.
-      if (tx.paymentIdentifier) {
+      // A second installment can legitimately share every historical overlay
+      // key with another one. Trust its permanent external ID instead.
+      if (tx.paymentIdentifier && !tx.installmentNumber) {
         const dupKey = this.buildDupKey(tx.sourceRecordId ? `#${tx.sourceRecordId}` : tx.paymentIdentifier, tx.merchantName, tx.amount, tx.transactionDate);
         const dupSlim = compositeSlimMap.get(dupKey);
         if (dupSlim) {
@@ -1647,7 +1649,7 @@ export class TransactionProcessingService {
 
     const cacheRows = await this.cacheRepo.find({
       where: { userId, paymentIdentifier: In(paymentIdentifiers) },
-      select: ['externalTransactionId', 'paymentIdentifier', 'sourceRecordId', 'merchantName', 'amount', 'transactionDate'],
+      select: ['externalTransactionId', 'paymentIdentifier', 'sourceRecordId', 'merchantName', 'amount', 'transactionDate', 'installmentNumber'],
     });
     if (cacheRows.length === 0) return new Map();
 
@@ -1660,7 +1662,7 @@ export class TransactionProcessingService {
     const map = new Map<string, SlimTransaction>();
     for (const row of cacheRows) {
       const slim = slimByExternalId.get(row.externalTransactionId);
-      if (!slim || slim.classificationType === null || !row.paymentIdentifier) continue;
+      if (!slim || slim.classificationType === null || !row.paymentIdentifier || row.installmentNumber) continue;
       const key = this.buildDupKey(row.sourceRecordId ? `#${row.sourceRecordId}` : row.paymentIdentifier, row.merchantName, Number(row.amount), row.transactionDate);
       map.set(key, slim);
     }
@@ -2064,6 +2066,11 @@ export class TransactionProcessingService {
       ilsAmount: fxStamp?.ilsAmount ?? null,
       fxRateToIls: fxStamp?.fxRateToIls ?? null,
       transactionDate: tx.transactionDate,
+      purchaseDate: tx.purchaseDate ?? null,
+      chargeDate: tx.chargeDate ?? null,
+      installmentNumber: tx.installmentNumber ?? null,
+      installmentCount: tx.installmentCount ?? null,
+      installmentSeriesKey: tx.installmentSeriesKey ?? null,
       paymentDate: tx.paymentDate,
       paymentIdentifier: tx.paymentIdentifier,
       sourceRecordId: tx.sourceRecordId ?? null,
@@ -2159,6 +2166,12 @@ export class TransactionProcessingService {
       name: row.merchantName,
       note2: row.note,
       billDate: row.transactionDate,
+      ...(row.installmentNumber && {
+        purchaseDate: row.purchaseDate,
+        chargeDate: row.chargeDate,
+        installmentNumber: row.installmentNumber,
+        installmentCount: row.installmentCount,
+      }),
       payDate: row.paymentDate,
       sum: row.amount,
       currency: row.currency ?? 'ILS',

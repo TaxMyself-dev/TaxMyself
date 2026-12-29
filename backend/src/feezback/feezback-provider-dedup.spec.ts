@@ -19,6 +19,72 @@ describe('Feezback charge-date deduplication', () => {
     __cardMeta: { cardResourceId: 'card', maskedPan: '1234' },
   });
 
+  it('preserves distinct equal payments on the same day and deduplicates only the same payment', () => {
+    const payment = (id: string, number: number) => Object.freeze({
+      ...card(id, '2026-02-02'),
+      cardAcceptorName: 'Test insurance',
+      entryReference: id === 'copy' ? 'enriched-variant' : null,
+      transactionAmount: { amount: number === 3 ? '51.26' : '51.25', currency: 'ILS' },
+      originalAmount: { amount: '205.01', currency: 'ILS' },
+      transactionDetails: JSON.stringify({ dealDescription: `עסקה בתשלומים. תשלום ${number} מ- 4` }),
+    });
+    const input = Object.freeze([payment('first', 1), payment('second', 2),
+      payment('copy', 2), payment('third', 3)]);
+    const rows = service.normalizeCardTransactions(input, {}, new Set(['card']));
+    const { transactions: kept, duplicateCount } = dedupeProviderTransactions(rows);
+    expect(duplicateCount).toBe(1);
+    expect(kept.map(row => row.installmentNumber)).toEqual([1, 2, 3]);
+    expect(kept.map(row => row.externalTransactionId)).toEqual(['first', 'second', 'third']);
+    expect(kept.map(row => row.amount)).toEqual([-51.25, -51.25, -51.26]);
+    expect(kept[0].installmentSeriesKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(new Set(kept.map(row => row.installmentSeriesKey)).size).toBe(1);
+    const processor = Object.create(TransactionProcessingService.prototype);
+    const cached = processor.buildCacheRow('owner', kept[1]);
+    expect(cached).toMatchObject({
+      purchaseDate: new Date('2026-01-01'), chargeDate: new Date('2026-02-02'),
+      transactionDate: new Date('2026-02-02'), paymentDate: null, originalAmount: 205.01,
+      amount: -51.25, installmentNumber: 2, installmentCount: 4, note: input[1].transactionDetails,
+      installmentSeriesKey: kept[1].installmentSeriesKey,
+    });
+    expect(processor.mapCacheToLegacyShape(cached)).toMatchObject({
+      installmentNumber: 2, installmentCount: 4, billDate: new Date('2026-02-02'),
+    });
+  });
+
+  it('keeps absent or impossible charge dates unknown and isolates source keys by card', () => {
+    const rows = service.normalizeCardTransactions(['one','two'].map(id => ({
+      ...card(id, '2026-02-30'), __cardMeta: { cardResourceId: id, maskedPan: '1234' },
+      transactionDetails: { dealDescription: 'תשלום 02/04' },
+    })), {}, new Set(['one', 'two']));
+    expect(rows[0]).toMatchObject({ chargeDate: null, providerDedupDate: null,
+      transactionDate: new Date('2026-01-01'), installmentNumber: 2, installmentCount: 4 });
+    expect(rows[0].installmentSeriesKey).not.toEqual(rows[1].installmentSeriesKey);
+    expect(JSON.parse(rows[0].note)).toEqual({ dealDescription: 'תשלום 02/04' });
+  });
+
+  it('does not use an installment as a composite classification for another transaction', async () => {
+    const processor = Object.create(TransactionProcessingService.prototype);
+    const row = { externalTransactionId: 'first', paymentIdentifier: '1234', merchantName: 'Synthetic',
+      transactionDate: new Date('2026-01-01'), amount: -10, installmentNumber: 1 };
+    processor.cacheRepo = { find: jest.fn().mockResolvedValue([row]) };
+    processor.slimRepo = { find: jest.fn().mockResolvedValue([{ externalTransactionId: 'first', classificationType: 'ONE_TIME' }]) };
+    const matches = await processor.loadSlimByCompositeKey('owner', [row]);
+    expect(matches.size).toBe(0);
+    expect(processor.cacheRepo.find).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ userId: 'owner' }),
+      select: expect.arrayContaining(['installmentNumber']),
+    }));
+  });
+
+  it('reports unsupported wording as a count without exposing provider details', () => {
+    const local = Object.create(service);
+    local.logger = { warn: jest.fn() };
+    const [row] = local.normalizeCardTransactions([{ ...card('secret', '2026-03-02'),
+      transactionDetails: 'עסקה בתשלומים. לא ידוע' }], {}, new Set(['card']));
+    expect(row.transactionDate).toEqual(new Date('2026-01-01'));
+    expect(local.logger.warn).toHaveBeenCalledWith('[CardNormalize] Unrecognized installment descriptions: 1');
+  });
+
   it('keeps the billed shekel amount and the original foreign amount separately', () => {
     const [billed, fallback, missing] = service.normalizeCardTransactions([
       { ...card('billed'), originalAmount: { amount: '50.01', currency: 'usd' } },

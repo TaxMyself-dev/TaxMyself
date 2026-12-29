@@ -53,6 +53,7 @@ export function dedupeProviderTransactions(
       transaction.sourceRecordId ? `#${transaction.sourceRecordId}` : paymentIdentifier,
       providerOriginalId, date.toISOString().slice(0, 10),
       transaction.amount, currency, merchant,
+      transaction.installmentNumber ?? null, transaction.installmentCount ?? null,
     ]);
     const members = transactionsByProviderKey.get(key);
     if (members) {

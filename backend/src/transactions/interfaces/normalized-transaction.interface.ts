@@ -23,6 +23,12 @@ export interface NormalizedTransaction {
   originalAmount?: number;
   originalCurrency?: string;
   transactionDate: Date;
+  /** Source dates stay separate from the day used in cashflow. */
+  purchaseDate?: Date | null;
+  chargeDate?: Date | null;
+  installmentNumber?: number | null;
+  installmentCount?: number | null;
+  installmentSeriesKey?: string | null;
   paymentDate: Date | null;
   paymentIdentifier: string | null;
   sourceRecordId?: number | null;

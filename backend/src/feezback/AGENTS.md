@@ -81,14 +81,19 @@ Integrates with Feezback, the Open Banking (AISP) data provider: handles the con
 
 ### Installment transaction dates
 
-For card rows only, an exact trimmed `transactionDetails` of `תשלום N מתוך M`
-with safe integers `1 <= N <= M` and `M > 1` selects a valid `valueDate` as
+For card rows only, parse an explicit installment in `transactionDetails` or
+its JSON `dealDescription` using `card-installment.ts`. Valid installments
+with integers `1 <= N <= M` and `M > 1` select a valid `valueDate` as
 `transactionDate`. This effective date drives display, monthly cashflow filters,
 and expense date on approval. Ordinary purchases and recurring charges retain
 the existing purchase-date precedence; missing/invalid valueDate falls back to
 that precedence. The ASPSP transaction code alone is not installment proof.
 paymentDate is unchanged. No existing approved expense/journal or stamped VAT
 period is rewritten. Cached rows change only on a subsequent pull.
+Persist the original purchase day, charge day, payment index/count and optional
+source-scoped series hint separately in cache. Distinct explicit payment slots
+cannot suppress each other during provider deduplication. See
+`docs/features/card-schedule.sql` before deploying this backend.
 
 - Consent-scoped bank and card V2 transaction reads use zero-based pages at
   Feezback's maximum supported `pageSize` (1000), continuing until a short

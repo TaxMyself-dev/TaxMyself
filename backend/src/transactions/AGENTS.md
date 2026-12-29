@@ -44,7 +44,7 @@ Owns bank/card transaction ingestion, classification (rule-based and manual), an
 ## Main flows
 - Sync: `triggerSync`/`getSyncStatus`/`retrySource`/`postConsentSync` — Open Banking pull pipeline (via Feezback) feeding `process()` → slim + cache tables. The retired Finsite ingestion path and its endpoint have been removed.
 - Manual full-sync and per-source retry reject `syntheticOpenBanking` demo profiles before any Feezback call; those profiles are restored only from their versioned fixture.
-- Provider deduplication runs at the `process()` boundary before persistence. It requires the same permanent source (paymentIdentifier fallback), ASPSP original ID, comparison day, signed amount, currency and exact merchant label. Card comparison day is valueDate, supplied in transient providerDedupDate; missing/invalid valueDate disables this filter for cards. Bank comparison day is valueDate with transactionDate fallback. Legacy normalized callers use transactionDate when the transient field is absent. Missing provenance/merchant/currency or invalid amount/date never triggers suppression. Prefer the V1-compatible variant without entryReference only within a matching group. The separate historical classification-overlay matching is unchanged; installment date selection is described below.
+- Provider deduplication runs at the `process()` boundary before persistence. It requires the same permanent source (paymentIdentifier fallback), ASPSP original ID, comparison day, signed amount, currency and exact merchant label. Card comparison day is valueDate, supplied in transient providerDedupDate; missing/invalid valueDate disables this filter for cards. Bank comparison day is valueDate with transactionDate fallback. Legacy normalized callers use transactionDate when the transient field is absent. Missing provenance/merchant/currency or invalid amount/date never triggers suppression. Prefer the V1-compatible variant without entryReference only within a matching group. Explicit installment slots must also match. Skip historical composite classification overlays for installments; installment date selection is described below.
 - Classification: `classifyTransaction`/`classifyManually`/`classifyWithRule`/`quickClassifyTransaction` — assigns category/vat%/tax%, optionally creating or applying a `ClassifiedTransactions` rule.
 - Quick classification requires explicit confirmation and checks prior labels before replacement. Quick picks are one-time classifications. Keep the ordered locks and deadlock retry. Subsequent changes use the standard classification flow and require confirmation.
 - Confirm to Expense: `saveTransToExpenses`/`saveTransactionsToExpenses` — promotes confirmed slim rows into `Expense` records via `ExpensesService`, stamping `vatReportingDate`.
@@ -59,7 +59,7 @@ Owns bank/card transaction ingestion, classification (rule-based and manual), an
 
 ### Card installment date mapping
 
-Feezback explicit installments (`תשלום N מתוך M`, valid indices and total > 1)
+Feezback explicit installments (text or JSON label, valid indices and total > 1)
 arrive with transactionDate set to their valid valueDate. The cache stores this
 effective date; display, monthly query predicates and new Expense.date at approval
 use it consistently. Ordinary cards retain purchase-date precedence. This does
