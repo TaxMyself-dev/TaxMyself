@@ -17,6 +17,14 @@
     @if (profile; as current) {
       @let previewCards = cards();
       <p class="summary">@if (ownerName.trim()) { <span class="greeting">{{ ownerName.trim() }}, </span> }{{ summaryText(current) }}@if (current.status === 'ready') {<br />הכול מדויק, או שיש משהו שתרצה לתקן?}</p>
+      @if (pendingNotes.length) {
+        <section class="pending-notes" aria-labelledby="pending-notes-title">
+          <strong id="pending-notes-title">מידע נוסף שיישמר בזיכרון לאחר האישור</strong>
+          @for (note of pendingNotes; track $index) {
+            <p dir="auto">{{ note }}</p>
+          }
+        </section>
+      }
       @if (previewCards.length) {
         <dl class="cards" [class.webinar]="webinar">
           @for (card of previewCards; track card.label) {

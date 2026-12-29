@@ -31,6 +31,7 @@ interface Profile {
   answers: Record<string, string>;
 }
 interface Preview {
+  pendingNotes?: string[];
   output: UnderstandingPreview;
   continuation: string | null;
 }

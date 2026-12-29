@@ -95,16 +95,33 @@ describe('Agent profile in settings', () => {
     });
     preview.flush({
       output: { status: 'ready', summary: 'חדש', facts: [], issues: [] },
+      pendingNotes: ['סטודיו חדש'],
       continuation: 'signed',
     });
     flushMicrotasks();
+    f.detectChanges();
+    expect(document.querySelector('.business-review .summary + .pending-notes')?.textContent).toContain('סטודיו חדש');
+    expect(document.querySelector('.pending-notes')?.textContent).not.toContain('פרט 111');
+    const correction = 'אני גר בירושלים ויש לי שני ילדים';
+    c.preview(false, correction);
+    const reply = req('/understanding');
+    expect(reply.request.body).toEqual({ businessNumber: '111', version: profile().version,
+      continuation: 'signed', reply: correction });
+    reply.flush({ output: { status: 'ready', summary: 'חדש', facts: [], issues: [] },
+      pendingNotes: [correction, 'סטודיו חדש'], continuation: 'corrected' });
+    flushMicrotasks();
+    f.detectChanges();
+    expect(document.querySelector('.pending-notes')?.textContent).toContain(correction);
+    expect(document.querySelector('.business-review .summary')?.textContent).not.toContain(correction);
+    expect(c.profile().businessNotes).toEqual(['פרט 111']);
     expect(c.profile().approvedSummary).toBe('סיכום 111');
     c.accept();
     const accept = req('/understanding/accept');
-    expect(accept.request.body).toEqual({ businessNumber: '111', continuation: 'signed' });
-    accept.flush({ ...profile(), approvedSummary: 'חדש' });
+    expect(accept.request.body).toEqual({ businessNumber: '111', continuation: 'corrected' });
+    accept.flush({ ...profile(), approvedSummary: 'חדש', businessNotes: [correction, 'סטודיו חדש', 'פרט 111'] });
     flushMicrotasks();
     expect(c.profile().approvedSummary).toBe('חדש');
+    expect(c.profile().businessNotes[0]).toBe(correction);
     expect(c.noteIndex).toBeNull();
     f.destroy();
   }));

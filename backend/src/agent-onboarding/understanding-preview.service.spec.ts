@@ -1,3 +1,4 @@
+import { businessNotes } from './business-notes';
 import { validateExtraction } from './onboarding.domain';
 import * as access from '../demo-data/onboarding/access';
 import {
@@ -516,14 +517,15 @@ describe('accepting questionnaire corrections', () => {
       continuation: next.continuation,
     });
     const proposal = f.profiles.prepareChanges.mock.calls[0][1];
-    expect(proposal.extraction.facts).toHaveLength(2);
+    expect(proposal.extraction.facts).toHaveLength(3);
     expect(proposal.extraction.facts[0]).toMatchObject({
       field: 'workplace',
       value: 'מהבית',
       replaces: 'old-workplace',
       change: 'correction',
     });
-    expect(proposal.extraction.facts[1].statement).toContain(
+    expect(proposal.extraction.facts[1].value).toBe(JSON.stringify(['אני עובד מהבית']));
+    expect(proposal.extraction.facts[2].statement).toContain(
       'פרופיל עסקי מאושר:',
     );
     expect(proposal.message).toContain('אני עובד מהבית');
@@ -538,6 +540,51 @@ describe('business settings preview and confirmation', () => {
       facts: [], issues: [], unknowns: [], question: null,
     },
   };
+  it.each([true, false])('keeps unmodeled text across approvals and reload (settings=%s)', async settings => {
+    const f = fixture();
+    const previous = 'לקוח ותיק';
+    const original = 'אני גר בירושלים ויש לי שני ילדים';
+    const correction = 'תיקון נוסף\nעם שורה שנייה';
+    const old = { id: 'old', scope_kind: 'business', field_key: null, status: 'active',
+      statement: 'מידע נוסף מהגדרות העסק: ' + previous, value_text: JSON.stringify([previous]) };
+    Object.assign(f.snapshot, { fields: [], facts: [old] });
+    f.analyze.mockResolvedValue(ready as any);
+    let draft = await f.service.preview(owner(), {
+      ...body(), ...(settings ? { businessNotes: [original, previous] } : {}),
+    });
+    expect(draft.pendingNotes).toEqual(settings ? [original] : []);
+    for (const reply of settings ? [correction] : [original, correction]) {
+      draft = await f.service.preview(owner(), { businessNumber: 'biz', version: body().version,
+        continuation: draft.continuation, reply });
+    }
+    expect(draft.output.summary).toBe(ready.output.summary);
+    expect(draft.pendingNotes).toEqual([correction, original]);
+    expect(f.profiles.prepareChanges).not.toHaveBeenCalled();
+    draft.pendingNotes.push('לא מאושר');
+    await f.service.accept(owner(), { businessNumber: 'biz', continuation: draft.continuation });
+    const { extraction, message } = f.profiles.prepareChanges.mock.calls[0][1];
+    const { facts } = validateExtraction(extraction, message, new Set(['old']));
+    const saved = facts.find(fact => fact.replaces === 'old')!;
+    expect(businessNotes([{ ...old, statement: saved.statement, value_text: saved.value }]))
+      .toEqual([correction, original, previous]);
+    expect(f.profiles.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves long corrections and rejects overflow before another model call', async () => {
+    const f = fixture();
+    Object.assign(f.snapshot, { fields: [], facts: [] });
+    f.analyze.mockResolvedValue(ready as any);
+    const first = await f.service.preview(owner(), body());
+    const reply = 'א'.repeat(1500);
+    const next = await f.service.preview(owner(), { businessNumber: 'biz', version: body().version,
+      continuation: first.continuation, reply });
+    expect(next.pendingNotes).toEqual([reply]);
+    await expect(f.service.preview(owner(), { businessNumber: 'biz', version: body().version,
+      continuation: next.continuation, reply: 'ב'.repeat(500) })).rejects.toBeInstanceOf(BadRequestException);
+    expect(f.analyze).toHaveBeenCalledTimes(2);
+    expect(f.profiles.commit).not.toHaveBeenCalled();
+  });
+
   it('commits the signed changes only with the matching ready summary, across clarification rounds', async () => {
     const f = fixture();
     const notes = ['שירות לעסקים קטנים', 'מנוי שנתי'];
@@ -569,7 +616,7 @@ describe('business settings preview and confirmation', () => {
     expect(proposal.extraction.facts).toEqual(expect.arrayContaining([
       expect.objectContaining({ field: 'activity', value: body().answers.activity }),
       expect.objectContaining({ field: null, value: body().answers.businessStory }),
-      expect.objectContaining({ field: null, value: JSON.stringify(notes) }),
+      expect.objectContaining({ field: null, value: JSON.stringify([reply.reply, ...notes]) }),
       expect.objectContaining({ field: null, value: 'ייעוץ לעסקים מהבית' }),
     ]));
     expect(proposal.extraction.facts.every(fact => fact.scope === 'business')).toBe(true);
@@ -597,7 +644,7 @@ describe('business settings preview and confirmation', () => {
 
   it('rejects invalid or oversize notes before model work', async () => {
     const f = fixture();
-    for (const businessNotes of [null, 'x', [' '], [5], Array(11).fill('x'), ['x'.repeat(501)], Array(4).fill('x'.repeat(500))])
+    for (const businessNotes of [null, 'x', [' '], [5], Array(11).fill('x'), ['x'.repeat(1501)], Array(4).fill('x'.repeat(500))])
       await expect(f.service.preview(owner(), { ...body(), businessNotes })).rejects.toBeInstanceOf(BadRequestException);
     expect(f.analyze).not.toHaveBeenCalled();
   });

@@ -69,6 +69,29 @@ interface Continuation {
   question: string;
   expires: number;
 }
+// Only user-supplied sources belong in memory. The model may legitimately
+// omit personal details from its business summary. Keep the latest reply first.
+function draftNotes(input: UnderstandingInput) {
+  const notes = input.sources
+    .filter(s => s.kind === 'narrative' && s.id.startsWith('business-note-'))
+    .map(s => s.text);
+  for (const source of input.sources) {
+    if (source.kind === 'clarification' && !notes.includes(source.text))
+      notes.unshift(source.text);
+  }
+  return validateBusinessNotes(notes);
+}
+
+function additionalNotes(notes: string[], saved: string[]) {
+  const remaining = [...saved];
+  return notes.filter(note => {
+    const i = remaining.indexOf(note);
+    if (i < 0) return true;
+    remaining.splice(i, 1);
+    return false;
+  });
+}
+
 @Injectable()
 export class UnderstandingPreviewService {
   private readonly secret = randomBytes(32);
@@ -275,6 +298,10 @@ export class UnderstandingPreviewService {
           id: 'business-note-' + index, kind: 'narrative', text,
         }));
       }
+      const pendingNotes = additionalNotes(
+        draftNotes(input),
+        businessNotes(latest!.facts ?? []),
+      );
       const result = demo ? { output: demoUnderstanding(input) } : this.costs
         ? await this.costs.measure(
             {
@@ -308,6 +335,7 @@ export class UnderstandingPreviewService {
         : undefined;
       return {
         correctedAnswers,
+        pendingNotes,
         output: result.output,
         supportedFacts: understandingSupportedFacts(result.output),
         continuation: this.sign({
@@ -426,7 +454,9 @@ export class UnderstandingPreviewService {
           },
         )
       : [];
-    if (settings) answerFacts.push(...noteChanges(settings.notes, snapshot.facts));
+    if (settings || prior.input.sources.some(s => s.kind === 'clarification')) {
+      answerFacts.push(...noteChanges(draftNotes(prior.input), snapshot.facts));
+    }
     const message = [
       statement,
       ...answerFacts.map((f) => f.statement),
@@ -498,12 +528,10 @@ function demoUnderstanding(input: UnderstandingInput): UnderstandingOutput {
       evidence: [{ sourceId: id, quote: text }],
     });
   }
-  const story = input.sources.filter(source => source.kind === 'narrative')
-    .map(source => source.text).join(' ');
-  const correction = [...input.sources].reverse().find(source => source.kind === 'clarification')?.text;
+  const story = input.sources.find(source => source.id === 'narrative')?.text;
   const activity = facts.find(f => f.id === 'activity')?.value;
   const workplace = facts.find(f => f.id === 'workplace')?.value;
-  const description = correction || story || [
+  const description = story || [
     'תחום הפעילות של העסק הוא ' + activity + '.',
     workplace && !workplace.startsWith('אחר') ? 'העבודה מתבצעת ' + workplace + '.' : '',
     facts.some(f => f.id === 'subcontractors' && f.value.startsWith('עבודה עם'))

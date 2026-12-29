@@ -498,6 +498,7 @@ export class SetupComponent implements OnDestroy {
   readonly mailConnectionFeedback = signal("");
   readonly understanding = signal<{
     output: UnderstandingPreview;
+    pendingNotes?: string[];
     continuation: string | null;
   } | null>(null);
   readonly understandingBusy = signal(false);
@@ -1012,6 +1013,7 @@ export class SetupComponent implements OnDestroy {
         this.http.post<{
           correctedAnswers?: Record<string, string>;
           output: UnderstandingPreview;
+          pendingNotes?: string[];
           continuation: string | null;
         }>(this.base + "/understanding", {
           businessNumber: snapshot.businessNumber,
@@ -1027,10 +1029,14 @@ export class SetupComponent implements OnDestroy {
         }
         this.understanding.set(result);
       }
-    } catch {
+    } catch (error) {
+      const response = error as { status?: number; error?: { message?: unknown } };
+      const message = response.error?.message;
       if (current())
         this.understandingError.set(
-          "לא הצלחנו לבדוק את התיאור כעת. הפרטים נשארו בטופס; אפשר לנסות שוב."
+          response.status === 400 && typeof message === 'string' && /[א-ת]/.test(message)
+            ? message
+            : "לא הצלחנו לבדוק את התיאור כעת. הפרטים נשארו בטופס ואפשר לנסות שוב."
         );
     } finally {
       if (this.valid(owner, generation)) this.understandingBusy.set(false);
