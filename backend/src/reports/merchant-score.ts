@@ -1,9 +1,14 @@
+import { createHash } from 'node:crypto';
 import type { DataSource } from 'typeorm';
 import { normalizeSupplierName, normalizeSupplierTaxId } from '../shared/supplier-identity.util';
 
 type Name = string | null | undefined;
 type Identity = { supplierId?: Name; merchantTaxId?: Name };
-export type MerchantScorer = (business: Name, supplier: Name, merchant: Name, identity?: Identity) => number;
+export interface MerchantScorer {
+  (business: Name, supplier: Name, merchant: Name, identity?: Identity): number;
+  needsReview?(business: Name, supplier: Name, merchant: Name,
+    details: { days: number; gap: number; installment: boolean }): boolean;
+}
 
 // Whole normalized labels only. A merchant incorporating a brand in its own
 // name (e.g. a repair shop or reseller) is not automatically that brand.
@@ -56,42 +61,89 @@ export function merchantScore(supplier: Name, merchant: Name): number {
   return scoreNames(label(supplier), label(merchant));
 }
 
-interface ManualPair { business: string; supplier: string; merchant: string }
+// Persist only scoped comparison keys. A name in a different account or
+// business produces a different key. Financial fields stay in the cache.
+function fingerprint(owner: string, business: Name, normalized: string): string | null {
+  return business && normalized
+    ? createHash('sha256').update(JSON.stringify([owner, business, normalized])).digest('hex') : null;
+}
 
-/** A per-operation snapshot, never a global model. Revoke a lesson simply by
- * unlinking its source. Bypass historical aliases when that merchant has more
- * than one supplier within this business. HEX comparisons also protect owner
- * identity on case-insensitive MySQL columns with different collations. */
+export function merchantKey(owner: string, business: Name, name: Name): string | null {
+  return fingerprint(owner, business, label(name));
+}
+
+interface ManualPair {
+  business: string; supplier: string; merchant: string; savedSupplier: string; savedMerchant: string;
+}
+interface Feedback { supplierKey: string; merchantKey: string; reason: string; documentId: number }
+
+// A live reciprocal manual link remains authoritative. If the cache expired,
+// reuse its recorded merchant only while its supplier and source still agree.
 export async function loadMerchantScorer(db: Pick<DataSource, 'query'>, owner: string): Promise<MerchantScorer> {
-  const pairs: ManualPair[] = owner && db.query ? await db.query(
-    `SELECT d.business_number AS business, d.supplier AS supplier, c.merchantName AS merchant
+  if (!owner || !db.query) return (_, supplier, merchant) => merchantScore(supplier, merchant);
+  const pairs: ManualPair[] = await db.query(
+    `SELECT d.business_number AS business, d.supplier AS supplier, c.merchantName AS merchant,
+            h.supplier_key AS savedSupplier, h.merchant_key AS savedMerchant
        FROM \`user\` u
        JOIN extracted_document d ON d.user_id=u.\`index\`
        JOIN slim_transactions s ON s.id=d.matched_transaction_id AND s.matched_document_id=d.id
           AND HEX(s.userId)=HEX(u.firebaseId) AND HEX(s.businessNumber)=HEX(d.business_number)
-       JOIN full_transactions_cache c ON c.userId=s.userId AND c.externalTransactionId=s.externalTransactionId
-          AND HEX(c.userId)=HEX(s.userId) AND HEX(c.externalTransactionId)=HEX(s.externalTransactionId)
-          AND (c.businessNumber IS NULL OR HEX(c.businessNumber)=HEX(d.business_number))
+       LEFT JOIN full_transactions_cache c ON c.userId=s.userId AND c.externalTransactionId=s.externalTransactionId
+       LEFT JOIN evidence_link_events h ON h.id=(
+          SELECT MAX(e.id) FROM evidence_link_events e WHERE e.owner_uid=?
+            AND e.transaction_id=s.id AND e.document_id=d.id)
+          AND HEX(h.business_number)=HEX(d.business_number) AND h.action IN ('manual','undo')
       WHERE u.firebaseId=? AND HEX(u.firebaseId)=HEX(?) AND d.match_status='manual_link'
         AND d.status IN ('pending_review','approved') AND d.deleted_at IS NULL
         AND s.isRejected=0 AND s.reviewDisposition IS NULL AND d.business_number IS NOT NULL
-        AND d.supplier IS NOT NULL AND c.merchantName IS NOT NULL`,
-    [owner, owner],
-  ) : [];
+        AND d.supplier IS NOT NULL AND (
+          (c.merchantName IS NOT NULL AND HEX(c.userId)=HEX(s.userId)
+            AND HEX(c.externalTransactionId)=HEX(s.externalTransactionId)
+            AND (c.businessNumber IS NULL OR HEX(c.businessNumber)=HEX(d.business_number)))
+          OR (c.userId IS NULL AND h.merchant_key IS NOT NULL))`,
+    [owner,owner,owner]);
   const learned = new Map<string, string | null>();
   for (const pair of pairs) {
-    const supplier = label(pair.supplier), merchant = label(pair.merchant);
-    if (!pair.business || !supplier || !merchant) continue;
-    const key = JSON.stringify([pair.business, merchant]);
-    learned.set(key, learned.has(key) && learned.get(key) !== supplier ? null : supplier);
+    const supplier = merchantKey(owner, pair.business, pair.supplier);
+    const merchant = pair.merchant == null && supplier === pair.savedSupplier
+      ? pair.savedMerchant : merchantKey(owner, pair.business, pair.merchant);
+    if (!supplier || !merchant) continue;
+    learned.set(merchant, learned.has(merchant) && learned.get(merchant) !== supplier ? null : supplier);
   }
 
-  return (business, supplier, merchant, identity) => {
+  // Count independent documents once. Undo and a later explicit relink of
+  // the same pair revoke the signal. Duplicate/other never generalize.
+  const rows: Feedback[] = await db.query(
+    `SELECT e.supplier_key AS supplierKey, e.merchant_key AS merchantKey, e.reason, e.document_id AS documentId
+       FROM evidence_link_events e WHERE e.owner_uid=? AND e.action='unlink'
+        AND e.reason IN ('supplier','amount','date','installment')
+        AND e.supplier_key IS NOT NULL AND e.merchant_key IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM evidence_link_events newer WHERE newer.owner_uid=e.owner_uid
+          AND newer.transaction_id=e.transaction_id AND newer.document_id=e.document_id AND newer.id>e.id)`,
+    [owner]);
+  const feedback = new Map<string, Set<number>>();
+  for (const row of rows) {
+    const key = row.supplierKey + row.merchantKey + row.reason;
+    if (!feedback.has(key)) feedback.set(key,new Set());
+    feedback.get(key).add(row.documentId);
+  }
+
+  const score: MerchantScorer = (business, supplier, merchant, identity) => {
     const source = normalizeSupplierTaxId(identity?.supplierId);
     const target = normalizeSupplierTaxId(identity?.merchantTaxId);
     if (source && target) return source === target ? 4 : 0;
     const a = label(supplier), b = label(merchant);
-    if (business && a && b && learned.get(JSON.stringify([business, b])) === a) return 4;
+    if (learned.size && business && a && b &&
+        learned.get(fingerprint(owner,business,b)) === fingerprint(owner,business,a)) return 4;
     return scoreNames(a, b);
   };
+  score.needsReview = (business,supplier,merchant,details) => {
+    if (!feedback.size) return false;
+    const a = merchantKey(owner,business,supplier), b = merchantKey(owner,business,merchant);
+    if (!a || !b) return false;
+    const repeated = (reason: string) => feedback.get(a+b+reason)?.size >= 2;
+    return repeated('supplier') || (details.days > 0 && repeated('date')) ||
+      (details.gap > 0 && repeated('amount')) || (details.installment && repeated('installment'));
+  };
+  return score;
 }

@@ -1,4 +1,4 @@
-import { loadMerchantScorer, merchantScore } from './merchant-score';
+import { loadMerchantScorer, merchantKey, merchantScore } from './merchant-score';
 
 const { DatabaseSync } = require('node:sqlite');
 
@@ -47,6 +47,8 @@ describe('scoped manual evidence', () => {
   beforeEach(() => {
     db = new DatabaseSync(':memory:');
     db.exec(`
+      CREATE TABLE evidence_link_events (id INTEGER PRIMARY KEY, owner_uid TEXT, business_number TEXT, transaction_id INT,
+        document_id INT, action TEXT, supplier_key TEXT, merchant_key TEXT, reason TEXT);
       CREATE TABLE user (\`index\` INT, firebaseId TEXT COLLATE NOCASE);
       CREATE TABLE extracted_document (id INT, user_id INT, business_number TEXT, supplier TEXT,
         matched_transaction_id INT, match_status TEXT, status TEXT, deleted_at TEXT);
@@ -98,5 +100,42 @@ describe('scoped manual evidence', () => {
     expect(score('A', 'Another vendor', 'NS billing')).toBe(0);
     expect(score('A', 'Foo', 'Foo', {supplierId:'100', merchantTaxId:'200'})).toBe(0);
     expect(score('A', 'Foo', 'Bar', {supplierId:'IE 12-345', merchantTaxId:'ie12345'})).toBe(4);
+  });
+
+  const details = {days:0, gap:0, installment:false};
+  function event(action:string,reason:string,id:number,tx=10) {
+    db.prepare('INSERT INTO evidence_link_events (owner_uid,business_number,transaction_id,document_id,action,supplier_key,merchant_key,reason) VALUES(?,?,?,?,?,?,?,?)')
+      .run('owner','A',tx,id,action,merchantKey('owner','A','North Star'),merchantKey('owner','A','NS billing'),reason);
+  }
+  it('keeps a corrected alias after cache rotation, but only for a still-valid lesson',async()=>{
+    db.exec('DELETE FROM full_transactions_cache');
+    event('manual','',5);
+    expect((await snapshot())('A','North Star','NS billing')).toBe(4);
+    expect((await snapshot())('B','North Star','NS billing')).toBe(0);
+    expect((await snapshot('OWNER'))('A','North Star','NS billing')).toBe(0);
+    db.exec("UPDATE extracted_document SET supplier='Other'");
+    expect((await snapshot())('A','Other','NS billing')).toBe(0);
+    db.exec("UPDATE extracted_document SET supplier='North Star'");
+    event('unlink','date',5);
+    expect((await snapshot())('A','North Star','NS billing')).toBe(0);
+    event('undo','',5);
+    expect((await snapshot())('A','North Star','NS billing')).toBe(4);
+    db.exec('UPDATE slim_transactions SET matched_document_id=NULL');
+    expect((await snapshot())('A','North Star','NS billing')).toBe(0);
+  });
+  it.each(['supplier','date','amount','installment','duplicate','other'])('keeps %s feedback narrowly scoped',async reason=>{
+    const similar = {days:12,gap:10,installment:true};
+    event('unlink',reason,1);
+    event('unlink',reason,1,11);
+    expect((await snapshot()).needsReview('A','North Star','NS billing',similar)).toBe(false);
+    event('unlink',reason,2);
+    const score=await snapshot();
+    expect(score.needsReview('A','North Star','NS billing',similar)).toBe(!['duplicate','other'].includes(reason));
+    expect(score.needsReview('A','North Star','NS billing',details)).toBe(reason==='supplier');
+    expect(score.needsReview('B','North Star','NS billing',similar)).toBe(false);
+    expect(score.needsReview('A','Other','NS billing',similar)).toBe(false);
+    expect((await snapshot('OWNER')).needsReview('A','North Star','NS billing',similar)).toBe(false);
+    event('undo','',2);
+    expect((await snapshot()).needsReview('A','North Star','NS billing',similar)).toBe(false);
   });
 });
