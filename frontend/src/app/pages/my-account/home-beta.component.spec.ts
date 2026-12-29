@@ -566,6 +566,30 @@ describe('Home beta', () => {
     return {...result, home:f.componentInstance, root, click};
   }
 
+  for (const mobile of [false, true]) {
+    it('keeps suggestions separate from ongoing onboarding searches, mobile=' + mobile, () => {
+      const {f,http,overview,view} = setup(true);
+      f.componentRef.setInput('mobile',mobile);
+      const onboarding = {key:'session',business:'123',startDate:'2026-10-01',endDate:'2026-12-27',
+        state:'running',saving:false,acknowledged:false};
+      overview.flush({...view,onboarding});
+      f.detectChanges();
+      http.expectOne(r=>r.params.get('period')==='intro').flush({...view,onboarding,
+        mailRun:{ids:['server'],active:true,scanning:true,documents:[]},businessCount:2,missing:2,linked:0,
+        rows:[{...view.rows[0],transactionId:41,recommendations:[suggestion]},
+          {...view.rows[0],id:'second',transactionId:42}]});
+      f.detectChanges();
+      const root:HTMLElement=f.nativeElement;
+      expect(root.querySelector('app-onboarding-ai-stack')).not.toBeNull();
+      expect(root.querySelector('.recommendation-badge')).not.toBeNull();
+      expect(f.componentInstance.pendingCount()).toBe(1);
+      expect(f.componentInstance.missingCount()).toBe(1);
+      expect(root.querySelector('.notice.completion, .missing-line')).toBeNull();
+      expect(root.textContent).toContain('בחיפוש');
+      f.destroy();
+    });
+  }
+
   it('splits the three evidence filters, preserves manual links and narrows counters by search', () => {
     const {home,root,click,http,f} = suggestions();
     expect(home.evidenceFilters().map(x=>x.count)).toEqual([1,1,1]);
