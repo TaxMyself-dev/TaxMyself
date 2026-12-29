@@ -24,6 +24,36 @@ The scheduler starts at 100 units/second. Every pair of complete read results in
 
 Each full run includes 166 imports, 71 filtered parts, 10 duplicates, one blocked empty attachment and 13 broad pages. Expected IDs, dispositions, business, owner, folder and content hashes are checked. SQL, provider calls, PDF inspection, routing decisions, Drive and preparation are simulated. The scanner runs consecutive leased steps without cron gaps. No live accounts, deployment, paid services or actual inference. The provider double returns already decoded batches. Separate tests cover multipart parsing, partial replies, missing results and inline content.
 
+## Gradual start vs fast start under the same simulated provider
+
+The offline learn policy starts at 6,000 units/min and steps up by 1,000 after
+two consecutive complete read results, capped at 10,000. A partial result
+resets the streak. On a 429 it honors the same pause as fast start (at least
+60 seconds), then uses the lower of the last minute's reservations less one
+maximum batch (300 units) and the last target minus 500, floored at 1,800.
+A second separate throttle can lower the ceiling further. It never increases
+after a refusal in that run. No between-run memory or live quota discovery.
+The estimate may be too low or too high when there is concurrent traffic,
+another type of limit or a different provider accounting window.
+
+| Simulated limit | Fast start ms | Learn ms | Change vs fast start | Saved vs original 668,820 ms | Refusals fast / learn | Final learn target |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6,000 | 628,660 | 476,735 | 24.2% shorter | 28.7% | 2 / 1 | 5,770 |
+| 8,000 | 437,829 | 375,432 | 14.3% shorter | 43.9% | 1 / 1 | 7,815 |
+| 10,000 | 255,337 | 260,668 | 2.1% longer | 61.0% | 0 / 0 | 10,000 |
+
+Use the same 629 messages, four slots and independent provider below. The
+41,345 accepted units and all 248 part outcomes match across all six runs.
+The 6,000 case still took 58,837 ms longer than the normal 417,898 ms control.
+The two lower limits imposed gaps of 64,023 and 63,954 ms respectively.
+Keep the verified policy as the default. No settings or live traffic changed.
+
+Run from backend after pool sync.
+
+```bash
+node_modules/.bin/jest --runInBand --runTestsByPath src/email-intake/gmail-onboarding-benchmark.spec.ts src/integrations/providers/gmail-initial-scan.spec.ts src/email-intake/email-intake-runs.spec.ts --testTimeout=60000
+```
+
 ## Fast start with an independently enforced provider limit
 
 Only the synthetic benchmark opts into fast-start. The normal scanner still uses

@@ -18,6 +18,11 @@ export class GmailReadBudget {
   private units: number;
   private updated = Date.now();
   private limit: number;
+  private learnedCeiling?: number;
+
+  get minuteTarget() {
+    return this.limit;
+  }
 
   // Explicit opt-in for the offline experiment. Never infer a higher quota
   // from the absence of throttling in the normal onboarding path.
@@ -38,7 +43,7 @@ export class GmailReadBudget {
   // A complete reply is evidence of progress, never proof of extra quota.
   recordRead(complete: boolean) {
     const now = Date.now();
-    if (this.paused) return;
+    if (this.paused || this.learnedCeiling !== undefined) return;
     if (!complete) {
       this.completeReads = 0;
       // Smaller batches can amplify one missing reply per group. Hold pace.
@@ -49,7 +54,11 @@ export class GmailReadBudget {
     if (this.rate < this.maxRefillRate) {
       // Account for time already elapsed at the old rate.
       this.refill(now);
-      if (this.policy === 'fast-start') {
+      if (this.policy === 'learn') {
+        const ceiling = Math.round(this.maxRefillRate * 60);
+        this.limit = Math.min(ceiling, this.limit + 1000);
+        this.rate = this.limit / 60;
+      } else if (this.policy === 'fast-start') {
         this.limit = Math.min(Math.round(this.maxRefillRate * 60), this.limit + 500);
         this.rate = this.limit / 60;
         this.recoveryAt = now + 30000;
@@ -73,11 +82,12 @@ export class GmailReadBudget {
 
   constructor(
     value = process.env.GMAIL_VERIFIED_USER_UNITS_PER_MINUTE,
-    private readonly policy: 'verified' | 'fast-start' = 'verified',
+    private readonly policy: 'verified' | 'fast-start' | 'learn' = 'verified',
   ) {
     this.limit = gmailMinuteLimit(value);
-    if (policy === 'fast-start') this.limit = Math.min(10000, this.limit);
-    this.maxRefillRate = (this.limit / 60) * (policy === 'fast-start' ? 1 : 1.025);
+    if (policy !== 'verified') this.limit = Math.min(10000, this.limit);
+    this.maxRefillRate = (this.limit / 60) * (policy === 'verified' ? 1.025 : 1);
+    if (policy === 'learn') this.limit = 6000;
     this.rate = policy === 'fast-start' ? this.maxRefillRate : Math.min(100, this.maxRefillRate);
     this.units = this.groupSize * 60;
   }
@@ -89,7 +99,18 @@ export class GmailReadBudget {
   throttle(retryMs = 60000) {
     const now = Date.now();
     if (now >= this.blockedUntil) {
-      if (this.policy === 'fast-start') {
+      if (this.policy === 'learn') {
+        // A refusal doesn't identify the quota or even which service limited
+        // us. Exclude one maximum-size batch from the rolling reservations,
+        // and never probe above this estimate again during this run.
+        this.expire(now);
+        this.learnedCeiling = Math.max(
+          1800,
+          Math.min(this.spent - 300, this.limit - 500),
+        );
+        this.limit = this.learnedCeiling;
+        this.rate = this.limit / 60;
+      } else if (this.policy === 'fast-start') {
         this.limit = Math.max(1800, Math.floor(this.limit / 2));
         this.rate = this.limit / 60;
       } else {
@@ -106,6 +127,12 @@ export class GmailReadBudget {
     this.updated = this.blockedUntil;
   }
 
+  private expire(now: number) {
+    while (this.history.length && this.history[0].at <= now - 60000) {
+      this.spent -= this.history.shift()!.cost;
+    }
+  }
+
   async take(cost: number) {
     if (!Number.isInteger(cost) || cost <= 0 || cost > 300)
       throw new EmailProviderError('CONTRACT');
@@ -116,9 +143,7 @@ export class GmailReadBudget {
       // The bucket smooths bursts. A second, exact rolling window allows
       // full refill without counting the initial burst twice. Always recheck
       // after sleeping because file downloads can consume units concurrently.
-      while (this.history.length && this.history[0].at <= now - 60000) {
-        this.spent -= this.history.shift()!.cost;
-      }
+      this.expire(now);
       const waitForRefill = Math.ceil(((cost - this.units) * 1000) / this.rate);
       let waitForExpiry = 0;
       let excess = this.spent + cost - this.limit;

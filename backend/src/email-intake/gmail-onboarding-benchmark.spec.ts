@@ -393,25 +393,28 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
 }
 
 it.each([
-  [629, false, false, false, 4, 10000, 6000],
-  [629, false, false, false, 4, 10000, 8000],
-  [629, false, false, false, 4, 10000, 10000],
-  [50, false, false, false, 4, 6000, undefined],
-  [629, false, false, false, 4, 6000, undefined],
-  [629, false, false, false, 4, 9000, undefined],
-  [629, false, false, false, 4, 9500, undefined],
-  [629, false, false, false, 4, 9700, undefined],
-  [629, false, false, false, 4, 10000, undefined],
-  [629, false, false, false, 4, 12000, undefined],
-  [629, false, false, false, 6, 6000, undefined],
-  [629, false, false, false, 8, 6000, undefined],
-  [629, false, false, true, 4, 6000, undefined],
-  [629, true, false, false, 4, 6000, undefined],
-  [50, true, true, false, 4, 6000, undefined],
-  [629, false, true, false, 4, 6000, undefined],
+  [629, false, false, false, 4, 10000, 6000, 'learn'],
+  [629, false, false, false, 4, 10000, 8000, 'learn'],
+  [629, false, false, false, 4, 10000, 10000, 'learn'],
+  [629, false, false, false, 4, 10000, 6000, 'fast-start'],
+  [629, false, false, false, 4, 10000, 8000, 'fast-start'],
+  [629, false, false, false, 4, 10000, 10000, 'fast-start'],
+  [50, false, false, false, 4, 6000, undefined, 'verified'],
+  [629, false, false, false, 4, 6000, undefined, 'verified'],
+  [629, false, false, false, 4, 9000, undefined, 'verified'],
+  [629, false, false, false, 4, 9500, undefined, 'verified'],
+  [629, false, false, false, 4, 9700, undefined, 'verified'],
+  [629, false, false, false, 4, 10000, undefined, 'verified'],
+  [629, false, false, false, 4, 12000, undefined, 'verified'],
+  [629, false, false, false, 6, 6000, undefined, 'verified'],
+  [629, false, false, false, 8, 6000, undefined, 'verified'],
+  [629, false, false, true, 4, 6000, undefined, 'verified'],
+  [629, true, false, false, 4, 6000, undefined, 'verified'],
+  [50, true, true, false, 4, 6000, undefined, 'verified'],
+  [629, false, true, false, 4, 6000, undefined, 'verified'],
 ] as const)(
-  'offline Gmail intake, %i messages, local batch %s, partial %s, date window %s, slots %i, limit %i, provider %s',
-  async (size, local, partial, dateWindow, slots, limit, providerLimit: number | undefined) => {
+  'offline Gmail intake, %i messages, local batch %s, partial %s, date window %s, slots %i, limit %i, provider %s, policy %s',
+  async (size, local, partial, dateWindow, slots, limit, providerLimit: number | undefined, policy) => {
     const env = process.env;
     process.env = {
       ...env,
@@ -427,9 +430,10 @@ it.each([
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     try {
       let done = false;
+      const budget = new GmailReadBudget(String(limit), policy);
       if (providerLimit) {
         jest.spyOn(GmailReadBudget, 'forInitialScan').mockImplementation(
-          () => new GmailReadBudget('10000', 'fast-start'),
+          () => budget,
         );
       }
       const result = simulate(size, partial, dateWindow, providerLimit);
@@ -457,6 +461,11 @@ it.each([
         expect(metrics.peakMinute).toBeLessThanOrEqual(providerLimit);
         expect(metrics.uploads).toBe(166);
         expect(metrics.units).toBe(41345);
+        if (policy === 'learn') {
+          expect(metrics.refusals.length).toBeLessThanOrEqual(1);
+          expect(budget.minuteTarget).toBeLessThanOrEqual(providerLimit);
+          if (providerLimit === 10000) expect(budget.minuteTarget).toBe(10000);
+        }
         expect(metrics.refusals.length > 0).toBe(providerLimit < 10000);
         for (let i = 1; i < metrics.refusals.length; i++)
           expect(metrics.refusals[i] - metrics.refusals[i - 1]).toBeGreaterThanOrEqual(60000);
@@ -476,7 +485,7 @@ it.each([
       }
       console.info(
         'synthetic-ms',
-        JSON.stringify({ slots, limit, dateWindow, providerLimit, ...metrics }),
+        JSON.stringify({ slots, limit, dateWindow, providerLimit, policy, target: providerLimit ? budget.minuteTarget : undefined, ...metrics }),
       );
     } finally {
       jest.restoreAllMocks();

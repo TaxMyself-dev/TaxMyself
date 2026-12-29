@@ -303,3 +303,38 @@ it('fast start halves once per pause and waits two active minutes before increas
     jest.useRealTimers();
   }
 });
+
+it('learns within a single run, ignores partial streaks and backs off again on later limits', async () => {
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const b = new GmailReadBudget('15000', 'learn');
+    expect(b.minuteTarget).toBe(6000);
+    b.recordRead(true);
+    b.recordRead(false);
+    for (const target of [7000, 8000, 9000, 10000, 10000]) {
+      const before = b.minuteTarget;
+      b.recordRead(true);
+      expect(b.minuteTarget).toBe(before);
+      b.recordRead(true);
+      expect(b.minuteTarget).toBe(target);
+    }
+    for (let i = 0; i < 20; i++) {
+      await jest.advanceTimersByTimeAsync(2000);
+      await b.take(300);
+    }
+    b.throttle(90000);
+    b.throttle();
+    expect(b.minuteTarget).toBe(5700);
+    await jest.advanceTimersByTimeAsync(89999);
+    await expect(b.take(5)).rejects.toMatchObject({ category: 'RATE_LIMIT' });
+    await jest.advanceTimersByTimeAsync(120001);
+    for (let i = 0; i < 20; i++) b.recordRead(true);
+    expect(b.minuteTarget).toBe(5700);
+    b.throttle();
+    expect(b.minuteTarget).toBe(1800);
+    expect(new GmailReadBudget('10000', 'learn').minuteTarget).toBe(6000);
+    expect(new GmailReadBudget('6000').minuteTarget).toBe(6000);
+  } finally {
+    jest.useRealTimers();
+  }
+});
