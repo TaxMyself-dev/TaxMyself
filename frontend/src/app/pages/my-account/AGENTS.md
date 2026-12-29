@@ -140,7 +140,12 @@ and my-account-profile-refresh.spec.ts. Use synthetic data only.
 ### Connected home calculations
 
 Show seven compact, non-deselectable transaction filters with counts. The
-missing filter selects business rows with evidence=missing. The segmented
+missing filter selects business rows with evidence=missing and no pending recommendation.
+The separate document summary filters automatic matches, transactions awaiting a
+recommendation decision, and missing evidence. Its counts follow the account and
+search selection. Pending recommendations are unlinked until explicit acceptance.
+Dismissal applies only to the suggested pair. See docs/tasks/active/evidence-ui.md.
+The segmented
 control defaults are unchanged elsewhere. Search narrows counts and rows before
 pagination. Income uses the existing kind. Annual covers annual report scope
 or explicit annual routing, independently of income. Reset search on scope changes. HomeCalculationComponent shows

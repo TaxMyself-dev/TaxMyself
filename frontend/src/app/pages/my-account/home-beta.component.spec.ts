@@ -398,6 +398,133 @@ describe('Home beta', () => {
     return { f, http, overview, view, files, collection };
   }
 
+  const suggestion = { documentId: 1234, supplier: 'Ituran', amount: 118, currency: 'ILS',
+    date: '2026-10-28', days: 13, token: 'first', reason: 'סכום תואם, פער של 13 ימים' };
+  function suggestions(mobile = false) {
+    const result = setup(true);
+    const {f, overview, view} = result;
+    const row = {...view.rows[0], name:'איתוראן', transactionId:41, recommendations:[
+      suggestion, {...suggestion, supplier:'ספק שני', documentId:1235, token:'second'}]};
+    f.componentRef.setInput('mobile', mobile);
+    overview.flush({...view, businessCount:4, missing:2, linked:2, rows:[row,
+      {...view.rows[0], id:'c', transactionId:42},
+      {...view.rows[0], id:'d', transactionId:43, evidence:'linked', documentId:45, matchStatus:'matched'},
+      {...view.rows[0], id:'e', transactionId:44, evidence:'linked', documentId:46, matchStatus:'manual_link'}]});
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const click = (selector: string) => { root.querySelector<HTMLButtonElement>(selector)!.click(); f.detectChanges(); };
+    return {...result, home:f.componentInstance, root, click};
+  }
+
+  it('splits the three evidence filters, preserves manual links and narrows counters by search', () => {
+    const {home,root,click,http,f} = suggestions();
+    expect(home.evidenceFilters().map(x=>x.count)).toEqual([1,1,1]);
+    expect(home.missingRows().map(row=>row.transactionId)).toEqual([42]);
+    expect(root.querySelector('.recommendation-badge').textContent).toContain('נמצאו 2 התאמות');
+    expect(root.querySelector('[role=tooltip]').textContent).toContain('13 ימים');
+    click('.evidence-summary .segmented-option-wrapper:nth-child(2) button');
+    expect(home.visible().map(row=>row.transactionId)).toEqual([41]);
+    click('.evidence-summary .segmented-option-wrapper:first-child button');
+    expect(home.visible().map(row=>row.transactionId)).toEqual([43]);
+    home.search('איתוראן');
+    expect(home.evidenceFilters().map(x=>x.count)).toEqual([0,1,0]);
+    f.destroy();
+    http.verify();
+  });
+
+  for (const mobile of [false, true]) {
+    it('compares ranked documents and posts only the chosen pair once on '+(mobile?'mobile':'desktop'), () => {
+      const {home,root,click,http,f,view} = suggestions(mobile);
+      click('.recommendation-badge button');
+      expect(home.detail()).toBeNull();
+      expect(home.reviewing().doc.documentId).toBe(1234);
+      expect(root.querySelector('.recommendation-review').textContent).toContain('28.10.2026');
+      click('.recommendation-review .evidence-actions:first-child app-p-button:nth-child(2) button');
+      expect(home.reviewing().doc.documentId).toBe(1235);
+      const decision = mobile ? 'dismiss' : 'accept';
+      click('.recommendation-review .evidence-actions:last-child app-p-button:nth-child('+(mobile?2:1)+') button');
+      home.decide(decision);
+      const req = http.expectOne(r=>r.url.endsWith('/home-beta/recommendation'));
+      expect(req.request.method).toBe('POST');
+      expect(req.request.body).toEqual({businessNumber:'123',transactionId:41,documentId:1235,token:'second',decision});
+      req.flush({ok:true});
+      expect(home.reviewing()).toBeNull();
+      http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+      f.destroy();
+      http.verify();
+    });
+  }
+
+  it('retains a recommendation on close, allows manual search and invalidates on a business switch', () => {
+    const {home,click,http,f,view} = suggestions();
+    click('.recommendation-badge button');
+    home.closeRecommendation();
+    expect(home.pendingCount()).toBe(1);
+    click('.recommendation-badge button');
+    home.searchInstead();
+    expect(home.selecting()).toBeTrue();
+    expect(home.detail().transactionId).toBe(41);
+    home.closeDetail();
+    click('.recommendation-badge button');
+    home.selected.set('456');
+    f.detectChanges();
+    expect(home.reviewing()).toBeNull();
+    home.decide('accept');
+    http.expectOne(r=>r.url.endsWith('/overview') && r.params.get('business')==='456').flush(view);
+    f.destroy();
+    http.verify();
+  });
+
+  it('keeps the touch action above the mobile details overlay and reveals the desktop tooltip on focus', () => {
+    const {root, f, http} = suggestions(true);
+    root.style.width='320px';
+    const badge = root.querySelector<HTMLElement>('.recommendation-badge');
+    const button = badge.querySelector('button');
+    // Karma shares a page with the runner, whose body may not scroll.
+    Object.assign(root.style, {position:'fixed', top:'0', left:'0', zIndex:'99999'});
+    root.style.top = (80 - button.getBoundingClientRect().top)+'px';
+    const rect = button.getBoundingClientRect();
+    expect(rect.width).toBeGreaterThan(0);
+    const hit = document.elementFromPoint(rect.left+rect.width/2, rect.top+rect.height/2);
+    expect(button.contains(hit)).withContext(JSON.stringify([rect,hit?.outerHTML.slice(0,180)])).toBeTrue();
+    expect(badge.scrollWidth).toBeLessThanOrEqual(badge.clientWidth + 1);
+    root.style.width='1000px';
+    f.componentRef.setInput('mobile',false);
+    f.detectChanges();
+    const tip = root.querySelector<HTMLElement>('.recommendation-tip');
+    expect(getComputedStyle(tip).display).toBe('none');
+    root.querySelector<HTMLButtonElement>('.recommendation-badge button').focus();
+    expect(getComputedStyle(tip).display).toBe('block');
+    f.destroy();
+    http.verify();
+  });
+
+  it('previews a document outside the visible period and refuses a stale click as the period changes', () => {
+    const {click,home,http,f} = suggestions();
+    click('.recommendation-badge button');
+    click('.recommendation-review > app-p-button button');
+    http.expectOne(r=>r.url.endsWith('/extracted/1234/file')).flush(new Blob(['test'],{type:'application/pdf'}));
+    home.closeDocumentPreview();
+    expect(home.reviewing().doc.documentId).toBe(1234);
+    home.period.set(periodFor(new Date(2023,1,1)));
+    home.decide('accept');
+    expect(home.reviewing()).toBeNull();
+    f.destroy();
+    http.verify();
+  });
+
+  it('refreshes a stale recommendation without automatically retrying the decision', () => {
+    const {home,click,http,f,view} = suggestions();
+    click('.recommendation-badge button');
+    home.decide('accept');
+    http.expectOne(r=>r.url.endsWith('/recommendation')).flush({}, {status:409,statusText:'Conflict'});
+    expect(home.reviewing()).toBeNull();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    expect(home.pendingCount()).toBe(0);
+    f.destroy();
+    http.verify();
+  });
+
   it('reruns matching through the icon beside the last sync time and refreshes the overview in place', () => {
     const { f, http, overview, view } = setup();
     const lastSync = '2026-12-25T08:15:00Z';
@@ -918,7 +1045,7 @@ describe('Home beta', () => {
     await f.whenStable();
     f.detectChanges();
     const root = f.nativeElement as HTMLElement;
-    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('.compact [role="radio"]'));
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('.transaction-filters .compact [role="radio"]'));
     expect(tabs.map(tab => tab.textContent.trim().replace(/\s+/g, ' '))).toEqual(
       ['הכל 2', 'הוצאות עסקיות 1', 'הוצאות פרטיות 1', 'טרם סווגו 0', 'ללא מסמך 1', 'הכנסות 0', 'דוח שנתי 0']);
     expect(tabs[0].getAttribute('aria-checked')).toBe('true');
@@ -940,7 +1067,7 @@ describe('Home beta', () => {
     overview.flush({ ...view, rows: [...view.rows, unresolved] });
     f.detectChanges();
     const root: HTMLElement = f.nativeElement;
-    const tab = Array.from(root.querySelectorAll<HTMLButtonElement>('.compact [role="radio"]'))
+    const tab = Array.from(root.querySelectorAll<HTMLButtonElement>('.transaction-filters .compact [role="radio"]'))
       .find(button => button.textContent.includes('טרם סווגו'))!;
     expect(tab.textContent).toContain('1');
     tab.click();

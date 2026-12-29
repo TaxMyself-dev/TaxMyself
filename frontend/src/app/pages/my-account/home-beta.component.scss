@@ -595,3 +595,70 @@ article i + h2 {
     &:focus-within { outline: 2px solid #166753; }
   }
 }
+
+.mobile-home .payment:has(.recommendation-badge) > app-p-button:last-child {
+  // The parent handles taps outside the badge. Keep the details action keyboard-accessible.
+  pointer-events: none;
+  ::ng-deep button { pointer-events: none; }
+}
+.recommendation-review .evidence-actions {
+  app-p-button { min-width: 0; max-width: 100%; }
+  ::ng-deep button.auto { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+}
+.progress .recommended, .legend .recommended::before { background: #2e9ee9; }
+.recommendation-badge {
+  // Keep the recommendation above the transparent mobile row-details hit target.
+  position: relative;
+  z-index: 1;
+  justify-self: start;
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  background: #e8f3ff;
+  color: #184e9e;
+  border-radius: 18px;
+  padding-inline-start: 8px;
+  app-p-button { min-width: 0; }
+  ::ng-deep button.auto { min-width: 0; max-width: 100%; padding-inline: 7px; font-size: 15px; }
+  &::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border-radius: 50%;
+    background: #186fd1;
+  }
+  &:hover, &:focus-within { z-index: 2; }
+  &:hover .recommendation-tip, &:focus-within .recommendation-tip { display: block; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .recommendation-badge::before { animation: suggestion-pulse 1.5s ease-out 2; }
+}
+@keyframes suggestion-pulse {
+  from { box-shadow: 0 0 0 0 #186fd14a; }
+  to { box-shadow: 0 0 0 6px transparent; }
+}
+.recommendation-tip {
+  display: none;
+  z-index: 2;
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 100%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #17354e;
+  color: white;
+  width: min(285px, 65vw);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.recommendation-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
+  table { table-layout: fixed; border-collapse: collapse; text-align: start; }
+  th, td { text-align: start; border-bottom: 1px solid #e6e8ef; padding-block: 10px; }
+  th:first-child { width: 22%; }
+  .recommendation-reason { background: #edf6ff; color: #153e78; padding: 12px; border-radius: 10px; }
+}
