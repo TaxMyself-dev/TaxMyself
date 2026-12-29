@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Home clarification-only — 2026-12-30
+
+Shmuel approved local integration of 19d09d870 on 4f41ced09. Merge 62f6591da passed 166 backend and 202 browser tests plus both builds. See [verification](../tasks/active/clarification-only.md). No push.
+
 ## editable-scopes-card — 2026-12-30
 
 Shmuel approved local integration of 51accf630 on a97be0920. Merge 01d0da80d preserved both patch IDs. Local only. No push.

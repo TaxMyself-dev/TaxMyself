@@ -1,7 +1,7 @@
 # Home classification questions only
 
 Branch codex/clarification-only, W3, shmuel-clarifications-3012. Base a97be09209a055a393c459485066ef9c7d10b7d3.
-Review as a follow-up to home-period-policy. No local main integration or push authorized for this revision.
+Review as a follow-up to home-period-policy. Shmuel authorized local main integration only.
 
 ## Outcome
 
@@ -39,3 +39,11 @@ NG_BUILD_MAX_WORKERS=2 npm test -- --watch=false --browsers=ChromeHeadlessDeskto
   deployment, release suite or manual testing on main.
 - Both builds passed. Angular reported budget and CommonJS warnings.
   `(cd backend && npm run build) && (cd frontend && NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production)`
+
+## Local integration on 2026-12-30
+
+Merged 19d09d870 onto 4f41ced09 in codex/integration at 62f6591da63ad68af7e2b938d2677d699e558bd8.
+Verified main start-local.js --print-config, Angular serve settings, backend PORT, process overrides, listeners and API. Frontend 4200, backend 3000, http://localhost:3000/.
+Reran the exact focused commands above on the combined tree. Jest 166/166 including disposable MySQL, Chrome 101/101 per viewport (202 total).
+The first wrapper repeated directory changes after tests. Separate backend npm run build and frontend NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production passed with Angular budget and CommonJS warnings.
+git diff --check passed. No new Ionic use. No GitHub push or deployment.
