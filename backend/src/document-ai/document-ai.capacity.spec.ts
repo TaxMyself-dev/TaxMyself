@@ -109,6 +109,9 @@ describe('work-conserving fair document admission', () => {
 
 describe('environment-driven global concurrency',()=>{
  const env:any={DOCUMENT_AI_PROVIDER: 'anthropic', DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test', DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0', DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP:'test-group',DOCUMENT_AI_ANTHROPIC_RPM:'60',DOCUMENT_AI_ANTHROPIC_ITPM:'200000',DOCUMENT_AI_ANTHROPIC_OTPM:'100000',DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS:'5000',DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS:'5000',DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS:'8192'};
+ it('rejects a fully configured legacy profile in OpenAI-only environments',()=>{
+  expect(()=>capacityProfile({...env,DOCUMENT_AI_MAX_CONCURRENCY:'4',DOCUMENT_AI_OPENAI_ONLY:'true'})).toThrow('AI_CONFIG_OPENAI_ONLY');
+ });
  it.each([1,4,7])('uses %i without changing request or token budgets',concurrency=>{
   const p=capacityProfile({...env,DOCUMENT_AI_MAX_CONCURRENCY:String(concurrency)});
   expect(p.concurrency).toBe(concurrency);expect(p).toMatchObject({rpm:60,itpm:200000,otpm:100000,pdfPageTokens:5000,imageTokens:5000,maxOutputTokens:8192});

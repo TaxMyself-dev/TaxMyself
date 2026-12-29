@@ -232,6 +232,8 @@ export class DocumentProcessorService {
   private client: Anthropic | null = null;
 
   private getClient(): Anthropic {
+    if (process.env.DOCUMENT_AI_OPENAI_ONLY === 'true' || process.env.DOCUMENT_AI_PROVIDER === 'openai')
+      throw new Error('AI_CONFIG_OPENAI_ONLY');
     if (this.client) return this.client;
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) {

@@ -41,11 +41,8 @@ export class DocumentRetryService {
   private configuration() {
     try {
       const profile = capacityProfile();
-      if (
-        profile.provider !== 'anthropic' ||
-        !process.env.ANTHROPIC_API_KEY?.trim()
-      )
-        throw new Error();
+      const key = profile.provider === 'openai' ? process.env.OPENAI_API_KEY : process.env.ANTHROPIC_API_KEY;
+      if (!key?.trim()) throw new Error();
       return profile;
     } catch {
       throw new ServiceUnavailableException(

@@ -33,6 +33,8 @@ export function capacityProfile(
   env: NodeJS.ProcessEnv = process.env,
 ): CapacityProfile {
   const provider = required('DOCUMENT_AI_PROVIDER', env);
+  if (env.DOCUMENT_AI_OPENAI_ONLY === 'true' && provider !== 'openai')
+    throw new Error('AI_CONFIG_OPENAI_ONLY');
   if (!['anthropic', 'openai'].includes(provider))
     throw new Error(
       'AI_CONFIG_DOCUMENT_AI_PROVIDER: expected anthropic or openai',
