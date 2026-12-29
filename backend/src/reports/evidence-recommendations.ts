@@ -1,3 +1,4 @@
+import { appendLinkEvent } from './link-history';
 import { ConflictException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
@@ -98,6 +99,8 @@ export async function decideRecommendation(manager: EntityManager, uid: string, 
   if (jobs.length) stale();
   await recordDecision(manager,uid,businessNumber,transactionId,documentId,decision,suggestion.item.reason);
   if (decision === 'accept') {
+    await appendLinkEvent(manager,{owner:uid,business:businessNumber,transactionId,documentId,
+      action:'manual',reason:suggestion.item.reason,score:suggestion.score,doc,charge:cache});
     const a = await manager.update(Doc,{id:doc.id,userId:owner,businessNumber,matchedTransactionId:IsNull()},
       {matchedTransactionId:transactionId,matchStatus:'manual_link'});
     const b = await manager.update(Slim,{id:transactionId,userId:uid,businessNumber,matchedDocumentId:IsNull()},

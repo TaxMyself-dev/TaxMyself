@@ -5,7 +5,7 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
 import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from '../documents/extracted-document.entity';
-import { ExpenseReportScope } from '../enum';
+import { DocumentKind, ExpenseReportScope } from '../enum';
 
 export function homePeriod(key: string, monthly = false) {
   if (typeof key === 'string' && /^20\d{2}$/.test(key))
@@ -123,6 +123,9 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       kind,
       evidence,
       documentId,
+      canUnlink: !!(editable && documentId && s?.businessNumber && doc.status === ExtractedDocStatus.PENDING_REVIEW &&
+        !doc.confirmedExpenseId && doc.documentKind === DocumentKind.EXPENSE_INVOICE && Number(c.amount) < 0),
+      sharedFromTransactionId: shared?.matchedTransactionId ?? null,
       matchStatus: documentId ? doc.matchStatus : null,
       readOnlyReason: locked ? (reportingPeriod ? 'reported' : 'locked') : approved ? 'approved' : null,
       taxPercent: s?.taxPercent ?? c.taxPercent ?? null,

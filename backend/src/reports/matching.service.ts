@@ -1,4 +1,5 @@
-import { dismissedPairs, pairKey, recordDecision } from './evidence-decisions';
+import { appendLinkEvent, hasUnresolvedUnlink } from './link-history';
+import { dismissedPairs, pairKey, recordDecision, recordManualLink } from './evidence-decisions';
 import { sharedInvoices } from '../transactions/installment-evidence';
 import { beginActivity } from '../transactions/automation-activity';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
@@ -174,6 +175,7 @@ export class MatchingService {
         });
         if (!cache || cache.privateOverride || cache.isLocked || cache.confirmed || Number(cache.amount) >= 0 ||
             this.intakeStrength(current, cache, scorer, business) !== expected) return null;
+        if (await hasUnresolvedUnlink(manager,owner,slim?.id ?? 0,current.id)) return null;
         const target = await paymentBusiness(manager, owner, slim, cache);
         const moving = !!target && target !== current.businessNumber;
         if (moving && (!move || slim?.privateOverride || cache.privateOverride)) return null;
@@ -191,6 +193,8 @@ export class MatchingService {
         if (!fit?.auto) return null;
         await recordDecision(manager,owner,target || current.businessNumber,linked.id,current.id,'auto',
           fit.reason + ' · פער ימים ' + fit.days);
+        await appendLinkEvent(manager,{owner,business:target || current.businessNumber,transactionId:linked.id,
+          documentId:current.id,action:'auto',reason:fit.reason + ' · פער ימים ' + fit.days,score:fit.score,doc:current,charge:cache});
         if (moving) await transferIntakeEvidence(manager, move, owner, current, target, linked.id);
         await docs.update(current.id, { matchedTransactionId: linked.id, matchStatus: 'matched' });
         await slims.update(linked.id, {
@@ -237,6 +241,9 @@ export class MatchingService {
         throw new Error('Queued link target changed');
       if ((await sharedInvoices(manager, owner, business, [slim.id])).has(slim.id))
         throw new ConflictException('Installment already covered by an invoice');
+      const charge = await manager.getRepository(FullTransactionCache).findOne({
+        where:{userId:owner,externalTransactionId:slim.externalTransactionId},lock:{mode:'pessimistic_write'}});
+      await recordManualLink(manager,owner,business,slim.id,doc,charge ?? {},'צירוף מסמך לתנועה');
       await docs.update({id:doc.id},{matchedTransactionId:slim.id,matchStatus:'manual_link'});
       await slims.update({id:slim.id},{matchedDocumentId:doc.id});
     });
@@ -514,7 +521,9 @@ export class MatchingService {
             !inPeriod(new Date(cached.transactionDate),!!scope) || !inPeriod(new Date(doc.date),!!scope) ||
             score(doc, { ...cached, slimId: slim.id, date: new Date(cached.transactionDate) }) !== strength) continue;
         const fit = assessEvidence(doc,cached,scorer,businessNumber);
-        if (!fit?.auto) continue;
+        if (!fit?.auto || await hasUnresolvedUnlink(manager,firebaseId,txId,docId)) continue;
+        await appendLinkEvent(manager,{owner:firebaseId,business:businessNumber,transactionId:txId,documentId:docId,
+          action:'auto',reason:fit.reason + ' · פער ימים ' + fit.days,score:fit.score,doc,charge:cached});
         await recordDecision(manager,firebaseId,businessNumber,txId,docId,'auto',fit.reason + ' · פער ימים ' + fit.days);
         await docTx.update(
           { id: docId },
@@ -574,6 +583,15 @@ export class MatchingService {
       if ((current.matchedDocumentId && current.matchedDocumentId !== documentId) ||
           (await sharedInvoices(manager, firebaseId, businessNumber, [current.id])).has(current.id))
         throw new ConflictException('Transaction already covered by an invoice');
+      const fresh = await manager.getRepository(ExtractedDocument).findOne({
+        where:{id:documentId,userId:doc.userId,businessNumber},lock:{mode:'pessimistic_write'}});
+      if (!fresh || fresh.deletedAt || fresh.confirmedExpenseId || fresh.status !== ExtractedDocStatus.PENDING_REVIEW ||
+          (fresh.matchedTransactionId && fresh.matchedTransactionId !== slimTransactionId))
+        throw new ConflictException('המסמך השתנה');
+      if (fresh.matchedTransactionId === slimTransactionId && current.matchedDocumentId === documentId) return;
+      const charge = await manager.getRepository(FullTransactionCache).findOne({
+        where:{userId:firebaseId,externalTransactionId:current.externalTransactionId},lock:{mode:'pessimistic_write'}});
+      await recordManualLink(manager,firebaseId,businessNumber,slimTransactionId,fresh,charge ?? {});
       await manager.getRepository(ExtractedDocument).update(
         { id: documentId },
         { matchedTransactionId: slimTransactionId, matchStatus: 'manual_link' },

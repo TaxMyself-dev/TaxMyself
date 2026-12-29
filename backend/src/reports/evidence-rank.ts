@@ -65,7 +65,10 @@ export function evidenceFit(doc: EvidenceDocument, tx: EvidenceCharge) {
   return gap <= 100 ? { strength: 1, gap, days, converted } : null;
 }
 
-export type NameScore = (business: string, supplier: string, merchant: string, ids?: { supplierId?: string }) => number;
+export type NameScore = {
+  (business: string, supplier: string, merchant: string, ids?: { supplierId?: string }): number;
+  needsReview?(business:string,supplier:string,merchant:string,details:{days:number;gap:number;installment:boolean}):boolean;
+};
 export interface EvidenceAssessment {
   score: number;
   days: number;
@@ -83,7 +86,9 @@ export function assessEvidence(doc: EvidenceDocument, tx: EvidenceCharge,
   const name = scorer(business, doc.supplier, tx.merchantName, { supplierId: doc.supplierId });
   // A distant amount alone would produce noisy recommendations for common prices.
   if (fit.days > toleranceDays && name < 1) return null;
-  const auto = fit.days <= toleranceDays || name >= (fit.days > 30 ? 3 : 2);
+  const held = scorer.needsReview?.(business, doc.supplier, tx.merchantName,
+    {days:fit.days,gap:fit.gap,installment:tx.installmentCount>1});
+  const auto = !held && (fit.days <= toleranceDays || name >= (fit.days > 30 ? 3 : 2));
   const amount = fit.converted ? 'הסכום לאחר המרה קרוב' : fit.gap ? 'הסכום קרוב' : 'הסכום תואם';
   const supplier = name >= 2 ? 'הספק תואם' : name === 1 ? 'שם הספק דומה' : 'זהות הספק לא אומתה';
   // Preserve the order of evidence across the whole 60-day window. One
@@ -94,7 +99,7 @@ export function assessEvidence(doc: EvidenceDocument, tx: EvidenceCharge,
   const supplierKey = name >= 2 && !fit.gap && !fit.converted
     ? JSON.stringify([normalizeSupplierName(doc.supplier), doc.currency || 'ILS', cents(doc.amount)]) : undefined;
   return {
-    score, days: fit.days, auto, supplierKey, reason: supplier + ', ' + amount,
+    score, days: fit.days, auto, supplierKey, reason: supplier + ', ' + amount + (held ? ' · נדרשת בדיקה בעקבות תיקונים קודמים' : ''),
     recurringKey: merchant && !fit.gap && !fit.converted
       ? JSON.stringify([merchant, doc.currency || 'ILS', cents(doc.amount)]) : undefined,
   };

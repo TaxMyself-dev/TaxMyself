@@ -182,3 +182,5 @@ Only VAT estimates add a fractional `vatRate` from the same annual VAT_RATES
 table used by SharedService. A missing year or different rates in the selected
 range returns null. Document totals remain available. P&L and official responses
 are unchanged. The estimate endpoint never receives the entered turnover.
+
+- Home primary evidence unlink and single-use undo require direct owner access and both modules. Preserve the paired invoice, both source rows and the audit trail. See docs/tasks/active/home-unlink.md.

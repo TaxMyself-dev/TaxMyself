@@ -1,3 +1,4 @@
+import { changeLink, checkUnlink, UnlinkRequest } from './home-unlink';
 import { withRecommendations, decideRecommendation, RecommendationAction } from './evidence-recommendations';
 import { sharedInvoices } from '../transactions/installment-evidence';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
@@ -343,7 +344,10 @@ export class HomeBetaController {
       : undefined;
     const key = onboardingDemoKey(ctx.uid);
     const overview = { ...result, mailRun, initialMonth, hideUnassigned: !!key || isDemoEmail(ctx.owner.email) };
-    if (ctx.banking && ctx.expenses && !key && !req.isDelegatedAccess && !req.isAdminImpersonation && req.user.role === 'user') {
+    const canEditLinks = ctx.banking && ctx.expenses && !key && !req.isDelegatedAccess &&
+      !req.isAdminImpersonation && req.user.role === 'user' && req.user.actorFirebaseId === ctx.uid;
+    if (!canEditLinks) overview.rows = overview.rows.map(row => ({...row,canUnlink:false}));
+    if (canEditLinks) {
       overview.rows = await withRecommendations(this.db, ctx.uid, ctx.owner.index, bn, result.rows, payments);
     }
     if (key && !req.isAdminImpersonation && !req.isDelegatedAccess && result.rows.length) {
@@ -447,6 +451,25 @@ export class HomeBetaController {
       await transfer.restore();
       throw error;
     }
+  }
+
+  @Post('unlink')
+  unlink(@Req() req: AuthenticatedRequest, @Body() body: UnlinkRequest) {
+    return this.editLink(req,body,false);
+  }
+
+  @Post('undo-unlink')
+  undoUnlink(@Req() req: AuthenticatedRequest, @Body() body: UnlinkRequest) {
+    return this.editLink(req,body,true);
+  }
+
+  private async editLink(req: AuthenticatedRequest, body: UnlinkRequest, undo: boolean) {
+    if (req.isDelegatedAccess || req.isAdminImpersonation || req.user.role !== 'user' ||
+        req.user.actorFirebaseId !== req.user.firebaseId || onboardingDemoKey(req.user.firebaseId)) throw new ForbiddenException();
+    checkUnlink(body,undo);
+    const {uid,owner,banking,expenses} = await this.scope(req,body.businessNumber);
+    if (!banking || !expenses) throw new ForbiddenException();
+    return this.db.transaction(manager=>changeLink(manager,uid,owner.index,body,undo));
   }
 
   @Post('recommendation')

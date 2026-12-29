@@ -1,3 +1,4 @@
+import { recordManualLink } from './evidence-decisions';
 import { sharedInvoices } from '../transactions/installment-evidence';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { EntityManager, In, IsNull } from 'typeorm';
@@ -243,6 +244,7 @@ export async function linkHomeDocuments(
     );
     primary = receipt;
   }
+  await recordManualLink(manager, uid, bn, s.id, primary, c);
   await manager.update(
     Doc,
     { id: primary.id, userId: owner, businessNumber: bn },

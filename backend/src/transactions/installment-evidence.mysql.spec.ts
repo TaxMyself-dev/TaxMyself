@@ -25,6 +25,7 @@ const socketPath = process.env.INSTALLMENT_TEST_SOCKET;
     const ddl = readFileSync(join(__dirname,'../../../docs/features/installment-evidence.sql'),'utf8');
     await db.query(ddl);
     await db.query(ddl);
+    await db.query(readFileSync(join(__dirname,'../../../docs/features/link-history.sql'),'utf8'));
     const decisions = readFileSync(join(__dirname,'../../../docs/features/evidence-decisions.sql'),'utf8');
     await db.query(decisions);
     await db.query(decisions);
@@ -35,7 +36,7 @@ const socketPath = process.env.INSTALLMENT_TEST_SOCKET;
   });
   afterAll(async () => { if (db?.isInitialized) await db.destroy(); });
   beforeEach(async () => {
-    for (const table of ['evidence_decisions','card_installment_members','user','extracted_document','slim_transactions','full_transactions_cache']) await db.query('DELETE FROM '+table);
+    for (const table of ['evidence_link_events','evidence_decisions','card_installment_members','user','extracted_document','slim_transactions','full_transactions_cache']) await db.query('DELETE FROM '+table);
     await db.query("INSERT INTO user VALUES(10,'A'),(20,'B')");
     await db.query("INSERT INTO extracted_document VALUES(99,10,'biz',1,NULL,'pending_review',2061,'ILS','ins','manual_link')");
     for (const i of [1,2,3]) {
