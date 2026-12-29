@@ -1,3 +1,4 @@
+import { sharedInvoices, withoutSharedInvoice } from '../transactions/installment-evidence';
 import { VatBreakdown, validateVatBreakdown } from '../expenses/vat-breakdown';
 
 import { emailRoutingNote } from '../email-intake/email-routing.policy';
@@ -329,6 +330,7 @@ export class ReportReviewService {
       .andWhere('slim.reviewDisposition IS NULL')
         .andWhere('slim.confirmed = false')
         .andWhere('NOT (' + cashflowExcludedSql('slim') + ')')
+        .andWhere(withoutSharedInvoice)
         .andWhere('cache.transactionDate <= :to', { to: periodEnd })
         .getCount();
       hasUnconfirmedExpenses = count > 0;
@@ -1111,6 +1113,9 @@ export class ReportReviewService {
 
     return this.dataSource.transaction(async manager => {
       const current = await this.lockPhysicalDocumentTransaction(manager, firebaseId, businessNumber, slim.id);
+      if (cache.installmentNumber > 1 && (await sharedInvoices(manager, firebaseId, businessNumber, [slim.id])).has(slim.id)) {
+        throw new BadRequestException('מסמך העסקה כבר משויך לתשלום הראשון');
+      }
       if (!current.hasPhysicalDocument) {
         throw new BadRequestException('יש לצרף מסמך או לסמן שיש ברשותך מסמך פיזי לפני האישור');
       }
@@ -1481,6 +1486,7 @@ export class ReportReviewService {
       .andWhere('slim.reviewDisposition IS NULL')
       .andWhere('slim.confirmed = false')
       .andWhere('NOT (' + cashflowExcludedSql('slim') + ')')
+      .andWhere(withoutSharedInvoice)
       .andWhere('cache.transactionDate <= :to', { to: range.to })
       .orderBy('cache.transactionDate', 'ASC')
       .getMany();

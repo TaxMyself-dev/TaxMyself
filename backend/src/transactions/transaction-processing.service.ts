@@ -1,3 +1,4 @@
+import { recordMembership } from './installment-evidence';
 import { overview as questionOverview, readItems } from '../auto-classification/continuation';
 import { recordImport, clearOldActivity, recentActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
@@ -680,6 +681,9 @@ export class TransactionProcessingService {
             .execute();
         }
       }
+      if (cacheUpserts.some(row => row.installmentCount > 1)) {
+        await recordMembership(cacheRepo.manager, userId, cacheUpserts);
+      }
     };
     if (unclassified.size) {
       await this.dataSource.transaction(async manager => {
@@ -697,7 +701,12 @@ export class TransactionProcessingService {
         await persist(manager.getRepository(SlimTransaction), manager.getRepository(FullTransactionCache));
       });
     } else {
-      await persist(this.slimRepo, this.cacheRepo);
+      if (cacheUpserts.some(row => row.installmentCount > 1)) {
+        await this.dataSource.transaction(manager =>
+          persist(manager.getRepository(SlimTransaction), manager.getRepository(FullTransactionCache)));
+      } else {
+        await persist(this.slimRepo, this.cacheRepo);
+      }
     }
 
     await this.updateCacheState(userId);

@@ -47,8 +47,14 @@ describe('automatic matching of analyzed email', () => {
     expect(transactions.update).toHaveBeenCalledWith({ id: 41 }, { matchedDocumentId: 11 });
   });
 
-  it('leaves ambiguous results unlinked', async () => {
-    const { match, db } = setup([118, 118.5]);
+  it('prefers the exact amount over a near match', async () => {
+    const { match, docs } = setup([118, 118.5]);
+    await expect(match()).resolves.toMatchObject({ paired: 1 });
+    expect(docs.update).toHaveBeenCalledWith({id:11}, {matchedTransactionId:41, matchStatus:'matched'});
+  });
+
+  it('leaves equally close results unlinked', async () => {
+    const { match, db } = setup([117.5, 118.5]);
     await expect(match()).resolves.toMatchObject({ paired: 0 });
     expect(db.transaction).not.toHaveBeenCalled();
   });

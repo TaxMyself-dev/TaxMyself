@@ -65,7 +65,10 @@ describe('automatic intake matching', () => {
   it('links a cache-only transaction without assigning it a business or category', async () => {
     const { matcher, docs, slims, cache } = fixture(false);
     await expect(matcher.matchPendingDocuments('owner', { businessNumber: 'business-a', driveFileId: 'drive-file' })).resolves.toBe(1);
-    expect(cache.find).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 'owner' }) }));
+    expect(cache.find).toHaveBeenCalledWith(expect.objectContaining({ where: [
+      expect.objectContaining({ userId: 'owner', transactionDate: expect.anything() }),
+      expect.objectContaining({ userId: 'owner', purchaseDate: expect.anything(), installmentNumber: 1 }),
+    ] }));
     expect(slims.create).toHaveBeenCalledWith(expect.objectContaining({ userId: 'owner', category: '', billId: null, classificationType: null }));
     expect(slims.create.mock.calls[0][0]).not.toHaveProperty('businessNumber');
     expect(docs.update).toHaveBeenCalledWith(10, { matchedTransactionId: 30, matchStatus: 'matched' });
@@ -131,5 +134,28 @@ describe('automatic intake matching', () => {
     query.mockResolvedValue([{ found: 1 }]);
     await expect(matcher.matchPendingDocuments('owner')).resolves.toBe(0);
     expect(docs.update).not.toHaveBeenCalled();
+  });
+
+  it('does not let database order decide between invoices or charges',async()=>{
+    const {matcher,docs,cache,slims}=fixture(false);
+    const doc=await docs.findOne();
+    const [charge]=await cache.find();
+    docs.find.mockResolvedValue([doc, {...doc,id:11}]);
+    expect(await matcher.matchPendingDocuments('owner')).toBe(0);
+    docs.find.mockResolvedValue([doc]);
+    cache.find.mockResolvedValue([charge, {...charge,externalTransactionId:'extra'}]);
+    expect(await matcher.matchPendingDocuments('owner')).toBe(0);
+    expect(slims.update).not.toHaveBeenCalled();
+  });
+
+  it('selects an exact later charge and stops if its rank changed under lock',async()=>{
+    const {matcher,cache,slims}=fixture(false);
+    const [exact]=await cache.find();
+    const near={...exact,externalTransactionId:'extra',transactionDate:new Date('2026-12-19'),amount:-100.85};
+    cache.find.mockResolvedValue([near,exact]);
+    cache.findOne.mockResolvedValueOnce({...exact,amount:-100.25});
+    expect(await matcher.matchPendingDocuments('owner')).toBe(0);
+    expect(await matcher.matchPendingDocuments('owner')).toBe(1);
+    expect(slims.create).toHaveBeenCalledWith(expect.objectContaining({externalTransactionId:exact.externalTransactionId}));
   });
 });

@@ -3664,3 +3664,14 @@ SET @schedule_sql = IF(@schedule_columns = '', 'SELECT 1',
 PREPARE schedule_statement FROM @schedule_sql;
 EXECUTE schedule_statement;
 DEALLOCATE PREPARE schedule_statement;
+
+-- Shared invoice evidence for subsequent card installments
+-- Non-financial membership survives cache rotation. No historical writes.
+CREATE TABLE IF NOT EXISTS card_installment_members (
+  owner_uid VARBINARY(255) NOT NULL,
+  external_id VARBINARY(255) NOT NULL,
+  series BINARY(32) NOT NULL,
+  position_no INT UNSIGNED NOT NULL,
+  PRIMARY KEY(owner_uid, external_id),
+  KEY installment_lookup(owner_uid, series, position_no)
+) ENGINE=InnoDB;

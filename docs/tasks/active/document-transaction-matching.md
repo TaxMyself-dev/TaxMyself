@@ -5,11 +5,10 @@ A transaction cache write checks all of the owner's pending documents. The onboa
 document search also scans the selected business's Drive inbox and checks its already
 extracted pending documents, alongside the existing mail collection.
 
-The matcher prefers recognized expenses of the document's business, then falls back
-to the owner's other eligible transactions and stops at the first link. It creates
-a durable link for unclassified transactions without storing the transaction amount
-or date outside the cache. Cross-business links preserve the original business and
-classification. The matcher reads the existing cache and does not pull bank data.
+The matcher ranks recognized expenses of the document's business before other
+eligible transactions of the same owner. A unique winner can trigger a guarded
+business transfer. See [current matching rules](evidence-ranking.md) for ranking,
+installments and additional migrations. Matching reads the existing cache.
 
 Apply the SQL migration in backend/scripts/migrations/2026-12-23_document_match_link_only.sql
 before deployment. A link can then exist without a mapped account or classification; those transactions remain eligible for ordinary classification.

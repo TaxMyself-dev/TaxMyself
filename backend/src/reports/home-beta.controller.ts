@@ -1,3 +1,4 @@
+import { sharedInvoices } from '../transactions/installment-evidence';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { HomeFileMove } from './home-beta.move';
 import {
@@ -183,6 +184,14 @@ export class HomeBetaController {
         })
       : null;
     const linkedIds = payments.flatMap(payment => payment.slim?.matchedDocumentId ? [payment.slim.matchedDocumentId] : []);
+    if (expenses) {
+      const secondary = payments.filter(p => p.installmentNumber > 1 && p.slim && !p.slim.matchedDocumentId);
+      const shared = await sharedInvoices(this.db, uid, bn, secondary.map(p => p.slim.id));
+      for (const payment of secondary) {
+        const id = shared.get(payment.slim.id);
+        if (id) { payment.seriesDocumentId = id; linkedIds.push(id); }
+      }
+    }
     const paymentIds = payments.flatMap(payment => payment.slim ? [payment.slim.id] : []);
     const linkedDocScope = [
       ...(linkedIds.length ? ['d.id IN (:...linkedIds)'] : []),

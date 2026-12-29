@@ -22,6 +22,7 @@ export function homePeriod(key: string, monthly = false) {
 
 export type HomePayment = FullTransactionCache & {
   homeBill?: Bill;
+  seriesDocumentId?: number;
   slim?: SlimTransaction;
   sub?: SubCategory;
 };
@@ -80,7 +81,12 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
         : 'other';
     const doc = s ? byId.get(s.matchedDocumentId) : undefined;
     const documentId = doc && doc.matchedTransactionId === s.id ? doc.id : null;
-    const attachedIds = attachments.get(s?.id) ?? [];
+    const attachedIds = [...(attachments.get(s?.id) ?? [])];
+    const shared = byId.get(c.seriesDocumentId);
+    if (shared && !documentId && !blocked && c.installmentNumber > 1 &&
+        [ExtractedDocStatus.APPROVED, ExtractedDocStatus.PENDING_REVIEW].includes(shared.status)) {
+      attachedIds.push(shared.id);
+    }
     const rejected = documentId && doc.status === ExtractedDocStatus.REJECTED;
     const noDocumentRequired = kind === 'income' ||
       (kind === 'private' && s?.privateOverride && c.subCategory === 'שונות') ||
@@ -92,6 +98,9 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       id: c.externalTransactionId,
       transactionId: s?.id ?? null,
       date: c.transactionDate,
+      installmentNumber: c.installmentNumber ?? null,
+      installmentCount: c.installmentCount ?? null,
+      purchaseDate: c.purchaseDate ?? null,
       name: c.merchantName,
       category: s?.category ?? c.category,
       subCategory: s?.subCategory ?? c.subCategory,
@@ -109,7 +118,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       sourceRecordId: c.sourceRecordId,
       sourceType: c.source?.sourceType,
       annual,
-      canAttachDocument: !!s && Number(c.amount) < 0 &&
+      canAttachDocument: !shared && !!s && Number(c.amount) < 0 &&
         (kind === 'business' || (annual && !s.isRejected && !!(locked || approved))),
       kind,
       evidence,
