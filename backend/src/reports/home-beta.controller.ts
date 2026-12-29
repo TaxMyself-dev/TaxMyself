@@ -52,7 +52,7 @@ import { TransactionProcessingService } from '../transactions/transaction-proces
 import { classifyHome, completeWebinarExpense, HomeClassification, linkHomeDocuments } from './home-beta.actions';
 import { HomeRule, saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides } from './home-beta.overrides';
-import { calculateHome, usableSub } from './home-beta.calculation';
+import { calculateHome, specialScope, usableSub } from './home-beta.calculation';
 import { buildHomeZip, homeZipName } from './home-beta.zip';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import { OnboardingDemoConnections } from '../demo-data/onboarding/connection.service';
@@ -410,10 +410,10 @@ export class HomeBetaController {
   }
 
   private options(catalog: SubCategory[], showVat: boolean) {
-    return catalog.filter(s => !s.systemKey && (s.isPrivate || usableSub(s)))
-      .map(s => ({ id: s.id, category: s.category.name, name: s.name, private: s.isPrivate,
-        vat: showVat && !s.isPrivate ? Number(s.account.vatPercent) : null,
-        tax: !s.isPrivate ? Number(s.account.taxPercent) : null }));
+    return catalog.filter(s => !s.systemKey && (s.isPrivate || usableSub(s) || specialScope(s)))
+      .map(s => ({ id: s.id, category: s.category.name, name: s.name, private: s.isPrivate, scope: specialScope(s),
+        vat: showVat && !s.isPrivate && !specialScope(s) ? Number(s.account.vatPercent) : null,
+        tax: !s.isPrivate && !specialScope(s) ? Number(s.account.taxPercent) : null }));
   }
 
   private incomeOptions(catalog: SubCategory[]) {

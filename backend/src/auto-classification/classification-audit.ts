@@ -2,7 +2,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import type { AppliedAutomaticRule } from '../transactions/transaction-processing.service';
 
 interface ClassificationDecisionSnapshot {
-  label: 'business' | 'private' | 'clarification' | null;
+  label: 'business' | 'private' | 'technical' | 'clarification' | null;
   reason: string;
   question: string | null;
   source: 'model' | 'rule' | 'system';

@@ -16,6 +16,8 @@ describe('automatic classification HTTP authorization', () => {
   beforeAll(async () => {
     write = jest.fn();
     const service: any = {
+      continuation: (user, business, details, range) => ({ owner: user.firebaseId, business, details, range }),
+      changeContinuation: (user, business, action, _body, range) => ({ owner: user.firebaseId, business, action, range }),
       status: async (user: any) => {
         assertSelf(user);
         return { classificationStarted: false };
@@ -96,6 +98,15 @@ describe('automatic classification HTTP authorization', () => {
   it('rejects an anonymous start', async () => {
     await request(app.getHttpServer()).post('/api/agent-automation/start').expect(401);
     expect(write).not.toHaveBeenCalled();
+  });
+  it('forwards the same date range for Home reads and writes', async () => {
+    const query = { business: 'biz', range: '2026-11-01/2026-12-31' };
+    const url = '/api/agent-automation/continuation';
+    await request(app.getHttpServer()).get(url).query({ ...query, details: '1' })
+      .set('Authorization', 'Bearer owner').expect(200, { owner: 'owner', ...query, details: true });
+    for (const action of ['draft', 'submit', 'retry'])
+      await request(app.getHttpServer()).post(url + '/' + action).query(query)
+        .set('Authorization', 'Bearer owner').send({}).expect(201, { owner: 'owner', ...query, action });
   });
   it('denies a delegate access to continuation even with expense approval scope', async () => {
     await request(app.getHttpServer())

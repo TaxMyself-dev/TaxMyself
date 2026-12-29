@@ -156,6 +156,19 @@ business filters the list but never grants tool access. With multiple businesses
 unassigned conversations have a separate view. Opening a chat uses the assistant.
 There is no classification bell, read/unread UI or second consent prompt.
 
+Home sends the displayed inclusive transaction dates as range=YYYY-MM-DD/YYYY-MM-DD
+for continuation summaries, details, drafts, submit and technical retry. Filtering
+precedes merchant grouping and applies again when locking selected transactions.
+Changing period recreates the card. The business-wide guard against concurrent
+submissions remains in force. Older clients without a range retain business scope.
+
+For a work-from-home profile, identified home bills default to that home unless
+evidence identifies a different property. An arnona answer needs no further
+address confirmation. The existing expense-specific rules still apply.
+Identified vehicle insurance follows the transport default and uses the supplied
+vehicle insurance category. An ambiguous insurance charge warrants a policy-type
+question before inferring private use or a missing category.
+
 Home owns clarification drafts, grouped answers and technical retries. It links
 to transactions for manual work. The individual notification lookup still
 supports old assistant links. The list, reply, read, dismiss and consent routes

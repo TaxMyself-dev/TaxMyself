@@ -13,6 +13,12 @@ type Document = ExtractedDocument & { expense?: Expense };
 type Row = ReturnType<typeof summarizeHome>['rows'][number];
 type Rates = { vat: number | null; tax: number };
 type Amounts = { vat: number | null; tax: number | null };
+// Non-P&L choices belong in the payment editor only, never in recognition rules.
+export const specialScope = (s: SubCategory) =>
+  !s.isPrivate && !s.systemKey && s.approvalStatus === ApprovalStatus.APPROVED && s.account?.isActive &&
+  (s.account.reportScope === ExpenseReportScope.ANNUAL || s.account.reportScope === ExpenseReportScope.TECHNICAL)
+    ? s.account.reportScope : undefined;
+
 export const usableSub = (s: SubCategory) => !!s?.account && !s.isPrivate && !s.systemKey &&
   s.approvalStatus === ApprovalStatus.APPROVED && s.account.isActive &&
   s.account.type === 'expense' && s.account.reportScope === ExpenseReportScope.PNL &&

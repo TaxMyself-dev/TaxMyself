@@ -84,7 +84,7 @@ interface Answers {
 type ClassificationTimingMilestone = 'clicked' | 'saved_counter_rendered' | 'first_expense_row_rendered' | 'first_model_label_rendered' | 'completed_rendered';
 interface SetupClassificationResult {
   id: number;
-  label?: 'business' | 'private' | 'annual' | 'clarification';
+  label?: 'business' | 'private' | 'annual' | 'technical' | 'clarification';
   clarificationGroupId?: string;
   merchantName: string;
   amount: number | string;
@@ -613,7 +613,7 @@ export class SetupComponent implements OnDestroy {
     });
     return { exempt, total: total || formatAmount(0, 'ILS') };
   }
-  readonly classificationLabels = { business: 'עסקית', private: 'פרטית', annual: 'לדוח השנתי בלבד', clarification: 'נדרשת הבהרה' };
+  readonly classificationLabels = { business: 'עסקית', private: 'פרטית', annual: 'לדוח השנתי בלבד', technical: 'תנועה טכנית', clarification: 'נדרשת הבהרה' };
   readonly resultSummary = computed(() => this.summarize(this.results(), !!this.analysis()));
   readonly businessResults = computed(() => {
     const data = this.results();
@@ -668,7 +668,7 @@ export class SetupComponent implements OnDestroy {
       rows, categoryId: rows[0]?.categoryId, total: formatTotals(rows),
     }));
     const additionalGroups: typeof groups = [];
-    for (const [label, name] of [['private', 'הוצאות פרטיות'], ['annual', 'לדוח השנתי בלבד'], ['clarification', 'נבדוק בהמשך']] as const) {
+    for (const [label, name] of [['private', 'הוצאות פרטיות'], ['annual', 'לדוח השנתי בלבד'], ['technical', 'תנועות טכניות'], ['clarification', 'נבדוק בהמשך']] as const) {
       const rows = [...decisions.values()].filter(row => row.label === label && showDecision(row) && !recognized.has(row.id));
       if (rows.length) additionalGroups.push({
         key: label, name, rows, categoryId: undefined, total: label === 'private' ? formatTotals(rows) : '',

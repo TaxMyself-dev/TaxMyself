@@ -226,6 +226,38 @@ describe('home beta writes', () => {
     id:'tx',business:'A',period:'2026-11',subId:6,applyToMerchant:true,tax:null,vat:null,
     expectedCategory:'work',expectedSubCategory:'office',expectedDocument:null,billId:2,name:'Shop',
   };
+  it.each([
+    ['annual', null, 'technical'], ['technical', null, 'annual'], ['pnl', 'annual', 'pnl'],
+    ['technical', null, 'pnl'], ['annual', null, 'pnl'], ['pnl', null, 'technical'],
+  ])('reclassifies open %s routed %s to %s', async (scope, route, destination) => {
+    const m = fixture();
+    const service: any = { classifyForHome: jest.fn() };
+    const target = destination === 'pnl' ? fuel : { ...fuel, account: { ...fuel.account,
+      reportScope: destination, recognitionType: 'NOT_APPLICABLE', taxPercent: 0, vatPercent: 0 } };
+    const options: any = { getMergedExpenseCatalog: async () => [target],
+      resolveSubCategory: async () => ({ subCategory: target, ...target.account }) };
+    m.findOne.mockReset().mockResolvedValueOnce(cache)
+      .mockResolvedValueOnce({ ...slim, reportScope: scope, reviewDisposition: route })
+      .mockResolvedValueOnce({ businessNumber: 'A' }).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...slim, subCategoryId: 6, reportScope: destination });
+    await classifyHome(m, service, options, { userId: 'owner', businessNumber: 'A' } as any, 1,
+      { ...row, annual: route === 'annual' || scope === 'annual', technical: scope === 'technical' },
+      { ...body, applyToMerchant: false }, true);
+    expect(service.classifyForHome).toHaveBeenCalledWith(m, 'owner', expect.objectContaining({
+      reportScope: destination, isRecognized: destination === 'pnl', privateOverride: false,
+    }), undefined, 'A');
+  });
+
+  it.each([{confirmed: true}, {isLocked: true}, {isRejected: true}, {reviewDisposition: 'deferred'}])(
+    'rechecks protection before writing an open technical row %j', async flags => {
+      const m = fixture();
+      m.findOne.mockResolvedValueOnce(cache).mockResolvedValueOnce({...slim, reportScope: 'technical', ...flags});
+      const service: any = {classifyForHome: jest.fn()};
+      await expect(classifyHome(m, service, catalog, {userId: 'owner', businessNumber: 'A'} as any,
+        1, {...row, technical: true}, body, true)).rejects.toMatchObject({status: 409});
+      expect(service.classifyForHome).not.toHaveBeenCalled();
+    });
+
   it.each([false,true])('preserves the category and zeros recognition with private scope, recurring=%s', async applyToMerchant => {
     const m = fixture();
     const service: any = { classifyForHome: jest.fn() };

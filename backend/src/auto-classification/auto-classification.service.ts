@@ -95,7 +95,7 @@ export const autoIdentity = (owner: string): AgentHarnessUser => ({
 });
 const lockName = 'keepintax:auto-classification:v1';
 
-type OnboardingModelLabel = 'business' | 'private' | 'annual' | 'clarification';
+type OnboardingModelLabel = 'business' | 'private' | 'annual' | 'technical' | 'clarification';
 export interface OnboardingResultRow {
   id: number;
   label: OnboardingModelLabel;
@@ -512,11 +512,11 @@ export class AutoClassificationService {
     if (!(await this.connected(user.firebaseId))) throw new ForbiddenException('BANKING_REQUIRED');
   }
 
-  async continuation(user: AgentHarnessUser, business: string, details: boolean) {
+  async continuation(user: AgentHarnessUser, business: string, details: boolean, range?: string) {
     await this.continuationAccess(user, business);
     const owner = user.firebaseId;
     const analysis = this.onboardingAnalyses.get(JSON.stringify([owner, business]));
-    const rows = await readItems(this.db, owner, business);
+    const rows = await readItems(this.db, owner, business, undefined, range);
     const labels = details && onboardingDemoKey(owner) === 'licensed'
       ? await webinarDisplayLabels(this.db, owner, business, rows.map(row => row.merchant)) : undefined;
     return {
@@ -525,7 +525,7 @@ export class AutoClassificationService {
     };
   }
 
-  async changeContinuation(user: AgentHarnessUser, business: string, action: 'draft'|'submit'|'retry', body?: Change | Submission) {
+  async changeContinuation(user: AgentHarnessUser, business: string, action: 'draft'|'submit'|'retry', body?: Change | Submission, range?: string) {
     const change = async () => {
       await this.continuationAccess(user, business);
       const owner = user.firebaseId;
@@ -534,14 +534,14 @@ export class AutoClassificationService {
           where: { firebaseId: owner }, lock: { mode: 'pessimistic_write' },
         });
         if (!account?.hasOpenBanking) throw new ForbiddenException('BANKING_REQUIRED');
-        if (action === 'draft') return saveDraft(manager, owner, business, body as Change);
+        if (action === 'draft') return saveDraft(manager, owner, business, body as Change, range);
         const [pref] = await manager.query(
           'SELECT version FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE', [owner]);
         if (!pref || !(await this.readyForClassification(owner, business, manager, true)))
           throw new ConflictException('AUTOMATION_NOT_READY');
         if (overview(await readItems(manager, owner, business), false).batch?.pending)
           throw new ConflictException('ALREADY_RUNNING');
-        return queueAnswers(manager, owner, business, body as Submission, action === 'retry', () => this.catalogFor(owner, business));
+        return queueAnswers(manager, owner, business, body as Submission, action === 'retry', () => this.catalogFor(owner, business), range);
       });
     };
     if (action === 'draft') return change();
@@ -1110,6 +1110,8 @@ export class AutoClassificationService {
       // automated classification boundary does NOT pretend a chat card was approved.
       const dto = JSON.parse(JSON.parse(prepared.proposal).payload).dto;
       if (dismissed || rule?.privateOverride) dto.privateOverride = true;
+      const label = target.account?.reportScope === ExpenseReportScope.TECHNICAL
+        ? 'technical' : target.isPrivate || dto.privateOverride ? 'private' : 'business';
       await this.processing.classifyPendingForAgent(
         owner,
         cache.externalTransactionId,
@@ -1179,14 +1181,14 @@ export class AutoClassificationService {
             throw new ConflictException('ITEM_CHANGED');
           await manager.query(
             `UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3),retry_at=NULL WHERE id=? AND owner_uid=?`,
-            [reason, dto.category, dto.subCategory, target.isPrivate || dto.privateOverride ? 'private' : 'business', item.id, owner],
+            [reason, dto.category, dto.subCategory, label, item.id, owner],
           );
           return {
             dto, result: { status: 'classified' },
             afterClassification: appliedRule => appendClassificationAudit(manager, {
               ...audit, outcome: 'classified', subCategoryId: target.id,
               decision: {
-                label: target.isPrivate || dto.privateOverride ? 'private' : 'business',
+                label,
                 source: dismissed || selectedId ? 'system' : usedModel ? 'model' : 'rule', reason, question: null,
                 ...(usedModel ? { modelReason: reason } : {}),
                 rule: appliedRule,
@@ -1481,7 +1483,7 @@ export class AutoClassificationService {
       this.pullWindow(user.firebaseId, await this.db.getRepository(UserSyncState).findOne({ where: { userId: user.firebaseId } }));
     const dateFilter = rangeSql(window);
     const rows = await this.db.query(
-      "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND " + visibleOutcome('i.') + " AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.classificationType IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
+      "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.reportScope,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND " + visibleOutcome('i.') + " AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.classificationType IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
         dateFilter +
         ' ORDER BY c.transactionDate DESC,c.id DESC',
       [user.firebaseId, business],
@@ -1526,8 +1528,9 @@ export class AutoClassificationService {
     for (const [id, row] of results)
       if (!transactionWithinWindow(row.transactionDate, window)) results.delete(id);
     for (const row of rows) {
-      const id = Number(row.id), label = isPrivate(row) ? 'private' : row.modelLabel;
-      if (label !== 'business' && label !== 'private' && label !== 'annual' && label !== 'clarification') continue;
+      const id = Number(row.id), label = row.state === 'classified' && row.reportScope === ExpenseReportScope.TECHNICAL
+        ? 'technical' : isPrivate(row) ? 'private' : row.modelLabel;
+      if (label !== 'business' && label !== 'private' && label !== 'annual' && label !== 'technical' && label !== 'clarification') continue;
       if ((label === 'clarification') !== (row.state === 'waiting')) continue;
       results.set(id, {
         id, label, merchantName: row.merchantName, amount: row.amount, currency: row.currency,
@@ -1996,7 +1999,9 @@ export class AutoClassificationService {
         this.pendingOnboardingResults.delete(resultScope);
     };
     const labelFor = (entry: any): OnboardingModelLabel => {
-      if (!isClassification(entry)) return 'clarification';
+      const target = classificationTarget(entry);
+      if (!target) return 'clarification';
+      if (target.account?.reportScope === ExpenseReportScope.TECHNICAL) return 'technical';
       const { purpose } = entry.result.decision;
       return purpose === 'private' || purpose === 'annual' ? purpose : 'business';
     };
@@ -2246,7 +2251,8 @@ export class AutoClassificationService {
                     owner, business, runId: trace?.runId ?? randomUUID(),
                     event: 'outcome', transactionId: row.id, outcome: 'classified', subCategoryId: target.id,
                     decision: {
-                      label: proposal.purpose === 'private' ? 'private' : 'business',
+                      label: target.account?.reportScope === ExpenseReportScope.TECHNICAL
+                        ? 'technical' : proposal.purpose === 'private' ? 'private' : 'business',
                       source: shared?.ruleId ? 'rule' : fromModel ? 'model' : 'system', reason: proposal.reason,
                       question: null, ...modelDetails, rule: appliedRule,
                     },

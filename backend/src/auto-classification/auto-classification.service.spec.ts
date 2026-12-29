@@ -1350,7 +1350,7 @@ describe('automatic classifier', () => {
     ]);
     f.db.query.mockImplementation(async (sql, args) => {
       if (sql.includes('respondedOutgoingCount')) {
-        expect(args).toEqual([1, 2, 6, 7, 8, 'owner', 'biz']);
+        expect(args).toEqual([1, 2, 5, 6, 7, 8, 'owner', 'biz']);
         expect(sql).toContain('c.sourceRecordId IS NOT NULL');
         expect(sql).toContain('manual.userId=c.userId');
         expect(sql).toContain('manual.externalTransactionId=c.externalTransactionId AND manual.businessNumber=c.businessNumber');
@@ -1368,7 +1368,7 @@ describe('automatic classifier', () => {
           { id: 1, state: 'classified', subCategoryId: 1, amount: '-1000.00', paymentSource: 'Card 8742' },
           { id: 2, state: 'classified', subCategoryId: 2, amount: '-700.00' },
           { id: 3, state: 'classified', subCategoryId: 3, amount: '-500.00' },
-          { id: 5, state: 'classified', subCategoryId: 4, amount: '-1700.00' },
+          { id: 5, state: 'classified', subCategoryId: 4, amount: '-1700.00', reportScope: 'technical', modelLabel: 'private' },
           { id: 6, state: 'classified', subCategoryId: 6, amount: '-15.00' },
           { id: 7, state: 'classified', subCategoryId: 1, amount: '-25.00', privateOverride: true },
           { id: 8, state: 'classified', subCategoryId: 1, amount: '-35.00', modelLabel: 'private' },
@@ -1390,7 +1390,8 @@ describe('automatic classifier', () => {
     expect(result.classificationOutgoingCount).toBe(57);
     expect(result.respondedOutgoingCount).toBe(4);
     expect(result.decisions.map(({ id, label, recognized }) => ({ id, label, recognized }))).toEqual(
-      [8, 7, 6].map(id => ({ id, label: 'private', recognized: false })),
+      [...[8, 7, 6].map(id => ({ id, label: 'private', recognized: false })),
+        { id: 5, label: 'technical', recognized: false }],
     );
   });
 
@@ -1541,7 +1542,7 @@ describe('automatic classifier', () => {
     expect(f.committed).toEqual(['tx-1']);
     expect(f.caches[0].privateOverride).toBeUndefined();
     expect(f.effects[0].args).toContain('חיוב אשראי חודשי');
-    expect(f.effects[0].args).toContain('private');
+    expect(f.effects[0].args).toContain('technical');
     expect(f.states.get('tx-1')).toBe('classified');
   });
 

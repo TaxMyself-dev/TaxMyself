@@ -65,6 +65,7 @@ interface Status {
 export class ContinuationComponent implements OnInit, OnDestroy {
   readonly owner = input.required<string>();
   readonly business = input.required<string>();
+  readonly range = input.required<string>();
   readonly name = input<string>();
   readonly compact = input(false);
   readonly color = ButtonColor;
@@ -96,7 +97,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   private dirty = new Set<Question>();
   private writes: Promise<void> = Promise.resolve();
   private get params() {
-    return { business: this.business() };
+    return { business: this.business(), range: this.range() };
   }
   get current() {
     return this.items[this.index];

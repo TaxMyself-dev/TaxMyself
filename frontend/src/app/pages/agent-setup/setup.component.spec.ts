@@ -1674,6 +1674,18 @@ describe("owner setup state and tenant boundaries", () => {
     (component as any).dirty=false;component.busy.set(false);component.classificationRequested.set(true);
     component.results.set({pending:18,counts:[],rows:[]});
   }
+  it('shows monthly settlements separately from private spending', fakeAsync(() => {
+    readyPolling();
+    component['stopPolling']();
+    component.results.set({rows: [], decisions: [
+      {id: 1, label: 'technical', subCategory: 'חיוב אשראי חודשי', amount: -500, currency: 'ILS'},
+      {id: 2, label: 'private', amount: -10, currency: 'ILS'},
+    ]});
+    expect(component.resultSummary().additionalGroups.map(g => [g.name, g.rows.map(r => r.id)]))
+      .toEqual([['הוצאות פרטיות', [2]], ['תנועות טכניות', [1]]]);
+    expect(component.resultSummary().count).toBe(0);
+  }));
+
   it('freezes five cards at completion and opens mail while writes continue', fakeAsync(() => {
     readyPolling();
     component['stopPolling']();

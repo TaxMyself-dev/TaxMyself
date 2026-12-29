@@ -22,6 +22,19 @@ const demo = { email: DEMO_PROFILES[0].email, role: ['REGULAR'] } as any;
 const ordinary = { email: 'ordinary@example.invalid', role: ['REGULAR'] } as any;
 const req = { user: { role: 'user', firebaseId: 'demo' } } as any;
 describe('home beta', () => {
+  it('offers mapped annual and technical choices outside the P&L rate catalog', () => {
+    const card = {id: 4, category: {name: 'בנק, אשראי ותנועות'}, name: 'חיוב אשראי חודשי',
+      isPrivate: false, approvalStatus: 'APPROVED', account: {isActive: true, reportScope: 'technical'}};
+    const options = HomeBetaController.prototype['options']([
+      card, {...card, id: 5, account: {isActive: true, reportScope: 'annual'}},
+      {...card, id: 6, systemKey: 'protected'}, {...card, id: 7, approvalStatus: 'PENDING'},
+      {...card, id: 8, account: {...card.account, isActive: false}},
+    ] as any, true);
+    expect(options.map(({id, scope, tax, vat}) => ({id, scope, tax, vat}))).toEqual([
+      {id: 4, scope: 'technical', tax: null, vat: null}, {id: 5, scope: 'annual', tax: null, vat: null},
+    ]);
+  });
+
   it('projects the scoped Bill and masked digits independently of linked and standalone expenses', () => {
     const bill = { id: 8, billName: 'סטודיו', usageType: 'business' };
     const invoice = { documentKind: 'EXPENSE_INVOICE', status: 'pending_review' };
@@ -257,8 +270,15 @@ describe('home beta', () => {
     ] as any, []);
     expect(result.rows.map(r => r.annual)).toEqual([true, true, false, false, true]);
     expect(result.rows[4].kind).toBe('income');
-    expect(result.rows.every(r => !r.editable)).toBe(true);
+    expect(result.rows.map(r => r.editable)).toEqual([true, true, true, false, true]);
+    expect(result.rows[2]).toMatchObject({ technical: true, kind: 'other', evidence: 'not-required' });
     expect(result.businessCount).toBe(0);
+  });
+
+  it.each(['annual', 'technical'])('keeps closed %s payments read-only', reportScope => {
+    const rows = [{isLocked: true}, {confirmed: true}, {slim: {isLocked: true}},
+      {slim: {confirmed: true}}, {slim: {isRejected: true}}].map(flags => ({amount: -20, reportScope, ...flags}));
+    expect(summarizeHome(rows as any, []).rows.every(row => !row.editable)).toBe(true);
   });
 
   it('requires no document for private miscellaneous while business miscellaneous still needs one', () => {

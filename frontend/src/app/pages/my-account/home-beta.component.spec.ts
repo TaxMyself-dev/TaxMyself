@@ -1991,16 +1991,22 @@ describe('Home beta', () => {
     f.detectChanges();
     const editor = root.querySelector('app-home-classification')!;
     const types = 'app-home-classification > app-segmented-control ';
+    const choosePrivate = () => {
+      const option = Array.from(root.querySelectorAll<HTMLButtonElement>(types + 'button'))
+        .find(button => button.textContent.trim() === 'הוצאה פרטית');
+      option!.click();
+      f.detectChanges();
+    };
     expect(root.querySelector('.evidence-actions')?.textContent).toContain('צילום או העלאת מסמך');
     expect(editor.querySelector('.scope [aria-checked="true"]')?.textContent).toContain('רק התנועה הזו');
-    click(types + '.segmented-option-wrapper:last-child button');
+    choosePrivate();
     expect(root.querySelector('.evidence-actions')).toBeNull();
     expect(editor.querySelector('.rates')).toBeNull();
     expect(editor.querySelector('.actions app-p-button:last-child')?.textContent.trim()).toBe('שמור');
     click(types + '.segmented-option-wrapper:first-child button');
     expect(root.querySelector('.evidence-actions')).not.toBeNull();
     expect(editor.querySelector('.rates')).not.toBeNull();
-    click(types + '.segmented-option-wrapper:last-child button');
+    choosePrivate();
     click('app-home-classification .actions app-p-button:last-child button');
     const save = http.expectOne(r => r.url.endsWith('/classify'));
     expect(save.request.body).toEqual(jasmine.objectContaining({
@@ -2008,6 +2014,32 @@ describe('Home beta', () => {
     }));
     save.flush({ok:true});
     http.expectOne(r => r.url.endsWith('/overview')).flush(data);
+    http.verify();
+  });
+
+  it('changes annual to technical without private override or recognition rates', () => {
+    const {f, overview, view, http} = setup(true);
+    const annual = {id: 6, category: 'דוח שנתי', name: 'תרומות', scope: 'annual', private: false};
+    const technical = {id: 7, category: 'בנק, אשראי ותנועות', name: 'חיוב אשראי חודשי', scope: 'technical', private: false};
+    overview.flush({...view, classificationOptions: [annual, technical], rows: [{...view.rows[0],
+      amount: -150, kind: 'other', annual: true, subId: 6, editable: true, transactionId: 1, billId: 4}]});
+    f.detectChanges();
+    f.componentInstance.openPayment(f.componentInstance.data().rows[0]);
+    f.detectChanges();
+    const editor: HomeClassificationComponent = f.debugElement.query(By.directive(HomeClassificationComponent)).componentInstance;
+    expect(editor.type()).toBe('annual');
+    expect(editor.choice()?.id).toBe(6);
+    editor.selectType('private');
+    expect(editor.available()).toEqual([]);
+    editor.selectType('technical');
+    editor.form.controls.parent.setValue(technical.category);
+    editor.selectCategory();
+    editor.form.controls.sub.setValue(7);
+    editor.selectSub();
+    editor.submit();
+    const request = http.expectOne(r => r.url.endsWith('/classify'));
+    expect(request.request.body).toEqual(jasmine.objectContaining({subId: 7, privateOverride: false, tax: null, vat: null}));
+    request.flush({}, {status: 400, statusText: 'test'});
     http.verify();
   });
 

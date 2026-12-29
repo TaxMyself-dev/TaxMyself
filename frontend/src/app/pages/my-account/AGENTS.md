@@ -215,6 +215,8 @@ See the home-beta branch entry in the setup topic.
 
 ### Home beta classification
 
+The payment editor separates business, private, annual and technical choices. Annual and technical selections use their own catalog scope and hide recognition controls. Monthly bank settlements use the existing technical subcategory חיוב אשראי חודשי. Individual card purchases retain their own classification.
+
 The expense card and floating bubble share automatic work progress. Show successful results for six seconds per completed event, with a close control. Open questions, unmatched documents and failed work do not keep this notice alive. Continuation owns the question count and resume action for the entitled owner and selected business, including owners outside the setup rollout. Technical failures offer a bounded retry and the manual-review count links to transactions. Returning from banking does not open an AI consent dialog. Do not list individual manual-review transactions, drafts or outcome breakdowns on the home banner.
 
 The payment popup uses a separate income catalog for positive transactions. Changing the selected business loads its income options and retains matching names when available. The income editor saves a single payment.
