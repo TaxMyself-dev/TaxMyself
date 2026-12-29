@@ -92,6 +92,28 @@ describe('onboarding collection boundary',()=>{
     service.resetForOwner('owner');post.flush({imported:'running'});tick(1000);
     expect(service.jobs()).toEqual([]);TestBed.inject(HttpTestingController).verify();
   }));
+  it('resumes a running verified demo inbox in a new tab and retries without a real provider',fakeAsync(()=>{
+    const uid='onboarding-demo-licensed-v1';
+    sessionStorage.removeItem('keepintax.setup.collection:'+uid);
+    owner.set(uid); TestBed.flushEffects();
+    const data={...status,attempts:[verifiedBank,{...gmail,origin:'onboarding',imported:'running'}]};
+    response('connections').flush(data); flushMicrotasks();
+    response('connections').flush(data); flushMicrotasks();
+    response('mailboxes/m1/collect').flush({imported:'running',progress:{completed:4,total:40}});
+    flushMicrotasks();
+    tick(1899);
+    expect(service.jobs()[0].state).toBe('running');
+    tick(1);
+    response('mailboxes/m1/collect').flush({imported:'failed'});flushMicrotasks();
+    void service.retryHomeMail(uid);
+    response('connections').flush(data);flushMicrotasks();
+    response('mailboxes/m1/collect').flush({imported:'completed'});flushMicrotasks();
+    expect(service.jobs()[0].state).toBe('success');
+    expect(mail.getGmailSyncStatus).not.toHaveBeenCalled();
+    expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();
+    TestBed.inject(HttpTestingController).verify();
+    sessionStorage.removeItem('keepintax.setup.collection:'+uid);
+  }));
   it('resumes only the saved verified attempt after refresh and exposes failures for retry', fakeAsync(() => {
     void service.start('owner',true,false,true);response('connections').flush(status);flushMicrotasks();
     response('mailboxes/m1/collect').flush({imported:'running',progress:{completed:1,total:30}});flushMicrotasks();

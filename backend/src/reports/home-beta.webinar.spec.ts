@@ -4,6 +4,8 @@ import { summarizeHome } from './home-beta.model';
 import { buildHomeZip } from './home-beta.zip';
 import { webinarZipDownload } from '../demo-data/onboarding/webinar-zip';
 import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/access';
+import { demoIntroduction, demoHomeMailRun } from './home-demo-run';
+import { fileKey } from '../demo-data/onboarding/webinar-links';
 import { webinar } from '../demo-data/onboarding/webinar-scenario';
 import { DocumentsService } from '../documents/documents.service';
 import { ExtractedDocument } from '../documents/extracted-document.entity';
@@ -75,6 +77,49 @@ describe('webinar expense completion', () => {
     const complete = () => controller.webinarEvidence(request,body);
     return {complete, request, manager, ctx, root, row, cache, slim, documents, snapshot, body, db, controller};
   }
+
+  it.each(['exempt','licensed'] as const)('projects only the current %s onboarding batch into Home', async key => {
+    const {ctx, request, db, root, manager, body} = scenario(key);
+    const payload = {provider:'gmail', mailboxKey:'primary', origin:'onboarding', authorization:'verified',
+      generation:root.generation, imported:'running', progress:{completed:4}, documents:[11,12,13,14]};
+    const attempt = {...root,id:'attempt-4',payload:JSON.stringify(payload)};
+    const query = manager.query;
+    manager.query = jest.fn(async (sql:string, params?:unknown[]) => {
+      if (sql.includes("record_kind='attempt'")) {
+        expect(params).toEqual([ctx.uid,body.business,root.generation]);
+        return [attempt];
+      }
+      if (sql.startsWith('UPDATE demo_connection_attempt')) {
+        attempt.payload = params[0] as string;
+        return [];
+      }
+      return query(sql);
+    }) as any;
+    const read = () => demoIntroduction(db,request as any,body.business);
+    const current = await read();
+    expect(current.session).toMatchObject({key:'attempt-4', business:body.business,
+      startDate:'2026-09-01',endDate:'2026-11-30',state:'running',acknowledged:false});
+    const docs = current.scenario.documents.slice(0,4).map((f,i) => ({id:11+i, supplier:f.supplier,
+      amount:f.amount, currency:f.currency,driveFileId:fileKey(root,f.fixtureId)})) as any;
+    const receipts = demoHomeMailRun(current,docs,[{documentIds:[11,12]}] as any);
+    expect(receipts.documents.map(d=>d.state)).toEqual(['matched','matched','unmatched','unmatched',
+      'processing','processing','processing','processing']);
+    expect(receipts.documents[0]).toMatchObject({name:docs[0].supplier,id:11});
+    expect(receipts.documents[4].id).toBeNull();
+    const acknowledge = (key:string) => demoIntroduction(db,request as any,body.business,{key});
+    await expect(acknowledge(attempt.id)).rejects.toThrow();
+    attempt.payload = JSON.stringify({...payload,imported:'completed'});
+    await expect(acknowledge('stale')).rejects.toThrow();
+    await acknowledge(attempt.id);
+    const done = await read();
+    expect(done.session).toMatchObject({state:'completed',acknowledged:true});
+    expect(demoHomeMailRun(done,docs,[]).documents).toHaveLength(4);
+    for (const change of [{generation:3},{origin:'settings'},{imported:'not_started'}]) {
+      attempt.payload = JSON.stringify({...payload,...change});
+      expect(await read()).toBeNull();
+    }
+    await expect(demoIntroduction(db,request as any,'other')).rejects.toThrow();
+  });
 
   it('displays imported club payments only for Tamar and keeps the original for actions', async () => {
     for (const profile of ['licensed', 'exempt', 'ordinary']) {
