@@ -66,6 +66,7 @@ export interface Payment {
   currency: string;
   kind: Filter;
   annual: boolean;
+  technical?: boolean;
   evidence: 'linked' | 'rejected' | 'missing' | 'not-required';
   canAttachDocument?: boolean;
   canUnlink?: boolean;
@@ -944,7 +945,7 @@ export class HomeBetaComponent {
     return rows.filter(row => {
       const date = row.date?.slice(0, 10).split('-').reverse().join('.');
       return [row.name, row.method, row.account?.name ?? row.billName, row.category, row.subCategory, date, row.amount, row.currency,
-        this.filterLabels[row.kind], row.annual ? this.filterLabels.annual : '']
+        this.filterLabels[row.kind], row.annual ? this.filterLabels.annual : row.technical ? 'תנועה טכנית' : '']
         .some(value => String(value ?? '').toLowerCase().replace(/,/g, '').includes(term));
     });
   });

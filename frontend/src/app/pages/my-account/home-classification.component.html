@@ -1,5 +1,5 @@
 @if(!income()) {
-  <app-segmented-control [options]="types" [allowEmpty]="false" ariaLabel="סוג ההוצאה"
+  <app-segmented-control [options]="types" [allowEmpty]="false" ariaLabel="סוג התנועה"
     [ngModel]="type()" (valueChange)="selectType($event)" />
 }
 @if(type()==='business' && businessItems().length > 1) {
@@ -21,7 +21,11 @@
   <app-input-select [items]="children()" [parentForm]="form" controlName="sub" [showClear]="false"
     ariaLabel="תת־קטגוריה" labelText="תת־קטגוריה" placeholder="בחירת תת־קטגוריה" (onChangeInputSelect)="selectSub()" />
 </div>
-@if(type()==='private') {
+@if(type()==='technical') {
+  <small>תנועה טכנית אינה נכללת בהוצאות העסק. לחיוב מרוכז בבנק בחרו ״בנק, אשראי ותנועות״ ואז ״חיוב אשראי חודשי״.</small>
+} @else if(type()==='annual') {
+  <small>התנועה מיועדת לדוח השנתי בלבד.</small>
+} @else if(type()==='private') {
   <small>הוצאה פרטית אינה נכללת באומדני העסק.</small>
 }
 @if(!income() && type()==='business' && choice(); as pick) {

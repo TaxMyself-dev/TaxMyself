@@ -628,7 +628,7 @@
             <p role="status">צפייה בלבד@if(row.readOnlyReason; as reason){ · {{readOnlyLabels[reason]}}}</p>
             <div class="payment-readonly">
               <label>סוג התנועה
-                <app-input-text labelText="סוג התנועה" [value]="filterLabels[row.kind]" [disabled]="true" />
+                <app-input-text labelText="סוג התנועה" [value]="row.annual ? 'דוח שנתי' : row.technical ? 'תנועה טכנית' : filterLabels[row.kind]" [disabled]="true" />
               </label>
               <label>שיוך לעסק
                 <app-input-text labelText="שיוך לעסק" [value]="business().businessName || '—'" [disabled]="true" />

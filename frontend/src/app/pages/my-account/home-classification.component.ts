@@ -16,6 +16,7 @@ export interface ClassificationOption {
   category: string;
   name: string;
   private: boolean;
+  scope?: 'annual' | 'technical';
   tax: number | null;
   vat: number | null;
 }
@@ -130,6 +131,8 @@ export class HomeClassificationComponent implements OnInit, OnDestroy {
   readonly types = [
     { value: 'business', label: 'הוצאה עסקית' },
     { value: 'private', label: 'הוצאה פרטית' },
+    { value: 'annual', label: 'דוח שנתי' },
+    { value: 'technical', label: 'תנועה טכנית' },
   ];
   readonly scopes = [
     { value: 'once', label: 'רק התנועה הזו' },
@@ -149,7 +152,8 @@ export class HomeClassificationComponent implements OnInit, OnDestroy {
   });
   readonly available = computed(() =>
     (this.moving() ? this.destination()?.options ?? [] : this.options())
-      .filter((o) => this.income() || this.type() === 'private' || !o.private)
+      .filter((o) => this.income() || (o.scope ? o.scope === this.type()
+        : this.type() === 'private' || (this.type() === 'business' && !o.private)))
   );
   readonly groups = computed(() =>
     [...new Set(this.available().map((o) => o.category))].map((name) => ({ name, value: name }))
@@ -163,7 +167,8 @@ export class HomeClassificationComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.form.controls.business.setValue(this.source());
     const row = this.row();
-    this.type.set(row.kind === 'private' ? 'private' : 'business');
+    this.type.set(this.income() ? 'business' : row.annual ? 'annual' : row.technical ? 'technical'
+      : row.kind === 'private' ? 'private' : 'business');
     const pick =
       this.available().find((o) => o.id === row.subId) ??
       this.available().find((o) => o.name === row.subCategory && o.category === row.category);
@@ -216,8 +221,8 @@ export class HomeClassificationComponent implements OnInit, OnDestroy {
   selectType(type: string) {
     if (type === this.type()) return;
     this.type.set(type);
-    this.privateChange.emit(type === 'private');
-    if (type === 'private' && this.moving()) {
+    this.privateChange.emit(type !== 'business');
+    if (type !== 'business' && this.moving()) {
       this.form.controls.business.setValue(this.source());
       this.selectBusiness();
     }
@@ -225,7 +230,7 @@ export class HomeClassificationComponent implements OnInit, OnDestroy {
     // and any in-progress business rates when toggling back and forth.
     const pick = this.choice();
     if (pick && this.available().some(o => o.id === pick.id)) return;
-    if (pick || !this.category()) this.setChoice(this.privateDefault());
+    if (pick || !this.groups().some(g => g.value === this.category())) this.setChoice(this.privateDefault());
   }
   selectCategory() {
     this.category.set(this.form.controls.parent.value);

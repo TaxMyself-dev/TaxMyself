@@ -21,7 +21,7 @@ import { FullTransactionCache as Cache } from '../transactions/full-transaction-
 import { HomeFileMove } from './home-beta.move';
 import { HomeHistory, TransactionProcessingService } from '../transactions/transaction-processing.service';
 import { ClassificationType } from '../transactions/enums/classification-type.enum';
-import { usableSub, validRuleRate } from './home-beta.calculation';
+import { specialScope, usableSub, validRuleRate } from './home-beta.calculation';
 import { documentMatchesPayment, summarizeHome } from './home-beta.model';
 import { loadItemOverrides } from './home-beta.overrides';
 
@@ -48,11 +48,16 @@ function stale(): never {
   throw new ConflictException('התנועה או המסמך השתנו. יש לרענן את הנתונים ולנסות שוב.');
 }
 
-async function focus(manager: EntityManager, uid: string, bn: string, row: Row, evidenceOnly = false) {
+async function focus(manager: EntityManager, uid: string, bn: string, row: Row, mode: 'sample' | 'evidence' | 'classify' = 'sample') {
+  const evidenceOnly = mode === 'evidence';
   const where = { userId: uid, externalTransactionId: row.id };
   const c = await manager.findOne(Cache, { where, lock });
   const s = await manager.findOne(Slim, { where, lock });
   const scope = s?.reportScope ?? c?.reportScope;
+  const classify = mode === 'classify';
+  const annual = scope === ExpenseReportScope.ANNUAL || s?.reviewDisposition === 'annual';
+  const technical = !annual && scope === ExpenseReportScope.TECHNICAL;
+  if (classify && (annual !== !!row.annual || technical !== !!row.technical)) stale();
   const allowAnnualEvidence = evidenceOnly && (s?.confirmed || s?.isLocked) &&
     (scope === ExpenseReportScope.ANNUAL || s?.reviewDisposition === 'annual');
   if (
@@ -66,12 +71,12 @@ async function focus(manager: EntityManager, uid: string, bn: string, row: Row, 
     (s?.id ?? null) !== row.transactionId ||
     (!evidenceOnly && (s?.confirmed || s?.isLocked)) ||
     s?.isRejected ||
-    (s?.reviewDisposition && !allowAnnualEvidence) ||
+    (s?.reviewDisposition && !allowAnnualEvidence && !(classify && s.reviewDisposition === 'annual')) ||
     (!evidenceOnly && (s?.matchedDocumentId ?? null) !== row.documentId) ||
     (s?.category ?? c.category) !== row.category ||
     (s?.subCategory ?? c.subCategory) !== row.subCategory ||
-    (scope === ExpenseReportScope.ANNUAL && !allowAnnualEvidence) ||
-    scope === ExpenseReportScope.TECHNICAL
+    (scope === ExpenseReportScope.ANNUAL && !allowAnnualEvidence && !classify) ||
+    (scope === ExpenseReportScope.TECHNICAL && !classify)
   )
     stale();
   const bill = await manager.findOne(Bill, { where: { userId: uid, id: c.billId }, lock });
@@ -169,7 +174,7 @@ export async function linkHomeDocuments(
   row: Row,
   ids: number[],
 ) {
-  const { c, s } = await focus(manager, uid, bn, row, true);
+  const { c, s } = await focus(manager, uid, bn, row, 'evidence');
   if (!s || s.privateOverride || !ids.length) stale();
   if (c.installmentNumber > 1 && (await sharedInvoices(manager, uid, bn, [s.id])).has(s.id)) stale();
   const where = { userId: uid, externalTransactionId: row.id };
@@ -352,7 +357,7 @@ export async function classifyHome(
     row.billId !== body.billId
   )
     stale();
-  const { s, bill } = await focus(manager, uid, source, row);
+  const { s, bill } = await focus(manager, uid, source, row, 'classify');
   const income = row.kind === 'income';
   if (income && (body.applyToMerchant || body.privateOverride || body.tax != null || body.vat != null))
     throw new BadRequestException();
@@ -380,11 +385,13 @@ export async function classifyHome(
   if (moving && docs.length && !transfer) stale();
   const options = income ? await catalog.getMergedIncomeCatalog(context) : await catalog.getMergedExpenseCatalog(context);
   const sub = options.find((x) => x.id === body.subId);
-  if (!sub || sub.systemKey || (!income && !sub.isPrivate && !usableSub(sub))) throw new BadRequestException();
+  if (!sub || sub.systemKey || (!income && !sub.isPrivate && !usableSub(sub) && !specialScope(sub))) throw new BadRequestException();
   if (body.privateOverride !== undefined && typeof body.privateOverride !== 'boolean')
     throw new BadRequestException();
   const privateOverride = body.privateOverride === true && !sub.isPrivate;
   if (!income && moving && (privateOverride || sub.isPrivate)) throw new BadRequestException();
+  if (!income && specialScope(sub) && (privateOverride || moving || body.tax != null || body.vat != null))
+    throw new BadRequestException();
   const custom = body.tax != null || body.vat != null;
   if (
     custom &&
