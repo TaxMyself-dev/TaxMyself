@@ -343,8 +343,9 @@ export class IntegrationsController {
   @Post('email/:id/sync-recent')
   @UseGuards(FirebaseAuthGuard)
   recentMailboxImport(@Req() request: AuthenticatedRequest, @Param('id',ParseIntPipe) id: number,
-    @Query('source') source?: string) {
+    @Query('source') source?: string, @Query('retry') retry?: string) {
     const owner = this.ownerId(request);
+    if (source === 'onboarding' && retry === 'true') return this.gmailSyncService.startOnboardingImport(owner, id, true);
     return source === 'onboarding' || source === 'find-documents'
       ? this.gmailSyncService.startOnboardingImport(owner, id)
       : this.gmailSyncService.startRecentImport(owner, id);

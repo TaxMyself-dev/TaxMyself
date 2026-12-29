@@ -1,3 +1,4 @@
+import { IntegrationsModule } from '../integrations/integrations.module';
 import { PreviewCatalog } from '../classification-preview/preview-catalog';
 import { ClassificationPreviewController } from '../classification-preview/preview.controller';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
@@ -45,6 +46,7 @@ import { AgentHarnessService } from './agent-harness.service';
 @Module({
   imports: [
     TypeOrmModule.forFeature([Delegation, User, AgentDocumentOperation]),
+    IntegrationsModule,
     FeezbackModule,
     ExpensesModule,
     BusinessModule,

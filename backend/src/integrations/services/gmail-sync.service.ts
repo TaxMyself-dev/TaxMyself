@@ -1,3 +1,4 @@
+import { OnboardingMailService } from './onboarding-mail.service';
 import { MailboxBusyError } from '../../email-intake/email-intake.store';
 import { onboardingWindow } from '../../shared/onboarding-window';
 import { billingBoundary } from '../../billing/domain/billing-debt-periods';
@@ -118,6 +119,7 @@ export class GmailSyncService {
     @Optional() private readonly durableRuns?: EmailIntakeRunsService,
     private readonly billing?: BillingService,
     @Optional() private readonly retry?: DocumentRetryService,
+    @Optional() private readonly onboarding?: OnboardingMailService,
   ) {}
 
   // --- Date boundaries -------------------------------------------------------
@@ -156,8 +158,10 @@ export class GmailSyncService {
   }
 
   /** The owner clicked Find Documents after verifying a connected mailbox. */
-  async startOnboardingImport(owner: string, integrationId: number) {
+  async startOnboardingImport(owner: string, integrationId: number, retry = false) {
     const account = await this.getConnectedIntegration(owner, integrationId);
+    const tracked = await this.onboarding?.launchMailbox(account, retry);
+    if (tracked) return tracked;
     await this.userIntegrationsService.authorizeEmailDocumentSearch(owner);
     if (!this.durableRuns?.enabled()) return this.startRecentImport(owner, integrationId);
     const runs = await this.durableRuns.mailboxRuns(owner, integrationId);

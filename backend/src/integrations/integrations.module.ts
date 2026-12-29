@@ -1,3 +1,4 @@
+import { OnboardingMailService } from './services/onboarding-mail.service';
 import { BillingModule } from '../billing/billing.module';
 import { EmailPipelineResetService } from '../email-intake/email-pipeline-reset.service';
 import { GoogleDriveModule } from '../google-drive/google-drive.module';
@@ -67,7 +68,7 @@ import { LinkManualController } from '../email-intake/links/link-manual.controll
     DocumentImportModule,
   ],
   controllers: [IntegrationsController, LinkManualController, EmailPipelineController],
-  providers: [EmailPipelineResetService, EmailPipelineStore, EmailPipelineService, LinkNetwork, LinkSelector, LinkDownloader, LinkManualService, EmailIntakeRunsService, FirebaseAuthGuard, UserIntegrationsService, OauthStateService, EmailConnectionsService, ComposioClientService, EmailAttachmentDownloadService, ComposioGmailProvider, ComposioOutlookProvider, { provide: EmailProvider, useClass: ConnectedEmailProvider }, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
-  exports: [UserIntegrationsService, GmailReaderService, GmailDriveImportService, GmailSyncService],
+  providers: [OnboardingMailService, EmailPipelineResetService, EmailPipelineStore, EmailPipelineService, LinkNetwork, LinkSelector, LinkDownloader, LinkManualService, EmailIntakeRunsService, FirebaseAuthGuard, UserIntegrationsService, OauthStateService, EmailConnectionsService, ComposioClientService, EmailAttachmentDownloadService, ComposioGmailProvider, ComposioOutlookProvider, { provide: EmailProvider, useClass: ConnectedEmailProvider }, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
+  exports: [OnboardingMailService, UserIntegrationsService, GmailReaderService, GmailDriveImportService, GmailSyncService],
 })
 export class IntegrationsModule {}

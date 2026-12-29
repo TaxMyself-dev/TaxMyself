@@ -252,6 +252,18 @@ export class UserIntegrationsService {
     return user?.emailDocumentSearchAuthorized === true;
   }
 
+  async canReadSetupRun(owner: string, integrationId: number, runId: string, account: string) {
+    const [row] = await this.userIntegrationRepo.manager.query(
+      `SELECT 1 AS allowed FROM user_integrations i
+       JOIN email_import_runs r ON r.integration_id=i.id AND r.firebase_id=i.firebase_id
+       JOIN onboarding_sessions s ON s.owner_uid=i.firebase_id AND JSON_CONTAINS(s.run_ids,JSON_QUOTE(r.id))
+       WHERE i.firebase_id=? AND i.id=? AND r.id=? AND BINARY i.connected_account_id=BINARY ?
+       AND i.status='ACTIVE' AND i.remote_disconnect_pending=0 AND i.connection_verified_at IS NOT NULL
+       AND s.state='setup' AND r.pull_state IN ('RUNNING','RETRY')`,
+      [owner,integrationId,runId,account]);
+    return Number(row?.allowed) === 1;
+  }
+
   async authorizeEmailDocumentSearch(owner: string): Promise<void> {
     await this.userIntegrationRepo.manager.getRepository(User).update(
       { firebaseId: owner, emailDocumentSearchAuthorized: false },

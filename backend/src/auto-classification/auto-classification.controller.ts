@@ -1,3 +1,4 @@
+import { OnboardingMailService } from '../integrations/services/onboarding-mail.service';
 import { FeezbackService } from '../feezback/feezback.service';
 import { DocumentsService } from '../documents/documents.service';
 import type { Change, Submission } from './continuation';
@@ -38,6 +39,7 @@ export class AutoClassificationController {
     private readonly service: AutoClassificationService,
     private readonly banking: FeezbackService,
     @Optional() private readonly documents?: DocumentsService,
+    @Optional() private readonly onboardingMail?: OnboardingMailService,
   ) {}
   @Get() status(@Req() r: AuthenticatedRequest) {
     return this.service.status(identity(r));
@@ -69,7 +71,8 @@ export class AutoClassificationController {
   ) {
     const owner = identity(r);
     const result = await this.service.authorizeOnboarding(owner, body.businessNumber);
-    if (body.findDocuments === true) {
+    if (body.findDocuments === true &&
+        !await this.onboardingMail?.launch(owner.firebaseId, body.businessNumber)) {
       await this.documents?.findPendingDocumentsForOnboarding(owner.firebaseId, body.businessNumber);
     }
     return result;

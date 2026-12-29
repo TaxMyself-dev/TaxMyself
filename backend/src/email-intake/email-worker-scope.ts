@@ -56,12 +56,21 @@ export function emailWorkScope(
       }
     : { sql: '', params: [] };
 }
+// While registration is open only the session's exact mailbox runs may pull.
+// Preparation and AI stay closed even for those runs until explicit launch.
+export function sessionAdmission(owner: string, run: string, allowSetup = false) {
+  return ` AND NOT EXISTS (SELECT 1 FROM onboarding_sessions s WHERE s.owner_uid=${owner}
+    AND (s.state IN ('setup','running') OR (s.saving=1 AND s.saving_touched_at>DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 30 MINUTE)))
+    AND NOT (s.state IN (${allowSetup ? "'setup','running'" : "'running'"})
+      AND COALESCE(JSON_CONTAINS(s.run_ids,JSON_QUOTE(${run})),0)=1))`;
+}
 /** Admission fence shared by scanner, file preparation and AI workers. */
-export function emailWorkAdmission(alias = 'imported_documents'): string {
-  return ` AND NOT EXISTS (SELECT 1 FROM email_import_runs lifecycle_run WHERE lifecycle_run.id=${alias}.email_run_id AND lifecycle_run.firebase_id=${alias}.firebase_id AND lifecycle_run.error_code IN ('WAIT_TIMEOUT','USER_STOPPED'))`;
+export function emailWorkAdmission(alias = 'imported_documents', staging = false): string {
+  return sessionAdmission(alias + ".firebase_id", alias + ".email_run_id", staging) + ` AND NOT EXISTS (SELECT 1 FROM email_import_runs lifecycle_run WHERE lifecycle_run.id=${alias}.email_run_id AND lifecycle_run.firebase_id=${alias}.firebase_id AND lifecycle_run.error_code IN ('WAIT_TIMEOUT','USER_STOPPED'))`;
 }
 export function emailJobAdmission(alias = 'document_processing_jobs'): string {
-  return ` AND (${alias}.purpose<>'GMAIL' OR NOT EXISTS (SELECT 1 FROM imported_documents lifecycle_doc JOIN email_import_runs lifecycle_run ON lifecycle_run.id=lifecycle_doc.email_run_id AND lifecycle_run.firebase_id=lifecycle_doc.firebase_id WHERE lifecycle_doc.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(${alias}.context_json,'$.importId')) AS UNSIGNED) AND lifecycle_doc.firebase_id=${alias}.owner AND lifecycle_doc.business_number=${alias}.business AND lifecycle_run.error_code IN ('WAIT_TIMEOUT','USER_STOPPED')))`;
+  const jobRun = `(SELECT scoped.email_run_id FROM imported_documents scoped WHERE scoped.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(${alias}.context_json,'$.importId')) AS UNSIGNED) AND scoped.firebase_id=${alias}.owner AND scoped.business_number=${alias}.business)`;
+  return ` AND (${alias}.purpose<>'GMAIL' OR (1=1${sessionAdmission(alias + '.owner', jobRun)})) AND (${alias}.purpose<>'GMAIL' OR NOT EXISTS (SELECT 1 FROM imported_documents lifecycle_doc JOIN email_import_runs lifecycle_run ON lifecycle_run.id=lifecycle_doc.email_run_id AND lifecycle_run.firebase_id=lifecycle_doc.firebase_id WHERE lifecycle_doc.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(${alias}.context_json,'$.importId')) AS UNSIGNED) AND lifecycle_doc.firebase_id=${alias}.owner AND lifecycle_doc.business_number=${alias}.business AND lifecycle_run.error_code IN ('WAIT_TIMEOUT','USER_STOPPED')))`;
 }
 export function emailAnalysisScope(
   scope: EmailWorkerScope | null,

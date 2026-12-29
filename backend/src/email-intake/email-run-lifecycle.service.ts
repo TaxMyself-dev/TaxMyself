@@ -115,7 +115,7 @@ export class EmailRunLifecycleService {
   async owned(owner: string, id: string, m?: EntityManager) {
     const scope = emailRunScope(this.store.workerScope);
     const rows = await this.store.query(
-      "SELECT *,UTC_TIMESTAMP(3) AS server_now,EXISTS(SELECT 1 FROM email_import_items pending WHERE pending.run_id=email_import_runs.id AND pending.part_path<>'@link-scan' AND pending.part_path NOT LIKE 'link:%' AND (pending.state IN ('DISCOVERED','RETRY') OR pending.error_code IN ('WAIT_TIMEOUT:DISCOVERED','WAIT_TIMEOUT:RETRY','USER_STOPPED:DISCOVERED','USER_STOPPED:RETRY'))) AS has_pending_sources FROM email_import_runs WHERE id=? AND firebase_id=? AND pull_state NOT LIKE 'DIAGNOSTIC%'" +
+      "SELECT *,UTC_TIMESTAMP(3) AS server_now,EXISTS(SELECT 1 FROM onboarding_sessions s WHERE s.owner_uid=email_import_runs.firebase_id AND s.state IN ('setup','running') AND (NOT JSON_CONTAINS(s.run_ids,JSON_QUOTE(email_import_runs.id)) OR (s.state='setup' AND email_import_runs.pull_state='COMPLETE'))) AS onboarding_hold,EXISTS(SELECT 1 FROM email_import_items pending WHERE pending.run_id=email_import_runs.id AND pending.part_path<>'@link-scan' AND pending.part_path NOT LIKE 'link:%' AND (pending.state IN ('DISCOVERED','RETRY') OR pending.error_code IN ('WAIT_TIMEOUT:DISCOVERED','WAIT_TIMEOUT:RETRY','USER_STOPPED:DISCOVERED','USER_STOPPED:RETRY'))) AS has_pending_sources FROM email_import_runs WHERE id=? AND firebase_id=? AND pull_state NOT LIKE 'DIAGNOSTIC%'" +
         scope.sql +
         (m ? ' FOR UPDATE' : ''),
       [id, owner, ...scope.params],
@@ -255,6 +255,10 @@ export class EmailRunLifecycleService {
               Number.isFinite(seed) ? seed : now,
               now,
             );
+      // An intentionally parked run can wait overnight. Give it a fresh
+      // inactivity window once admitted; never charge setup time as work.
+      if (!stopped && (Number(run.onboarding_hold) || old?.onboardingHold))
+        clock.lastProgressAt = new Date(now).toISOString();
       const idleSeconds = Math.max(
         0,
         Math.floor((now - Date.parse(clock.lastProgressAt)) / 1000),
@@ -439,7 +443,7 @@ export class EmailRunLifecycleService {
           "UPDATE email_import_runs SET processing_state='ATTENTION',processing_finished_at=COALESCE(processing_finished_at,UTC_TIMESTAMP(3)) WHERE id=? AND firebase_id=?",
           [id, owner],
         );
-      await this.save(q, id, { ...clock, ...activity });
+      await this.save(q, id, { ...clock, ...activity, onboardingHold: !!Number(run.onboarding_hold) });
       return activity;
     });
     // Queue notifications are outside the committing transaction. SQL admission is still authoritative.

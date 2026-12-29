@@ -246,3 +246,13 @@ it.each(['INITIAL','NIGHTLY'])('does not automatically recreate stopped %s work'
  await expect(store.createRun({owner:'owner',business:'business',integrationId:22,query:'frozen',type})).rejects.toThrow('ידנית');
  expect(query.mock.calls.some(([sql])=>sql.startsWith('INSERT'))).toBe(false);
 });
+
+it('does not time out an intentionally held prefetch across a day and a restart', async () => {
+  const t=simulation(86400000);
+  Object.assign(t.run,{onboarding_hold:1});
+  expect((await t.service.inspect('owner','run')).idleSeconds).toBe(0);
+  Object.assign(t.run,{onboarding_hold:0,server_now:new Date(now.getTime()+86400000)});
+  expect((await t.service.inspect('owner','run')).phase).toBe('WAITING');
+  Object.assign(t.run,{server_now:new Date(now.getTime()+86400000+300000)});
+  expect((await t.service.inspect('owner','run')).phase).toBe('STOPPED');
+});

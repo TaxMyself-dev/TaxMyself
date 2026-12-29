@@ -8,6 +8,7 @@ import {
   emailRunScope,
   emailWorkScope,
   emailWorkAdmission,
+  sessionAdmission,
 } from './email-worker-scope';
 import { EmailProviderError } from '../integrations/providers/email-provider.error';
 import {
@@ -19,7 +20,10 @@ import {
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'crypto';
-const documentSearchAuthorized = ' AND EXISTS (SELECT 1 FROM `user` u WHERE u.firebaseId=email_import_runs.firebase_id AND u.emailDocumentSearchAuthorized=TRUE)';
+import { appendRunId, readOnboarding, onboardingBlockSql } from '../shared/onboarding-isolation';
+const documentSearchAuthorized = sessionAdmission('email_import_runs.firebase_id','email_import_runs.id',true) +
+  ' AND (EXISTS (SELECT 1 FROM `user` u WHERE u.firebaseId=email_import_runs.firebase_id AND u.emailDocumentSearchAuthorized=TRUE)' +
+  " OR EXISTS (SELECT 1 FROM onboarding_sessions s WHERE s.owner_uid=email_import_runs.firebase_id AND s.state='setup' AND JSON_CONTAINS(s.run_ids,JSON_QUOTE(email_import_runs.id))))";
 
 export class MailboxBusyError extends ConflictException {}
 
@@ -126,6 +130,7 @@ export class EmailIntakeStore implements OnModuleInit {
   }
   async createRun(input: {
     requireNew?: boolean;
+    onboardingKey?: string;
     owner: string;
     business: string;
     integrationId: number;
@@ -138,17 +143,37 @@ export class EmailIntakeStore implements OnModuleInit {
       // Lock the stable connection row so simultaneous initial/manual requests cannot overlap.
       const account = (
         await this.query(
-          'SELECT id,firebase_id,status FROM user_integrations WHERE id=? AND firebase_id=? FOR UPDATE',
+          `SELECT id,firebase_id,status,${onboardingBlockSql('user_integrations.firebase_id')} AS isolated FROM user_integrations WHERE id=? AND firebase_id=? FOR UPDATE`,
           [input.integrationId, input.owner],
           m,
         )
       )[0];
       if (!account || account.status !== 'ACTIVE')
         throw new ServiceUnavailableException('Mailbox unavailable');
+      if (Number(account.isolated) && !input.onboardingKey)
+        throw new ConflictException('יש להשלים את ההצטרפות לפני משיכה נוספת.');
+      if (input.onboardingKey) {
+        const session = await readOnboarding(m,input.owner,true);
+        if (!session || session.key !== input.onboardingKey ||
+            !['setup','running'].includes(session.state) ||
+            (session.workerScope ?? null) !== this.workerScope ||
+            (session.state === 'running' && !session.expectedMailboxes.includes(input.integrationId)))
+          throw new ConflictException('Onboarding changed');
+        if (session.runIds.length) {
+          const [prior] = await this.query(
+            'SELECT id FROM email_import_runs WHERE firebase_id=? AND integration_id=? AND id IN (?)',
+            [input.owner,input.integrationId,session.runIds],m);
+          if (prior) return prior.id;
+        }
+      }
       const active = await this.query(
         'SELECT id' +
           (this.workerScope ? ',worker_scope' : '') +
-          ",query_text FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY','DIAGNOSTIC') LIMIT 1",
+          ",query_text FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY','DIAGNOSTIC')" +
+          // Old work is parked at the lease boundary. Never adopt its events
+          // even when a previous owner-scoped pull used the very same query.
+          (input.onboardingKey ? " AND (pull_state='DIAGNOSTIC' OR lease_expires_at>UTC_TIMESTAMP(3))" : '') +
+          ' LIMIT 1',
         [input.integrationId, input.owner],
         m,
       );
@@ -191,6 +216,11 @@ export class EmailIntakeStore implements OnModuleInit {
         ],
         m,
       );
+      if (input.onboardingKey && !await appendRunId(m,input.owner,input.onboardingKey,id))
+        throw new ConflictException('Onboarding changed');
+      if (input.onboardingKey && input.type === 'INITIAL')
+        await this.query("UPDATE user_integrations SET last_sync_status='RUNNING',last_sync_started_at=UTC_TIMESTAMP(3),last_sync_error=NULL WHERE id=? AND firebase_id=?",
+          [input.integrationId,input.owner],m);
       return id;
     });
   }
@@ -455,7 +485,7 @@ export class EmailIntakeStore implements OnModuleInit {
     const token = randomUUID();
     const r = await this.query(
       'UPDATE imported_documents SET email_lease_token=?,email_lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 3 MINUTE) WHERE id=? AND firebase_id=? AND business_number=? AND email_work_state=? AND (email_next_at IS NULL OR email_next_at<=UTC_TIMESTAMP(3)) AND (email_lease_token IS NULL OR email_lease_expires_at<UTC_TIMESTAMP(3))' +
-        scope.sql + emailWorkAdmission(),
+        scope.sql + emailWorkAdmission('imported_documents',work.email_work_state === 'STAGING'),
       [
         token,
         work.id,
@@ -657,8 +687,8 @@ export class EmailIntakeStore implements OnModuleInit {
       [run.id],
     );
     const work = await this.query(
-      "SELECT d.email_work_state AS state,COUNT(DISTINCT d.id) AS count FROM imported_documents d LEFT JOIN email_import_items i ON i.imported_document_id=d.id WHERE (d.email_run_id=? OR i.run_id=?) AND d.email_work_state<>'REPLACED' GROUP BY d.email_work_state",
-      [run.id, run.id],
+      "SELECT d.email_work_state AS state,COUNT(DISTINCT d.id) AS count FROM imported_documents d LEFT JOIN email_import_items i ON i.imported_document_id=d.id WHERE (d.email_run_id=? OR i.run_id=?) AND d.email_work_state<>'REPLACED' AND NOT EXISTS (SELECT 1 FROM onboarding_sessions os WHERE os.owner_uid=d.firebase_id AND os.state IN ('setup','running') AND JSON_CONTAINS(os.run_ids,JSON_QUOTE(?)) AND NOT COALESCE(JSON_CONTAINS(os.run_ids,JSON_QUOTE(d.email_run_id)),0)) GROUP BY d.email_work_state",
+      [run.id, run.id, run.id],
     );
     const totals = (rows: any[]) => rows.reduce((out: Record<string,number>, row) => {
       out[row.state] = (out[row.state] || 0) + Number(row.count); return out;

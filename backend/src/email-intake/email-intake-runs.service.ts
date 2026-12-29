@@ -54,6 +54,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       query?: string;
       type?: string;
       requireNew?: boolean;
+      onboardingKey?: string;
       from?: string;
       to?: string;
     },
@@ -64,7 +65,9 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       integration.connectionBackend !== 'COMPOSIO'
     )
       throw new Error('Mailbox unavailable');
-    await this.integrations.requireEmailDocumentSearchAuthorization(integration.firebaseId);
+    // The scanner still requires either explicit search authorization or an
+    // exact member of this owner's locked, verified setup session.
+    if (!options.onboardingKey) await this.integrations.requireEmailDocumentSearchAuthorization(integration.firebaseId);
     const suppliedQuery = options.query?.trim();
     if (
       suppliedQuery &&
@@ -84,6 +87,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       mailboxBusiness,
     );
     const runId = await this.store.createRun({
+      ...(options.onboardingKey ? {onboardingKey: options.onboardingKey} : {}),
       ...(options.requireNew ? {requireNew: true} : {}),
       owner: integration.firebaseId,
       business,

@@ -1,3 +1,4 @@
+import { emailAccessScope } from '../services/email-access-audit';
 import { Injectable } from '@nestjs/common';
 import { EmailAccountContext, EmailProvider } from './email-provider';
 import { UserIntegrationsService } from '../services/user-integrations.service';
@@ -14,7 +15,10 @@ export class ConnectedEmailProvider extends EmailProvider {
   ) { super(); }
 
   private async provider(account: EmailAccountContext): Promise<EmailProvider> {
-    if (!(await this.integrations.isEmailDocumentSearchAuthorized(account.firebaseId))) {
+    const scope = emailAccessScope.getStore();
+    if (!(await this.integrations.isEmailDocumentSearchAuthorized(account.firebaseId)) &&
+        !(scope?.runId && scope.integrationId && await this.integrations.canReadSetupRun(
+          account.firebaseId,scope.integrationId,scope.runId,account.connectedAccountId))) {
       throw new EmailProviderError('ACCESS', { providerCode: 'EMAIL_DOCUMENT_SEARCH_NOT_AUTHORIZED' });
     }
     return account.toolkit === 'outlook' ? this.outlook : this.gmail;

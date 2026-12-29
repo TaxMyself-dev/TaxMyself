@@ -1,3 +1,4 @@
+import { OnboardingMailService } from './onboarding-mail.service';
 import { GmailSyncService } from './gmail-sync.service';
 import { EmailRoutingService } from '../../email-intake/email-routing.service';
 import { routingSettings } from '../../email-intake/email-routing.policy';
@@ -14,7 +15,7 @@ import { EmailProviderError } from '../providers/email-provider.error';
 @Injectable()
 export class EmailConnectionsService {
   private readonly logger = new Logger(EmailConnectionsService.name);
-  constructor(private readonly composio: ComposioClientService, private readonly states: OauthStateService, private readonly integrations: UserIntegrationsService, @Optional() private readonly routing?: EmailRoutingService, @Optional() @Inject(forwardRef(()=>GmailSyncService)) private readonly sync?: GmailSyncService) {}
+  constructor(private readonly composio: ComposioClientService, private readonly states: OauthStateService, private readonly integrations: UserIntegrationsService, @Optional() private readonly routing?: EmailRoutingService, @Optional() @Inject(forwardRef(()=>GmailSyncService)) private readonly sync?: GmailSyncService, @Optional() private readonly onboarding?: OnboardingMailService) {}
 
   private async trace<T>(
     operation: 'connect' | 'callback' | 'disconnect', provider: IntegrationProvider | undefined,
@@ -105,7 +106,8 @@ export class EmailConnectionsService {
       if (this.sync) {
         stage('start_recent_scan');
         try {
-          if (await this.integrations.isEmailDocumentSearchAuthorized(attempt.firebaseId)) {
+          if (!(await this.onboarding?.prefetch(attempt.firebaseId, saved.id)) &&
+              await this.integrations.isEmailDocumentSearchAuthorized(attempt.firebaseId)) {
             await this.sync.startRecentImport(attempt.firebaseId, saved.id);
           }
         } catch {
