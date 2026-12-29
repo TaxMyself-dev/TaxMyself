@@ -307,6 +307,20 @@ describe('Home beta', () => {
     http.expectNone(r => r.url.endsWith('/overview'));
     http.verify();
   });
+  it('shows only the account name when multiple payments belong to one account', () => {
+    const {f, http, overview, view} = setup(true);
+    const account = {id: 1, name: 'סטודיו', usage: 'mixed'};
+    overview.flush({...view, rows: view.rows.map(row => ({...row, account}))});
+    const root = f.nativeElement as HTMLElement;
+    for (const mobile of [false, true]) {
+      f.componentRef.setInput('mobile', mobile);
+      f.detectChanges();
+      expect(root.querySelector('.account-name')?.textContent.trim()).toBe(account.name);
+      expect(root.querySelector('.account-picker')).toBeNull();
+    }
+    http.verify();
+  });
+
   it('groups payment methods by account ID before search, counts and paging without changing the period', () => {
     const {f, http, overview, view} = setup(true);
     const home = f.componentInstance;
@@ -356,6 +370,13 @@ describe('Home beta', () => {
     f.detectChanges();
     expect(root.querySelector('.payment .payment-source').textContent).toContain('סטודיו נוסף');
     expect(home.visible().map(r=>r.id)).toEqual(['c']);
+    const original = home.data();
+    home.data.set({...original, rows: original.rows.filter(row => row.account?.id === 2)});
+    f.detectChanges();
+    expect(home.accountId()).toBeNull();
+    expect(root.querySelector('.account-name')?.textContent.trim()).toBe('סטודיו נוסף');
+    home.data.set(original);
+    home.chooseAccount(2);
     home.selected.set('456');
     f.detectChanges();
     expect(home.accountId()).toBeNull();
