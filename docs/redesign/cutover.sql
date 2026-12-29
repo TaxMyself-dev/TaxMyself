@@ -3711,3 +3711,8 @@ CREATE TABLE IF NOT EXISTS evidence_link_events (
   KEY link_pair(owner_uid,transaction_id,document_id,id),
   KEY link_feedback(owner_uid,action,id)
 ) ENGINE=InnoDB;
+
+-- Append a value at the end to preserve every existing enum ordinal.
+ALTER TABLE evidence_link_events
+  MODIFY COLUMN action ENUM('auto','manual','unlink','undo','dismiss') NOT NULL,
+  ALGORITHM=INPLACE, LOCK=NONE;

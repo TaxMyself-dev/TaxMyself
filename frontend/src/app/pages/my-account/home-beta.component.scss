@@ -605,7 +605,7 @@ article i + h2 {
   app-p-button { min-width: 0; max-width: 100%; }
   ::ng-deep button.auto { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 }
-.progress .recommended, .legend .recommended::before { background: #2e9ee9; }
+.progress .recommended, .legend .recommended::before { background: #7c3aed; }
 .recommendation-badge {
   // Keep the recommendation above the transparent mobile row-details hit target.
   position: relative;
@@ -614,19 +614,19 @@ article i + h2 {
   display: inline-flex;
   max-width: 100%;
   align-items: center;
-  background: #e8f3ff;
-  color: #184e9e;
+  background: #f1eaff;
+  color: #5922a3;
   border-radius: 18px;
   padding-inline-start: 8px;
   app-p-button { min-width: 0; }
-  ::ng-deep button.auto { min-width: 0; max-width: 100%; padding-inline: 7px; font-size: 15px; }
+  ::ng-deep button.auto { color: #5922a3; min-width: 0; max-width: 100%; padding-inline: 7px; font-size: 15px; }
   &::before {
     content: '';
     width: 7px;
     height: 7px;
     flex: none;
     border-radius: 50%;
-    background: #186fd1;
+    background: #7c3aed;
   }
   &:hover, &:focus-within { z-index: 2; }
   &:hover .recommendation-tip, &:focus-within .recommendation-tip { display: block; }
@@ -635,7 +635,7 @@ article i + h2 {
   .recommendation-badge::before { animation: suggestion-pulse 1.5s ease-out 2; }
 }
 @keyframes suggestion-pulse {
-  from { box-shadow: 0 0 0 0 #186fd14a; }
+  from { box-shadow: 0 0 0 0 #7c3aed4a; }
   to { box-shadow: 0 0 0 6px transparent; }
 }
 .recommendation-tip {
@@ -660,5 +660,5 @@ article i + h2 {
   table { table-layout: fixed; border-collapse: collapse; text-align: start; }
   th, td { text-align: start; border-bottom: 1px solid #e6e8ef; padding-block: 10px; }
   th:first-child { width: 22%; }
-  .recommendation-reason { background: #edf6ff; color: #153e78; padding: 12px; border-radius: 10px; }
+  .recommendation-reason { background: #f1eaff; color: #441780; padding: 12px; border-radius: 10px; }
 }

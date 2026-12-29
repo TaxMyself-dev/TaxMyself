@@ -22,6 +22,8 @@ the supplier is unchanged. No raw merchant label, statement amount, payment
 date, bank payload or plaintext undo token is copied. Treat IDs, fingerprints
 and user-entered notes as private data. Notes are never scored or logged here.
 
+Dismissal and unlink feedback count together. A dismissal does not alter link
+pointers or replace the last link event used to check undo eligibility.
 Do not change global aliases on a rejection. At least two distinct documents
 with the same supplier, merchant and reason in the same business are needed
 to request review of a similar future match. Supplier mismatches request

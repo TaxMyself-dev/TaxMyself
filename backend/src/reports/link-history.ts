@@ -11,7 +11,7 @@ interface LinkEvent {
   business: string;
   transactionId: number;
   documentId: number;
-  action: 'auto' | 'manual' | 'unlink' | 'undo';
+  action: 'auto' | 'manual' | 'unlink' | 'undo' | 'dismiss';
   reason?: string;
   note?: string;
   score?: number;
@@ -26,7 +26,7 @@ const digest = (token: string) => createHash('sha256').update(token).digest();
 // Caller holds both source rows for writing. Never append outside that transaction.
 export async function appendLinkEvent(manager: Store, event: LinkEvent): Promise<void> {
   const {owner, business, transactionId, documentId, action, reason, note, score, previous, undoToken, doc, charge} = event;
-  if (!owner || !business || !transactionId || !documentId || (action === 'unlink' && (!reason || !previous || !undoToken)))
+  if (!owner || !business || !transactionId || !documentId || (action === 'dismiss' && !reason) || (action === 'unlink' && (!reason || !previous || !undoToken)))
     throw new ConflictException('חסרים פרטי שיוך');
   await manager.query(
     'INSERT INTO evidence_link_events (owner_uid,business_number,transaction_id,document_id,action,' +
@@ -40,7 +40,8 @@ export async function appendLinkEvent(manager: Store, event: LinkEvent): Promise
 // even when that later link has since been removed or moved to another business.
 async function latest(manager: Store, owner: string, field: 'transaction_id' | 'document_id', id: number) {
   const [row] = await manager.query(
-    'SELECT id,action FROM evidence_link_events WHERE owner_uid=? AND ' + field + '=? ORDER BY id DESC LIMIT 1 FOR UPDATE',
+    // A rejected suggestion never changes a link or cancels an outstanding undo.
+    "SELECT id,action FROM evidence_link_events WHERE owner_uid=? AND action<>'dismiss' AND " + field + '=? ORDER BY id DESC LIMIT 1 FOR UPDATE',
     [owner,id]);
   return row;
 }

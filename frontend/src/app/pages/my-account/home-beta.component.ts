@@ -403,10 +403,12 @@ export class HomeBetaComponent {
   openRecommendation(row: Payment, doc = row.recommendations?.[0]) {
     if (!hasRecommendation(row) || !doc || this.busy() || this.loading()) return;
     this.error.set('');
+    this.cancelDismiss();
     this.review.set({ transactionId: row.transactionId, token: doc.token,
       period: this.period().key, business: this.business().businessNumber, owner: this.owner() });
   }
   closeRecommendation() {
+    this.cancelDismiss();
     this.review.set(null);
   }
   searchInstead() {
@@ -416,14 +418,36 @@ export class HomeBetaComponent {
     this.openPayment(current.row);
     this.startComparison();
   }
+  readonly dismissing = signal(false);
+  readonly dismissSubmitted = signal(false);
+  readonly dismissForm = new FormGroup({
+    reason: new FormControl<string | null>(null, Validators.required),
+    note: new FormControl('', {nonNullable:true, validators:Validators.maxLength(500)}),
+  });
+  cancelDismiss() {
+    this.dismissing.set(false);
+    this.dismissSubmitted.set(false);
+    this.dismissForm.reset();
+  }
   decide(decision: 'accept' | 'dismiss') {
     const current = this.reviewing();
     if (!current || this.busy() || this.loading()) return;
     const { row, doc } = current;
+    const {reason, note} = this.dismissForm.getRawValue();
+    if (decision === 'dismiss') {
+      if (!this.dismissing()) {
+        this.error.set('');
+        this.dismissing.set(true);
+        return;
+      }
+      this.dismissSubmitted.set(true);
+      if (this.dismissForm.invalid || !this.unlinkReasons.some(item => item.value === reason)) return;
+    } else if (this.dismissing()) return;
     this.writes.next({
       path: 'recommendation',
       body: { businessNumber: this.business().businessNumber, transactionId: row.transactionId,
-        documentId: doc.documentId, token: doc.token, decision },
+        documentId: doc.documentId, token: doc.token, decision,
+        ...(decision === 'dismiss' ? {reason, ...(note.trim() ? {note:note.trim()} : {})} : {}) },
       done: () => {
         this.closeRecommendation();
         this.message.set(decision === 'accept' ? 'המסמך שויך לתנועה.' : 'המסמך הזה לא יוצע שוב לתנועה הזו.');

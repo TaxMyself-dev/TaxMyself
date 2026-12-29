@@ -123,6 +123,18 @@ describe('scoped manual evidence', () => {
     db.exec('UPDATE slim_transactions SET matched_document_id=NULL');
     expect((await snapshot())('A','North Star','NS billing')).toBe(0);
   });
+  it('learns from distinct dismissed recommendations only for the affected business and gap', async()=>{
+    const similar={...details,days:10};
+    event('dismiss','date',101);
+    expect((await snapshot()).needsReview('A','North Star','NS billing',similar)).toBe(false);
+    event('dismiss','date',102);
+    const score=await snapshot();
+    expect(score.needsReview('A','North Star','NS billing',similar)).toBe(true);
+    expect(score.needsReview('A','North Star','NS billing',details)).toBe(false);
+    expect(score.needsReview('B','North Star','NS billing',similar)).toBe(false);
+    event('manual','',102);
+    expect((await snapshot()).needsReview('A','North Star','NS billing',similar)).toBe(false);
+  });
   it.each(['supplier','date','amount','installment','duplicate','other'])('keeps %s feedback narrowly scoped',async reason=>{
     const similar = {days:12,gap:10,installment:true};
     event('unlink',reason,1);

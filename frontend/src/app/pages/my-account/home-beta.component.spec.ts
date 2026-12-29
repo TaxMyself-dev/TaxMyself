@@ -590,10 +590,15 @@ describe('Home beta', () => {
       expect(home.reviewing().doc.documentId).toBe(1235);
       const decision = mobile ? 'dismiss' : 'accept';
       click('.recommendation-review .evidence-actions:last-child app-p-button:nth-child('+(mobile?2:1)+') button');
+      if (mobile) {
+        http.expectNone(r=>r.url.endsWith('/recommendation'));
+        home.dismissForm.setValue({reason:'date',note:'  תאריך שגוי  '});
+        click('.confirm-dismiss button');
+      }
       home.decide(decision);
       const req = http.expectOne(r=>r.url.endsWith('/home-beta/recommendation'));
       expect(req.request.method).toBe('POST');
-      expect(req.request.body).toEqual({businessNumber:'123',transactionId:41,documentId:1235,token:'second',decision});
+      expect(req.request.body).toEqual({businessNumber:'123',transactionId:41,documentId:1235,token:'second',decision,...(mobile?{reason:'date',note:'תאריך שגוי'}:{})});
       req.flush({ok:true});
       expect(home.reviewing()).toBeNull();
       http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
@@ -601,6 +606,40 @@ describe('Home beta', () => {
       http.verify();
     });
   }
+
+  it('requires dismissal feedback, cancels and clears it when selecting another document',()=>{
+    const {home,root,click,http,f,view}=suggestions();
+    const badge = root.querySelector<HTMLElement>('.recommendation-badge');
+    expect(getComputedStyle(badge).backgroundColor).toBe('rgb(241, 234, 255)');
+    expect(getComputedStyle(badge,'::before').backgroundColor).toBe('rgb(124, 58, 237)');
+    expect(getComputedStyle(badge.querySelector('button')).color).toBe('rgb(89, 34, 163)');
+    click('.recommendation-badge button');
+    const reject='.recommendation-review .evidence-actions:last-child app-p-button:nth-child(2) button';
+    click(reject);
+    expect(root.querySelector<HTMLButtonElement>('.confirm-dismiss button').disabled).toBeFalse();
+    click('.confirm-dismiss button');
+    expect(root.textContent).toContain('יש לבחור סיבה לדחיית ההמלצה');
+    home.dismissForm.setValue({reason:'amount',note:'x'.repeat(501)});
+    click('.confirm-dismiss button');
+    http.expectNone(r=>r.url.endsWith('/recommendation'));
+    click('.cancel-dismiss button');
+    expect(home.dismissForm.controls.reason.value).toBeNull();
+    click(reject);
+    home.dismissForm.setValue({reason:'supplier',note:'לא להעביר למסמך אחר'});
+    click('.recommendation-review .evidence-actions:first-child app-p-button:nth-child(2) button');
+    expect(home.dismissing()).toBeFalse();
+    expect(home.dismissForm.controls.note.value).toBe('');
+    click(reject);
+    home.dismissForm.controls.reason.setValue('other');
+    click('.confirm-dismiss button');
+    const post=http.expectOne(r=>r.url.endsWith('/recommendation'));
+    expect(post.request.body).toEqual({businessNumber:'123',transactionId:41,documentId:1235,
+      token:'second',decision:'dismiss',reason:'other'});
+    post.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    f.destroy();
+    http.verify();
+  });
 
   it('retains a recommendation on close, allows manual search and invalidates on a business switch', () => {
     const {home,click,http,f,view} = suggestions();
@@ -792,6 +831,7 @@ describe('Home beta', () => {
     const badges = (f.nativeElement as HTMLElement).querySelectorAll('.payment .not-required');
     expect(badges.length).toBe(2);
     expect(badges[0].textContent).toContain('לא נדרש מסמך');
+    expect(getComputedStyle(badges[0]).backgroundColor).toBe('rgb(225, 239, 255)');
     http.verify();
   });
 

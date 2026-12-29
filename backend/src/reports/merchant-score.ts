@@ -115,7 +115,7 @@ export async function loadMerchantScorer(db: Pick<DataSource, 'query'>, owner: s
   // the same pair revoke the signal. Duplicate/other never generalize.
   const rows: Feedback[] = await db.query(
     `SELECT e.supplier_key AS supplierKey, e.merchant_key AS merchantKey, e.reason, e.document_id AS documentId
-       FROM evidence_link_events e WHERE e.owner_uid=? AND e.action='unlink'
+       FROM evidence_link_events e WHERE e.owner_uid=? AND e.action IN ('unlink','dismiss')
         AND e.reason IN ('supplier','amount','date','installment')
         AND e.supplier_key IS NOT NULL AND e.merchant_key IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM evidence_link_events newer WHERE newer.owner_uid=e.owner_uid

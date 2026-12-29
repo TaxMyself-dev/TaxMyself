@@ -14,8 +14,11 @@ the best match. Multiple choices preserve server order. File preview uses
 the existing authenticated document viewer even for out-of-period documents.
 The manual option uses the existing current-period document picker.
 Closing or ignoring a suggestion writes nothing. An explicit decision posts
-only the business number, transaction ID, document ID, token and decision to
-home-beta/recommendation. The overview is refreshed on success or conflict.
+the business number, transaction ID, document ID, token and decision to
+home-beta/recommendation. Dismissal also requires a reason and allows a note
+up to 500 characters. Keep submit enabled and validate on click. Reset feedback
+when changing candidates. Recommendation badges are purple. Blue means no
+document is required. The overview is refreshed on success or conflict.
 Changing business, owner, period or token invalidates the displayed choice.
 
 ## Local verification

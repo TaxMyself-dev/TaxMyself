@@ -1,3 +1,4 @@
+import { requireFeedback } from './match-feedback';
 import { changeLink, checkUnlink, UnlinkRequest } from './home-unlink';
 import { withRecommendations, decideRecommendation, RecommendationAction } from './evidence-recommendations';
 import { sharedInvoices } from '../transactions/installment-evidence';
@@ -479,6 +480,7 @@ export class HomeBetaController {
     if (!body || !['accept','dismiss'].includes(body.decision) ||
         ![body.documentId, body.transactionId].every(id => Number.isSafeInteger(id) && id > 0) ||
         typeof body.token !== 'string' || !/^[a-f0-9]{64}$/.test(body.token)) throw new BadRequestException();
+    if (body.decision === 'dismiss') requireFeedback(body,body.decision);
     const { uid, owner, banking, expenses } = await this.scope(req, body.businessNumber);
     if (!banking || !expenses) throw new ForbiddenException();
     return this.db.transaction(manager => decideRecommendation(manager, uid, owner.index, body));

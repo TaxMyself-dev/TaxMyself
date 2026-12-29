@@ -28,7 +28,13 @@ available as long as the source records remain eligible. Changed evidence,
 payment cache expiry or a new manual supplier lesson can change the list.
 
 POST home-beta/recommendation accepts businessNumber, transactionId,
-documentId, token and decision (accept or dismiss). The token detects stale
+documentId, token and decision (accept or dismiss). Dismissal requires a reason
+(supplier, amount, date, installment, duplicate or other) and accepts an optional
+note of up to 500 characters. Apply [the feedback upgrade](../../features/recommendation-feedback.sql)
+after link-history.sql before enabling dismissal. The dismiss event records
+user feedback separately from the system explanation. Repeated feedback can
+require review as described in [link history](unlink-history.md).
+The token detects stale
 comparisons. Access, ownership, current state and match are checked separately
 inside the normal authenticated scope and locked transaction. Accept creates
 a reciprocal manual link used by merchant scoring. Dismiss suppresses just

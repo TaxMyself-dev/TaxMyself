@@ -27,12 +27,23 @@ it('refuses to save an unlink without feedback', async()=>{
     const ddl=readFileSync(join(__dirname,'../../../docs/features/link-history.sql'),'utf8');
     await db.query(ddl);
     await db.query(ddl);
+    const feedback=readFileSync(join(__dirname,'../../../docs/features/recommendation-feedback.sql'),'utf8');
+    await db.query(feedback);
+    await db.query(feedback);
   });
   afterAll(async()=>{if(db?.isInitialized) await db.destroy();});
   beforeEach(async()=>{await db.query('DELETE FROM evidence_link_events');});
   const undo=(owner='Tenant',business='Biz',token=sample.undoToken)=>
     db.transaction(m=>lockUndo(m,owner,business,7,9,token));
   const blocked=(tx:number,doc:number,owner='Tenant')=>db.transaction(m=>hasUnresolvedUnlink(m,owner,tx,doc));
+  it('a dismissal on another suggestion leaves the original unlink and undo available',async()=>{
+    await db.transaction(m=>appendLinkEvent(m,sample));
+    await db.transaction(m=>appendLinkEvent(m,{...sample,action:'dismiss',documentId:10,reason:'amount'}));
+    expect(await blocked(7,10)).toBe(true);
+    expect(await blocked(8,10)).toBe(false);
+    expect(await undo()).toEqual({previous:sample.previous,reason:sample.reason});
+    expect(await db.query("SELECT reason FROM evidence_link_events WHERE action='dismiss'")).toEqual([{reason:'amount'}]);
+  });
   it('retains the original event and reason, restores only the latest scoped link, never stores raw labels or token',async()=>{
     await db.transaction(async m=>{
       await appendLinkEvent(m,{...sample,action:'manual',reason:'choice',note:null});

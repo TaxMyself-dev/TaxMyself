@@ -250,7 +250,7 @@
         @let first = row.recommendations[0];
         <span class="recommendation-badge" (click)="$event.stopPropagation()">
           <app-p-button [buttonText]="row.recommendations.length === 1 ? 'נמצאה התאמה' : 'נמצאו '+row.recommendations.length+' התאמות'"
-            variant="text" severity="info" [buttonSize]="size.AUTO" [disabled]="busy() || loading()"
+            variant="text" severity="help" [buttonSize]="size.AUTO" [disabled]="busy() || loading()"
             (onButtonClicked)="openRecommendation(row)" />
           @if (!mobile()) {
             <span class="recommendation-tip" role="tooltip">
@@ -641,6 +641,22 @@
           (onButtonClicked)="preview.set(doc.documentId)" />
       }
       @if (error()) { <p role="alert">{{error()}}</p> }
+      @if (dismissing()) {
+        <app-input-select [parentForm]="dismissForm" controlName="reason" [items]="unlinkReasons"
+          labelText="למה המסמך לא מתאים לתנועה?" ariaLabel="סיבת דחיית ההמלצה" placeholder="בחירת סיבה"
+          [filter]="false" [showClear]="false" [disabled]="busy()" />
+        @if (dismissSubmitted() && !dismissForm.controls.reason.value) {
+          <span role="alert" class="missing">יש לבחור סיבה לדחיית ההמלצה.</span>
+        }
+        <app-input-text [parentForm]="dismissForm" controlName="note" labelText="פרטים נוספים (לא חובה)"
+          [disabled]="busy()" errorText="ניתן להזין עד 500 תווים." />
+        <div class="evidence-actions">
+          <app-p-button class="confirm-dismiss" buttonText="דחיית ההמלצה" [buttonColor]="color.BLACK"
+            [buttonSize]="size.AUTO" [disabled]="busy() || loading()" (onButtonClicked)="decide('dismiss')" />
+          <app-p-button class="cancel-dismiss" buttonText="ביטול" variant="text" [buttonSize]="size.AUTO"
+            [disabled]="busy()" (onButtonClicked)="cancelDismiss()" />
+        </div>
+      } @else {
       <div class="evidence-actions">
         <app-p-button buttonText="אישור שיוך" icon="pi pi-check" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO"
           [disabled]="busy() || loading()" (onButtonClicked)="decide('accept')" />
@@ -649,6 +665,7 @@
         <app-p-button buttonText="חיפוש מסמך אחר" variant="text" [buttonSize]="size.AUTO"
           [disabled]="busy() || loading()" (onButtonClicked)="searchInstead()" />
       </div>
+      }
     </div>
   </p-dialog>
 }

@@ -144,7 +144,7 @@ missing filter selects business rows with evidence=missing and no pending recomm
 The separate document summary filters automatic matches, transactions awaiting a
 recommendation decision, and missing evidence. Its counts follow the account and
 search selection. Pending recommendations are unlinked until explicit acceptance.
-Dismissal applies only to the suggested pair. See docs/tasks/active/evidence-ui.md.
+Use purple for recommendations and blue for no document required. Dismissal requires a reason, with an optional note. It suppresses the pair and repeated feedback may require review. See docs/tasks/active/evidence-ui.md.
 For an existing primary link, show unlink only on an editable pending document
 authorized by canUnlink. Require a reason on submit, never a note. Keep the
 confirmation button active before selection. See docs/tasks/active/unlink-ui.md.

@@ -1,3 +1,4 @@
+import { MatchFeedback, requireFeedback } from './match-feedback';
 import { appendLinkEvent } from './link-history';
 import { ConflictException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
@@ -16,7 +17,7 @@ import type { HomePayment, summarizeHome } from './home-beta.model';
 const types = [Type.INVOICE, Type.RECEIPT, Type.TAX_INVOICE_RECEIPT, Type.INVOICE_RECEIPT_PAIR];
 const day = (date: Date | string) => new Date(date).toISOString().slice(0,10);
 type Row = ReturnType<typeof summarizeHome>['rows'][number];
-export interface RecommendationAction {
+export interface RecommendationAction extends MatchFeedback {
   businessNumber: string;
   transactionId: number;
   documentId: number;
@@ -77,6 +78,7 @@ export async function withRecommendations(db: DataSource, uid: string, owner: nu
 function stale(): never { throw new ConflictException('המסמך או התנועה השתנו. יש לרענן את הנתונים'); }
 export async function decideRecommendation(manager: EntityManager, uid: string, owner: number, body: RecommendationAction) {
   const {businessNumber,transactionId,documentId,decision} = body;
+  if (decision === 'dismiss') requireFeedback(body,decision);
   const lock = {mode:'pessimistic_write' as const};
   const slim = await manager.findOne(Slim,{where:{userId:uid,businessNumber,id:transactionId},lock});
   if (!slim) stale();
@@ -98,7 +100,11 @@ export async function decideRecommendation(manager: EntityManager, uid: string, 
   const jobs = await manager.query("SELECT 1 FROM document_processing_jobs WHERE owner=? AND business=? AND drive_file_id=? AND purpose='TRANSACTION_LINK' AND state IN ('RESULT_SAVED','COMPLETING') LIMIT 1",[uid,businessNumber,doc.driveFileId]);
   if (jobs.length) stale();
   await recordDecision(manager,uid,businessNumber,transactionId,documentId,decision,suggestion.item.reason);
-  if (decision === 'accept') {
+  if (decision === 'dismiss') {
+    // The decision retains the system explanation. The event records the user's response separately.
+    await appendLinkEvent(manager,{owner:uid,business:businessNumber,transactionId,documentId,
+      action:'dismiss',reason:body.reason,note:body.note?.trim() || undefined,score:suggestion.score,doc,charge:cache});
+  } else {
     await appendLinkEvent(manager,{owner:uid,business:businessNumber,transactionId,documentId,
       action:'manual',reason:suggestion.item.reason,score:suggestion.score,doc,charge:cache});
     const a = await manager.update(Doc,{id:doc.id,userId:owner,businessNumber,matchedTransactionId:IsNull()},

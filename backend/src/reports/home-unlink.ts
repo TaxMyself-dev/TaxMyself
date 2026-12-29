@@ -9,13 +9,11 @@ import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity
 import { appendLinkEvent, lockUndo } from './link-history';
 import { recordDecision } from './evidence-decisions';
 
-const reasons = ['supplier','amount','date','installment','duplicate','other'] as const;
-export interface UnlinkRequest {
+import { MatchFeedback, requireFeedback } from './match-feedback';
+export interface UnlinkRequest extends MatchFeedback {
   businessNumber: string;
   transactionId: number;
   documentId: number;
-  reason?: typeof reasons[number];
-  note?: string;
   undoToken?: string;
 }
 export function checkUnlink(body: UnlinkRequest, undo: boolean) {
@@ -26,11 +24,7 @@ export function checkUnlink(body: UnlinkRequest, undo: boolean) {
     if (typeof body.undoToken !== 'string' ||
         !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(body.undoToken))
       throw new BadRequestException('בקשת הביטול אינה תקינה');
-  } else {
-    if (!reasons.includes(body.reason)) throw new BadRequestException('יש לבחור סיבה לניתוק השיוך');
-    if (body.note != null && (typeof body.note !== 'string' || body.note.length>500))
-      throw new BadRequestException('ניתן להזין עד 500 תווים');
-  }
+  } else requireFeedback(body,'unlink');
 }
 
 function stale(): never { throw new ConflictException('השיוך השתנה או ננעל. יש לרענן את התנועות'); }

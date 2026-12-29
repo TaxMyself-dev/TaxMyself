@@ -54,11 +54,26 @@ describe('Home recommendations',()=>{
   });
   it('persists a dismissal without touching the transaction or document',async()=>{
     const {run,manager,body}=sample();
-    body.decision='dismiss';
+    body.decision='dismiss'; body.reason='date'; body.note='  תאריך אחר  ';
     await run();
     expect(manager.update).not.toHaveBeenCalled();
     expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO evidence_decisions'),
-      ['u','biz',6,11,'dismiss',expect.any(String)]);
+      ['u','biz',6,11,'dismiss',expect.stringContaining('13 ימים')]);
+    const event=manager.query.mock.calls.find(([sql])=>sql.includes('INSERT INTO evidence_link_events'));
+    expect(event[1].slice(0,8)).toEqual(['u','biz',6,11,'dismiss','date','תאריך אחר',expect.any(Number)]);
+  });
+  it.each([{}, {reason:' '},{reason:'bad'},{reason:'date',note:1},{reason:'other',note:'x'.repeat(501)}])('requires valid dismissal feedback before accessing the rows (%p)',async args=>{
+    const {run,manager,body}=sample();
+    Object.assign(body,{decision:'dismiss'},args);
+    await expect(run()).rejects.toThrow(BadRequestException);
+    expect(manager.findOne).not.toHaveBeenCalled();
+    expect(manager.query).not.toHaveBeenCalled();
+  });
+  it('allows other without a note',async()=>{
+    const {run,manager,body}=sample();
+    Object.assign(body,{decision:'dismiss',reason:'other'});
+    await expect(run()).resolves.toEqual({ok:true});
+    expect(manager.update).not.toHaveBeenCalled();
   });
   it.each(['document','payment','locked','other business','already linked','rejected','private','explicit job','dismissed','token'])('rejects stale or invalid %s',async kind=>{
     const {run,manager,body,slim,p,doc}=sample();
