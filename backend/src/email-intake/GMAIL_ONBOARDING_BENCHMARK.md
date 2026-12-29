@@ -24,6 +24,80 @@ The scheduler starts at 100 units/second. Every pair of complete read results in
 
 Each full run includes 166 imports, 71 filtered parts, 10 duplicates, one blocked empty attachment and 13 broad pages. Expected IDs, dispositions, business, owner, folder and content hashes are checked. SQL, provider calls, PDF inspection, routing decisions, Drive and preparation are simulated. The scanner runs consecutive leased steps without cron gaps. No live accounts, deployment, paid services or actual inference. The provider double returns already decoded batches. Separate tests cover multipart parsing, partial replies, missing results and inline content.
 
+## Timing sensitivity against the supplied onboarding aggregates
+
+The earlier 668,820 ms baseline was a synthetic control. Its single metadata
+lane reads 629 messages at exactly 1,000 ms each. Those reads alone occupy
+94% of the control duration. The fixture bypasses real account lookups inside
+Composio tool execution, SQL and PDF costs, uses 128-byte files, and starts
+the next lease immediately. Attachment work overlaps message reads. The
+production aggregates give no breakdown of these costs or deployed revision.
+
+Compare the legacy source from ebb79640e9b911ea7dedbfa132b71e42982eddda
+with the default scanner at 29c6ddb8180643e0897bc8167aaf6c6a50d8fa65.
+The test-only transformer reads the ten differing pre-existing runtime files
+from local Git. The fixture and test dependencies are current in both runs.
+It requires the historical commit locally. This is a paired source comparison,
+not a replay of a known deployment. Both use four slots. The current budget
+is 6,000 units per minute with no simulated 429s. All cases verify 629 IDs,
+all 248 dispositions, 166 uploads, 71 filtered, 10 duplicates and one empty
+attachment blocked, plus owner, business, folder and hashes for stored work.
+
+| Scenario | Old ms | Current ms | Saved ms | Saved % | Old steps | New steps | Old idle ms | New idle ms | New batches | New single reads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| control | 668820 | 417898 | 250922 | 37.5 | 21 | 14 | 0 | 0 | 214 | 0 |
+| cron | 799300 | 494082 | 305218 | 38.2 | 21 | 13 | 130480 | 103949 | 214 | 0 |
+| drive | 799300 | 492406 | 306894 | 38.4 | 21 | 13 | 86520 | 98297 | 214 | 0 |
+| sameOrder | 1678014 | 955363 | 722651 | 43.1 | 42 | 24 | 375179 | 205684 | 214 | 0 |
+| account | 1679293 | 1510735 | 168558 | 10.0 | 42 | 38 | 359995 | 326395 | 214 | 0 |
+| request | 1678292 | 664886 | 1013406 | 60.4 | 42 | 17 | 380015 | 125992 | 214 | 0 |
+| hold | 1699920 | 1028760 | 671160 | 39.5 | 40 | 23 | 345360 | 195820 | 214 | 3 |
+| mixed | 1678292 | 955363 | 722929 | 43.1 | 42 | 24 | 380015 | 205574 | 214 | 0 |
+| item | 1678292 | 1256585 | 421707 | 25.1 | 42 | 32 | 380015 | 299268 | 214 | 0 |
+
+* control uses the prior fixture unchanged. cron aligns subsequent steps to
+  the next 10-second tick after a 30-second admission cycle. This approximates
+  one active worker without early wakeups or contention. drive adds 3,000 ms
+  to each upload. The extra work overlapped other lanes in this example.
+* sameOrder adds a 9,900 ms initial wait and 1,001 ms extra work per legacy
+  message split into 500 ms per request and 501 ms per persisted message.
+  All other calibrated scenarios retain that startup but permute the same
+  IDs, spacing imports to approximate the provided five-minute counts and
+  a gap around the middle. The 1,001 ms value is a calibration parameter,
+  not a measured latency. Fixed delays interact with 30-second boundaries.
+* request assigns all 1,001 ms to one remote call (including one batch).
+  item assigns all to per-message persistence. mixed uses the same split
+  as sameOrder. account adds the request penalty plus 1,001 ms to each
+  cached-message authorization. In normal code new reads already verify
+  the account inside the request. A cache hit still needs fresh authorization.
+  A costly account lookup can therefore erase much of the gain.
+* hold imposes 128 seconds of unavailability at a step boundary after 240
+  scanned messages, plus 440 ms per request and 440 ms per message. This
+  crosses the 120-second MIME cache lifetime. The legacy run re-read one
+  message, the current run three. The test charges each re-read and still
+  checks every disposition. No real outage or retry was established.
+
+The historical mixed case took 27:58 vs 27:37 observed. Its first import
+was 16.682 s vs 17 s, peak gap 145.993 s vs 144 s and counts by five-minute
+window 42/49/16/14/30/15 vs 43/49/16/13/32/13. The original ordering under
+similar load gave 42/45/44/35/0/0 and a 16 s gap. The calibrated ordering
+was chosen using those aggregates, so the fit is not independent evidence.
+The gap can occur without an outage. Multiple causes fit and lead to very
+different savings. Never apply a fixed percentage to production. For a
+better estimate, measure account verification, tool/batch duration, step
+idle time, message persistence and imports per scanned message separately
+with a controlled synthetic mailbox. Processing after pull is out of scope.
+
+Run in backend from this experiment's revision. Use the historical transformer
+only with the timing replay filter. It does not replace deployed files.
+
+```bash
+~/.local/bin/kit-pool sync
+node_modules/.bin/jest --runInBand --no-cache --transform='{"^.+\\.(t|j)s$":"<rootDir>/../scripts/gmail-baseline-transform.cjs"}' --runTestsByPath src/email-intake/gmail-onboarding-benchmark.spec.ts -t 'timing replay'
+node_modules/.bin/jest --runInBand --transform='{"^.+\\.(t|j)s$":["ts-jest",{"isolatedModules":true}]}' --runTestsByPath src/email-intake/gmail-onboarding-benchmark.spec.ts -t 'timing replay'
+node_modules/.bin/jest --runInBand --runTestsByPath src/email-intake/gmail-onboarding-benchmark.spec.ts
+```
+
 ## Gradual start vs fast start under the same simulated provider
 
 The offline learn policy starts at 6,000 units/min and steps up by 1,000 after

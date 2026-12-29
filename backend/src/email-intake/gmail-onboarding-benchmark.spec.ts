@@ -17,7 +17,18 @@ const bytes = (n: number) =>
 const business = (n: number) => (n % 2 ? 'A' : 'B');
 
 // No application bootstrap, credentials, sockets, real mail or DB. Time is virtual.
-async function simulate(size: number, partial = false, dateWindow = false, providerLimit = Infinity) {
+interface Timing {
+  cron?: boolean;
+  startup?: number;
+  request?: number;
+  perMessage?: number;
+  spread?: boolean;
+  drive?: number;
+  pause?: number;
+  account?: number;
+}
+
+async function simulate(size: number, partial = false, dateWindow = false, providerLimit = Infinity, timing: Timing = {}) {
   const run: any = {
     id: 'fixture',
     firebase_id: 'synthetic',
@@ -78,6 +89,26 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
           : 'IMPORTED',
       );
   }
+  // Only the order changes. Keep duplicate IDs after their originals.
+  let order = [...messages.keys()];
+  if (timing.spread) {
+    const imports = order.filter(id => expected.get(id) === 'IMPORTED');
+    const others = order.filter(id => expected.get(id) !== 'IMPORTED');
+    const positions = new Set<number>();
+    const segments = [[0, 110, 43], [110, 225, 49], [225, 254, 7],
+      [303, 338, 9], [338, 451, 13], [451, 564, 32], [564, 629, 13]];
+    for (const [start, end, count] of segments)
+      for (let j = 0; j < count; j++)
+        positions.add(start + Math.floor((j + 0.5) * (end - start) / count));
+    order = order.map((_, i) => (positions.has(i) ? imports.shift() : others.shift())!);
+    expect(new Set(order)).toEqual(new Set(messages.keys()));
+  }
+  const loaded = new Set<string>();
+  let rereads = 0;
+  const observeRead = (id: string) => {
+    if (loaded.has(id)) rereads++;
+    loaded.add(id);
+  };
   const charges: [number, number][] = [];
   // The scanner cannot see this limit. Reject a whole request before serving
   // any part of it. Only successful requests consume provider quota.
@@ -103,7 +134,7 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
     hints = 0,
     probes = 0;
   const client: any = {
-    assertAccount: async () => sleep(80),
+    assertAccount: async () => sleep(80 + (timing.account || 0)),
     fetchGmailMessageBatch: async (
       _: unknown,
       ids: string[],
@@ -125,7 +156,8 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
         );
       }
       batches++;
-      await sleep(1100 + ids.length * 40);
+      if (!partial) ids.forEach(observeRead);
+      await sleep(1100 + ids.length * 40 + (timing.request || 0));
       return new Map(
         (partial ? ids.slice(1) : ids).map((id) => [id, messages.get(id)]),
       );
@@ -152,7 +184,7 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
         await sleep(300);
         const start = Number(args.page_token || 0);
         return {
-          messages: [...messages.keys()]
+          messages: order
             .slice(start, start + 50)
             .map((messageId) => ({ messageId })),
           nextPageToken: start + 50 < size ? String(start + 50) : undefined,
@@ -160,7 +192,8 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
       }
       if (tool === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID') {
         reads++;
-        await sleep(1000);
+        observeRead(args.message_id);
+        await sleep(1000 + (timing.request || 0));
         return messages.get(args.message_id);
       }
       if (tool !== 'GMAIL_GET_ATTACHMENT') throw Error(tool);
@@ -251,6 +284,7 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
         .filter((r) => r.kind === kind && r.state === 'DISCOVERED')
         .slice(0, limit),
     recordParts: async (_: unknown, _t: string, item: any, parts: any[]) => {
+      if (timing.perMessage) await sleep(timing.perMessage);
       item.state = 'SCANNED';
       for (const part of parts)
         rows.push({
@@ -304,7 +338,7 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
         return [];
       },
       uploadProtectedFile: async () => {
-        await sleep(900);
+        await sleep(900 + (timing.drive || 0));
         return 'file' + ++uploads;
       },
     } as any,
@@ -323,7 +357,19 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
     {} as any,
     storage,
   );
+  let idle = 0, steps = 0, paused = false;
+  if (timing.startup) await sleep(timing.startup);
   for (let step = 0; step < 100; step++) {
+    steps++;
+    if (timing.pause && !paused && rows.filter(r => r.state === 'SCANNED').length >= 240) {
+      await sleep(timing.pause);
+      paused = true;
+    }
+    if (step && timing.cron) {
+      const wait = (10000 - Date.now() % 10000) % 10000;
+      idle += wait;
+      if (wait) await sleep(wait);
+    }
     if (retryAt > Date.now()) await sleep(retryAt - Date.now());
     await scanner.step(run, Number(process.env.EMAIL_SCAN_CONCURRENCY));
     if ((await store.refreshRun()).pull === 'COMPLETE') break;
@@ -380,6 +426,9 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
     size,
     pull,
     preparedAt: Math.max(pull, ...free),
+    steps, idle, rereads,
+    windows: Array.from({ length: Math.ceil(pull / 300000) }, (_, i) =>
+      times.filter(t => Math.floor(t / 300000) === i).length),
     first: times[0],
     maxGap: Math.max(...times.slice(1).map((v, i) => v - times[i])),
     pages,
@@ -495,3 +544,44 @@ it.each([
   },
   30000,
 );
+
+
+const profiles: Record<string, Timing> = {
+  control: {},
+  cron: { cron: true },
+  drive: { cron: true, drive: 3000 },
+  sameOrder: { cron: true, startup: 9900, request: 500, perMessage: 501 },
+  account: { cron: true, startup: 9900, request: 1001, account: 1001, spread: true },
+  request: { cron: true, startup: 9900, request: 1001, spread: true },
+  hold: { cron: true, startup: 9900, request: 440, perMessage: 440, spread: true, pause: 128000 },
+  mixed: { cron: true, startup: 9900, request: 500, perMessage: 501, spread: true },
+  item: { cron: true, startup: 9900, perMessage: 1001, spread: true },
+};
+
+it.each(Object.keys(profiles))('timing replay %s', async name => {
+  const env = process.env;
+  process.env = { ...env, EMAIL_SCAN_CONCURRENCY: '4', LOCAL_EMAIL_JOBS: 'false',
+    COMPOSIO_ENVIRONMENT: 'dev', GMAIL_VERIFIED_USER_UNITS_PER_MINUTE: '6000' };
+  jest.useFakeTimers({ now: 0 });
+  jest.spyOn(EmailWorkAuditFile.prototype, 'write').mockResolvedValue(undefined);
+  for (const level of ['log', 'debug', 'warn'] as const)
+    jest.spyOn(Logger.prototype, level).mockImplementation(() => {});
+  try {
+    let done = false;
+    const job = simulate(629, false, false, Infinity, profiles[name]);
+    void job.then(() => { done = true; }, () => { done = true; });
+    for (let i = 0; i < 20000 && !done; i++) await jest.advanceTimersToNextTimerAsync();
+    expect(done).toBe(true);
+    const m = await job;
+    expect(m.uploads).toBe(166);
+    expect(m.units).toBe(41345 + 60 * m.rereads);
+    if (!profiles[name].pause) expect(m.rereads).toBe(0);
+    if (m.batches) expect(m.peakMinute).toBeLessThanOrEqual(6000);
+    if (name === 'control') expect(m.pull).toBe(m.batches ? 417898 : 668820);
+    console.info('replay-ms', JSON.stringify({ name, ...m }));
+  } finally {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+    process.env = env;
+  }
+}, 60000);
