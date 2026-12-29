@@ -1,5 +1,8 @@
 import { beginActivity } from '../transactions/automation-activity';
-import { Injectable, Logger } from '@nestjs/common';
+import { GoogleDriveService } from '../google-drive/google-drive.service';
+import { HomeFileMove } from './home-beta.move';
+import { paymentBusiness, transferIntakeEvidence } from './intake-transfer';
+import { ConflictException, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, Between, In, IsNull, LessThan, Not } from 'typeorm';
 import { User } from '../users/user.entity';
@@ -132,12 +135,13 @@ export class MatchingService {
         let linked = false;
         for (const { candidate } of ranked) {
           linked = await this.linkIntakeCandidate(owner, document, candidate);
+          if (linked === null) break;
           if (linked) {
             onPair(document.businessNumber);
             break;
           }
         }
-        if (linked) break;
+        if (linked !== false) break;
       }
     }
   }
@@ -146,47 +150,62 @@ export class MatchingService {
     return intakeStrength(document, cached);
   }
 
-  private async linkIntakeCandidate(owner: string, document: ExtractedDocument, candidate: FullTransactionCache): Promise<boolean> {
-    return this.dataSource.transaction(async manager => {
-      const slims = manager.getRepository(SlimTransaction);
-      const docs = manager.getRepository(ExtractedDocument);
-      const identity = { userId: owner, externalTransactionId: candidate.externalTransactionId };
-      const slim = await slims.findOne({ where: identity, lock: { mode: 'pessimistic_write' } });
-      if (slim && (slim.matchedDocumentId || slim.confirmed || slim.isLocked || slim.isRejected ||
-          slim.reviewDisposition || slim.hasPhysicalDocument)) return false;
-      const current = await docs.findOne({
-        where: { id: document.id, userId: document.userId, businessNumber: document.businessNumber },
-        lock: { mode: 'pessimistic_write' },
+  private async linkIntakeCandidate(owner: string, document: ExtractedDocument, candidate: FullTransactionCache): Promise<boolean | null> {
+    const move = this.drive && new HomeFileMove(this.drive);
+    try {
+      return await this.dataSource.transaction(async manager => {
+        const slims = manager.getRepository(SlimTransaction);
+        const docs = manager.getRepository(ExtractedDocument);
+        const identity = { userId: owner, externalTransactionId: candidate.externalTransactionId };
+        const slim = await slims.findOne({ where: identity, lock: { mode: 'pessimistic_write' } });
+        if (slim && (slim.matchedDocumentId || slim.confirmed || slim.isLocked || slim.isRejected ||
+            slim.reviewDisposition || slim.hasPhysicalDocument)) return false;
+        const current = await docs.findOne({
+          where: { id: document.id, userId: document.userId, businessNumber: document.businessNumber },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!current || current.deletedAt || current.matchedTransactionId || current.matchStatus || current.confirmedExpenseId ||
+            current.status !== ExtractedDocStatus.PENDING_REVIEW ||
+            current.documentKind !== DocumentKind.EXPENSE_INVOICE || !current.date || current.amount == null) return false;
+        // Let an explicit upload-to-transaction job finish linking its own file.
+        const explicit = await manager.query(
+          "SELECT 1 FROM document_processing_jobs WHERE owner=? AND business=? AND drive_file_id=? " +
+          "AND purpose='TRANSACTION_LINK' AND state IN ('RESULT_SAVED','COMPLETING') LIMIT 1",
+          [owner, current.businessNumber, current.driveFileId],
+        );
+        if (explicit.length) return false;
+        const cache = await manager.getRepository(FullTransactionCache).findOne({
+          where: identity, lock: { mode: 'pessimistic_write' },
+        });
+        if (!cache || cache.isLocked || cache.confirmed || Number(cache.amount) >= 0 ||
+            !this.intakeStrength(current, cache)) return false;
+        const target = await paymentBusiness(manager, owner, slim, cache);
+        const moving = !!target && target !== current.businessNumber;
+        if (moving && (!move || slim?.privateOverride || cache.privateOverride)) return null;
+        // Keep only the stable identity and link when classification is absent.
+        const linked = slim ?? await slims.save(slims.create({
+          ...identity,
+          billId: cache.billId,
+          sourceRecordId: cache.sourceRecordId,
+          classificationType: null,
+          classificationSource: null,
+          category: '',
+          subCategory: '',
+        }));
+        if (moving) await transferIntakeEvidence(manager, move, owner, current, target, linked.id);
+        await docs.update(current.id, { matchedTransactionId: linked.id, matchStatus: 'matched' });
+        await slims.update(linked.id, {
+          matchedDocumentId: current.id,
+          ...(target && !slim?.businessNumber ? { businessNumber: target } : {}),
+        });
+        return true;
       });
-      if (!current || current.deletedAt || current.matchedTransactionId || current.confirmedExpenseId ||
-          current.status !== ExtractedDocStatus.PENDING_REVIEW ||
-          current.documentKind !== DocumentKind.EXPENSE_INVOICE || !current.date || current.amount == null) return false;
-      // Let an explicit upload-to-transaction job finish linking its own file.
-      const explicit = await manager.query(
-        "SELECT 1 FROM document_processing_jobs WHERE owner=? AND business=? AND drive_file_id=? " +
-        "AND purpose='TRANSACTION_LINK' AND state IN ('RESULT_SAVED','COMPLETING') LIMIT 1",
-        [owner, current.businessNumber, current.driveFileId],
-      );
-      if (explicit.length) return false;
-      const cache = await manager.getRepository(FullTransactionCache).findOne({
-        where: identity, lock: { mode: 'pessimistic_write' },
-      });
-      if (!cache || cache.isLocked || cache.confirmed || Number(cache.amount) >= 0 ||
-          !this.intakeStrength(current, cache)) return false;
-      // Keep only the stable identity and link when classification is absent.
-      const linked = slim ?? await slims.save(slims.create({
-        ...identity,
-        billId: cache.billId,
-        sourceRecordId: cache.sourceRecordId,
-        classificationType: null,
-        classificationSource: null,
-        category: '',
-        subCategory: '',
-      }));
-      await docs.update(current.id, { matchedTransactionId: linked.id, matchStatus: 'matched' });
-      await slims.update(linked.id, { matchedDocumentId: current.id });
-      return true;
-    });
+    } catch (error) {
+      await move?.restore();
+      // A protected document must not fall through to a weaker candidate.
+      if (error instanceof ConflictException) return null;
+      throw error;
+    }
   }
 
   /** Async uploads must recheck both sides inside the write transaction, not before the AI wait. */
@@ -231,6 +250,7 @@ export class MatchingService {
     @InjectRepository(FullTransactionCache)
     private readonly cacheRepo: Repository<FullTransactionCache>,
     private readonly dataSource: DataSource,
+    @Optional() private readonly drive?: GoogleDriveService,
   ) {}
 
   /**

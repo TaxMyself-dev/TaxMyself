@@ -473,17 +473,25 @@ export class EmailProcessingWorker {
             parents[0],
             business.driveProcessedFolderId,
           );
-        advance('match_analyzed_document');
-        if (work.email_decision === 'ACCOUNTING' &&
-            await this.billing?.hasModulesAccess(work.firebase_id, [ModuleName.OPEN_BANKING, ModuleName.EXPENSES])) {
-          await this.documents.matchAnalyzedEmail(work);
-        }
+        const match = work.email_decision === 'ACCOUNTING' &&
+          await this.billing?.hasModulesAccess(work.firebase_id, [ModuleName.OPEN_BANKING, ModuleName.EXPENSES]);
+        // Finalize under the source lease before a match can transfer this file and ledger to another business.
         advance('save_review_state');
         await this.store.updateWork(work, token, {
           drive_folder_id: business.driveProcessedFolderId,
           email_work_state: 'AWAITING_APPROVAL',
           email_result_json: null,
         });
+        if (match) {
+          advance('match_analyzed_document');
+          try {
+            await this.documents.matchAnalyzedEmail(work);
+          } catch (error) {
+            // A retry uses the persisted analysis, never a second provider call.
+            work.email_work_state = 'MOVE_PROCESSED';
+            throw error;
+          }
+        }
       }
       if (['DELETE_PENDING', 'DELETE_RETRY'].includes(work.email_work_state))
         await this.deleteOne(work, token, business);

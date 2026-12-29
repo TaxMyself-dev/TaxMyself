@@ -1,3 +1,4 @@
+import { GoogleDriveModule } from '../google-drive/google-drive.module';
 import { forwardRef, Module } from '@nestjs/common';
 import { MatchingService } from '../reports/matching.service';
 import { FeezbackModule } from '../feezback/feezback.module';
@@ -32,6 +33,7 @@ import { BookkeepingModule } from '../bookkeeping/bookkeeping.module';
 
 @Module({
   imports: [
+    GoogleDriveModule,
     // Phase 4.6: the four legacy catalog entities are gone from this list —
     // TransactionsService's category-name filter reads the new catalog via
     // CatalogService (BookkeepingModule below) instead.

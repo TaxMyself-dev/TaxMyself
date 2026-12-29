@@ -1,3 +1,5 @@
+import { Business } from '../business/business.entity';
+import { emailRoutingNote } from '../email-intake/email-routing.policy';
 import { DocumentKind } from '../enum';
 import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-document.entity';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
@@ -31,8 +33,21 @@ function fixture(recognized = true, crossBusiness = false) {
     [User, user], [ExtractedDocument, docs], [FullTransactionCache, cache], [SlimTransaction, slims],
   ]).get(entity);
   const query = jest.fn().mockResolvedValue([]);
-  const db = { getRepository, transaction: jest.fn(fn => fn({ getRepository, query })) };
-  return { docs, cache, slims, query, matcher: new MatchingService(docs as any, slims as any, cache as any, db as any) };
+  let parent = 'business-a';
+  const drive = {
+    getIntakeFileMetadata: jest.fn(async () => ({ parents: [parent] })),
+    moveFile: jest.fn(async (_id: string, _from: string, to: string) => { parent = to; }),
+  };
+  const qb = { select: () => qb, where: () => qb, setLock: () => qb, getMany: async () => [doc] };
+  Object.assign(docs, { createQueryBuilder: () => qb });
+  const manager = {
+    getRepository, query,
+    findOne: jest.fn(async (entity, { where }) => entity === Business
+      ? { businessNumber: where.businessNumber, driveProcessedFolderId: where.businessNumber } : null),
+    update: jest.fn().mockResolvedValue({ affected: 1 }),
+  };
+  const db = { getRepository, transaction: jest.fn(fn => fn(manager)) };
+  return { docs, cache, slims, query, manager, drive, matcher: new MatchingService(docs as any, slims as any, cache as any, db as any, drive as any) };
 }
 
 describe('automatic intake matching', () => {
@@ -57,10 +72,35 @@ describe('automatic intake matching', () => {
   });
 
   it('links a fallback transaction in another business without changing its classification', async () => {
-    const { matcher, docs, slims } = fixture(true, true);
+    const { matcher, docs, slims, manager, drive } = fixture(true, true);
+    const previous = { source: 'AI', initialBusiness: 'mailbox', finalBusiness: 'business-a' };
+    Object.assign(await docs.findOne(), { emailRouting: previous });
     await expect(matcher.matchPendingDocuments('owner')).resolves.toBe(1);
+    expect(drive.moveFile).toHaveBeenCalledWith('drive-file', 'business-a', 'business-b');
+    expect(manager.update).toHaveBeenCalledWith(ExtractedDocument, { id: 10, userId: 100, businessNumber: 'business-a' },
+      expect.objectContaining({ businessNumber: 'business-b', subCategoryId: null,
+        emailRouting: expect.objectContaining({ source: 'TRANSACTION', previous, transactionId: 20 }) }));
+    expect(emailRoutingNote(manager.update.mock.calls[0][2].emailRouting)).toBe('שויך לעסק לפי התנועה המותאמת');
     expect(docs.update).toHaveBeenCalledWith(10, { matchedTransactionId: 20, matchStatus: 'matched' });
     expect(slims.update).toHaveBeenCalledWith(20, { matchedDocumentId: 10 });
+  });
+
+  it('restores the Drive parent when a later transfer write fails', async () => {
+    const { matcher, manager, drive, slims } = fixture(true, true);
+    manager.update.mockRejectedValueOnce(new Error('write failed'));
+    await expect(matcher.matchPendingDocuments('owner')).rejects.toThrow('write failed');
+    expect(drive.moveFile.mock.calls).toEqual([
+      ['drive-file', 'business-a', 'business-b'], ['drive-file', 'business-b', 'business-a'],
+    ]);
+    expect(slims.update).not.toHaveBeenCalled();
+  });
+
+  it('leaves an unowned destination unlinked', async () => {
+    const { matcher, manager, drive, slims } = fixture(true, true);
+    manager.findOne.mockResolvedValue(null);
+    await expect(matcher.matchPendingDocuments('owner')).resolves.toBe(0);
+    expect(drive.moveFile).not.toHaveBeenCalled();
+    expect(slims.update).not.toHaveBeenCalled();
   });
 
   it('preserves existing links on either side when matching is rerun', async () => {
