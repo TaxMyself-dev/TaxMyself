@@ -42,3 +42,14 @@ Manual dev smoke after integration: run both fresh onboarding profiles, launch
 document collection, verify the three-month window, changing receipt names,
 confetti and row highlight, reload in mid-run, open matches and review files,
 minimize and close the summary, then revisit Home.
+
+## Local integration verification · 2026-12-30
+
+Shmuel approved local integration of 825037dd6. Combined with 4f41ced09 on
+W2 at a7985f6731a5a0891cad04bfceebdbd103591832. The first two commands above
+passed 60 Jest and 92 Chrome Headless tests on that combined tree. Reused
+31 collection checks from 825037dd6. No full release or live demo run.
+Verified main frontend via node scripts/start-local.js --print-config in
+frontend, backend PORT in the local environment and active listeners via
+ss -ltnp. Frontend 4200, backend 3000, API http://localhost:3000/.
+No new Ionic usage. No schema change or push.
