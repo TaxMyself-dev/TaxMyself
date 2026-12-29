@@ -908,12 +908,12 @@ suite('automatic classifier on disposable real MySQL', () => {
       (await db.getRepository(FullTransactionCache).findOneBy({ id: row.id }))
         .category,
     ).toBeNull();
-    // The worker reports the failed write as a technical question outside the rolled-back transaction.
+    // The financial write rolled back. Only the separate failure outcome remains.
     expect(await db.query('SELECT state,reason,question,retry_at FROM agent_auto_items')).toEqual([{
-      state: 'waiting', reason: 'הסיווג לא הושלם בגלל תקלה טכנית. לא נבחר סיווג חלופי.',
-      question: 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?', retry_at: null,
+      state: 'resolved', reason: 'הסיווג לא הושלם בגלל תקלה טכנית. לא נבחר סיווג חלופי.',
+      question: null, retry_at: null,
     }]);
-    expect(await db.query('SELECT id FROM agent_auto_audit_events')).toEqual([]);
+    expect(await db.query('SELECT outcome FROM agent_auto_audit_events')).toEqual([{ outcome: 'unclassified' }]);
   });
   it('blocks an in-flight result when only classification_started is reset', async () => {
     const row = await transaction('reset');

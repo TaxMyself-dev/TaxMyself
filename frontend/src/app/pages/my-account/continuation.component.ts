@@ -2,7 +2,6 @@ import { CommonModule, formatDate } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, LOCALE_ID, NgZone, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
 import { CheckboxModule } from 'primeng/checkbox';
 import { AddCategoryComponent } from '../../components/add-category/add-category.component';
 import { DialogModule } from 'primeng/dialog';
@@ -48,8 +47,6 @@ interface Status {
   count: number;
   drafts: number;
   active: boolean;
-  retryable?: number;
-  manualReviewCount?: number;
   batch: Batch | null;
   items?: Question[];
   cursor?: string;
@@ -58,7 +55,7 @@ interface Status {
 @Component({
   selector: 'app-continuation',
   standalone: true,
-  imports: [CommonModule, FormsModule, DialogModule, CheckboxModule, AddCategoryComponent, ButtonComponent, RouterLink, SetupDictationComponent],
+  imports: [CommonModule, FormsModule, DialogModule, CheckboxModule, AddCategoryComponent, ButtonComponent, SetupDictationComponent],
   templateUrl: './continuation.component.html',
   styleUrls: ['./continuation.component.scss'],
 })
@@ -276,8 +273,6 @@ export class ContinuationComponent implements OnInit, OnDestroy {
         old &&
         ((old.active && !next.active) ||
           old.count !== next.count ||
-          old.retryable !== next.retryable ||
-          old.manualReviewCount !== next.manualReviewCount ||
           old.batch?.pending !== next.batch?.pending ||
           old.batch?.run !== next.batch?.run)
       ) {
@@ -416,31 +411,6 @@ export class ContinuationComponent implements OnInit, OnDestroy {
       void this.refresh();
     } finally {
       this.busy.set(false);
-    }
-  }
-  async retryTechnical() {
-    const state = this.status();
-    if (!this.live() || this.busy() || this.visible() || !state?.retryable || state.batch?.pending) return;
-    this.busy.set(true);
-    this.error.set('');
-    this.notice.set('');
-    clearTimeout(this.timer);
-    ++this.request;
-    try {
-      const result = await firstValueFrom(
-        this.http.post<{ run: string; queued: number }>(this.url + '/retry', {}, { params: this.params })
-          .pipe(timeout(30000))
-      );
-      if (this.live() && result.queued) this.trackBatch(result);
-    } catch (err) {
-      if (this.live()) this.error.set(
-        err instanceof HttpErrorResponse && err.error?.message === 'AUTOMATION_NOT_READY'
-          ? 'כדי לנסות שוב יש להשלים את פרטי העסק ואת שיוך אמצעי התשלום.'
-          : 'לא הצלחנו להתחיל את הבדיקה. אפשר לנסות שוב.'
-      );
-    } finally {
-      this.busy.set(false);
-      if (this.live()) void this.refresh();
     }
   }
   private trackBatch(result: { run: string; queued: number }) {

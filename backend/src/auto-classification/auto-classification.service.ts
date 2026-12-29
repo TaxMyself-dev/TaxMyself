@@ -151,9 +151,9 @@ function recognizedOnboardingCategory(category?: { isPrivate?: boolean; approval
 
 const defaultQuestion = 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?';
 // Old review records and exhausted answers stay in the normal unclassified list only.
-const closedKinds = ['manual', 'unclassified'];
+const closedKinds = ['manual', 'unclassified', 'technical'];
 const visibleOutcome = (alias: '' | 'i.' = '') =>
-  `COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${alias}display_json,'$.clarificationKind')),'') NOT IN ('manual','unclassified')`;
+  `COALESCE(JSON_UNQUOTE(JSON_EXTRACT(${alias}display_json,'$.clarificationKind')),'') NOT IN ('manual','unclassified','technical') AND ${alias}state <> 'failed'`;
 const unresolvedReason = 'לא ניתן היה להשלים את הסיווג לאחר קבלת התשובה.';
 const invalidReason = 'לא התקבלה הצעת סיווג תקינה לאחר ניסיון חוזר.';
 
@@ -414,8 +414,8 @@ export class AutoClassificationService {
       )
         throw new BadRequestException();
     }
-    const unreadFilter = visibleOutcome() + " AND read_at IS NULL AND state IN ('waiting','classified','failed')";
-    const historyFilter = visibleOutcome() + " AND state IN ('waiting','classified','failed','resolved')";
+    const unreadFilter = visibleOutcome() + " AND read_at IS NULL AND state IN ('waiting','classified')";
+    const historyFilter = visibleOutcome() + " AND state IN ('waiting','classified','resolved')";
     const rows = await this.db.query(
       `SELECT id,external_id,business_number,state,reason,question,display_json,category,sub_category,read_at,updated_at FROM agent_auto_items WHERE owner_uid=? AND ${unreadOnly ? unreadFilter : historyFilter} ${
         cursor ? 'AND (updated_at < ? OR (updated_at = ? AND id < ?))' : ''
@@ -451,7 +451,7 @@ export class AutoClassificationService {
       'SELECT * FROM agent_auto_items WHERE id=? AND owner_uid=?',
       [id, user.firebaseId],
     );
-    if (!row || closedKinds.includes(decode(row.display_json)?.clarificationKind)) throw new NotFoundException();
+    if (!row || row.state === 'failed' || closedKinds.includes(decode(row.display_json)?.clarificationKind)) throw new NotFoundException();
     const [notice] = await this.hydrateNotices(user.firebaseId, [row]);
     return { ...notice, answer: undefined };
   }
@@ -476,11 +476,6 @@ export class AutoClassificationService {
       );
       return {
         ...row,
-        // Older rows remain answerable and use the same clarification presentation.
-        ...(row.state === 'failed' ? {
-          state: 'waiting',
-          question: row.question || 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?',
-        } : {}),
         external_id: undefined,
         display_json: undefined,
         display: {
@@ -525,7 +520,7 @@ export class AutoClassificationService {
     };
   }
 
-  async changeContinuation(user: AgentHarnessUser, business: string, action: 'draft'|'submit'|'retry', body?: Change | Submission, range?: string) {
+  async changeContinuation(user: AgentHarnessUser, business: string, action: 'draft'|'submit', body?: Change | Submission, range?: string) {
     const change = async () => {
       await this.continuationAccess(user, business);
       const owner = user.firebaseId;
@@ -541,7 +536,7 @@ export class AutoClassificationService {
           throw new ConflictException('AUTOMATION_NOT_READY');
         if (overview(await readItems(manager, owner, business), false).batch?.pending)
           throw new ConflictException('ALREADY_RUNNING');
-        return queueAnswers(manager, owner, business, body as Submission, action === 'retry', () => this.catalogFor(owner, business), range);
+        return queueAnswers(manager, owner, business, body as Submission, () => this.catalogFor(owner, business), range);
       });
     };
     if (action === 'draft') return change();
@@ -579,7 +574,7 @@ export class AutoClassificationService {
       if (!pref)
         throw new ConflictException('יש ללחוץ על ״התחל סיווג״ בתהליך ההיכרות');
       const result = await manager.query(
-        `UPDATE agent_auto_items SET display_json=JSON_REMOVE(display_json,'$.continuation'),answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('waiting','failed') AND ${visibleOutcome()}`,
+        `UPDATE agent_auto_items SET display_json=JSON_REMOVE(display_json,'$.continuation'),answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state='waiting' AND ${visibleOutcome()}`,
         [answer.trim(), id, user.firebaseId],
       );
       if (!result.affectedRows)
@@ -980,7 +975,7 @@ export class AutoClassificationService {
       event: 'outcome' as const, transactionId: id,
     };
     const askOrFinish = (reason: string, question: string, source: 'model' | 'system' = 'system') =>
-      this.issue(item.id, reason, question, audit, item.answer ? 'system' : source, !!item.answer);
+      this.issue(item.id, item.answer ? unresolvedReason : reason, question, audit, item.answer ? 'system' : source, !!item.answer);
     const catalog = await this.catalogFor(owner, business);
     const rules = await this.rules(owner, cache);
     if (
@@ -989,7 +984,7 @@ export class AutoClassificationService {
       catalog.length > 500 ||
       JSON.stringify(profile.context).length > 30000
     ) {
-      await askOrFinish('המידע דורש בדיקה לפני יצירת כלל קבוע', 'אפשר לבדוק ולסווג את התנועה בצ׳אט.');
+      await this.issue(item.id, 'המידע דורש בדיקה לפני יצירת כלל קבוע', null, audit, 'system', true);
       return 'skip';
     }
     const options = decode(item.display_json)?.continuation;
@@ -998,7 +993,7 @@ export class AutoClassificationService {
     const dismissed = reply === 'dismiss';
     const otherId = dismissed ? miscellaneousId(catalog) : undefined;
     if (reply === 'unsure' || (dismissed && !otherId)) {
-      await this.issue(item.id, 'נדרשת הבהרה נוספת', item.question || defaultQuestion, audit);
+      await this.issue(item.id, unresolvedReason, null, audit, 'system', true);
       return 'skip';
     }
     const { rule: existing, skipped: skippedRule } = dismissed || options?.ruleMode === 'once'
@@ -1010,7 +1005,7 @@ export class AutoClassificationService {
     const rule = dismissed || explicit ? undefined : existing;
     if (!rule && !dismissed && ruleOnly) return 'skip';
     if (rule?.businessNumber && rule.businessNumber !== business) {
-      await askOrFinish('קיים כלל המשייך את התנועה לעסק אחר', 'יש לבדוק את שיוך העסק בצ׳אט.');
+      await this.issue(item.id, 'קיים כלל המשייך את התנועה לעסק אחר', null, audit, 'system', true);
       return 'skip';
     }
     let chosen =
@@ -1082,7 +1077,7 @@ export class AutoClassificationService {
           result = await attempt();
         }
         if (!result) {
-          await askOrFinish(invalidReason, defaultQuestion);
+          await this.issue(item.id, invalidReason, null, audit, 'system', true);
           return 'model';
         }
         if (result.kind === 'clarify') {
@@ -1094,7 +1089,7 @@ export class AutoClassificationService {
       }
       const target = catalog.find((c) => c.id === chosen);
       if (!target) {
-        await askOrFinish('לכלל הקיים חסר סיווג זמין בקטלוג', 'יש לבדוק את הכלל והקטגוריה בצ׳אט.');
+        await this.issue(item.id, 'לכלל הקיים חסר סיווג זמין בקטלוג', null, audit, 'system', true);
         return usedModel ? 'model' : 'skip';
       }
       if (businessDefault && usedModel && target.isPrivate && !item.answer) {
@@ -1208,20 +1203,10 @@ export class AutoClassificationService {
         error instanceof ForbiddenException ||
         error instanceof NotFoundException ||
         (error as { status?: number })?.status === 423;
-      if (item.answer) {
-        await this.issue(item.id, unresolvedReason, null, audit, 'system', true);
-        return usedModel ? 'model' : 'skip';
-      }
-      await this.db.query(
-        `UPDATE agent_auto_items SET state='waiting',reason=?,question=?,retry_at=NULL,read_at=NULL,updated_at=NOW(3) WHERE id=? AND state IN ('pending','retry') AND EXISTS (SELECT 1 FROM agent_auto_preferences p WHERE p.owner_uid=agent_auto_items.owner_uid AND p.classification_started=true)`,
-        [
-          permanent
-            ? 'הנתונים או ההרשאה השתנו. לא בוצע סיווג.'
-            : 'הסיווג לא הושלם בגלל תקלה טכנית. לא נבחר סיווג חלופי.',
-          'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?',
-          item.id,
-        ],
-      );
+      const reason = item.answer ? unresolvedReason : permanent
+        ? 'הנתונים או ההרשאה השתנו. לא בוצע סיווג.'
+        : 'הסיווג לא הושלם בגלל תקלה טכנית. לא נבחר סיווג חלופי.';
+      await this.issue(item.id, reason, null, audit, 'system', true);
     }
     return usedModel ? 'model' : 'skip';
   }
@@ -1231,10 +1216,7 @@ export class AutoClassificationService {
     source: 'model' | 'system' = 'system',
     exhausted = false,
   ) {
-    if (exhausted) {
-      reason = unresolvedReason;
-      question = null;
-    }
+    if (exhausted) question = null;
     await this.db.transaction(async (manager) => {
       const result = await manager.query(
         (exhausted
@@ -1861,8 +1843,6 @@ export class AutoClassificationService {
       const options = optionsById.get(row.id);
       const reply = options?.targetId ? undefined : clarificationReply(request.answer);
       if (reply === 'unsure' || (reply === 'dismiss' && !otherId)) {
-        // Keep this question open instead of treating it as an exhausted model response.
-        continuationAnswers.delete(row.id);
         policyIds.add(row.id);
         policyEntries.push({ transactionId: row.id, status: 200, result: { decision: {
           purpose: 'clarify', reason: 'נדרשת הבהרה נוספת',
@@ -2118,11 +2098,12 @@ export class AutoClassificationService {
         const saveClarification = async (
           reason: string, question: string | null, kind: 'question' | 'technical' = 'question',
         ) => {
-          const exhausted = continuationAnswers.has(row.id);
+          const answered = continuationAnswers.has(row.id);
+          const exhausted = answered || kind === 'technical' || !question?.trim();
           const state = exhausted ? 'resolved' : 'waiting';
           const label = exhausted ? null : 'clarification';
           if (exhausted) {
-            reason = unresolvedReason;
+            if (answered) reason = unresolvedReason;
             question = null;
           }
           await this.processing.classifyPendingForAgent(
@@ -2148,6 +2129,7 @@ export class AutoClassificationService {
             true,
             { oneTime: true },
           );
+          if (exhausted) analysis?.rows.delete(row.id);
           trace?.count(exhausted ? 'unclassified' : 'waiting');
           diagnostic?.(exhausted ? 'write.unclassified' : 'write.waiting', () => ({ transactionId: row.id, kind, reason, question }));
         };
@@ -2158,7 +2140,8 @@ export class AutoClassificationService {
             return;
           }
           if (entry.invalidModelOutput || entry.needsClarification) {
-            await saveClarification(entry.needsClarification ? 'חסר מידע לסיווג התנועה' : invalidReason, defaultQuestion);
+            if (entry.needsClarification) await saveClarification('חסר מידע לסיווג התנועה', defaultQuestion);
+            else await saveClarification(invalidReason, null, 'technical');
             return;
           }
           if (createRule && shared) await claims.assertHeld(shared.key);
@@ -2172,12 +2155,12 @@ export class AutoClassificationService {
                 reason: 'MISSING_DECISION',
               });
             }
-            await saveClarification('בדיקת הסיווג לא הושלמה; לא הוצע סיווג', defaultQuestion, analysis ? 'question' : 'technical');
+            await saveClarification('בדיקת הסיווג לא הושלמה; לא הוצע סיווג', null, 'technical');
             return;
           }
           if (choice?.status === 'unavailable') {
-            await saveClarification(choice.reason, proposal.question || choice.question || defaultQuestion,
-              !analysis && !proposal.question && !choice.question ? 'technical' : 'question');
+            const question = proposal.question?.trim() || choice.question?.trim();
+            await saveClarification(choice.reason, question || null, question ? 'question' : 'technical');
             return;
           }
           if (hasDebitCardEvidence(row.merchant, row.note) &&
@@ -2277,7 +2260,7 @@ export class AutoClassificationService {
             trace?.count('classification_write_rejected');
             await saveClarification(
               'הנתונים השתנו או שהסיווג מחייב בדיקה',
-              'אפשר לבדוק את התנועה עם הסוכן', 'technical',
+              null, 'technical',
             );
           }
         } catch (error) {
@@ -2312,6 +2295,10 @@ export class AutoClassificationService {
     const publish = (ready: readonly any[]) => {
       for (const entry of ready) {
         if (continuationAnswers.has(entry.transactionId) && !isClassification(entry)) continue;
+        const decision = entry.result?.decision;
+        if (!entry.needsClarification && (entry.invalidModelOutput || entry.status !== 200 || !decision ||
+          (decision.classification?.status === 'unavailable' &&
+            !decision.question?.trim() && !decision.classification.question?.trim()))) continue;
         const label = labelFor(entry), row = caches.get(entry.transactionId);
         if (!row) continue;
         const category = label === 'clarification' ? undefined :
