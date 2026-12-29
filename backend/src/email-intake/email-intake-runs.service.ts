@@ -324,6 +324,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         progressed = true;
         try {
           const parts = await metrics.measure('read_message', () => scanStage('read_message', () => this.reader.durableParts(integration, item.message_id, undefined, 'attachments')));
+          if (reads && (!reads.batch || !useBatch)) reads.budget.recordRead(true);
           await metrics.measure('persist_parts', () => scanStage('persist_parts', () => this.store.recordParts(run, token, item, parts)));
         } catch (error) {
           if (error instanceof EmailRuleBlockedError) {
@@ -408,6 +409,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               if (ids.length > 1) {
                 if (!canAdmit()) return;
                 const fetched = await metrics.measure('batch_messages', () => this.reader.durableMessageBatch(integration, ids));
+                reads?.budget.recordRead(ids.every(id => fetched.has(id)));
                 ids.forEach(id => attempted.add(id));
                 if (!fetched.size && reads) reads.batch = batchEnabled = false;
               }

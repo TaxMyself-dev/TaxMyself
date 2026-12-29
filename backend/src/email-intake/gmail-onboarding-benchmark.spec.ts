@@ -365,6 +365,7 @@ it.each([
   [629, false, false, false, 4, 6000],
   [629, false, false, false, 4, 9000],
   [629, false, false, false, 4, 9500],
+  [629, false, false, false, 4, 9700],
   [629, false, false, false, 4, 10000],
   [629, false, false, false, 4, 12000],
   [629, false, false, false, 6, 6000],
@@ -372,6 +373,7 @@ it.each([
   [629, false, false, true, 4, 6000],
   [629, true, false, false, 4, 6000],
   [50, true, true, false, 4, 6000],
+  [629, false, true, false, 4, 6000],
 ] as const)(
   'offline Gmail intake, %i messages, local batch %s, partial %s, date window %s, slots %i, limit %i',
   async (size, local, partial, dateWindow, slots, limit) => {
@@ -412,7 +414,8 @@ it.each([
       if (size === 629) {
         expect(metrics.uploads).toBe(166);
         expect(metrics.maxGap).toBeLessThanOrEqual(6280);
-        if (!dateWindow) expect(metrics.units).toBe(41345);
+        if (!dateWindow)
+          expect(metrics.units).toBe(41345 + (partial ? 60 * metrics.batches : 0));
         if (limit >= 10000)
           expect(metrics.preparedAt).toBeLessThanOrEqual(267528);
         expect(metrics.first).toBeLessThanOrEqual(5780);

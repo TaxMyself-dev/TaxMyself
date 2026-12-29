@@ -49,11 +49,18 @@ it('charges per inner read, waits for refill, honors longer throttling and recov
     const reduced = b.take(95);
     await jest.advanceTimersByTimeAsync(2000);
     await reduced;
+    for (let i = 0; i < 10; i++) b.recordRead(true);
+    expect(b.groupSize).toBe(2);
     await jest.advanceTimersByTimeAsync(30000);
+    b.recordRead(true);
+    b.recordRead(true);
     await b.take(300);
     const recovering = b.take(95);
     await jest.advanceTimersByTimeAsync(1653);
     await recovering;
+    b.recordRead(true);
+    b.recordRead(true);
+    expect(b.groupSize).toBe(3);
   } finally {
     jest.useRealTimers();
   }
@@ -217,7 +224,22 @@ it('defaults safely when the quota value is missing, malformed or out of bounds'
     expect(gmailMinuteLimit(raw)).toBe(6000);
   }
   expect(gmailMinuteLimit('10000')).toBe(10000);
-  expect(new GmailReadBudget('10000').groupSize).toBe(5);
+});
+
+it('ramps only after consecutive complete reads and ignores late successes during a pause', () => {
+  const budget = new GmailReadBudget('10000');
+  expect(budget.groupSize).toBe(3);
+  for (let i = 0; i < 5; i++) budget.recordRead(true);
+  expect(budget.groupSize).toBe(4);
+  budget.recordRead(false);
+  expect(budget.groupSize).toBe(4);
+  budget.recordRead(true);
+  expect(budget.groupSize).toBe(4);
+  budget.recordRead(true);
+  expect(budget.groupSize).toBe(5);
+  budget.throttle();
+  for (let i = 0; i < 10; i++) budget.recordRead(true);
+  expect(budget.groupSize).toBe(2);
 });
 
 it('rechecks the rolling cap for racing file and message reservations at expiry', async () => {

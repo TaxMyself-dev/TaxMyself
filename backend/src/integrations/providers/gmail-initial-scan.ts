@@ -18,22 +18,51 @@ export class GmailReadBudget {
   private units: number;
   private updated = Date.now();
   private readonly limit: number;
-  private readonly normalRate: number;
+  // Recover small scheduling gaps. The exact rolling limit below remains
+  // authoritative even at the faster refill pace.
+  private readonly maxRefillRate: number;
   private rate: number;
   private spent = 0;
   private readonly history: { at: number; cost: number }[] = [];
   private recoveryAt = 0;
   private blockedUntil = 0;
+  private completeReads = 0;
 
-  // Aim for two seconds of full reads per request. Smaller groups avoid
-  // consuming an entire refill cycle before the first attachment can start.
+  // Start at standard pacing even when a higher ceiling has been verified.
+  // A complete reply is evidence of progress, never proof of extra quota.
+  recordRead(complete: boolean) {
+    const now = Date.now();
+    if (this.paused) return;
+    if (!complete) {
+      this.completeReads = 0;
+      // Smaller batches can amplify one missing reply per group. Hold pace.
+      return;
+    }
+    if (now < this.recoveryAt || ++this.completeReads < 2) return;
+    this.completeReads = 0;
+    if (this.rate < this.maxRefillRate) {
+      // Account for time already elapsed at the old rate.
+      this.refill(now);
+      this.rate = Math.min(this.maxRefillRate, this.rate + 20);
+    }
+  }
+
+  private refill(now: number) {
+    this.units = Math.min(
+      300,
+      this.units + (Math.max(0, now - this.updated) * this.rate) / 1000,
+    );
+    this.updated = now;
+  }
+
   get groupSize() {
     return Math.min(5, Math.max(2, Math.floor((this.rate * 2) / 60)));
   }
 
   constructor(value = process.env.GMAIL_VERIFIED_USER_UNITS_PER_MINUTE) {
     this.limit = gmailMinuteLimit(value);
-    this.normalRate = this.rate = this.limit / 60;
+    this.maxRefillRate = (this.limit / 60) * 1.025;
+    this.rate = Math.min(100, this.maxRefillRate);
     this.units = this.groupSize * 60;
   }
 
@@ -49,6 +78,8 @@ export class GmailReadBudget {
       now + Math.max(60000, retryMs),
     );
     this.recoveryAt = this.blockedUntil + 30000;
+    this.completeReads = 0;
+    this.rate = Math.min(this.rate, 80);
     this.units = 0;
     this.updated = this.blockedUntil;
   }
@@ -59,15 +90,7 @@ export class GmailReadBudget {
     for (;;) {
       const now = Date.now();
       if (now < this.blockedUntil) throw new EmailProviderError('RATE_LIMIT');
-      this.units = Math.min(
-        300,
-        this.units + (Math.max(0, now - this.updated) * this.rate) / 1000,
-      );
-      this.updated = now;
-      if (this.rate < this.normalRate && now >= this.recoveryAt) {
-        this.rate = Math.min(this.normalRate, this.rate + 10);
-        this.recoveryAt = now + 30000;
-      }
+      this.refill(now);
       // The bucket smooths bursts. A second, exact rolling window allows
       // full refill without counting the initial burst twice. Always recheck
       // after sleeping because file downloads can consume units concurrently.
