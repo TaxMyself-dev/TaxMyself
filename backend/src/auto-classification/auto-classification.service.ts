@@ -1,3 +1,4 @@
+import { onboardingBlockSql, onboardingIsolated } from '../shared/onboarding-isolation';
 import { beginActivity } from '../transactions/automation-activity';
 import { patchOnboarding, readOnboarding } from '../shared/onboarding-isolation';
 import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
@@ -688,6 +689,9 @@ export class AutoClassificationService {
         [owner],
       );
       try {
+        // Keep the persisted schedule intact for later. Explicit onboarding
+        // dispatches (including recovered dispatches) own their bounded window.
+        if (!onboarding && !onboardingDemoKey(owner) && await onboardingIsolated(this.db, owner)) return;
         try {
           await this.domain.assertAiAccess(autoIdentity(owner));
         } catch (error) {
@@ -1111,7 +1115,8 @@ export class AutoClassificationService {
         cache.externalTransactionId,
         async (current, slim, manager) => {
           const [pref] = await manager.query(
-            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE',
+            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true' +
+              (onboardingRange ? '' : ' AND NOT ' + onboardingBlockSql('agent_auto_preferences.owner_uid')) + ' FOR UPDATE',
             [owner],
           );
           const ownerRow = await manager.getRepository(User).findOne({
@@ -1643,6 +1648,7 @@ export class AutoClassificationService {
     activity: { start(total: number): Promise<void>; saved(): void },
   ) {
     if (onboardingBankingBlocksClassification(owner)) return;
+    if (!analysis && !onboardingDemoKey(owner) && await onboardingIsolated(this.db, owner)) return;
     const trace = classificationTelemetry();
     const user = autoIdentity(owner);
     await this.check(user);
@@ -2016,7 +2022,8 @@ export class AutoClassificationService {
           if (demo && (await verifiedDemoOwner(manager, owner, business))?.generation !== demo.generation)
             throw new ConflictException('WEBINAR_RESET');
           const [pref] = await timed('write.lock_schedule', () => manager.query(
-            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true FOR UPDATE',
+            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? AND classification_started=true' +
+              (analysis || demo ? '' : ' AND NOT ' + onboardingBlockSql('agent_auto_preferences.owner_uid')) + ' FOR UPDATE',
             [owner],
           ));
           if (

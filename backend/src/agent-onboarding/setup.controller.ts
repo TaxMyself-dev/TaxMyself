@@ -1,3 +1,4 @@
+import { beginOnboarding } from '../shared/onboarding-isolation';
 import { businessNotes } from './business-notes';
 import { bankingAttemptPhase, isBankingAttempt } from '../feezback/onboarding-banking-progress';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
@@ -79,6 +80,9 @@ class VersionDto {
   @IsInt() person: number;
   @IsInt() business: number;
 }
+class BeginDto {
+  @IsString() @MaxLength(32) businessNumber: string;
+}
 class EntryDto {
   @IsString() @MaxLength(32) businessNumber: string;
   @IsIn(['later', 'resume']) action: 'later' | 'resume';
@@ -126,6 +130,21 @@ export class SetupController {
     @Optional()
     private readonly classificationPreview?: ClassificationPreviewService,
   ) {}
+
+  // Only opening the owner flow starts isolation. Profile reads also serve settings.
+  @Post('begin')
+  async begin(@Req() req: AuthenticatedRequest, @Body() body: BeginDto) {
+    const user = identity(req);
+    assertSelf(user);
+    const scope = await this.profiles.scope(user, body.businessNumber);
+    return this.db.transaction(async manager => {
+      // Serialize against bank claims, connected writes and classification commits.
+      await manager.getRepository(User).findOneOrFail({
+        where: { firebaseId: scope.owner }, lock: { mode: 'pessimistic_write' },
+      });
+      return beginOnboarding(manager, scope.owner, scope.business);
+    });
+  }
 
   // The person row is shared by all owned businesses. Never change their approvals.
   @Post('entry')

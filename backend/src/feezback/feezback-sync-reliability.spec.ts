@@ -141,6 +141,7 @@ describe('Open banking reliability regression', () => {
   it('starts only the Jerusalem onboarding window and reuses a fully covered run', async () => {
     const service = Object.create(FeezbackService.prototype) as any;
     service.onboardingPullWindow = new AsyncLocalStorage();
+    service.userRepository = { manager: { query: async () => [] } };
     service.userSyncStateService = {
       getSyncState: jest.fn().mockResolvedValue(null),
       pinCoveredOnboarding: jest.fn().mockResolvedValue(true),

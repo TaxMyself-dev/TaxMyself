@@ -1,3 +1,4 @@
+import { onboardingIsolated, readOnboarding } from '../shared/onboarding-isolation';
 import { isRetryableFeezbackError } from './core/feezback-retry.utils';
 import { notifyTransactionImport } from './transaction-imports';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
@@ -1780,7 +1781,7 @@ export class FeezbackService {
       this.logger.log('[OpenBanking] ' + JSON.stringify({ stage: 'transaction_save', userId: firebaseId, counts,
         outcome: supportIssue ? 'partial' : 'completed', errorId: supportIssue?.errorId }));
       return { ...result, excludedCount: counts.notSaved, supportIssue, sourceFailures };
-    }, () => this.processingService.process(firebaseId, [])).catch(error=>{
+    }, () => this.processingService.process(firebaseId, []), true).catch(error=>{
       if (error instanceof BankingBatchError) throw error;
       throw new BankingBatchError([bankingIssue(this.logger,'transaction_save',firebaseId,'transaction_processing_failed',error,
         undefined,{received:transactions.length,saveOutcomeUnknown:transactions.length},false)]);
@@ -1790,11 +1791,16 @@ export class FeezbackService {
     return saved;
   }
 
-  private async withConnectedUserLock<T>(firebaseId: string, operation: () => Promise<T>, disconnected: () => Promise<T>): Promise<T> {
+  private async withConnectedUserLock<T>(firebaseId: string, operation: () => Promise<T>, disconnected: () => Promise<T>, transactionPull = false): Promise<T> {
     return connectionOperation(firebaseId, () => this.sourceRepository.manager.transaction(async manager => {
       // Same lock as verified-disconnection cleanup, including across replicas.
       const user = await manager.getRepository(User).findOne({ where: { firebaseId }, lock: { mode: 'pessimistic_write' } });
-      return user?.hasOpenBanking ? operation() : disconnected();
+      if (!user?.hasOpenBanking) return disconnected();
+      // Check both admission and persistence. A pre-existing job may return
+      // from the provider after the owner has entered onboarding elsewhere.
+      if (transactionPull && !this.onboardingPullWindow?.getStore() &&
+          !experimentRun(firebaseId) && await onboardingIsolated(manager, firebaseId)) return disconnected();
+      return operation();
     }));
   }
 
@@ -2819,7 +2825,10 @@ export class FeezbackService {
   }
 
   private async onboardingImportWindow(firebaseId: string) {
-    const window = onboardingWindow();
+    const session = await readOnboarding(this.userRepository.manager, firebaseId);
+    // A delayed callback must not start another pull after the document handoff.
+    if (session && session.state !== 'setup') return;
+    const window = session ? { from: session.startDate, to: session.endDate } : onboardingWindow();
     if (this.billingService?.importWindow) {
       const allowed = await this.billingService.importWindow(firebaseId);
       if (allowed.from > window.from) window.from = allowed.from;
@@ -2941,7 +2950,7 @@ export class FeezbackService {
         return range
           ? this.userSyncStateService.markSyncRunning(firebaseId, triggeredBy, range)
           : this.userSyncStateService.markSyncRunning(firebaseId, triggeredBy);
-      }, async () => ({ acquired: false }))
+      }, async () => ({ acquired: false }), true)
       .catch(err => {
         this.logger.error(
           `[FullSync] Failed to acquire DB lock | firebaseId=${masked} | error=${err?.message}`,
@@ -3551,7 +3560,7 @@ export class FeezbackService {
     failedSources = failedSources.filter(source => FeezbackService.hasStoredConsent(source));
     // Mark as running first so frontend polling sees the state transition
     const inheritedRun = this.pullRunScope?.getStore();
-    const acquired = inheritedRun ? {acquired:true,runId:inheritedRun} : await this.withConnectedUserLock<{acquired:boolean;runId?:string}>(firebaseId, () => this.userSyncStateService.markSyncRunning(firebaseId, 'manual'), async () => ({ acquired: false }))
+    const acquired = inheritedRun ? {acquired:true,runId:inheritedRun} : await this.withConnectedUserLock<{acquired:boolean;runId?:string}>(firebaseId, () => this.userSyncStateService.markSyncRunning(firebaseId, 'manual'), async () => ({ acquired: false }), true)
       .catch(()=>({acquired:false,runId:undefined as string|undefined}));
     if (!acquired.acquired) return;
 

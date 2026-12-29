@@ -32,6 +32,7 @@ describe('Owner document search authorization', () => {
     const query = {innerJoin:jest.fn().mockReturnThis(),where:jest.fn().mockReturnThis(),orderBy:jest.fn().mockReturnThis(),getMany:jest.fn()};
     const service = new UserIntegrationsService({createQueryBuilder:() => query} as any);
     await service.findGmailSyncCandidates();
+    expect(query.where).toHaveBeenCalledWith(expect.stringContaining("NOT EXISTS (SELECT 1 FROM onboarding_sessions os WHERE os.owner_uid=mailbox.firebaseId"), expect.any(Object));
     expect(query.innerJoin).toHaveBeenCalledWith(expect.any(Function), 'owner',
       'owner.firebaseId = mailbox.firebaseId AND owner.emailDocumentSearchAuthorized = TRUE');
   });

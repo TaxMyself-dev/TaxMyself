@@ -92,6 +92,19 @@ describe('owner setup API', () => {
       snapshot,
     };
   }
+  it('begins isolation only for the authenticated owner and an owned business under the user lock', async () => {
+    const f = fixture();
+    f.repo.findOneOrFail = jest.fn(async () => ({ firebaseId:'owner' }));
+    f.db.query.mockResolvedValueOnce({affectedRows:1}).mockResolvedValueOnce([{
+      business_number:'biz', session_key:'key', state:'setup', first_day:'2026-10-01', last_day:'2026-12-27',
+    }]);
+    expect(await f.service.begin(req,{businessNumber:'biz'})).toMatchObject({key:'key', business:'biz',state:'setup'});
+    expect(f.repo.findOneOrFail).toHaveBeenCalledWith({where:{firebaseId:'owner'},lock:{mode:'pessimistic_write'}});
+    expect(f.db.query.mock.calls[0][1]).toEqual(['owner',expect.any(String),'biz',expect.any(String),expect.any(String)]);
+    await expect(f.service.begin({ ...req, isAdminImpersonation:true },{businessNumber:'biz'})).rejects.toThrow();
+    expect(f.db.transaction).toHaveBeenCalledTimes(1);
+  });
+
   it('returns the current business summary and ordered notes separately from personal and old facts', async () => {
     const f = fixture();
     const fact = { scope_kind: 'business', status: 'active', field_key: null };

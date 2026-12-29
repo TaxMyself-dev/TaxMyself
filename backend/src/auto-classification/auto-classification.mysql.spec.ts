@@ -1,3 +1,4 @@
+import { appendRunId, beginOnboarding, onboardingIsolated, patchOnboarding, readOnboarding } from '../shared/onboarding-isolation';
 import { onboardingWindow } from '../shared/onboarding-window';
 import { rehearsal, rehearsalSources, businessPurchases, familyPurchases } from './webinar-audit.fixture';
 import { webinarSources } from '../demo-data/onboarding/registration.fixture';
@@ -200,6 +201,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       );
     await runner.release();
     for (const name of [
+      '2026-12-29_onboarding_sessions.sql',
       '2026-11-19_agent_onboarding.sql',
       '2026-11-19_auto_classification.sql',
       '2026-12-16_agent_auto_audit.sql',
@@ -304,6 +306,7 @@ suite('automatic classifier on disposable real MySQL', () => {
     owner = uid;
     business = businessNumber;
     for (const table of [
+      'onboarding_sessions',
       'agent_auto_audit_events',
       'agent_auto_items',
       'agent_auto_preferences',
@@ -374,6 +377,34 @@ suite('automatic classifier on disposable real MySQL', () => {
   beforeEach(async () => registerOwner('auto-qa-owner', 'qa-business'));
   afterAll(async () => {
     if (db?.isInitialized) await db.destroy();
+  });
+  it('keeps onboarding isolated across workers, preserves staged runs and waits for the exact save', async () => {
+    await transaction('ordinary-queue');
+    const [first, second] = await Promise.all([beginOnboarding(db, owner, business), beginOnboarding(db, owner, business)]);
+    expect(first.key).toBe(second.key);
+    expect(await onboardingIsolated(db, 'other')).toBe(false);
+    await createWorker().tick(owner);
+    expect(model.decide).not.toHaveBeenCalled();
+    expect(await db.query('SELECT id FROM agent_auto_items')).toEqual([]);
+    expect(await appendRunId(db, owner, first.key, 'scan')).toBe(true);
+    await appendRunId(db, owner, first.key, 'scan');
+    expect(await beginOnboarding(db, owner, 'different')).toMatchObject({ business, runIds:['scan'] });
+    await patchOnboarding(db, owner, first.key, {saving:true,savingRun:'now',state:'running'});
+    await patchOnboarding(db, owner, first.key, {state:'completed'}, undefined, 'running');
+    expect(await patchOnboarding(db, owner, first.key, {saving:false}, 'old')).toBe(false);
+    expect(await onboardingIsolated(db, owner)).toBe(true);
+    await patchOnboarding(db, owner, first.key, {saving:false,acknowledged:true}, 'now');
+    expect(await onboardingIsolated(db, owner)).toBe(false);
+    const next = await beginOnboarding(db, owner, business);
+    expect(next.key).not.toBe(first.key);
+    expect(await patchOnboarding(db, owner, first.key, {state:'failed'})).toBe(false);
+    expect(await appendRunId(db, owner, first.key, 'stale')).toBe(false);
+    await patchOnboarding(db, owner, next.key, {saving:true,savingRun:'crashed'});
+    await db.query('UPDATE onboarding_sessions SET saving_touched_at=UTC_TIMESTAMP(3)-INTERVAL 31 MINUTE WHERE owner_uid=?',[owner]);
+    expect(await readOnboarding(db,owner)).toMatchObject({saving:false,savingFailed:true,state:'setup'});
+    expect(await onboardingIsolated(db, owner)).toBe(true);
+    await patchOnboarding(db, owner, next.key, {state:'failed'});
+    expect(await onboardingIsolated(db, owner)).toBe(false);
   });
   it('does not admit consent, stale queued events or another owner’s click on either worker path', async () => {
     await db.query('UPDATE agent_auto_preferences SET classification_started=false WHERE owner_uid=?', [owner]);

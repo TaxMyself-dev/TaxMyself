@@ -35,7 +35,7 @@ describe('owner onboarding bank recovery', () => {
       update: jest.fn(async (where, patch) => Object.assign(rows[where.sourceRecordId - 1], patch)),
     };
     const user = { hasOpenBanking: true, email: 'owner@example.invalid' };
-    const users = { findOne: async () => user };
+    const users = { findOne: async () => user, manager: { query: async () => [] } };
     const getRepository = type => type === UserSyncState ? stateRepo : type === UserSourceSyncState ? sources : users;
     Object.assign(stateRepo, { manager: { transaction: fn => fn({ getRepository }) } });
     const sync = new UserSyncStateService(stateRepo as any, sources as any, {} as any);

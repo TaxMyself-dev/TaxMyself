@@ -1,3 +1,4 @@
+import { onboardingBlockSql } from '../shared/onboarding-isolation';
 import { overview as questionOverview, readItems } from '../auto-classification/continuation';
 import { recordImport, clearOldActivity, recentActivity } from '../transactions/automation-activity';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
@@ -2331,7 +2332,7 @@ export class TransactionProcessingService {
         const rows = await manager
           .createQueryBuilder(UserSyncState, 'uss')
           .select('uss.userId', 'userId')
-          .where('uss.fullProcessStatus != :r', { r: 'running' })
+          .where('uss.fullProcessStatus != :r AND NOT ' + onboardingBlockSql('uss.userId'), { r: 'running' })
           .getRawMany<{ userId: string }>();
 
         let eligibleUserIds = rows.map(r => r.userId);

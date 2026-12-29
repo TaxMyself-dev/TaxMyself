@@ -1,3 +1,4 @@
+import { onboardingBlockSql } from '../../shared/onboarding-isolation';
 import {
   ConflictException,
   ForbiddenException,
@@ -278,7 +279,7 @@ export class UserIntegrationsService {
   async findGmailSyncCandidates(): Promise<UserIntegration[]> {
     return this.userIntegrationRepo.createQueryBuilder('mailbox')
       .innerJoin(User, 'owner', 'owner.firebaseId = mailbox.firebaseId AND owner.emailDocumentSearchAuthorized = TRUE')
-      .where('mailbox.provider IN (:...providers) AND mailbox.status = :status', {
+      .where('mailbox.provider IN (:...providers) AND mailbox.status = :status AND NOT ' + onboardingBlockSql('mailbox.firebaseId'), {
         providers: [IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT],
         status: IntegrationStatus.ACTIVE,
       })
