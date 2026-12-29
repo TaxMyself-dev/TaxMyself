@@ -59,6 +59,7 @@ import { OnboardingDemoConnections } from '../demo-data/onboarding/connection.se
 import { webinarMissingIds, webinarMonth } from '../demo-data/onboarding/webinar-scenario';
 import { webinarZipDownload } from '../demo-data/onboarding/webinar-zip';
 import { webinarMerchantLabel } from '../demo-data/onboarding/webinar-merchants';
+import { demoHomeMailRun, demoIntroduction } from './home-demo-run';
 import { readOnboarding, patchOnboarding } from '../shared/onboarding-isolation';
 import { parseHomeMailRunIds, readHomeMailRun } from './home-mail-run';
 
@@ -147,6 +148,10 @@ export class HomeBetaController {
   async acknowledge(@Req() req: AuthenticatedRequest, @Body() body: {business: string; key: string}) {
     if (req.user.role !== 'user' || req.isDelegatedAccess || req.isAdminImpersonation) throw new ForbiddenException();
     const { uid } = await this.scope(req, body.business, true);
+    if (onboardingDemoKey(uid)) {
+      if (!await demoIntroduction(this.db, req, body.business, {key:body.key})) throw new ConflictException();
+      return {ok:true};
+    }
     const session = await readOnboarding(this.db, uid);
     if (!session || session.key !== body.key || session.business !== body.business ||
         session.saving || !['completed','failed'].includes(session.state)) throw new ConflictException();
@@ -156,8 +161,10 @@ export class HomeBetaController {
   private async read(req: AuthenticatedRequest, bn: string, period: string, overviewOnly = false, mailRuns?: string) {
     const ctx = await this.scope(req, bn, overviewOnly);
     const self = req.user.role === 'user' && !req.isDelegatedAccess && !req.isAdminImpersonation;
-    const session = self && (overviewOnly || period === 'intro') && !onboardingDemoKey(ctx.uid)
-      ? await readOnboarding(this.db, ctx.uid) : null;
+    const demoOwner = onboardingDemoKey(ctx.uid);
+    const readSession = self && (overviewOnly || period === 'intro');
+    const demo = readSession && demoOwner && ctx.expenses ? await demoIntroduction(this.db, req, bn) : null;
+    const session = demoOwner ? demo?.session : readSession ? await readOnboarding(this.db, ctx.uid) : null;
     const intro = session?.business === bn ? session : null;
     if (period === 'intro' && !intro) throw new BadRequestException('תקופת היכרות לא זמינה');
     const range = period === 'intro' && intro
@@ -167,7 +174,7 @@ export class HomeBetaController {
       ? intro.runIds.join(',') : undefined;
     const { uid, owner, banking, expenses } = ctx;
     // Read run progress first so a match already reported by the run is included in the overview.
-    const mailRun = mailRuns && expenses && req.user.role === 'user' && !req.isDelegatedAccess
+    const mailRun = !demoOwner && mailRuns && expenses && req.user.role === 'user' && !req.isDelegatedAccess
       ? await readHomeMailRun(this.db, uid, owner.index, bn, parseHomeMailRunIds(mailRuns))
       : undefined;
     const payments: HomePayment[] = banking
@@ -330,7 +337,7 @@ export class HomeBetaController {
       eligible,
       payments,
       docs,
-      mailRun,
+      mailRun: demo && period === 'intro' ? demoHomeMailRun(demo, docs, summary.rows) : mailRun,
       onboarding: intro ? {
         key: intro.key, business: intro.business, startDate: intro.startDate, endDate: intro.endDate,
         saving: intro.saving, savingFailed: intro.savingFailed, state: intro.state, acknowledged: intro.acknowledged,
@@ -362,7 +369,7 @@ export class HomeBetaController {
     @Query('webinarStart') webinarStart?: string,
   ) {
     const { ctx, payments, docs, result, mailRun, onboarding, onboardingBusiness } = await this.read(req, bn, period, true, mailRuns);
-    const initialMonth = webinarStart === '1' && onboardingDemoKey(ctx.uid) && !req.isAdminImpersonation
+    const initialMonth = (!onboarding || onboarding.acknowledged) && webinarStart === '1' && onboardingDemoKey(ctx.uid) && !req.isAdminImpersonation
       ? await new OnboardingDemoConnections(this.db).withOwner(req, async (_manager, root) => {
           if (root.business_number !== bn) throw new ForbiddenException();
           return webinarMonth(root);

@@ -304,7 +304,7 @@ export class HomeBetaComponent {
     return null as HomeIntroduction | null;
   });
   readonly intro = computed(() => this.canReadOverview() && this.agent.onboardingContext() === this.owner() &&
-    !this.webinar() && this.introScope()?.business === this.business()?.businessNumber ? this.introScope() : null);
+    this.introScope()?.business === this.business()?.businessNumber ? this.introScope() : null);
   readonly introPeriod = computed(() => {
     const session = this.intro();
     if (!session) return null;
@@ -324,13 +324,19 @@ export class HomeBetaComponent {
   readonly importPreview = signal<number|null>(null);
   readonly resultAnchor = viewChild<ElementRef<HTMLElement>>('resultAnchor');
   readonly summaryAnchor = viewChild<ElementRef<HTMLElement>>('summaryAnchor');
-  readonly introActive = computed(() => this.intro()?.state === 'running' || !!this.intro()?.saving);
-  readonly introVisible = computed(() => this.intro() && this.intro()?.state !== 'setup' &&
-    this.period().key === 'intro' && (this.introActive() || this.presentation() !== 'closed'));
+  readonly introActive = computed(() => !!this.intro() &&
+    ((this.intro()?.state === 'running' && !this.demoInterrupted()) || this.savingOnArrival()));
+  private readonly demoLaunching = computed(() => !this.intro() && this.webinar() &&
+    this.canReadOverview() && this.onboardingMailArrival() &&
+    this.onboardingBusiness() === this.business()?.businessNumber && this.collection.mailActive());
+  readonly introVisible = computed(() => this.demoLaunching() || (this.intro() && this.intro()?.state !== 'setup' &&
+    this.period().key === 'intro' && (this.introActive() || this.presentation() !== 'closed')));
   readonly introDocs = computed(() => this.data()?.mailRun?.documents ?? null);
   readonly stackState = computed<OnboardingStackState>(() => {
     const session = this.intro();
-    if (session?.state === 'failed') return 'failed';
+    if (session?.state === 'failed' || this.demoInterrupted()) return 'failed';
+    // A restored session can arrive one GET before its pinned-period rows.
+    if (session?.state === 'completed' && this.webinar() && !this.introDocs()) return 'running';
     if (session?.state === 'completed') return 'complete';
     return this.data()?.mailRun?.delayed ? 'paused' : 'running';
   });
@@ -351,7 +357,7 @@ export class HomeBetaComponent {
     return !!(row.documentId && ids.has(row.documentId)) || !!row.documentIds?.some(id => ids.has(id));
   }
   private readIntro(value: Overview): boolean {
-    if (this.agent.onboardingContext() !== this.owner() || this.webinar()) return false;
+    if (this.agent.onboardingContext() !== this.owner()) return false;
     if (!this.selected() && !this.requestedQuestions() && value.onboardingBusiness &&
         value.onboardingBusiness !== this.business()?.businessNumber &&
         this.businesses().some(b => b.businessNumber === value.onboardingBusiness)) {
@@ -365,6 +371,7 @@ export class HomeBetaComponent {
     }
     if (this.introScope()?.key !== s.key) this.manualPeriod.set(false);
     if (s.state === 'running') this.acknowledgedKey = '';
+    if (this.webinar() && !s.acknowledged) this.webinarStart.set(false);
     this.introScope.set(s);
     const period = this.introPeriod();
     if (period && !this.manualPeriod() && this.period().key !== period.key &&
@@ -377,7 +384,7 @@ export class HomeBetaComponent {
   private acknowledgedKey = '';
   private acknowledge() {
     const s = this.intro();
-    if (!s || s.acknowledged || this.acknowledgedKey === s.key || this.introActive() || s.state === 'setup') return;
+    if (!s || this.demoInterrupted() || s.acknowledged || this.acknowledgedKey === s.key || this.introActive() || s.state === 'setup') return;
     this.acknowledgedKey = s.key;
     this.http.post(this.base+'onboarding/acknowledge',{business:s.business,key:s.key})
       .subscribe({error:()=>{this.acknowledgedKey='';if(this.intro()?.key===s.key)this.error.set('לא ניתן לשמור את סגירת הסיכום. הוא עשוי להופיע שוב.')}});
@@ -465,9 +472,11 @@ export class HomeBetaComponent {
   readonly webinar = computed(() => isWebinarOwner(this.owner()) && this.agent.onboardingContext() === this.owner());
   readonly demoMail = computed(() => this.webinar() ? this.mailJobs().find(j => !!j.demoAttemptId && j.state === 'running')
     ?? this.mailJobs().find(j => !!j.demoAttemptId) : undefined);
+  private readonly demoInterrupted = computed(() => this.intro()?.state === 'running' &&
+    this.demoMail()?.demoAttemptId === this.intro()?.key && this.demoMail()?.state === 'failed');
   readonly mailImportStatus = computed(() => {
     if (this.agent.onboardingContext() !== this.owner()) return null;
-    if (this.intro()) return null;
+    if (this.intro() || this.demoLaunching()) return null;
     if (!this.showMailOutcome() && !this.mailImportActive()) return null;
     if (this.webinar()) {
       const job = this.demoMail();
@@ -513,10 +522,10 @@ export class HomeBetaComponent {
     this.canReadOverview() && this.agent.onboardingContext() === this.owner() &&
     !!this.onboardingBusiness() && this.onboardingBusiness() === this.business()?.businessNumber);
   readonly savingOnArrival = computed(() => {
-    if (this.intro()) return !!this.intro()?.saving;
-    if (!this.onboardingArrival()) return false;
+    if (this.intro() && !this.webinar()) return !!this.intro()?.saving;
+    if (!this.onboardingArrival() && !(this.webinar() && (this.intro() || this.onboardingMailArrival()))) return false;
     const scope = this.collection.savingForHome();
-    return scope?.owner === this.owner() && scope.business === this.onboardingBusiness();
+    return scope?.owner === this.owner() && scope.business === (this.intro()?.business ?? this.onboardingBusiness());
   });
   readonly holdSummary = this.savingOnArrival;
   readonly onboardingCard = computed(() => {
@@ -1275,6 +1284,16 @@ export class HomeBetaComponent {
         previousResult = key;
         untracked(() => this.reads.next(true));
       }
+    });
+    // Synthetic mail is committed in small batches. Refresh on the batch boundary
+    // as well as the ordinary poll so the active stack sees intermediate matches.
+    let lastBatch = '';
+    effect(() => {
+      const job = this.demoMail();
+      const batch = job?.demoAttemptId && job.progress
+        ? [job.demoAttemptId, job.progress.completed, job.state].join(':') : '';
+      if (batch && batch !== lastBatch) untracked(() => this.refreshMailOverview());
+      lastBatch = batch;
     });
     let wasActive = false;
     effect((onCleanup) => {
