@@ -295,7 +295,8 @@ article i + h2 {
 .filters.transaction-filters {
   flex-wrap: nowrap;
   app-segmented-control { flex: 1; min-width: 0; }
-  .account-picker { margin-inline-start: auto; max-width: 44%; }
+  .account-picker, .account-name { margin-inline-start: auto; max-width: 44%; }
+  .account-name { overflow-wrap: anywhere; }
   app-menu-button { min-width: 0; overflow-wrap: anywhere; }
 }
 .mobile-home .payment-source { margin-top: 5px; font-size: 14px; }

@@ -275,9 +275,13 @@
           <app-segmented-control [options]="filters()" [compact]="true" [allowEmpty]="false"
             ariaLabel="סינון תנועות" [ngModel]="filter()" (valueChange)="select($event)" />
         }
-        <app-menu-button class="account-picker" ariaLabel="סינון לפי חשבון" [buttonText]="accountLabel()"
-          [items]="accountMenu()" [buttonSize]="size.AUTO" [buttonColor]="color.WHITE_BORDER_LIGHT"
-          popupClass="home-period-menu" icon="pi pi-chevron-down" />
+        @if (accounts().length === 1) {
+          <span class="account-name">{{ accounts()[0].name }}</span>
+        } @else if (accounts().length > 1) {
+          <app-menu-button class="account-picker" ariaLabel="סינון לפי חשבון" [buttonText]="accountLabel()"
+            [items]="accountMenu()" [buttonSize]="size.AUTO" [buttonColor]="color.WHITE_BORDER_LIGHT"
+            popupClass="home-period-menu" icon="pi pi-chevron-down" />
+        }
       </div>
       @if (showSearch) {
         <div class="transaction-search">

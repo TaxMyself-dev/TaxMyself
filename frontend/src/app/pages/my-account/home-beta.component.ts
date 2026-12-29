@@ -883,7 +883,7 @@ export class HomeBetaComponent {
   readonly accountId = linkedSignal<Payment['account'][], number | null>({
     source: this.accounts,
     computation: (accounts, previous): number | null =>
-      accounts.some(a => a.id === previous?.value) ? previous.value : null,
+      accounts.length > 1 && accounts.some(a => a.id === previous?.value) ? previous.value : null,
   });
   readonly accountLabel = computed(() => this.accounts().find(a => a.id === this.accountId())?.name ?? 'כל החשבונות');
   readonly accountMenu = computed<MenuButtonItem[]>(() => {
