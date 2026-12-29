@@ -12,18 +12,10 @@ switches, releases or removes a checkout.
 | --- | ---: | --- |
 | main | 1 | Elazar's local review checkout. Keep development defaults 4200 / 3000. |
 | integration | 1 | Primary manager on `codex/integration`. Serialize integration and governance edits. |
-| W1–W5 | 5 | Up to five independent tasks. One reservation, one editing worker and one task per slot. |
+| Workers | 5 | Up to five independent tasks. One reservation, one editing worker and one task per slot. |
 
-Elazar's five local pairs are permanent. The folder below is a location
-hint. Verify the full path and actual branch in Git and the local inventory.
-
-| Slot | Fixed branch | Current folder identifier |
-| --- | --- | --- |
-| W1 | `eharel-branch-0` | `catalog0` |
-| W2 | `eharel-branch-1` | `eharel-branch-1` |
-| W3 | `eharel-branch-2` | `10e1` |
-| W4 | `eharel-branch-3` | `eharel-branch-0` (folder name only) |
-| W5 | `eharel-branch-4` | `webinar-dev` |
+The five local pairs are permanent. Use the clone's inventory to verify the exact slot,
+branch and canonical path. Keep developer-specific mappings outside this repository.
 
 These are local worker branches. Only the primary integration manager
 publishes integration and main. Never publish or overwrite a worker branch
@@ -47,7 +39,7 @@ governance-only task directly on integration while it is idle.
    Match role, canonical top-level path and current branch. A directory name
    can differ from its branch. Do not infer ownership from either name alone.
 2. Inventory maps each role once to an existing path. It is local to this
-   clone. Use a JSON array of seven records. Each has `role`, `path` (absolute
+   clone. Use a JSON array of seven unique records. Worker roles use W and a numeric identifier. Each has `role`, `path` (absolute
    Git path with forward slashes), `branch` and `mode`. Use `fixed` for main
    and integration, `candidate` for workers and `held` with a `note` for any
    unresolved work or demo. Only the primary manager changes holds after
@@ -59,7 +51,7 @@ governance-only task directly on integration while it is idle.
    developer with an independent clone maps their own paths, uses unique
    task IDs and branches, and coordinates shared files with the primary
    manager before starting. Local locks cannot coordinate different clones.
-3. Check `W1.json` through `W5.json` in that directory, the active task
+3. Check the `<slot>.json` records for all worker slots in that directory, the active task
    records, current chats, handoffs and running processes. These files are
    local reservations. Task records carry the durable assignment and evidence.
    No reservation file means **candidate**, never proof of availability.
@@ -106,7 +98,7 @@ Supply `$slot`, `$task`, `$owner`, `$branch` and `$path` from the assignment:
 
 ```powershell
 $common = git rev-parse --path-format=absolute --git-common-dir
-if ($LASTEXITCODE -ne 0 -or $slot -cnotmatch '^W[1-5]$') { throw 'Invalid pool' }
+if ($LASTEXITCODE -ne 0 -or $slot -cnotmatch '^W[0-9]+$') { throw 'Invalid pool' }
 $pool = Join-Path $common 'keepintax-pool'
 $inventory = Get-Content -LiteralPath (Join-Path $pool 'inventory.json') -Raw -ErrorAction Stop | ConvertFrom-Json
 $entry = @($inventory | Where-Object { $_.role -ceq $slot })

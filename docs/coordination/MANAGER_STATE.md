@@ -20,14 +20,8 @@ Local integration only. Applied e7cbcb4c5 as 3925a0189 on c8f947d79 without impo
 ## Seven reusable worktrees — 2026-12-26
 
 Verified on origin/main at 31ed0d13f. Use [the allocation procedure](WORKTREE_POOL.md) before each dispatch.
-Elazar's clone has main, integration and W1–W5 mapped in the shared local
-Git directory. Read the live inventory and claims before assigning work.
-Elazar approved permanent W1–W5 branches eharel-branch-0 through
-eharel-branch-4. Use [worker-status.ps1](worker-status.ps1) and check live
-owners before assignment. Catalog work, the local PDF and the demo are held
-until explicitly released. Directory labels are not reliable branch IDs.
-Keep the demo available. No worker directory should be removed on closure.
-A stale checkout must receive the current main instructions before editing.
+Use [worker-status.ps1](worker-status.ps1) and the current local inventory and reservations.
+Historical slot labels are not assignments. Confirm ownership, branch, path and any holds before editing.
 
 ## AI assistant owner access — 2026-12-25
 
