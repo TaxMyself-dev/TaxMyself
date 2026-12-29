@@ -10,7 +10,7 @@
 <section dir="rtl" [class.mobile-home]="mobile() && data()?.banking && !showInvitation()" [attr.aria-label]="showInvitation() ? 'היכרות עם ניהול הוצאות' : 'סיכום התקופה'">
   @if (introVisible()) {
     <div #summaryAnchor class="intro-stack">
-      <app-onboarding-ai-stack [runKey]="intro()!.key" [documents]="introDocs()" [state]="stackState()"
+      <app-onboarding-ai-stack [runKey]="intro()?.key ?? demoMail()?.demoAttemptId ?? 'launch'" [documents]="introDocs()" [state]="stackState()"
         [message]="introMessage()" [scanning]="data()?.mailRun?.scanning ?? (stackState() === 'running')"
         [saving]="savingOnArrival()" [minimized]="presentation() === 'mini' && !introActive()"
         [canRetry]="stackState() === 'failed' && !retrying()" (retry)="retryIntro()"

@@ -404,8 +404,16 @@ export class SetupCollectionService {
         // A newly opened demo tab can display an earlier successful import.
         for (const mailbox of current.mailboxes) {
           const attempt = [...current.attempts].reverse().find(a => a.provider === mailbox.provider &&
-            a.mailboxKey === mailbox.mailboxKey && a.authorization === 'verified' && a.imported === 'completed');
-          if (attempt) saved.push({key:'mail:' + attempt.id, kind:'mail', demoAttemptId:attempt.id,
+            a.mailboxKey === mailbox.mailboxKey && a.authorization === 'verified');
+          if (attempt?.origin === 'onboarding' && attempt.imported === 'running') {
+            // Reuse the existing resume path with just this verified demo mailbox.
+            this.demoMailOnly = true;
+            this.demoBankOnly = this.demoDispatch = false;
+            this.resumeDemo(owner, [{key:'mail:' + attempt.id, kind:'mail', demoAttemptId:attempt.id,
+              startedAt:new Date().toISOString(), state:'running', label:'Gmail'}]);
+            return;
+          }
+          if (attempt?.imported === 'completed') saved.push({key:'mail:' + attempt.id, kind:'mail', demoAttemptId:attempt.id,
             startedAt:new Date().toISOString(), state:'success', label:attempt.provider === 'gmail' ? 'Gmail' : 'Outlook'});
         }
       }
@@ -484,6 +492,8 @@ export class SetupCollectionService {
     for (const job of jobs) {
       if (!job.demoAttemptId || job.state !== 'running' || !live()) continue;
       const route = job.kind === 'bank' ? 'connections' : 'mailboxes';
+      const showBatch = job.kind === 'mail' &&
+        selected.some(a => a.id === job.demoAttemptId && a.origin === 'onboarding');
       const url = environment.apiUrl + 'demo-data/onboarding/' + route + '/' +
         encodeURIComponent(job.demoAttemptId) + '/collect';
       try {
@@ -498,7 +508,8 @@ export class SetupCollectionService {
             mailPhase: job.kind === 'mail' && running ? 'processing' : undefined,
           });
           if (!running) break;
-          await new Promise<void>(resolve => setTimeout(resolve, 700));
+          // Give Home time to show the new receipts before the next four arrive.
+          await new Promise<void>(resolve => setTimeout(resolve, showBatch ? 1900 : 700));
         }
       } catch (error) {
         if (live()) this.update(job.key, { state: 'failed', mailStartFailure: mailStartFailure(error) });
@@ -511,6 +522,10 @@ export class SetupCollectionService {
   }
   async retryHomeMail(owner: string) {
     if (!this.valid(owner)) return;
+    if (this.synthetic || isWebinarOwner(owner)) {
+      await this.start(owner, true, false, true);
+      return;
+    }
     const status = await firstValueFrom(this.mail.getGmailSyncStatus());
     if (!this.valid(owner)) return;
     const account = status.accounts.find(a => a.connected);

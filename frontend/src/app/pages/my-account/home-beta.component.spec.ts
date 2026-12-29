@@ -921,6 +921,57 @@ describe('Home beta', () => {
     expect(page.checkNewHomeCache()).toBeUndefined();
   });
 
+  for (const profile of ['exempt','licensed']) {
+    it('uses the shared receipt stack, save hold and result links for ' + profile + ' demo', fakeAsync(() => {
+      const {f, http, overview, view, collection} = setup(false,profile.toUpperCase(),true);
+      overview.flush(view);
+      const uid = 'onboarding-demo-' + profile + '-v1';
+      spyOn(TestBed.inject(MyAgentService),'context').and.returnValue(uid);
+      spyOn(TestBed.inject(MyAgentService),'onboardingContext').and.returnValue(uid);
+      f.componentRef.setInput('owner',uid);
+      f.componentRef.setInput('mobile',profile === 'exempt');
+      collection.savingForHome.set({owner:uid,business:'123'});
+      collection.mailActive.set(true);
+      f.detectChanges();
+      const home = f.componentInstance, root = f.nativeElement as HTMLElement;
+      expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('סורק את המייל שלך');
+      const session = {key:'mail',business:'123',state:'running',saving:false,acknowledged:false,
+        startDate:'2026-09-01',endDate:'2026-11-30'};
+      const read = () => http.expectOne(r => r.url.endsWith('/overview'));
+      read().flush({...view,onboarding:session,initialMonth:'2026-12'});
+      f.detectChanges();
+      expect(home.period().key).toBe('intro');
+      const receipt = {key:'d',id:null,name:'בית דפוס',amount:118,currency:'ILS',state:'processing',stage:'analyzing'};
+      const first = {...view,onboarding:session,mailRun:{ids:['mail'],active:true,scanning:true,documents:[receipt]}};
+      read().flush(first);
+      f.detectChanges();
+      expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('בית דפוס');
+      expect(root.querySelector('.hero, .mail-import, app-continuation')).toBeNull();
+      collection.jobs.set([{demoAttemptId:'mail',kind:'mail',key:'m',label:'Gmail',startedAt:'now',state:'running',
+        progress:{completed:8,total:40,matched:1,review:7}}]);
+      f.detectChanges();
+      const next = {...first,rows:[{...view.rows[0],documentId:17,documentIds:[17]},view.rows[1]],
+        mailRun:{...first.mailRun,documents:[{...receipt,id:17,state:'matched'}]}};
+      read().flush(next);
+      f.detectChanges();
+      expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('המסמך הותאם לתנועה');
+      expect(home.freshMatches().has(17)).toBeTrue();
+      expect(root.querySelector('.party i')).not.toBeNull();
+      collection.savingForHome.set(null);
+      f.detectChanges();
+      read().flush({...next,onboarding:{...session,state:'completed'},mailRun:{...next.mailRun,active:false}});
+      f.detectChanges();
+      expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('הסתיימה בהצלחה');
+      expect(home.holdSummary()).toBeFalse();
+      home.openResults('matches');
+      expect(home.visible().map(r=>r.id)).toEqual(['a']);
+      const ack = http.expectOne(r=>r.url.endsWith('/onboarding/acknowledge'));
+      expect(ack.request.body).toEqual({business:'123',key:'mail'});
+      ack.flush({ok:true});
+      f.destroy();
+    }));
+  }
+
   it('renders demo mail batch counts and progress without a review button', () => {
     const {f, http, overview, view, collection} = setup();
     overview.flush(view);
