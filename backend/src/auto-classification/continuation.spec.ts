@@ -51,7 +51,7 @@ describe('home continuation', () => {
     });
     return { query } as any;
   }
-  it('scopes grouping, drafts, locked submission and retry to inclusive Home dates', async () => {
+  it('scopes grouping, drafts, and locked submission to inclusive Home dates', async () => {
     const range = '2026-12-01/2026-12-31';
     const before = row('old', { date: '2026-11-30' });
     const current = row('current');
@@ -60,12 +60,11 @@ describe('home continuation', () => {
     const db = fixture([before, current, last, after]);
     const scoped = await readItems(db, 'owner', 'biz', undefined, range);
     expect(scoped.map(item => item.id)).toEqual(['current', 'last']);
-    expect(overview(scoped, false)).toMatchObject({ count: 1, retryable: 1 });
+    expect(overview(scoped, false)).toMatchObject({ count: 1 });
     const change = { id: current.id, cursor: current.id, draft: 'ארנונה', version: version(current) };
     const saved = await saveDraft(db, 'owner', 'biz', change, range);
-    await queueAnswers(db, 'owner', 'biz', { items: [{ id: current.id, version: saved.version }] }, false, undefined, range);
-    await queueAnswers(db, 'owner', 'biz', undefined, true, undefined, range);
-    expect([before, current, last, after].map(r => r.state)).toEqual(['waiting', 'pending', 'pending', 'waiting']);
+    await queueAnswers(db, 'owner', 'biz', { items: [{ id: current.id, version: saved.version }] }, undefined, range);
+    expect([before, current, last, after].map(r => r.state)).toEqual(['waiting', 'pending', 'waiting', 'waiting']);
     expect(db.query.mock.calls.filter(([sql]) => sql.includes('FROM agent_auto_items i'))
       .every(([, args]) => args[2] === '2026-12-01' && args[3] === '2026-12-31')).toBe(true);
   });
@@ -161,8 +160,8 @@ describe('home continuation', () => {
     const [restored] = overview(rows, true).items;
     expect(restored.separate).toEqual([{ id: '2', draft: '', pick }]);
     const body = { items: [{ id: q.id, version: saved.version }] };
-    await expect(queueAnswers(db, 'owner', 'biz', body, false, async () => [])).rejects.toThrow('CATEGORY_NOT_READY');
-    await queueAnswers(db, 'owner', 'biz', body, false, async () => [{ id: 5, name: pick.name, category: { name: pick.category } }]);
+    await expect(queueAnswers(db, 'owner', 'biz', body, async () => [])).rejects.toThrow('CATEGORY_NOT_READY');
+    await queueAnswers(db, 'owner', 'biz', body, async () => [{ id: 5, name: pick.name, category: { name: pick.category } }]);
     expect(rows.map(r => r.answer)).toEqual(['עסקי', 'הפקות / אולפן', 'עסקי']);
     expect(rows.map(r => r.progress.ruleMode)).toEqual(['once','once','once']);
     expect(rows.map(r => r.progress.targetId)).toEqual([undefined,5,undefined]);
@@ -207,43 +206,24 @@ describe('home continuation', () => {
     await expect(queueAnswers(db,'owner','biz',{ items:[{ id:item.id,version:saved.version }] }))
       .resolves.toMatchObject({ queued: 1 });
   });
-  it('restores the legacy failed fallback question even when no label or text was saved', async () => {
-    const item = row('failed', {state:'failed', label:null, question:null});
+  it.each([
+    { state: 'failed' }, { failureKind: 'manual' }, { failureKind: 'unclassified' },
+    { failureKind: 'technical' }, { reason: 'בדיקת הסיווג לא הושלמה; לא הוצע סיווג' },
+    { failureKind: 'question', reason: 'לא התקבלה הצעת סיווג תקינה לאחר ניסיון חוזר.' },
+  ])('hides non-actionable items and rejects stale submissions %j', async values => {
+    const item = row('1', values);
+    const status = overview([item], true);
+    expect(status).toMatchObject({ count: 0, items: [] });
+    expect(status).not.toHaveProperty('manualReviewCount');
+    expect(status).not.toHaveProperty('retryable');
     const db = fixture([item]);
-    const service = Object.assign(Object.create(AutoClassificationService.prototype), {
-      db, continuationAccess: async () => {}, onboardingAnalyses: new Map(),
-    });
-    const page = await service.continuation(autoIdentity('owner'), 'biz', true);
-    expect(page.items[0].question).toContain('עסקית או פרטית');
-    expect(page).not.toHaveProperty('paused');
-    await saveDraft(db, 'owner', 'biz', { id:item.id, cursor:item.id, version:page.items[0].version, draft:'ציוד' });
-    expect(db.query).toHaveBeenCalledWith(expect.stringContaining("AND state IN ('waiting','failed')"), expect.anything());
-  });
-  it('counts unresolved manual rows only when the transaction still needs classification', () => {
-    expect(overview([
-      row('one', { state: 'resolved', failureKind: 'unclassified' }),
-      row('two', { state: 'waiting', failureKind: 'manual', eligible: 0 }),
-      row('three', { state: 'classified', failureKind: 'manual' }),
-    ], false)).toMatchObject({ count: 0, manualReviewCount: 1 });
-  });
-  it('separates technical failures and retries without fabricating an answer', async () => {
-    const item = row('1', { reason: 'בדיקת הסיווג לא הושלמה; לא הוצע סיווג' });
-    expect(overview([item], true)).toMatchObject({ retryable: 1, count: 0 });
-    await queueAnswers(fixture([item]), 'owner', 'biz', undefined, true);
-    expect(item.state).toBe('pending');
-  });
-  it.each(['manual', 'unclassified'])('hides %s rows and prevents submission or retry', async failureKind => {
-    const item = row('1', { failureKind, merchant: 'פיזבק טכנולו-י' });
-    expect(overview([item], true)).toMatchObject({
-      count: 0, retryable: 0, items: [],
-    });
-    expect(overview([item], true)).not.toHaveProperty('manualReview');
-    const db = fixture([item]);
-    await expectAsyncConflict(queueAnswers(db, 'owner', 'biz', undefined, true));
+    await expectAsyncConflict(saveDraft(db, 'owner', 'biz', {
+      id: item.id, version: version(item), cursor: item.id, draft: 'test',
+    }));
     await expectAsyncConflict(queueAnswers(db, 'owner', 'biz', {
       items: [{ id: item.id, version: version(item) }],
     }));
-    expect(item.state).toBe('waiting');
+    expect(item.state).not.toBe('pending');
   });
   it('rejects oversized drafts and repeated ids before writes', async () => {
     const a = row('1'),
@@ -272,10 +252,8 @@ describe('home continuation', () => {
     return { service, tick };
   }
 
-  it.each(['submit', 'retry'] as const)('wakes the worker after %s commits without awaiting classification', async action => {
-    const item = row('1', action === 'retry'
-      ? { failureKind: 'technical' }
-      : { progress: { draft: 'ציוד' } });
+  it('wakes the worker after submission commits without awaiting classification', async () => {
+    const item = row('1', { progress: { draft: 'ציוד' } });
     const manager = fixture([item]);
     let commit!: () => void;
     const commitGate = new Promise<void>(resolve => { commit = resolve; });
@@ -288,8 +266,8 @@ describe('home continuation', () => {
       return result;
     });
     const { service, tick } = serviceFor(manager, transaction);
-    const pending = service.changeContinuation(autoIdentity('owner'), 'biz', action,
-      action === 'submit' ? { items: [{ id: item.id, version: version(item) }] } : undefined);
+    const pending = service.changeContinuation(autoIdentity('owner'), 'biz', 'submit',
+      { items: [{ id: item.id, version: version(item) }] });
     await stagedGate;
     expect(tick).not.toHaveBeenCalled();
     commit();
@@ -329,7 +307,7 @@ describe('home continuation', () => {
       service.changeContinuation(
         { ...autoIdentity('o'), isAdminImpersonation: true },
         'biz',
-        'retry',
+        'submit',
       ),
     ).rejects.toMatchObject({ status: 403 });
   });

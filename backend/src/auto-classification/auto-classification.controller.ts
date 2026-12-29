@@ -63,12 +63,6 @@ export class AutoClassificationController {
     return this.service.changeContinuation(identity(r), business, 'submit', body, range);
   }
   @UseGuards(OnboardingAiGuard)
-  @Post('continuation/retry')
-  retry(@Req() r: AuthenticatedRequest, @Query('business') business: string,
-    @Query('range') range?: string) {
-    return this.service.changeContinuation(identity(r), business, 'retry', undefined, range);
-  }
-  @UseGuards(OnboardingAiGuard)
   @Post('onboarding/authorize') async authorizeOnboarding(
     @Req() r: AuthenticatedRequest,
     @Body() body: { businessNumber: string; findDocuments?: boolean },

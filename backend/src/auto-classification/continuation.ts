@@ -84,19 +84,22 @@ export function version(row: Item) {
   ]);
 }
 function technical(row: Item) {
-  if (row.failureKind) return row.failureKind === 'technical';
+  if (row.failureKind === 'technical') return true;
   // Compatibility with questions saved before the explicit failure marker.
   return (
     row.reason === 'בדיקת הסיווג לא הושלמה; לא הוצע סיווג' ||
-    row.reason === 'הנתונים השתנו או שהסיווג מחייב בדיקה'
+    row.reason === 'הנתונים השתנו או שהסיווג מחייב בדיקה' ||
+    row.reason === 'לא התקבלה הצעת סיווג תקינה לאחר ניסיון חוזר.' ||
+    row.reason === 'הנתונים או ההרשאה השתנו. לא בוצע סיווג.' ||
+    row.reason === 'הסיווג לא הושלם בגלל תקלה טכנית. לא נבחר סיווג חלופי.'
   );
 }
 function waiting(row: Item) {
   return (
-    row.state === 'waiting' &&
+    row.state === 'waiting' && !technical(row) &&
     row.failureKind !== 'manual' && row.failureKind !== 'unclassified' &&
     (row.label === 'clarification' || row.label == null) &&
-    !!row.question &&
+    !!row.question?.trim() &&
     !!Number(row.eligible)
   );
 }
@@ -138,7 +141,7 @@ export function questionGroups(rows: Item[]): Item[][];
 export function questionGroups(rows: Item[], live: QuestionGroupMember[]): QuestionGroupMember[][];
 export function questionGroups(rows: Item[], live: QuestionGroupMember[] = []) {
   const byMerchant = new Map<string, QuestionGroupMember[]>();
-  for (const row of [...rows.filter(row => waiting(row) && !technical(row)), ...live]) {
+  for (const row of [...rows.filter(waiting), ...live]) {
     const merchant = row.merchant?.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
     const key = merchant
       ? JSON.stringify([merchant, progress(row).previous || ''])
@@ -208,19 +211,13 @@ export async function readItems(
     AND ${
       ids
         ? 'i.id IN (' + ids.map(() => '?').join(',') + ')'
-        : `(i.state IN ('waiting','failed')
-            OR (i.state='resolved' AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.clarificationKind')) IN ('manual','unclassified') AND t.id IS NULL)
+        : `(i.state='waiting'
             OR ((i.state IN ('pending','retry') OR i.updated_at>=DATE_SUB(NOW(),INTERVAL 7 DAY)) AND JSON_EXTRACT(i.display_json,'$.continuation.run') IS NOT NULL))`
     }
     ORDER BY c.transactionDate DESC,i.id ${ids ? 'FOR UPDATE' : ''}`,
     [owner, business, ...dates, ...(ids || [])],
   );
-  // The old inbox treated failed rows as questions. Preserve this for reads,
-  // draft versions and locked submission without rewriting historical records.
-  return rows.map(row => row.state === 'failed' ? {
-    ...row, state: 'waiting', label: 'clarification',
-    question: row.question || 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?',
-  } : row);
+  return rows;
 }
 
 function transactionDetails(row: Item) {
@@ -274,10 +271,6 @@ export function overview(rows: Item[], details: boolean, display?: (ids: string[
   return {
     count: questions.length,
     drafts: questions.filter(complete).length,
-    retryable: open.filter(technical).length,
-    manualReviewCount: rows.filter(row => !!Number(row.eligible) &&
-      (row.state === 'waiting' || row.state === 'resolved') &&
-      (row.failureKind === 'manual' || row.failureKind === 'unclassified')).length,
     cursor,
     items: details
       ? questions.slice(0, 300).map((group) => {
@@ -362,7 +355,7 @@ export async function saveDraft(
   };
   await db.query(
     `UPDATE agent_auto_items SET display_json=JSON_SET(display_json,'$.continuation',CAST(? AS JSON))
-    WHERE owner_uid=? AND business_number=? AND id=? AND state IN ('waiting','failed')`,
+    WHERE owner_uid=? AND business_number=? AND id=? AND state='waiting'`,
     [JSON.stringify(meta), owner, business, row.id],
   );
   return { version: groupVersion([{ ...row, progress: meta }, ...group.slice(1)]) };
@@ -374,18 +367,13 @@ export async function queueAnswers(
   owner: string,
   business: string,
   body: Submission,
-  retry = false,
   available?: () => Promise<readonly { id: number; name: string; category: { name: string } }[]>,
   range?: string,
 ) {
-  if (!retry) validateItems(body?.items);
+  validateItems(body?.items);
   const snapshot = await readItems(db, owner, business, undefined, range);
-  const groups = retry
-    ? snapshot.filter((row) => waiting(row) && technical(row)).slice(0, 300).map((row) => [row])
-    : questionGroups(snapshot);
-  const candidates = retry
-    ? groups.map(([row]) => ({ id: row.id, version: version(row) }))
-    : body.items;
+  const groups = questionGroups(snapshot);
+  const candidates = body.items;
   const byId = new Map(groups.map((group) => [group[0].id, group]));
   const selected = candidates.flatMap((candidate) => {
     const group = byId.get(candidate.id);
@@ -393,13 +381,13 @@ export async function queueAnswers(
     if (candidate.version !== groupVersion(group))
       throw new ConflictException('Draft changed');
     const meta = progress(group[0]);
-    if (!retry && !complete(group)) throw new ConflictException('Missing draft');
+    if (!complete(group)) throw new ConflictException('Missing draft');
     const question = groupQuestion(group);
     const separate = new Map(meta.separate?.map(r => [r.id, r]));
     const ruleMode = meta.oneTime || separate.size ? 'once' as const : 'normal' as const;
     return group.map(row => {
       const reply = separate.get(row.id) ?? meta;
-      const pick = retry ? undefined : reply.pick;
+      const pick = reply.pick;
       const answer = reply.draft?.trim() || (pick ? pick.category + ' / ' + pick.name : undefined);
       return { row, answer, question: separate.size ? row.question : question, pick, ruleMode, answerGroup: candidate.id };
     });
@@ -421,7 +409,7 @@ export async function queueAnswers(
     const lockedById = new Map(locked.map((row) => [row.id, row]));
     for (const { row } of chunk) {
       const current = lockedById.get(row.id);
-      if (!current || !waiting(current) || technical(current) !== retry ||
+      if (!current || !waiting(current) ||
         version(current) !== version(row))
         throw new ConflictException('Question changed');
     }
@@ -431,26 +419,21 @@ export async function queueAnswers(
     const next: Progress = {
       run,
       submitted,
-      ruleMode: retry ? meta.ruleMode : ruleMode,
-      targetId: retry ? meta.targetId : pick?.id,
-      answerGroup: retry ? meta.answerGroup : answerGroup,
-      rounds: (meta.rounds || 0) + (retry ? 0 : 1),
-      previous: retry
-        ? meta.previous
-        : [
-            meta.previous,
-            'שאלת הסוכן: ' + question,
-            'תשובת המשתמש: ' + answer,
-          ]
-            .filter(Boolean)
-            .join('\n')
-            .slice(-3000),
+      ruleMode,
+      targetId: pick?.id,
+      answerGroup,
+      rounds: (meta.rounds || 0) + 1,
+      previous: [
+        meta.previous,
+        'שאלת הסוכן: ' + question,
+        'תשובת המשתמש: ' + answer,
+      ].filter(Boolean).join('\n').slice(-3000),
     };
     const result = await db.query(
       `UPDATE agent_auto_items SET display_json=JSON_SET(display_json,'$.continuation',CAST(? AS JSON)),
       answer=COALESCE(?,answer),state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3)
-      WHERE owner_uid=? AND business_number=? AND id=? AND state IN ('waiting','failed')`,
-      [JSON.stringify(next), retry ? null : answer, owner, business, row.id],
+      WHERE owner_uid=? AND business_number=? AND id=? AND state='waiting'`,
+      [JSON.stringify(next), answer, owner, business, row.id],
     );
     if (Number(result.affectedRows) !== 1) throw new ConflictException('Question changed');
     queued++;

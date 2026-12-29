@@ -359,7 +359,7 @@ describe('automatic classifier', () => {
       existingRuleId: 7,
     });
   });
-  it('asks about a foreign SYSTEM private rule instead of ignoring it for a business bill', async () => {
+  it('leaves a foreign SYSTEM private rule unclassified for a business bill', async () => {
     const f = setup();
     const query = f.db.query.getMockImplementation();
     f.db.query.mockImplementation((sql, args) => sql.startsWith('SELECT s.id')
@@ -369,7 +369,7 @@ describe('automatic classifier', () => {
     await f.service.process('owner', 1, 1);
     expect(f.write).not.toHaveBeenCalled();
     expect(f.model.decide).not.toHaveBeenCalled();
-    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("SET state='waiting'"),
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("SET state='resolved'"),
       expect.arrayContaining(['קיים כלל המשייך את התנועה לעסק אחר']));
   });
   it('does not use a cross-business rule', async () => {
@@ -383,15 +383,15 @@ describe('automatic classifier', () => {
     expect(f.write).not.toHaveBeenCalled();
     expect(f.model.decide).not.toHaveBeenCalled();
   });
-  it('a model failure requests clarification without choosing a fallback category', async () => {
+  it('a model failure closes silently without choosing a fallback category', async () => {
     const f = setup();
     f.item.attempts = 2;
     f.model.decide.mockRejectedValue(new Error('timeout'));
     await f.service.process('owner', 1, 1);
     expect(f.write).not.toHaveBeenCalled();
     expect(f.db.query).toHaveBeenCalledWith(
-      expect.stringContaining("SET state='waiting'"),
-      expect.arrayContaining(['האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?']),
+      expect.stringContaining("SET state='resolved'"),
+      expect.arrayContaining([null, 'item', 'owner']),
     );
   });
   it('exposes only the initial start status and never a consent setting', async () => {
@@ -503,7 +503,7 @@ describe('automatic classifier', () => {
     expect(f.model.decide).not.toHaveBeenCalled();
   });
 
-  it.each(['manual', 'unclassified'])('excludes %s outcomes from direct notices', async clarificationKind => {
+  it.each(['manual', 'unclassified', 'technical'])('excludes %s outcomes from direct notices', async clarificationKind => {
     const f = setup();
     f.db.query.mockResolvedValueOnce([{ display_json: { clarificationKind }, answer: 'private' }]);
     await expect(f.service.notice(autoIdentity('owner'), 'old')).rejects.toMatchObject({ status: 404 });
@@ -513,7 +513,7 @@ describe('automatic classifier', () => {
     f.db.query.mockResolvedValueOnce([]).mockResolvedValueOnce([{ count: 0 }]);
     expect(await f.service.inbox(autoIdentity('owner'), undefined, unread)).toMatchObject({ items: [], unread: 0 });
     for (const [sql, args] of f.db.query.mock.calls) {
-      expect(sql).toContain("NOT IN ('manual','unclassified')");
+      expect(sql).toContain("NOT IN ('manual','unclassified','technical')");
       expect(args).toEqual(['owner']);
     }
   });
@@ -1218,8 +1218,8 @@ describe('automatic classifier', () => {
     await f.service.processApprovedBatch('owner', 'biz', 1);
     expect(f.committed).toEqual(['tx-1', 'tx-2', 'tx-3']);
     for (const row of f.caches.slice(0, 3)) expect(row).toMatchObject({ category: 'שונות', privateOverride: true });
-    expect(f.states.get('tx-4')).toBe('waiting');
-    expect(f.effects.find(e => e.args[0] === 'waiting').args[2]).toBe('מה נרכש?');
+    expect(f.states.get('tx-4')).toBe('resolved');
+    expect(f.effects.find(e => e.args[0] === 'resolved').args.slice(2, 5)).toEqual([null, null, 'unclassified']);
     expect(f.savedRules()).toHaveLength(0);
     expect(bulkForAutomation).not.toHaveBeenCalled();
   });
@@ -1239,13 +1239,13 @@ describe('automatic classifier', () => {
     expect(f.processing.automaticRule).not.toHaveBeenCalled();
   });
 
-  it.each(['לא זוכרת', 'אני לא זוכר', 'לא יודע', 'לא רלוונטי'])('keeps uncertainty or unavailable miscellaneous open: %s', async answer => {
+  it.each(['לא זוכרת', 'אני לא זוכר', 'לא יודע', 'לא רלוונטי'])('closes uncertainty or unavailable miscellaneous without a new question: %s', async answer => {
     const f = setup();
     f.item.answer = answer;
     await f.service.process('owner', 1, 1);
     expect(f.write).not.toHaveBeenCalled();
     expect(f.model.decide).not.toHaveBeenCalled();
-    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("state='waiting'"), expect.anything());
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining("state='resolved'"), expect.arrayContaining([null]));
   });
 
   it('saves a dismissed music question as a one-time private override on miscellaneous', async () => {
@@ -1622,7 +1622,7 @@ describe('automatic classifier', () => {
     await f.service.processApprovedBatch('owner', 'biz', 1);
     expect(bulkForAutomation).toHaveBeenCalledTimes(1);
   });
-  it('saves exhausted invalid output as an answerable generic question', async () => {
+  it('closes exhausted invalid output without a question', async () => {
     const f = progressive();
     (f.service as any).preview = {
       readForAutomation: async () => ({ rows: f.rows }),
@@ -1630,7 +1630,7 @@ describe('automatic classifier', () => {
     };
     await f.service.processApprovedBatch('owner', 'biz', 1);
     expect(f.effects[0].args.slice(2, 5)).toEqual([
-      'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?', 'clarification', 'question',
+      null, null, 'unclassified',
     ]);
   });
   it('retries an invalid individual decision once and saves a corrected classification', async () => {
@@ -1640,14 +1640,14 @@ describe('automatic classifier', () => {
     expect(f.model.decide).toHaveBeenCalledTimes(2);
     expect(f.write).toHaveBeenCalledTimes(1);
   });
-  it('publishes an answerable question after two invalid individual responses', async () => {
+  it('closes after two invalid individual responses', async () => {
     const f = setup();
     f.model.decide.mockRejectedValue(Error('INVALID_DECISION'));
     await f.service.process('owner', 1, 1);
     expect(f.model.decide).toHaveBeenCalledTimes(2);
     expect(f.db.query).toHaveBeenCalledWith(
-      expect.stringContaining("'$.onboardingModelLabel','clarification','$.clarificationKind','question'"),
-      [expect.any(String), expect.stringContaining('עסקית או פרטית'), 'item', 'owner'],
+      expect.stringContaining("'$.clarificationKind','unclassified'"),
+      [expect.any(String), null, 'item', 'owner'],
     );
     expect(f.write).not.toHaveBeenCalled();
   });
@@ -1772,7 +1772,7 @@ describe('automatic classifier', () => {
     expect(f.committed).toHaveLength(13);
     expect(analysis.progress).toEqual({ total: 18, completed: 18 });
   });
-  it('stores a generic clarification when the final onboarding proposal is unavailable', async () => {
+  it('leaves unavailable onboarding proposals unclassified without a live or saved question', async () => {
     const f = progressive();
     const analysis = {
       window: { from: '2026-10-01', to: '2026-12-26' }, runId: 'example', status: 'running' as const,
@@ -1793,8 +1793,8 @@ describe('automatic classifier', () => {
     expect(analysis.progress.completed).toBe(analysis.progress.total);
     expect(analysis.progress.completed).toBeGreaterThan(0);
     for (const write of analysis.writes) await write();
-    expect(f.effects.some(({ args }) => args.includes('question') &&
-      args.includes('האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?'))).toBe(true);
+    expect(analysis.rows.size).toBe(0);
+    expect(f.effects.some(({ args }) => args.includes('unclassified'))).toBe(true);
   });
   it('excludes history and future rows before inference and rechecks dates at deferred writes', async () => {
     const f = progressive();
@@ -2022,7 +2022,7 @@ describe('automatic classifier', () => {
     expect([...f.states.values()]).toEqual(['pending', 'pending', 'pending', 'pending']);
   });
 
-  it('writes a clarification when the model cannot find a category', async () => {
+  it('closes a missing category without inventing a question', async () => {
     const f = progressive();
     const entry = f.entry(1);
     (f.service as any).preview = {
@@ -2036,9 +2036,9 @@ describe('automatic classifier', () => {
     };
     await f.service.processApprovedBatch('owner', 'biz', 1);
     expect(f.committed).toEqual([]);
-    expect(f.states.get('tx-1')).toBe('waiting');
-    expect(f.effects[0].args.slice(0, 4)).toEqual([
-      'waiting', 'no matching category', expect.any(String), 'clarification',
+    expect(f.states.get('tx-1')).toBe('resolved');
+    expect(f.effects[0].args.slice(0, 5)).toEqual([
+      'resolved', 'no matching category', null, null, 'unclassified',
     ]);
   });
 
@@ -2080,7 +2080,7 @@ describe('automatic classifier', () => {
     await f.service.processApprovedBatch('owner', 'biz', 1);
     expect(f.committed).toEqual(['tx-1', 'tx-3']);
     expect(f.writesPeak()).toBe(1);
-    expect(f.states.get('tx-2')).toBe('waiting');
+    expect(f.states.get('tx-2')).toBe('resolved');
     expect(f.states.get('tx-4')).toBe('pending');
     expect(f.effects).toHaveLength(3);
     expect(
@@ -2121,10 +2121,7 @@ describe('automatic classifier', () => {
           );
           const read = (owner: string, business: string) => f.service.onboardingResult(autoIdentity(owner), business);
           expect((await read('owner', 'biz')).decisions).toEqual([
-            expect.objectContaining({ id: 4, label: 'clarification', saving: true }),
             expect.objectContaining({ id: 3, label: 'business', saving: true }),
-            expect.objectContaining({ id: 2, label: 'clarification', saving: true }),
-            expect.objectContaining({ id: 1, label: 'clarification', saving: true }),
           ]);
           expect((await read('owner', 'other-business')).decisions).toEqual([]);
           expect((await read('other-owner', 'biz')).decisions).toEqual([]);
@@ -2136,9 +2133,7 @@ describe('automatic classifier', () => {
           expect(f.states.get('tx-2')).toBe('pending');
           expect(f.states.get('tx-4')).toBe('pending');
           expect((await read('owner', 'biz')).decisions).toEqual([
-            expect.objectContaining({ id: 4, label: 'clarification', saving: true }),
             expect.objectContaining({ id: 3, label: 'business', saving: false, itemId: 'item-3' }),
-            expect.objectContaining({ id: 2, label: 'clarification', saving: true }),
           ]);
           releaseSecond();
           await Promise.all([failures, ready]);
@@ -2155,10 +2150,10 @@ describe('automatic classifier', () => {
     expect(f.writesPeak()).toBe(1);
     expect(f.committed).toEqual(['tx-3']);
     expect([...f.states.values()]).toEqual([
-      'waiting',
-      'waiting',
+      'resolved',
+      'resolved',
       'classified',
-      'waiting',
+      'resolved',
     ]);
   });
   it.each([false, true])('waits for both overlapping outcome checks before any write (catalog changed: %s)', async (changed) => {
@@ -2193,7 +2188,7 @@ describe('automatic classifier', () => {
       },
     };
     await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, { overlapOutcomeChecks: true });
-    expect(f.states.get('tx-1')).toBe(changed ? 'pending' : 'waiting');
+    expect(f.states.get('tx-1')).toBe(changed ? 'pending' : 'resolved');
     expect(f.effects).toHaveLength(changed ? 0 : 1);
   });
   it.each([

@@ -104,7 +104,9 @@ describe('automatic classification HTTP authorization', () => {
     const url = '/api/agent-automation/continuation';
     await request(app.getHttpServer()).get(url).query({ ...query, details: '1' })
       .set('Authorization', 'Bearer owner').expect(200, { owner: 'owner', ...query, details: true });
-    for (const action of ['draft', 'submit', 'retry'])
+    await request(app.getHttpServer()).post(url + '/retry').query(query)
+      .set('Authorization', 'Bearer owner').send({}).expect(404);
+    for (const action of ['draft', 'submit'])
       await request(app.getHttpServer()).post(url + '/' + action).query(query)
         .set('Authorization', 'Bearer owner').send({}).expect(201, { owner: 'owner', ...query, action });
   });

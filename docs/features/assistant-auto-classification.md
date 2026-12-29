@@ -123,11 +123,10 @@ with the business and transaction details, never sends or approves it.
   to discover newly linked or newly eligible rows. New bank cache rows are
   discovered automatically. There is currently no estimate of completion time.
 - Requests have a 30-second timeout, 1,200-token output cap and 80,000-character
-  complete-input cap. Oversized evidence becomes a question; it is not silently
-  truncated. Technical failures retry at most three times, 120 seconds apart.
+  complete-input cap. Unusable inputs and terminal technical errors stay unclassified.
 - An invalid model response gets one retry before the owner has answered.
   Keep valid decisions and real clarification questions from the first attempt.
-  If the repeated response is invalid, ask a short question in נדרשת הבהרה.
+  If the repeated response is invalid, close the automation item without a question.
 - After an owner answer, an unresolved decision closes the automation item as
   `resolved` with `clarificationKind=unclassified`. This closes only the question.
   It creates no classification or rule. The transaction stays in טרם סווג.
@@ -157,7 +156,7 @@ unassigned conversations have a separate view. Opening a chat uses the assistant
 There is no classification bell, read/unread UI or second consent prompt.
 
 Home sends the displayed inclusive transaction dates as range=YYYY-MM-DD/YYYY-MM-DD
-for continuation summaries, details, drafts, submit and technical retry. Filtering
+for continuation summaries, details, drafts and submission. Filtering
 precedes merchant grouping and applies again when locking selected transactions.
 Changing period recreates the card. The business-wide guard against concurrent
 submissions remains in force. Older clients without a range retain business scope.
@@ -169,8 +168,12 @@ Identified vehicle insurance follows the transport default and uses the supplied
 vehicle insurance category. An ambiguous insurance charge warrants a policy-type
 question before inferring private use or a missing category.
 
-Home owns clarification drafts, grouped answers and technical retries. It links
-to transactions for manual work. The individual notification lookup still
+Home shows actionable clarification questions and progress while answers are
+being checked. Terminal failures and missing catalog matches without an actionable
+question close as unclassified. No financial classification is written. They remain
+in טרם סווג for manual editing. Existing manual, technical and failed items are
+excluded without a migration. The manual review link, failure counts and
+POST continuation/retry are retired. The individual notification lookup still
 supports old assistant links. The list, reply, read, dismiss and consent routes
 are retired. Deploy the frontend and APIs together.
 
@@ -244,8 +247,8 @@ Set both `CLASSIFICATION_DIAGNOSTIC_OWNER` (Firebase UID) and
 `CLASSIFICATION_DIAGNOSTIC_BUSINESS` (business number) in the backend's ignored
 local environment before restarting the development backend. The diagnostic
 sink requires `DB_DATABASE=keepintax-dev` and a local non-production process.
-Use the normal authorized classification flow. Existing technical waiting
-items need the normal re-approval or retry path to yield new diagnostic events.
+Use the normal authorized classification flow. Use fresh examples for diagnostics.
+Historical technical outcomes remain excluded from the clarification queue.
 
 Read `Keepintax/logs/classification-private-dev/YYYY-MM-DD.jsonl` under
 `LOCALAPPDATA` on Windows, or under `~/.local/state` otherwise. Use `runId`,
