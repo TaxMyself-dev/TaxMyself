@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Home period and classification defaults — 2026-12-30
+
+Local integration of 86e871b53 on 14e79ecb6. See [verification](../tasks/active/home-period-policy.md). No push. Annual editing stays separate.
+
 ## Landing SEO and regular prices
 
 See [landing-seo-he](../tasks/archive/landing-seo-he.md). W2 d3b4a29fd delivered and verified on main at c25d93b45. The updated remote base already included demo 9aa5572cf. Hosting handoff completed. W2 returned and reassigned to [offline diagnostics](../tasks/active/diagnostics-mock-stage1.md).
