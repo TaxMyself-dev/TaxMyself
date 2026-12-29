@@ -1,3 +1,4 @@
+import { dismissedPairs, pairKey, recordDecision } from './evidence-decisions';
 import { sharedInvoices } from '../transactions/installment-evidence';
 import { beginActivity } from '../transactions/automation-activity';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
@@ -12,7 +13,7 @@ import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { DocumentKind, ExpenseReportScope } from '../enum';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 
-import { evidenceRank, EvidenceCharge, toleranceDays, NameScore } from './evidence-rank';
+import { assessEvidence, decideEvidence, evidenceRank, EvidenceCharge, maxEvidenceDays, NameScore } from './evidence-rank';
 import { loadMerchantScorer } from './merchant-score';
 
 interface TxForMatching extends EvidenceCharge { slimId: number; date: Date }
@@ -35,7 +36,7 @@ export class MatchingService {
     const documents = await this.docRepo.find({
       where: {
         userId: user.index,
-        ...scope,
+        ...(scope ? {businessNumber:scope.businessNumber} : {}),
         status: ExtractedDocStatus.PENDING_REVIEW,
         documentKind: DocumentKind.EXPENSE_INVOICE,
         deletedAt: IsNull(),
@@ -47,15 +48,16 @@ export class MatchingService {
       order: { date: 'ASC', id: 'ASC' },
     });
 
+    const selected = scope?.driveFileId ? documents.filter(d => d.driveFileId === scope.driveFileId) : documents;
     const totals = new Map<string, number>();
-    for (const doc of documents) totals.set(doc.businessNumber, (totals.get(doc.businessNumber) ?? 0) + 1);
+    for (const doc of selected) totals.set(doc.businessNumber, (totals.get(doc.businessNumber) ?? 0) + 1);
     const runs = new Map<string, { count: number; finish: Awaited<ReturnType<typeof beginActivity>> }>();
     for (const [business, total] of totals) {
       runs.set(business, { count: 0, finish: await beginActivity(this.dataSource, owner, business, 'match', total) });
     }
     let failed = true;
     try {
-      await this.matchActivityGroup(owner, documents, business => runs.get(business).count++);
+      await this.matchActivityGroup(owner, selected, documents, business => runs.get(business).count++);
       failed = false;
       return [...runs.values()].reduce((sum, run) => sum + run.count, 0);
     } finally {
@@ -63,10 +65,11 @@ export class MatchingService {
     }
   }
 
-  private async matchActivityGroup(owner: string, documents: ExtractedDocument[], onPair: (business: string) => void) {
-    const window = toleranceDays * 86_400_000;
+  private async matchActivityGroup(owner: string, documents: ExtractedDocument[], peers: ExtractedDocument[], onPair: (business: string) => void) {
+    const window = maxEvidenceDays * 86_400_000;
     if (!documents.length) return;
     const scorer = await loadMerchantScorer(this.dataSource, owner);
+    const dismissed = await dismissedPairs(this.dataSource, owner, peers.map(d => d.id));
     for (const document of documents) {
       const date = new Date(document.date).getTime();
       if (!Number.isFinite(date)) continue;
@@ -85,17 +88,26 @@ export class MatchingService {
           userId: owner,
           externalTransactionId: In(candidates.map(candidate => candidate.externalTransactionId)),
         },
-        select: ['externalTransactionId', 'businessNumber', 'isRecognized', 'matchedDocumentId', 'confirmed', 'isLocked', 'isRejected', 'reviewDisposition', 'hasPhysicalDocument'],
+        select: ['id', 'externalTransactionId', 'businessNumber', 'isRecognized', 'matchedDocumentId', 'confirmed', 'isLocked', 'isRejected', 'reviewDisposition', 'hasPhysicalDocument', 'privateOverride'],
       });
       const byExternal = new Map(existing.map(s => [s.externalTransactionId, s]));
       const preferredIds = new Set(existing.filter(s => s.isRecognized && s.businessNumber === document.businessNumber)
         .map(slim => slim.externalTransactionId));
+      // Let all known same-business candidates compete across the full window,
+      // including strong unclassified merchant matches from newly loaded cards.
+      for (const c of candidates) {
+        const business = byExternal.get(c.externalTransactionId)?.businessNumber ?? c.businessNumber;
+        if (business === document.businessNumber || (!business &&
+            scorer(document.businessNumber,document.supplier,c.merchantName,{supplierId:document.supplierId}) >= 2))
+          preferredIds.add(c.externalTransactionId);
+      }
       const preferred = candidates.filter(candidate => preferredIds.has(candidate.externalTransactionId));
       const remaining = candidates.filter(candidate => !preferredIds.has(candidate.externalTransactionId));
       for (const tier of [preferred, remaining]) {
         const ranked = tier.filter(c => {
           const s = byExternal.get(c.externalTransactionId);
-          return !s || !(s.matchedDocumentId || s.confirmed || s.isLocked || s.isRejected || s.reviewDisposition || s.hasPhysicalDocument);
+          if (c.privateOverride || s?.privateOverride) return false;
+          return !s || !(dismissed.has(pairKey(s.id,document.id)) || s.matchedDocumentId || s.confirmed || s.isLocked || s.isRejected || s.reviewDisposition || s.hasPhysicalDocument);
         }).map(candidate => ({ candidate, strength: this.intakeStrength(document, candidate, scorer,
           byExternal.get(candidate.externalTransactionId)?.businessNumber ?? document.businessNumber) }))
           .filter(({ strength }) => strength > 0)
@@ -104,9 +116,15 @@ export class MatchingService {
         for (const [index, { candidate, strength }] of ranked.entries()) {
           if (ranked[index + 1]?.strength === strength) { linked = null; break; }
           const business = byExternal.get(candidate.externalTransactionId)?.businessNumber ?? document.businessNumber;
-          if (documents.some(other => other.id !== document.id &&
-              other.businessNumber === document.businessNumber &&
-              evidenceRank(other, candidate, scorer, business) >= strength)) {
+          const fit = assessEvidence(document,candidate,scorer,business);
+          const rivals = ranked.slice(index+1).map(r => assessEvidence(document,r.candidate,scorer,
+            byExternal.get(r.candidate.externalTransactionId)?.businessNumber ?? document.businessNumber));
+          const slimId = byExternal.get(candidate.externalTransactionId)?.id;
+          for (const other of peers) {
+            if (other.id !== document.id && other.businessNumber === document.businessNumber &&
+                !dismissed.has(pairKey(slimId,other.id))) rivals.push(assessEvidence(other,candidate,scorer,business));
+          }
+          if (!fit || !decideEvidence(fit,rivals.filter(Boolean))) {
             linked = null;
             break;
           }
@@ -135,7 +153,7 @@ export class MatchingService {
         const docs = manager.getRepository(ExtractedDocument);
         const identity = { userId: owner, externalTransactionId: candidate.externalTransactionId };
         const slim = await slims.findOne({ where: identity, lock: { mode: 'pessimistic_write' } });
-        if (slim && (slim.matchedDocumentId || slim.confirmed || slim.isLocked || slim.isRejected ||
+        if (slim && (slim.privateOverride || slim.matchedDocumentId || slim.confirmed || slim.isLocked || slim.isRejected ||
             slim.reviewDisposition || slim.hasPhysicalDocument)) return false;
         const current = await docs.findOne({
           where: { id: document.id, userId: document.userId, businessNumber: document.businessNumber },
@@ -154,7 +172,7 @@ export class MatchingService {
         const cache = await manager.getRepository(FullTransactionCache).findOne({
           where: identity, lock: { mode: 'pessimistic_write' },
         });
-        if (!cache || cache.isLocked || cache.confirmed || Number(cache.amount) >= 0 ||
+        if (!cache || cache.privateOverride || cache.isLocked || cache.confirmed || Number(cache.amount) >= 0 ||
             this.intakeStrength(current, cache, scorer, business) !== expected) return null;
         const target = await paymentBusiness(manager, owner, slim, cache);
         const moving = !!target && target !== current.businessNumber;
@@ -169,6 +187,10 @@ export class MatchingService {
           category: '',
           subCategory: '',
         }));
+        const fit = assessEvidence(current,cache,scorer,business);
+        if (!fit?.auto) return null;
+        await recordDecision(manager,owner,target || current.businessNumber,linked.id,current.id,'auto',
+          fit.reason + ' · פער ימים ' + fit.days);
         if (moving) await transferIntakeEvidence(manager, move, owner, current, target, linked.id);
         await docs.update(current.id, { matchedTransactionId: linked.id, matchStatus: 'matched' });
         await slims.update(linked.id, {
@@ -240,7 +262,7 @@ export class MatchingService {
    *   • running the matcher twice over the same period produces the same
    *     result (modulo new docs or txs arriving in between)
    *
-   * Tolerances: ±3 days on date, ±1 NIS on amount. Unique best fit per document, not global
+   * Type-specific date windows, exact amounts beyond three days. Unique best fit per document, not global
    * assignment — a doc that arrives later won't displace an earlier doc's
    * existing link even if it's a tighter fit. That tradeoff keeps the
    * implementation simple and matches user expectations ("nothing I
@@ -260,12 +282,13 @@ export class MatchingService {
     const tag = `biz=${businessNumber} [${range.from.toISOString().slice(0, 10)}..${range.to.toISOString().slice(0, 10)}]`;
     console.log(`[matcher] START ${tag}`);
 
-    // Date filter: only an upper bound (date <= to). The lower bound is
-    // intentionally dropped — late-arriving docs from previous periods
-    // (e.g. a December invoice that lands in March) should still be
-    // reviewable when the user runs a later report; only docs DATED AFTER
-    // the period (i.e. belonging to a later period) are excluded. Same
-    // rule on the tx-candidate query below.
+    // Adjacent periods are read only as rivals. Never write a pair outside
+    // the original review scope just because its comparison window is wider.
+    const padding = maxEvidenceDays * 86400000;
+    const bounds = { beyond: new Date(range.to.getTime()+padding), before: new Date(range.from.getTime()-padding) };
+    const inPeriod = (date: Date, lower: boolean) => date <= range.to && (!lower || date >= range.from);
+    const requestedDocs = scope && new Set(scope.documents);
+    const requestedTxs = scope?.transactions && new Set(scope.transactions);
     const documentQuery = this.docRepo
       .createQueryBuilder('d')
       .where('d.userId = :uid', { uid: userIndex })
@@ -273,8 +296,9 @@ export class MatchingService {
       .andWhere('d.status = :st', { st: ExtractedDocStatus.PENDING_REVIEW })
       .andWhere('d.deletedAt IS NULL')
       .andWhere('d.matchedTransactionId IS NULL')
-      .andWhere('d.date <= :to', { to: range.to })
-      .andWhere(scope ? 'd.id IN (:...docs) AND d.date >= :from' : '1=1', scope ? {docs:scope.documents,from:range.from} : {})
+      .andWhere('d.date <= :beyond', bounds)
+      .andWhere(scope ? 'd.date >= :before' : '1=1', bounds)
+      .andWhere('d.documentKind = :kind AND d.confirmedExpenseId IS NULL AND d.matchStatus IS NULL', {kind:DocumentKind.EXPENSE_INVOICE})
       .andWhere('d.amount IS NOT NULL')
       .andWhere('d.date IS NOT NULL');
     if (scope?.automaticEmail) {
@@ -345,14 +369,12 @@ export class MatchingService {
       .andWhere('slim.confirmed = false')
       .andWhere('slim.matchedDocumentId IS NULL')
       .andWhere('cache.amount < 0 AND slim.isLocked = false AND slim.hasPhysicalDocument = false')
-      // Upper bound only — see docs query above for rationale.
-      .andWhere('cache.transactionDate <= :to', { to: range.to })
-      .andWhere(scope?.transactions ? 'slim.id IN (:...txs) AND cache.transactionDate >= :from' : '1=1',
-        scope?.transactions ? { txs: scope.transactions, from: range.from } : {});
+      .andWhere('slim.privateOverride=false AND cache.isLocked=false AND cache.confirmed=false')
+      .andWhere('(cache.transactionDate <= :beyond OR (cache.installmentNumber=1 AND cache.purchaseDate <= :beyond))', bounds)
+      .andWhere(scope ? 'cache.transactionDate >= :before' : '1=1', bounds);
     if (scope?.automaticEmail) {
       transactionQuery
         .andWhere('cache.confirmed = false AND cache.isLocked = false')
-        .andWhere('cache.transactionDate >= :from', { from: range.from })
         .andWhere('cache.amount < 0')
         .andWhere('slim.privateOverride = false AND slim.hasPhysicalDocument = false AND slim.isLocked = false')
         .andWhere('slim.reportScope = :pnl', { pnl: ExpenseReportScope.PNL });
@@ -424,25 +446,29 @@ export class MatchingService {
     const scorer = await loadMerchantScorer(this.dataSource, firebaseId);
     const score = (doc: ExtractedDocument, candidate: TxForMatching) =>
       evidenceRank(doc, candidate, scorer, businessNumber);
+    const dismissed = await dismissedPairs(this.dataSource, firebaseId, docs.map(d => d.id));
+    const byPayment = new Map<number, Array<{docId:number; fit:ReturnType<typeof assessEvidence>}>>();
     const ranked = docs.map(doc => {
-      const scores = candidates.map(candidate => ({ candidate, strength: score(doc, candidate) }));
-      const best = scores.reduce((value, { strength }) => Math.max(value, strength), 0);
-      return { doc, best, possible: scores.filter(item => best > 0 && item.strength === best) };
+      const possible = candidates.flatMap(candidate => {
+        if (dismissed.has(pairKey(candidate.slimId,doc.id))) return [];
+        const fit = assessEvidence(doc,candidate,scorer,businessNumber);
+        if (!fit) return [];
+        if (!byPayment.has(candidate.slimId)) byPayment.set(candidate.slimId,[]);
+        byPayment.get(candidate.slimId).push({docId:doc.id,fit});
+        return [{candidate,fit}];
+      }).sort((a,b) => b.fit.score-a.fit.score);
+      return {doc,possible,best:possible[0]?.fit.score ?? 0};
     });
-
     for (const { doc, best, possible } of ranked.sort((a, b) => b.best - a.best)) {
       const docDate = new Date(doc.date);
       const docAmount = Number(doc.amount);
+      const winner = possible[0];
+      const rivals = winner ? byPayment.get(winner.candidate.slimId).filter(x => x.docId !== doc.id).map(x=>x.fit) : [];
+      const match = winner && !consumed.has(winner.candidate.slimId) &&
+        decideEvidence(winner.fit, [...rivals,...possible.slice(1).map(x=>x.fit)]) ? winner.candidate : undefined;
 
-      const candidate = possible.find(({ candidate }) => !consumed.has(candidate.slimId));
-      const competing = candidate && ranked.some(other =>
-        other.doc.id !== doc.id &&
-        other.best >= best &&
-        other.possible.some(item => item.candidate.slimId === candidate.candidate.slimId));
-      const match = candidate && possible.length === 1 && !competing
-        ? candidate.candidate : undefined;
-
-      if (match) {
+      if (match && inPeriod(docDate,!!scope) && inPeriod(match.date,!!scope) &&
+          (!requestedDocs || requestedDocs.has(doc.id)) && (!requestedTxs || requestedTxs.has(match.slimId))) {
         consumed.add(match.slimId);
         links.push({ docId: doc.id, txId: match.slimId, strength: best });
         console.log(
@@ -474,9 +500,9 @@ export class MatchingService {
       const slimTx = manager.getRepository(SlimTransaction);
       for (const { docId, txId, strength } of links) {
         const slim = await slimTx.findOne({ where: { id: txId, userId: firebaseId, businessNumber }, lock: { mode: 'pessimistic_write' } });
-        if (!slim || slim.isRejected || slim.reviewDisposition || slim.confirmed || slim.isLocked || slim.matchedDocumentId != null) continue;
+        if (!slim || !slim.isRecognized || slim.privateOverride || slim.hasPhysicalDocument || slim.isRejected || slim.reviewDisposition || slim.confirmed || slim.isLocked || slim.matchedDocumentId != null) continue;
         const doc = await docTx.findOne({ where: { id: docId, userId: userIndex, businessNumber }, lock: { mode: 'pessimistic_write' } });
-        if (!doc || doc.deletedAt || doc.status !== ExtractedDocStatus.PENDING_REVIEW || doc.matchedTransactionId != null) continue;
+        if (!doc || doc.deletedAt || doc.confirmedExpenseId || doc.matchStatus || doc.documentKind !== DocumentKind.EXPENSE_INVOICE || doc.status !== ExtractedDocStatus.PENDING_REVIEW || doc.matchedTransactionId != null) continue;
         if (scope?.automaticEmail && (!slim.isRecognized || slim.privateOverride || slim.hasPhysicalDocument ||
             slim.reportScope !== ExpenseReportScope.PNL || doc.confirmedExpenseId ||
             doc.documentKind !== DocumentKind.EXPENSE_INVOICE)) continue;
@@ -484,8 +510,12 @@ export class MatchingService {
           where: { userId: firebaseId, externalTransactionId: slim.externalTransactionId },
           lock: { mode: 'pessimistic_write' },
         });
-        if (!cached || cached.confirmed || cached.isLocked || Number(cached.amount) >= 0 ||
+        if (!cached || cached.privateOverride || cached.confirmed || cached.isLocked || Number(cached.amount) >= 0 ||
+            !inPeriod(new Date(cached.transactionDate),!!scope) || !inPeriod(new Date(doc.date),!!scope) ||
             score(doc, { ...cached, slimId: slim.id, date: new Date(cached.transactionDate) }) !== strength) continue;
+        const fit = assessEvidence(doc,cached,scorer,businessNumber);
+        if (!fit?.auto) continue;
+        await recordDecision(manager,firebaseId,businessNumber,txId,docId,'auto',fit.reason + ' · פער ימים ' + fit.days);
         await docTx.update(
           { id: docId },
           { matchedTransactionId: txId, matchStatus: 'matched' },

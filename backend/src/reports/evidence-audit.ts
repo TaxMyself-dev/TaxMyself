@@ -4,7 +4,7 @@ import { evidenceRank, EvidenceCharge, EvidenceDocument } from './evidence-rank'
 type Charge = EvidenceCharge & {
   id: number; businessNumber: string; note?: unknown; matchedDocumentId?: number;
   isRejected?: boolean; isLocked?: boolean; confirmed?: boolean; reviewDisposition?: string;
-  hasPhysicalDocument?: boolean;
+  hasPhysicalDocument?: boolean; privateOverride?: boolean;
 };
 type Document = EvidenceDocument & {
   id: number; businessNumber: string; matchedTransactionId?: number; matchStatus?: string;
@@ -14,6 +14,7 @@ export interface AuditSnapshot {
   owner: string;
   documents: Document[];
   charges: Charge[];
+  dismissed?: {transactionId:number;documentId:number}[];
 }
 
 // Offline only. Each snapshot must be exported for one verified owner. Never
@@ -33,21 +34,28 @@ export function auditEvidence(snapshot: AuditSnapshot) {
     return [{ transactionId: c.id, ...parsed, action: 'verify_provider_dates' }];
   });
   const links = [];
+  const unlinked = [];
+  const dismissed = new Set((snapshot.dismissed ?? []).map(pair => pair.transactionId + ':' + pair.documentId));
   for (const doc of documents) {
     if (doc.status !== 'pending_review' || doc.deletedAt || doc.confirmedExpenseId ||
-        doc.matchStatus !== 'matched' || !doc.matchedTransactionId) continue;
-    const current = charges.find(c => c.id === doc.matchedTransactionId);
+        (doc.matchStatus && doc.matchStatus !== 'matched')) continue;
     const open = (c: Charge) => !c.confirmed && !c.isLocked && !c.isRejected && !c.reviewDisposition &&
-      !c.hasPhysicalDocument && Number(c.amount) < 0 && c.businessNumber === doc.businessNumber;
-    if (!current || !open(current) || current.matchedDocumentId !== doc.id) continue;
-    const best = charges.filter(c => !c.matchedDocumentId && open(c))
+      !c.hasPhysicalDocument && !c.privateOverride && Number(c.amount) < 0 && c.businessNumber === doc.businessNumber;
+    const best = charges.filter(c => !c.matchedDocumentId && open(c) && !dismissed.has(c.id + ':' + doc.id))
       .map(c => ({ id: c.id, score: evidenceRank(doc,c) })).filter(x => x.score > 0)
       .sort((a,b) => b.score - a.score);
+    if (!doc.matchStatus && !doc.matchedTransactionId && best.length) {
+      unlinked.push({documentId:doc.id,candidateIds:best.map(x=>x.id),reason:'review_unlinked'});
+      continue;
+    }
+    if (doc.matchStatus !== 'matched' || !doc.matchedTransactionId) continue;
+    const current = charges.find(c => c.id === doc.matchedTransactionId);
+    if (!current || !open(current) || current.matchedDocumentId !== doc.id) continue;
     const score = evidenceRank(doc,current);
     if (score && (!best.length || best[0].score <= score)) continue;
     links.push({ documentId: doc.id, currentId: current.id,
       suggestedId: best.length && best[0].score !== best[1]?.score ? best[0].id : null,
       reason: score ? 'stronger_candidate' : 'outside_eligibility' });
   }
-  return { reviewOnly: true, installments, links };
+  return { reviewOnly: true, installments, links, unlinked };
 }

@@ -123,6 +123,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       kind,
       evidence,
       documentId,
+      matchStatus: documentId ? doc.matchStatus : null,
       readOnlyReason: locked ? (reportingPeriod ? 'reported' : 'locked') : approved ? 'approved' : null,
       taxPercent: s?.taxPercent ?? c.taxPercent ?? null,
       vatPercent: s?.vatPercent ?? c.vatPercent ?? null,

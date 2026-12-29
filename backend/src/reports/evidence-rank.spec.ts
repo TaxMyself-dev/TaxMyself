@@ -56,4 +56,10 @@ describe('rank and audit',()=>{
     expect(auditEvidence({...snapshot,charges:[wrong,exact,{...exact,id:8}]}).links[0].suggestedId).toBeNull();
     expect(auditEvidence({...snapshot,charges:[{...card,note:'{"dealDescription":"עסקה בתשלומים. תשלום 1 מ- 4"}',installmentNumber:null}]}).installments).toHaveLength(1);
   });
+  it('surfaces unlinked distant candidates for offline review while respecting dismissed pairs',()=>{
+    const snapshot = {owner:'one',documents:[{...doc,documentType:'invoice',matchStatus:null,matchedTransactionId:null}],
+      charges:[{...exact,date:'2026-12-09'},{...exact,id:5,privateOverride:true}]};
+    expect(auditEvidence(snapshot).unlinked).toEqual([{documentId:1,candidateIds:[3],reason:'review_unlinked'}]);
+    expect(auditEvidence({...snapshot,dismissed:[{transactionId:3,documentId:1}]}).unlinked).toEqual([]);
+  });
 });

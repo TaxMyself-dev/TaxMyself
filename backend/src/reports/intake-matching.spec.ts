@@ -46,8 +46,8 @@ function fixture(recognized = true, crossBusiness = false) {
       ? { businessNumber: where.businessNumber, driveProcessedFolderId: where.businessNumber } : null),
     update: jest.fn().mockResolvedValue({ affected: 1 }),
   };
-  const db = { getRepository, transaction: jest.fn(fn => fn(manager)) };
-  return { docs, cache, slims, query, manager, drive, matcher: new MatchingService(docs as any, slims as any, cache as any, db as any, drive as any) };
+  const db = { query: jest.fn().mockResolvedValue([]), getRepository, transaction: jest.fn(fn => fn(manager)) };
+  return { docs, cache, slims, query, manager, drive, db, matcher: new MatchingService(docs as any, slims as any, cache as any, db as any, drive as any) };
 }
 
 describe('automatic intake matching', () => {
@@ -157,5 +157,39 @@ describe('automatic intake matching', () => {
     expect(await matcher.matchPendingDocuments('owner')).toBe(0);
     expect(await matcher.matchPendingDocuments('owner')).toBe(1);
     expect(slims.create).toHaveBeenCalledWith(expect.objectContaining({externalTransactionId:exact.externalTransactionId}));
+  });
+
+  it('ranks a bilingual invoice 13 days away above same-day charges and records the explanation',async()=>{
+    const {matcher,docs,cache,slims,query}=fixture(false);
+    const d=await docs.findOne();
+    Object.assign(d,{documentType:'invoice',supplier:'Ituran',date:new Date('2026-12-07')});
+    const [correct]=await cache.find();
+    correct.merchantName='איתוראן';
+    cache.find.mockResolvedValue([{...correct,externalTransactionId:'fuel',merchantName:'fuel',transactionDate:d.date},correct]);
+    expect(await matcher.matchPendingDocuments('owner')).toBe(1);
+    expect(slims.create).toHaveBeenCalledWith(expect.objectContaining({externalTransactionId:correct.externalTransactionId}));
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO evidence_decisions'),
+      ['owner','business-a',30,10,'auto',expect.stringContaining('13')]);
+  });
+  it('keeps competing recurring charges and a competing invoice outside a file sync for review',async()=>{
+    const {matcher,docs,cache,slims}=fixture(false);
+    const d=await docs.findOne();
+    Object.assign(d,{documentType:'invoice',supplier:'Ituran',date:new Date('2026-12-07')});
+    const [correct]=await cache.find();
+    correct.merchantName='איתוראן';
+    cache.find.mockResolvedValue([correct,{...correct,externalTransactionId:'next',transactionDate:new Date('2027-01-20')}]);
+    expect(await matcher.matchPendingDocuments('owner')).toBe(0);
+    cache.find.mockResolvedValue([correct]);
+    docs.find.mockResolvedValue([d,{...d,id:77,driveFileId:'another',date:new Date('2026-11-22')}]);
+    expect(await matcher.matchPendingDocuments('owner',{businessNumber:'business-a',driveFileId:'drive-file'})).toBe(0);
+    expect(slims.update).not.toHaveBeenCalled();
+  });
+  it('does not re-offer or automatically claim a dismissed charge on sync',async()=>{
+    const {matcher,db,cache,docs}=fixture();
+    const [,preferred]=await cache.find();
+    cache.find.mockResolvedValue([preferred]);
+    db.query.mockImplementation(async sql=>sql.includes('evidence_decisions')?[{transaction_id:20,document_id:10}]:[]);
+    expect(await matcher.matchPendingDocuments('owner')).toBe(0);
+    expect(docs.update).not.toHaveBeenCalled();
   });
 });

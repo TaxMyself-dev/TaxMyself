@@ -22,7 +22,7 @@ describe('automatic matching of analyzed email', () => {
     const docsQuery = makeQuery(), transactionsQuery = makeQuery();
     docsQuery.getMany.mockResolvedValue([doc]);
     transactionsQuery.getRawMany.mockResolvedValue(amounts.map((amount, index) => ({
-      slimId: 41 + index, amount, date: new Date('2026-11-11'), currency: 'ILS',
+      slimId: 41 + index, amount: -Math.abs(amount), date: new Date('2026-11-11'), currency: 'ILS',
       originalAmount: original, originalCurrency: 'USD',
       merchantName: index === feeIndex ? 'עמלת עסקאות מט"ח בחו"ל' : 'Merchant',
     })));
@@ -30,14 +30,14 @@ describe('automatic matching of analyzed email', () => {
     const transactions = { createQueryBuilder: () => transactionsQuery,
       findOne: jest.fn().mockResolvedValue(slim), update: jest.fn() };
     const cache = { findOne: jest.fn().mockResolvedValue(freshCache) };
-    const db = { transaction: jest.fn(async fn => fn({ getRepository: entity =>
+    const db = { query: jest.fn().mockResolvedValue([]), transaction: jest.fn(async fn => fn({ query: jest.fn().mockResolvedValue([]), getRepository: entity =>
       entity === ExtractedDocument ? docs : entity === SlimTransaction ? transactions : entity === FullTransactionCache ? cache : null,
     })) };
     const matcher = new MatchingService(docs as any, transactions as any, cache as any, db as any);
     const match = () => matcher.matchDocumentsForBusiness('owner', 1, '123',
       { from: new Date('2026-11-07'), to: new Date('2026-11-13T23:59:59Z') },
       { documents: [11], automaticEmail: true });
-    return { match, docs, transactions, db, freshCache };
+    return { match, docs, transactions, db, freshCache, doc, transactionsQuery, docsQuery };
   }
 
   it('writes both links for one candidate without approving the document', async () => {
@@ -87,5 +87,22 @@ describe('automatic matching of analyzed email', () => {
     freshCache.amount = -240;
     await expect(match()).resolves.toMatchObject({ paired: 0 });
     expect(docs.update).not.toHaveBeenCalled();
+  });
+
+  it('does not take a weak nearby charge when a stronger rival falls beyond the selected period',async()=>{
+    const {match,doc,transactionsQuery,db}=setup([118]);
+    Object.assign(doc,{documentType:'invoice',supplier:'Ituran'});
+    transactionsQuery.getRawMany.mockResolvedValue([
+      {slimId:41,amount:-118,date:'2026-11-11',merchantName:'תחנת דלק'},
+      {slimId:42,amount:-118,date:'2026-11-23',merchantName:'איתוראן'},
+    ]);
+    expect(await match()).toMatchObject({paired:0});
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+  it('does not automatically relink a dismissed pair in report review',async()=>{
+    const {match,db}=setup([118]);
+    db.query.mockImplementation(async sql=>sql.includes('evidence_decisions')?[{transaction_id:41,document_id:11}]:[]);
+    expect(await match()).toMatchObject({paired:0});
+    expect(db.transaction).not.toHaveBeenCalled();
   });
 });

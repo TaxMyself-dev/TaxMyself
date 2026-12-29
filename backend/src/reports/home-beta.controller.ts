@@ -1,3 +1,4 @@
+import { withRecommendations, decideRecommendation, RecommendationAction } from './evidence-recommendations';
 import { sharedInvoices } from '../transactions/installment-evidence';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { HomeFileMove } from './home-beta.move';
@@ -239,6 +240,7 @@ export class HomeBetaController {
             'd.status',
             'd.source',
             'd.matchedTransactionId',
+            'd.matchStatus',
             'd.documentKind',
             'd.subCategoryId',
             'd.category',
@@ -341,6 +343,9 @@ export class HomeBetaController {
       : undefined;
     const key = onboardingDemoKey(ctx.uid);
     const overview = { ...result, mailRun, initialMonth, hideUnassigned: !!key || isDemoEmail(ctx.owner.email) };
+    if (ctx.banking && ctx.expenses && !key && !req.isDelegatedAccess && !req.isAdminImpersonation && req.user.role === 'user') {
+      overview.rows = await withRecommendations(this.db, ctx.uid, ctx.owner.index, bn, result.rows, payments);
+    }
     if (key && !req.isAdminImpersonation && !req.isDelegatedAccess && result.rows.length) {
       if (!initialMonth) await verifiedDemoOwner(this.db, ctx.uid, bn);
       const missing = webinarMissingIds(key);
@@ -442,6 +447,18 @@ export class HomeBetaController {
       await transfer.restore();
       throw error;
     }
+  }
+
+  @Post('recommendation')
+  async recommendation(@Req() req: AuthenticatedRequest, @Body() body: RecommendationAction) {
+    if (req.isDelegatedAccess || req.isAdminImpersonation || req.user.role !== 'user' ||
+        req.user.actorFirebaseId !== req.user.firebaseId || onboardingDemoKey(req.user.firebaseId)) throw new ForbiddenException();
+    if (!body || !['accept','dismiss'].includes(body.decision) ||
+        ![body.documentId, body.transactionId].every(id => Number.isSafeInteger(id) && id > 0) ||
+        typeof body.token !== 'string' || !/^[a-f0-9]{64}$/.test(body.token)) throw new BadRequestException();
+    const { uid, owner, banking, expenses } = await this.scope(req, body.businessNumber);
+    if (!banking || !expenses) throw new ForbiddenException();
+    return this.db.transaction(manager => decideRecommendation(manager, uid, owner.index, body));
   }
 
   @Post('link')

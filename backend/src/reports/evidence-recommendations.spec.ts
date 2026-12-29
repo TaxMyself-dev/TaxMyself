@@ -1,0 +1,95 @@
+import { ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { ExtractedDocument as Doc, ExtractedDocStatus, ExtractedDocumentType } from '../documents/extracted-document.entity';
+import { DocumentKind } from '../enum';
+import { FullTransactionCache as Cache } from '../transactions/full-transaction-cache.entity';
+import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity';
+import { HomeBetaController } from './home-beta.controller';
+import { decideRecommendation, recommendation, withRecommendations } from './evidence-recommendations';
+import { summarizeHome } from './home-beta.model';
+import { merchantScore } from './merchant-score';
+
+function sample() {
+  const doc:any = {id:11,userId:4,businessNumber:'biz',documentKind:DocumentKind.EXPENSE_INVOICE,
+    documentType:ExtractedDocumentType.INVOICE, status:ExtractedDocStatus.PENDING_REVIEW,driveFileId:'file',
+    date:'2026-11-20',supplier:'Ituran',currency:'ILS',amount:'58.15'};
+  const slim:any = {id:6,userId:'u',businessNumber:'biz',externalTransactionId:'p',isRecognized:true};
+  const p:any = {slim,externalTransactionId:'p',category:'services',userId:'u',transactionDate:'2026-12-03',
+    currency:'ILS',amount:'-58.15',merchantName:'איתוראן'};
+  const fit = recommendation(doc,p,'biz',(_,a,b)=>merchantScore(a,b));
+  const body:any = {businessNumber:'biz',transactionId:6,documentId:11,decision:'accept',token:fit.item.token};
+  const manager:any = {
+    query:jest.fn().mockResolvedValue([]),
+    findOne:jest.fn(async (type,opts)=>type===Slim ? slim : type===Cache ? p :
+      type===Doc && opts.where.id===doc.id ? doc : null),
+    update:jest.fn().mockResolvedValue({affected:1}),
+  };
+  return {doc,p,slim,fit,body,manager,run:()=>decideRecommendation(manager,'u',4,body)};
+}
+
+describe('Home recommendations',()=>{
+  it('ranks multiple outside-period documents without expanding export, writing or leaking dismissed pairs',async()=>{
+    const {doc,p,manager}=sample();
+    const rows=summarizeHome([p],[]).rows;
+    const b:any={getMany:async()=>[doc,{...doc,id:12,date:'2026-11-30'},{...doc,id:13},{...doc,id:14,businessNumber:'other'}]};
+    for(const method of ['select','where','andWhere','leftJoin']) b[method]=jest.fn(()=>b);
+    manager.getRepository=()=>({createQueryBuilder:()=>b});
+    manager.query.mockImplementation(async sql=>sql.includes('evidence_decisions')?[{transaction_id:6,document_id:13}]:[]);
+    const [r]:any=await withRecommendations(manager,'u',4,'biz',rows,[p]);
+    expect(r.recommendations.map(x=>x.documentId)).toEqual([12,11]);
+    expect(r.recommendations[1]).toMatchObject({days:13,amount:58.15,hasFile:true,reason:expect.stringContaining("13 ימים")});
+    expect(r.evidence).toBe('missing');
+    expect(r.documentIds).toEqual([]);
+    expect(manager.update).not.toHaveBeenCalled();
+    expect(b.where.mock.calls[0][0]).toMatchObject({userId:4,businessNumber:'biz'});
+    expect(manager.query.mock.calls.every(([sql])=>sql.trim().startsWith('SELECT'))).toBe(true);
+  });
+  it('confirms both locked rows as a manual lesson without creating an expense',async()=>{
+    const {run,manager}=sample();
+    expect(await run()).toEqual({ok:true});
+    expect(manager.findOne.mock.calls.slice(0,3).every(([,o])=>o.lock.mode==='pessimistic_write')).toBe(true);
+    expect(manager.update).toHaveBeenCalledWith(Doc,expect.objectContaining({id:11,userId:4,businessNumber:'biz'}),
+      {matchedTransactionId:6,matchStatus:'manual_link'});
+    expect(manager.update).toHaveBeenCalledWith(Slim,expect.objectContaining({id:6,userId:'u'}),{matchedDocumentId:11});
+    expect(manager.update).toHaveBeenCalledTimes(2);
+  });
+  it('persists a dismissal without touching the transaction or document',async()=>{
+    const {run,manager,body}=sample();
+    body.decision='dismiss';
+    await run();
+    expect(manager.update).not.toHaveBeenCalled();
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO evidence_decisions'),
+      ['u','biz',6,11,'dismiss',expect.any(String)]);
+  });
+  it.each(['document','payment','locked','other business','already linked','rejected','private','explicit job','dismissed','token'])('rejects stale or invalid %s',async kind=>{
+    const {run,manager,body,slim,p,doc}=sample();
+    if(kind==='document') doc.date='2026-11-21';
+    if(kind==='payment') p.transactionDate='2026-12-04';
+    if(kind==='locked') slim.isLocked=true;
+    if(kind==='other business') slim.businessNumber='else';
+    if(kind==='already linked') doc.matchedTransactionId=2;
+    if(kind==='rejected') slim.isRejected=true;
+    if(kind==='private') slim.privateOverride=true;
+    if(kind==='explicit job') manager.query.mockImplementation(async sql=>sql.includes('document_processing_jobs')?[{}]:[]);
+    if(kind==='dismissed') manager.query.mockImplementation(async sql=>sql.includes('SELECT decision')?[{decision:'dismiss'}]:[]);
+    if(kind==='token') body.token='0'.repeat(64);
+    await expect(run()).rejects.toThrow(ConflictException);
+    expect(manager.update).not.toHaveBeenCalled();
+  });
+  it('fails the transaction if the second guarded update loses its lock',async()=>{
+    const {run,manager}=sample();
+    manager.update.mockResolvedValueOnce({affected:1}).mockResolvedValueOnce({affected:0});
+    await expect(run()).rejects.toThrow(ConflictException);
+  });
+  it('requires both modules and direct owner access, rejects malformed actions',async()=>{
+    const {body}=sample();
+    const req:any={user:{firebaseId:'u',actorFirebaseId:'u',role:'user'}};
+    const scope=jest.fn().mockResolvedValue({banking:true,expenses:false});
+    const call=(r,b)=>HomeBetaController.prototype.recommendation.call({scope},r,b);
+    await expect(call({...req,isDelegatedAccess:true},body)).rejects.toThrow(ForbiddenException);
+    await expect(call({...req,isAdminImpersonation:true},body)).rejects.toThrow(ForbiddenException);
+    await expect(call(req,{...body,decision:'auto'})).rejects.toThrow(BadRequestException);
+    await expect(call(req,{...body,documentId:-1})).rejects.toThrow(BadRequestException);
+    expect(scope).not.toHaveBeenCalled();
+    await expect(call(req,body)).rejects.toThrow(ForbiddenException);
+  });
+});

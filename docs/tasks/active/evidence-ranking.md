@@ -17,14 +17,13 @@ No production data changes are part of the local task.
 Intake keeps the existing preference for recognized transactions of the same
 business. Within a tier use the original currency match where applicable, then
 strong supplier evidence, closest amount and day. Phonetic hints break only
-remaining ties. Unknown names incur no penalty. Ordinary ILS matches allow
-one shekel and three days. Ties stay open. Competing documents in a batch are
+remaining ties. Unknown names incur no penalty. Within three days ordinary ILS matches allow one shekel. See [extended windows](evidence-window.md) and [user decisions](evidence-recommendations.md). Ties stay open. Competing documents in a batch are
 checked before linking. Separate uploads cannot anticipate a future document.
 Automatic transfers require verified ownership and movable files. A policy
 is never reclassified as a receipt merely because an amount is present.
 
 For installments, match a qualifying full document to position one by purchase
-day (same three-day window), exact original amount and currency. Cashflow uses
+day (document-type window), exact original amount and currency. Cashflow uses
 each charge. A series digest includes source, purchase day, normalized merchant,
 original total and currency, count and optional provider series key. Membership
 persists beyond cache rotation. Duplicate positions disable projection. Missing
