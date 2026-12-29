@@ -1,5 +1,6 @@
 import {
   GmailReadBudget,
+  gmailMinuteLimit,
   InitialGmailReads,
   gmailScan,
 } from './gmail-initial-scan';
@@ -32,12 +33,16 @@ const scope = () => ({
 it('charges per inner read, waits for refill, honors longer throttling and recovers gradually', async () => {
   jest.useFakeTimers({ now: 0 });
   try {
-    const b = new GmailReadBudget();
-    await b.take(300);
+    const b = new GmailReadBudget('6000');
+    expect(b.groupSize).toBe(3);
+    const initial = b.take(300);
+    await jest.advanceTimersByTimeAsync(1200);
+    await initial;
     const pending = b.take(95);
     await jest.advanceTimersByTimeAsync(1000);
     await pending;
     b.throttle(90000);
+    expect(b.groupSize).toBe(2);
     await jest.advanceTimersByTimeAsync(89999);
     await expect(b.take(5)).rejects.toMatchObject({ category: 'RATE_LIMIT' });
     await jest.advanceTimersByTimeAsync(1);
@@ -98,7 +103,15 @@ it('does not mistake missing, multipart, file or conflicting headers for plain m
 });
 
 it('retains the broad cursor and finds an inline PDF absent from the Gmail attachment hint', async () => {
-  const all = ['first', 'second', 'plain', 'inline', 'named', 'plain2', 'plain3'];
+  const all = [
+    'first',
+    'second',
+    'plain',
+    'inline',
+    'named',
+    'plain2',
+    'plain3',
+  ];
   const from = { name: 'From', value: 'sender@example.invalid' };
   const payload = (id: string) =>
     id.startsWith('plain')
@@ -161,7 +174,7 @@ it('retains the broad cursor and finds an inline PDF absent from the Gmail attac
     expect(client.execute).toHaveBeenCalledTimes(1);
     await reader.durableMessageBatch(integration, page.ids.slice(2));
     expect(calls).toEqual([
-      ['first','second'],
+      ['first', 'second'],
       ['plain', 'inline', 'plain2', 'plain3'],
       ['inline', 'named'],
     ]);
@@ -197,4 +210,39 @@ it('refuses foreign environments and Outlook before contacting the proxy', async
     }
   });
   expect(verify).not.toHaveBeenCalled();
+});
+
+it('defaults safely when the quota value is missing, malformed or out of bounds', () => {
+  for (const raw of ['', 'unknown', '1e4', '5999', '15001', '9999.5']) {
+    expect(gmailMinuteLimit(raw)).toBe(6000);
+  }
+  expect(gmailMinuteLimit('10000')).toBe(10000);
+  expect(new GmailReadBudget('10000').groupSize).toBe(5);
+});
+
+it('rechecks the rolling cap for racing file and message reservations at expiry', async () => {
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const b = new GmailReadBudget('6000');
+    await b.take(180);
+    for (let i = 0; i < 19; i++) {
+      await jest.advanceTimersByTimeAsync(3000);
+      await b.take(300);
+    }
+    await jest.advanceTimersByTimeAsync(1200);
+    await b.take(120);
+    const admissions: number[] = [];
+    const jobs = [20, 180].map((cost) =>
+      b.take(cost).then(() => admissions.push(Date.now())),
+    );
+    await jest.advanceTimersByTimeAsync(1799);
+    expect(admissions).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(admissions).toEqual([60000]);
+    await jest.advanceTimersByTimeAsync(3000);
+    await Promise.all(jobs);
+    expect(admissions).toEqual([60000, 63000]);
+  } finally {
+    jest.useRealTimers();
+  }
 });

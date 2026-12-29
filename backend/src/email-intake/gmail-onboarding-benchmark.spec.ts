@@ -72,6 +72,8 @@ async function simulate(size: number, partial = false, dateWindow = false) {
           : 'IMPORTED',
       );
   }
+  const charges: [number, number][] = [];
+  const charge = (units: number) => charges.push([Date.now(), units]);
   let reads = 0,
     batches = 0,
     folders = 0,
@@ -87,6 +89,7 @@ async function simulate(size: number, partial = false, dateWindow = false) {
       _download: unknown,
       metadata = false,
     ) => {
+      charge(ids.length * (metadata ? 20 : 60));
       if (metadata) {
         probes++;
         await sleep(1100 + ids.length * 40);
@@ -107,6 +110,13 @@ async function simulate(size: number, partial = false, dateWindow = false) {
       );
     },
     execute: async (_: unknown, tool: string, args: any) => {
+      charge(
+        tool === 'GMAIL_FETCH_EMAILS'
+          ? 5
+          : tool === 'GMAIL_GET_ATTACHMENT'
+          ? 20
+          : 60,
+      );
       if (tool === 'GMAIL_FETCH_EMAILS') {
         if (dateWindow && args.query.endsWith(' has:attachment')) {
           hints++;
@@ -284,7 +294,7 @@ async function simulate(size: number, partial = false, dateWindow = false) {
     storage,
   );
   for (let step = 0; step < 100; step++) {
-    await scanner.step(run, 4);
+    await scanner.step(run, Number(process.env.EMAIL_SCAN_CONCURRENCY));
     if ((await store.refreshRun()).pull === 'COMPLETE') break;
   }
   const pull = Date.now();
@@ -325,7 +335,16 @@ async function simulate(size: number, partial = false, dateWindow = false) {
   expect(uploads).toBe(
     [...expected.values()].filter((s) => s === 'IMPORTED').length,
   );
+  let peakMinute = 0,
+    windowUnits = 0,
+    left = 0;
+  for (const [at, cost] of charges) {
+    while (charges[left][0] <= at - 60000) windowUnits -= charges[left++][1];
+    peakMinute = Math.max(peakMinute, (windowUnits += cost));
+  }
   return {
+    units: charges.reduce((n, [, cost]) => n + cost, 0),
+    peakMinute,
     size,
     pull,
     preparedAt: Math.max(pull, ...free),
@@ -342,18 +361,25 @@ async function simulate(size: number, partial = false, dateWindow = false) {
 }
 
 it.each([
-  [50, false, false, false],
-  [629, false, false, false],
-  [629, false, false, true],
-  [629, true, false, false],
-  [50, true, true, false],
+  [50, false, false, false, 4, 6000],
+  [629, false, false, false, 4, 6000],
+  [629, false, false, false, 4, 9000],
+  [629, false, false, false, 4, 9500],
+  [629, false, false, false, 4, 10000],
+  [629, false, false, false, 4, 12000],
+  [629, false, false, false, 6, 6000],
+  [629, false, false, false, 8, 6000],
+  [629, false, false, true, 4, 6000],
+  [629, true, false, false, 4, 6000],
+  [50, true, true, false, 4, 6000],
 ] as const)(
-  'offline Gmail intake, %i messages, local batch %s, partial %s, date window %s',
-  async (size, local, partial, dateWindow) => {
+  'offline Gmail intake, %i messages, local batch %s, partial %s, date window %s, slots %i, limit %i',
+  async (size, local, partial, dateWindow, slots, limit) => {
     const env = process.env;
     process.env = {
       ...env,
-      EMAIL_SCAN_CONCURRENCY: '4',
+      EMAIL_SCAN_CONCURRENCY: String(slots),
+      GMAIL_VERIFIED_USER_UNITS_PER_MINUTE: String(limit),
       LOCAL_EMAIL_JOBS: String(local),
       COMPOSIO_ENVIRONMENT: 'dev',
     };
@@ -375,6 +401,7 @@ it.each([
         await jest.advanceTimersToNextTimerAsync();
       expect(done).toBe(true);
       const metrics = await result;
+      expect(metrics.peakMinute).toBeLessThanOrEqual(limit);
       expect(metrics.batches).toBeGreaterThan(0);
       if (dateWindow) {
         expect(metrics.hints).toBe(1);
@@ -384,12 +411,19 @@ it.each([
         expect(metrics.reads).toBeGreaterThanOrEqual(metrics.batches);
       if (size === 629) {
         expect(metrics.uploads).toBe(166);
+        expect(metrics.maxGap).toBeLessThanOrEqual(6280);
+        if (!dateWindow) expect(metrics.units).toBe(41345);
+        if (limit >= 10000)
+          expect(metrics.preparedAt).toBeLessThanOrEqual(267528);
         expect(metrics.first).toBeLessThanOrEqual(5780);
         expect(metrics.pull).toBeLessThan(668820);
         expect(metrics.preparedAt).toBeLessThan(668820);
         expect(metrics.folders).toBeLessThan(166);
       }
-      console.info('synthetic-ms', metrics);
+      console.info(
+        'synthetic-ms',
+        JSON.stringify({ slots, limit, dateWindow, ...metrics }),
+      );
     } finally {
       jest.restoreAllMocks();
       jest.useRealTimers();

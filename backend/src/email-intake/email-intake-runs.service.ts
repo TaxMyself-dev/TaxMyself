@@ -404,7 +404,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             if (item && batchEnabled && !attempted.has(item.message_id)) {
               // Warm the bounded provider cache. Individual reads still reauthorize
               // every sender and recover missing, malformed or evicted entries.
-              const ids = items.map(row => row.message_id).filter(id => !attempted.has(id)).slice(0, 5);
+              const ids = items.map(row => row.message_id).filter(id => !attempted.has(id)).slice(0, reads?.budget.groupSize ?? 5);
               if (ids.length > 1) {
                 if (!canAdmit()) return;
                 const fetched = await metrics.measure('batch_messages', () => this.reader.durableMessageBatch(integration, ids));

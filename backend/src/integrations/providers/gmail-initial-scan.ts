@@ -2,14 +2,40 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { EmailMessage } from './email-provider';
 import { EmailProviderError } from './email-provider.error';
 
-// Local smoothing only. One burst of five full reads plus 95 units/s fits
-// 6,000 units/minute. A provider limit still takes precedence.
+// Upper bound for this local scheduler. This never requests extra provider
+// capacity. Only set an override after verifying the mailbox project's quota.
+export function gmailMinuteLimit(
+  value = process.env.GMAIL_VERIFIED_USER_UNITS_PER_MINUTE,
+) {
+  if (!value || !/^[1-9][0-9]{3,4}$/.test(value)) return 6000;
+  const limit = Number(value);
+  return Number.isInteger(limit) && limit >= 6000 && limit <= 15000
+    ? limit
+    : 6000;
+}
+
 export class GmailReadBudget {
-  private units = 300;
+  private units: number;
   private updated = Date.now();
-  private rate = 95;
+  private readonly limit: number;
+  private readonly normalRate: number;
+  private rate: number;
+  private spent = 0;
+  private readonly history: { at: number; cost: number }[] = [];
   private recoveryAt = 0;
   private blockedUntil = 0;
+
+  // Aim for two seconds of full reads per request. Smaller groups avoid
+  // consuming an entire refill cycle before the first attachment can start.
+  get groupSize() {
+    return Math.min(5, Math.max(2, Math.floor((this.rate * 2) / 60)));
+  }
+
+  constructor(value = process.env.GMAIL_VERIFIED_USER_UNITS_PER_MINUTE) {
+    this.limit = gmailMinuteLimit(value);
+    this.normalRate = this.rate = this.limit / 60;
+    this.units = this.groupSize * 60;
+  }
 
   get paused() {
     return Date.now() < this.blockedUntil;
@@ -28,7 +54,8 @@ export class GmailReadBudget {
   }
 
   async take(cost: number) {
-    if (cost <= 0 || cost > 300) throw new EmailProviderError('CONTRACT');
+    if (!Number.isInteger(cost) || cost <= 0 || cost > 300)
+      throw new EmailProviderError('CONTRACT');
     for (;;) {
       const now = Date.now();
       if (now < this.blockedUntil) throw new EmailProviderError('RATE_LIMIT');
@@ -37,20 +64,32 @@ export class GmailReadBudget {
         this.units + (Math.max(0, now - this.updated) * this.rate) / 1000,
       );
       this.updated = now;
-      if (this.rate < 95 && now >= this.recoveryAt) {
-        this.rate = Math.min(95, this.rate + 10);
+      if (this.rate < this.normalRate && now >= this.recoveryAt) {
+        this.rate = Math.min(this.normalRate, this.rate + 10);
         this.recoveryAt = now + 30000;
       }
-      if (this.units >= cost) {
+      // The bucket smooths bursts. A second, exact rolling window allows
+      // full refill without counting the initial burst twice. Always recheck
+      // after sleeping because file downloads can consume units concurrently.
+      while (this.history.length && this.history[0].at <= now - 60000) {
+        this.spent -= this.history.shift()!.cost;
+      }
+      const waitForRefill = Math.ceil(((cost - this.units) * 1000) / this.rate);
+      let waitForExpiry = 0;
+      let excess = this.spent + cost - this.limit;
+      for (const charge of this.history) {
+        if (excess <= 0) break;
+        waitForExpiry = charge.at + 60000 - now;
+        excess -= charge.cost;
+      }
+      const delay = Math.max(waitForExpiry, waitForRefill);
+      if (delay <= 0) {
         this.units -= cost;
+        this.spent += cost;
+        this.history.push({ at: now, cost });
         return;
       }
-      await new Promise((resolve) =>
-        setTimeout(
-          resolve,
-          Math.ceil(((cost - this.units) * 1000) / this.rate),
-        ),
-      );
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 }
