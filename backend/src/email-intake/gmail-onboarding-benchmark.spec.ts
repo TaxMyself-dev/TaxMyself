@@ -1,4 +1,7 @@
+import { EmailWorkAuditFile } from './email-work-audit';
 import { createHash } from 'node:crypto';
+import { GmailReadBudget } from '../integrations/providers/gmail-initial-scan';
+import { EmailProviderError } from '../integrations/providers/email-provider.error';
 import { Logger } from '@nestjs/common';
 import { GmailReaderService } from '../integrations/services/gmail-reader.service';
 import { ComposioGmailProvider } from '../integrations/providers/composio-gmail.provider';
@@ -14,7 +17,7 @@ const bytes = (n: number) =>
 const business = (n: number) => (n % 2 ? 'A' : 'B');
 
 // No application bootstrap, credentials, sockets, real mail or DB. Time is virtual.
-async function simulate(size: number, partial = false, dateWindow = false) {
+async function simulate(size: number, partial = false, dateWindow = false, providerLimit = Infinity) {
   const run: any = {
     id: 'fixture',
     firebase_id: 'synthetic',
@@ -36,6 +39,9 @@ async function simulate(size: number, partial = false, dateWindow = false) {
     findOwnedByIdOrThrow: async () => account,
     findByConnectedAccountId: async () => account,
     markSyncSuccess: async () => {},
+    markSyncError: async (_: number, code: string) => {
+      expect(code).toBe('EMAIL_RETRY_PENDING');
+    },
   };
   const messages = new Map<string, any>();
   const expected = new Map<string, string>();
@@ -73,7 +79,22 @@ async function simulate(size: number, partial = false, dateWindow = false) {
       );
   }
   const charges: [number, number][] = [];
-  const charge = (units: number) => charges.push([Date.now(), units]);
+  // The scanner cannot see this limit. Reject a whole request before serving
+  // any part of it. Only successful requests consume provider quota.
+  const refusals: number[] = [];
+  let retryAt = 0;
+  const charge = (units: number) => {
+    const now = Date.now();
+    if (Number.isFinite(providerLimit)) {
+      const spent = charges.reduce((n, [at, cost]) => n + (at > now - 60000 ? cost : 0), 0);
+      if (spent + units > providerLimit) {
+        refusals.push(now);
+        retryAt = now + 60000;
+        throw new EmailProviderError('RATE_LIMIT', { httpStatus: 429, retryMs: 60000 });
+      }
+    }
+    charges.push([now, units]);
+  };
   let reads = 0,
     batches = 0,
     folders = 0,
@@ -175,6 +196,12 @@ async function simulate(size: number, partial = false, dateWindow = false) {
     fencedRun: async () => run,
     query: async (sql: string, args: any[]) => {
       if (sql.startsWith('SELECT * FROM email_import_runs')) return [run];
+      if (sql.startsWith('UPDATE email_import_runs SET pull_state=?')) {
+        expect(args.slice(0, 3)).toEqual(['RETRY', 'RATE_LIMIT', 'RETRY']);
+        run.attempts = (run.attempts || 0) + 1;
+        retryAt = Math.max(retryAt, Date.now() + 60000);
+        return { affectedRows: 1 };
+      }
       if (sql.startsWith('UPDATE email_import_items')) {
         const item = rows.find((r) => r.id === args[3]);
         Object.assign(item, { state: args[0], importId: args[1] });
@@ -244,8 +271,11 @@ async function simulate(size: number, partial = false, dateWindow = false) {
           ? 'COMPLETE'
           : 'RUNNING',
     }),
-    retryItem: async () => {
-      throw Error('unexpected retry');
+    retryItem: async (_run: unknown, _token: string, item: any) => {
+      if (!refusals.length || Date.now() > retryAt) throw Error('unexpected retry');
+      item.attempts = (item.attempts || 0) + 1;
+      expect(item.attempts).toBeLessThanOrEqual(4);
+      retryAt = Math.max(retryAt, Date.now() + 60000);
     },
   });
   const storage = new EmailIntakeStorage(
@@ -294,6 +324,7 @@ async function simulate(size: number, partial = false, dateWindow = false) {
     storage,
   );
   for (let step = 0; step < 100; step++) {
+    if (retryAt > Date.now()) await sleep(retryAt - Date.now());
     await scanner.step(run, Number(process.env.EMAIL_SCAN_CONCURRENCY));
     if ((await store.refreshRun()).pull === 'COMPLETE') break;
   }
@@ -343,6 +374,7 @@ async function simulate(size: number, partial = false, dateWindow = false) {
     peakMinute = Math.max(peakMinute, (windowUnits += cost));
   }
   return {
+    refusals,
     units: charges.reduce((n, [, cost]) => n + cost, 0),
     peakMinute,
     size,
@@ -361,22 +393,25 @@ async function simulate(size: number, partial = false, dateWindow = false) {
 }
 
 it.each([
-  [50, false, false, false, 4, 6000],
-  [629, false, false, false, 4, 6000],
-  [629, false, false, false, 4, 9000],
-  [629, false, false, false, 4, 9500],
-  [629, false, false, false, 4, 9700],
-  [629, false, false, false, 4, 10000],
-  [629, false, false, false, 4, 12000],
-  [629, false, false, false, 6, 6000],
-  [629, false, false, false, 8, 6000],
-  [629, false, false, true, 4, 6000],
-  [629, true, false, false, 4, 6000],
-  [50, true, true, false, 4, 6000],
-  [629, false, true, false, 4, 6000],
+  [629, false, false, false, 4, 10000, 6000],
+  [629, false, false, false, 4, 10000, 8000],
+  [629, false, false, false, 4, 10000, 10000],
+  [50, false, false, false, 4, 6000, undefined],
+  [629, false, false, false, 4, 6000, undefined],
+  [629, false, false, false, 4, 9000, undefined],
+  [629, false, false, false, 4, 9500, undefined],
+  [629, false, false, false, 4, 9700, undefined],
+  [629, false, false, false, 4, 10000, undefined],
+  [629, false, false, false, 4, 12000, undefined],
+  [629, false, false, false, 6, 6000, undefined],
+  [629, false, false, false, 8, 6000, undefined],
+  [629, false, false, true, 4, 6000, undefined],
+  [629, true, false, false, 4, 6000, undefined],
+  [50, true, true, false, 4, 6000, undefined],
+  [629, false, true, false, 4, 6000, undefined],
 ] as const)(
-  'offline Gmail intake, %i messages, local batch %s, partial %s, date window %s, slots %i, limit %i',
-  async (size, local, partial, dateWindow, slots, limit) => {
+  'offline Gmail intake, %i messages, local batch %s, partial %s, date window %s, slots %i, limit %i, provider %s',
+  async (size, local, partial, dateWindow, slots, limit, providerLimit: number | undefined) => {
     const env = process.env;
     process.env = {
       ...env,
@@ -386,11 +421,18 @@ it.each([
       COMPOSIO_ENVIRONMENT: 'dev',
     };
     jest.useFakeTimers({ now: 0 });
+    // Keep synthetic events out of local audit files and avoid pending disk writes.
+    jest.spyOn(EmailWorkAuditFile.prototype, 'write').mockResolvedValue(undefined);
     jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => {});
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
     try {
       let done = false;
-      const result = simulate(size, partial, dateWindow);
+      if (providerLimit) {
+        jest.spyOn(GmailReadBudget, 'forInitialScan').mockImplementation(
+          () => new GmailReadBudget('10000', 'fast-start'),
+        );
+      }
+      const result = simulate(size, partial, dateWindow, providerLimit);
       void result.then(
         () => {
           done = true;
@@ -411,7 +453,16 @@ it.each([
       }
       if (partial)
         expect(metrics.reads).toBeGreaterThanOrEqual(metrics.batches);
-      if (size === 629) {
+      if (providerLimit) {
+        expect(metrics.peakMinute).toBeLessThanOrEqual(providerLimit);
+        expect(metrics.uploads).toBe(166);
+        expect(metrics.units).toBe(41345);
+        expect(metrics.refusals.length > 0).toBe(providerLimit < 10000);
+        for (let i = 1; i < metrics.refusals.length; i++)
+          expect(metrics.refusals[i] - metrics.refusals[i - 1]).toBeGreaterThanOrEqual(60000);
+        if (providerLimit < 10000) expect(metrics.maxGap).toBeGreaterThanOrEqual(60000);
+        if (providerLimit === 10000) expect(metrics.pull).toBeLessThanOrEqual(267528);
+      } else if (size === 629) {
         expect(metrics.uploads).toBe(166);
         expect(metrics.maxGap).toBeLessThanOrEqual(6280);
         if (!dateWindow)
@@ -425,7 +476,7 @@ it.each([
       }
       console.info(
         'synthetic-ms',
-        JSON.stringify({ slots, limit, dateWindow, ...metrics }),
+        JSON.stringify({ slots, limit, dateWindow, providerLimit, ...metrics }),
       );
     } finally {
       jest.restoreAllMocks();

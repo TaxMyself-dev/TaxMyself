@@ -268,3 +268,38 @@ it('rechecks the rolling cap for racing file and message reservations at expiry'
     jest.useRealTimers();
   }
 });
+
+it('fast start halves once per pause and waits two active minutes before increasing', async () => {
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const b = new GmailReadBudget('10000', 'fast-start');
+    expect(b.groupSize).toBe(5);
+    b.throttle();
+    b.throttle();
+    expect(b.groupSize).toBe(2);
+    await jest.advanceTimersByTimeAsync(59999);
+    await expect(b.take(5)).rejects.toMatchObject({ category: 'RATE_LIMIT' });
+    await jest.advanceTimersByTimeAsync(1);
+    const reduced = b.take(250);
+    await jest.advanceTimersByTimeAsync(3000);
+    await reduced;
+    await jest.advanceTimersByTimeAsync(116999);
+    b.recordRead(true);
+    b.recordRead(true);
+    expect(b.groupSize).toBe(2);
+    await jest.advanceTimersByTimeAsync(1);
+    b.recordRead(true);
+    b.recordRead(true);
+    expect(b.groupSize).toBe(3);
+    // A full bucket drains immediately. At 5,500/min the next 275 cost 3s.
+    await b.take(300);
+    let admitted = false;
+    const next = b.take(275).then(() => { admitted = true; });
+    await jest.advanceTimersByTimeAsync(2999);
+    expect(admitted).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await next;
+  } finally {
+    jest.useRealTimers();
+  }
+});

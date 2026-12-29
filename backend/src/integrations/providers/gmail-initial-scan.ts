@@ -17,7 +17,13 @@ export function gmailMinuteLimit(
 export class GmailReadBudget {
   private units: number;
   private updated = Date.now();
-  private readonly limit: number;
+  private limit: number;
+
+  // Explicit opt-in for the offline experiment. Never infer a higher quota
+  // from the absence of throttling in the normal onboarding path.
+  static forInitialScan() {
+    return new GmailReadBudget();
+  }
   // Recover small scheduling gaps. The exact rolling limit below remains
   // authoritative even at the faster refill pace.
   private readonly maxRefillRate: number;
@@ -43,7 +49,13 @@ export class GmailReadBudget {
     if (this.rate < this.maxRefillRate) {
       // Account for time already elapsed at the old rate.
       this.refill(now);
-      this.rate = Math.min(this.maxRefillRate, this.rate + 20);
+      if (this.policy === 'fast-start') {
+        this.limit = Math.min(Math.round(this.maxRefillRate * 60), this.limit + 500);
+        this.rate = this.limit / 60;
+        this.recoveryAt = now + 30000;
+      } else {
+        this.rate = Math.min(this.maxRefillRate, this.rate + 20);
+      }
     }
   }
 
@@ -59,10 +71,14 @@ export class GmailReadBudget {
     return Math.min(5, Math.max(2, Math.floor((this.rate * 2) / 60)));
   }
 
-  constructor(value = process.env.GMAIL_VERIFIED_USER_UNITS_PER_MINUTE) {
+  constructor(
+    value = process.env.GMAIL_VERIFIED_USER_UNITS_PER_MINUTE,
+    private readonly policy: 'verified' | 'fast-start' = 'verified',
+  ) {
     this.limit = gmailMinuteLimit(value);
-    this.maxRefillRate = (this.limit / 60) * 1.025;
-    this.rate = Math.min(100, this.maxRefillRate);
+    if (policy === 'fast-start') this.limit = Math.min(10000, this.limit);
+    this.maxRefillRate = (this.limit / 60) * (policy === 'fast-start' ? 1 : 1.025);
+    this.rate = policy === 'fast-start' ? this.maxRefillRate : Math.min(100, this.maxRefillRate);
     this.units = this.groupSize * 60;
   }
 
@@ -72,14 +88,20 @@ export class GmailReadBudget {
 
   throttle(retryMs = 60000) {
     const now = Date.now();
-    if (now >= this.blockedUntil) this.rate = Math.max(30, this.rate / 2);
+    if (now >= this.blockedUntil) {
+      if (this.policy === 'fast-start') {
+        this.limit = Math.max(1800, Math.floor(this.limit / 2));
+        this.rate = this.limit / 60;
+      } else {
+        this.rate = Math.min(80, Math.max(30, this.rate / 2));
+      }
+    }
     this.blockedUntil = Math.max(
       this.blockedUntil,
       now + Math.max(60000, retryMs),
     );
-    this.recoveryAt = this.blockedUntil + 30000;
+    this.recoveryAt = this.blockedUntil + (this.policy === 'fast-start' ? 120000 : 30000);
     this.completeReads = 0;
-    this.rate = Math.min(this.rate, 80);
     this.units = 0;
     this.updated = this.blockedUntil;
   }
@@ -118,7 +140,7 @@ export class GmailReadBudget {
 }
 
 export class InitialGmailReads {
-  readonly budget = new GmailReadBudget();
+  readonly budget = GmailReadBudget.forInitialScan();
   readonly prefetched = new Set<string>();
   readonly candidates = new Set<string>();
   hintQuery?: string;

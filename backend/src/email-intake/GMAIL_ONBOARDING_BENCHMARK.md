@@ -24,6 +24,36 @@ The scheduler starts at 100 units/second. Every pair of complete read results in
 
 Each full run includes 166 imports, 71 filtered parts, 10 duplicates, one blocked empty attachment and 13 broad pages. Expected IDs, dispositions, business, owner, folder and content hashes are checked. SQL, provider calls, PDF inspection, routing decisions, Drive and preparation are simulated. The scanner runs consecutive leased steps without cron gaps. No live accounts, deployment, paid services or actual inference. The provider double returns already decoded batches. Separate tests cover multipart parsing, partial replies, missing results and inline content.
 
+## Fast start with an independently enforced provider limit
+
+Only the synthetic benchmark opts into fast-start. The normal scanner still uses
+the verified policy. The experiment starts at 10,000 units per rolling minute.
+HTTP 429 halves that rate once per pause (floor 1,800). It waits 60 seconds or
+the longer requested delay, then requires two minutes of active recovery and
+two complete reads. Each further 500-unit step requires 30 seconds and two
+complete reads, up to the initial ceiling.
+
+| Hidden limit | HTTP 429s | Pull (ms) | Longest gap (ms) | Saved vs 668,820 ms | Change in duration vs 417,898 ms default |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 6,000 | 2 | 628,660 | 64,373 | 6.0% | +50.4% |
+| 8,000 | 1 | 437,829 | 63,820 | 34.5% | +4.8% |
+| 10,000 | 0 | 255,337 | 2,640 | 61.8% | −38.9% |
+
+The fake provider independently sums accepted requests in the preceding 60 seconds,
+rejects whole requests immediately and charges nothing for a refusal. It never tells
+the controller the limit. The mock store waits for the latest retry deadline before
+resuming the run. This models a single run with no competing traffic or scheduler
+jitter. Actual provider windows, partial failures and retry costs may differ.
+All three cases checked 629 message IDs and 248 part outcomes including owner,
+business, folder and content hashes for stored imports. Each used 41,345 accepted
+units. Retain the normal default pending confirmation of upstream capacity.
+
+Run from backend after pool sync.
+
+```bash
+node_modules/.bin/jest --runInBand --runTestsByPath src/email-intake/gmail-onboarding-benchmark.spec.ts src/integrations/providers/gmail-initial-scan.spec.ts src/email-intake/email-intake-runs.spec.ts
+```
+
 ## How the initial Google scan works
 
 * The ordinary INITIAL scanner warms its bounded MIME cache with up to five messages per proxy call. The cloud environment must match the connected account. Current account and sender checks still run. A missing or evicted entry goes through individual reads. An empty unsupported batch disables the optimization for that run. A rate limit triggers backoff. The queue retains all source identities through step boundaries. Existing diagnostic paths stay restricted.
