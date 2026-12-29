@@ -1,0 +1,113 @@
+@let counts = stats();
+@let hit = celebration();
+@let doc = hit?.document ?? sample();
+@let stopped = state() === 'paused' || state() === 'failed';
+@if (minimized() && finished()) {
+  <div class="compact" dir="rtl">
+    <b>✓ הסריקה הסתיימה · {{ counts.matched.length }} התאמות · {{ counts.review }} לבדיקה</b>
+    <app-p-button buttonText="הצגת הסיכום" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" (onButtonClicked)="expand.emit()" />
+    <app-p-button buttonText="סגירה" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" (onButtonClicked)="dismiss.emit()" />
+  </div>
+} @else {
+  <section aria-label="סריקת מסמכים בתקופת ההיכרות" dir="rtl" [class.stopped]="stopped">
+    <div class="copy">
+      <div class="brand" dir="ltr"><img src="assets/ai-chat/assistant.svg" width="36" height="36" alt="">KeepinTax AI</div>
+      <div role="status" aria-atomic="true">
+        <h2>{{ headline() }}</h2>
+        <div class="detail">{{ detail() }}</div>
+      </div>
+      @if (!stopped) {
+        <div class="track">
+          <span [class.active]="running() && scanning()" [class.done]="!running()">סריקת מייל</span>
+          <span [class.active]="running() && counts.analyzing.length" [class.done]="!running()">
+            ניתוח AI @if (running() && counts.analyzing.length) { · {{ counts.analyzing.length }} }
+          </span>
+          <span [class.active]="running() && counts.matching.length" [class.done]="!running()">
+            התאמה @if (running() && counts.matching.length) { · {{ counts.matching.length }} }
+          </span>
+        </div>
+      }
+      <div class="note">
+        @if (saving()) { שומר את סיווגי התנועות }
+        @else if (running()) {
+          @if (counts.queued) { {{ counts.queued }} בתור · }
+          אפשר להמשיך לעבוד. התוצאות מתעדכנות כאן.
+        } @else if (finished() && counts.review) { המסמכים שמחכים לבדיקה נמצאים בארכיון }
+      </div>
+    </div>
+    <div class="stage">
+      <div class="back"></div><div class="back"></div>
+      <span aria-hidden="true" class="spark">✦</span><span aria-hidden="true" class="spark">✦</span>
+      <div class="ticket">
+        @if (stopped) {
+          <div class="symbol">{{ state() === 'failed' ? '!' : 'Ⅱ' }}</div>
+          <strong>{{ counts.matched.length }} התאמות נשמרו</strong>
+        } @else if (!running()) {
+          <div class="symbol">✓</div>
+          <strong>{{ counts.matched.length }} מסמכים הותאמו לתנועות</strong>
+          @if (counts.review) { <span>{{ counts.review }} מסמכים לבדיקה</span> }
+        } @else if (hit && hit.count > 1) {
+          <div class="group"><bdi dir="ltr">+{{ hit.count }}</bdi></div>
+          <div class="stub linked">✓ מסמכים צורפו לתנועות</div>
+        } @else if (doc) {
+          <div class="source">מסמך מהמייל</div>
+          <div class="merchant">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round">
+              <path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h5"/>
+            </svg>
+            <b>{{ doc.name || 'מסמך שהתקבל' }}</b>
+            <bdi>{{ amount(doc) }}</bdi>
+          </div>
+          <div class="stub" [class.linked]="hit">
+            @if (hit) { ✓ צורף לתנועה }
+            @else if (doc.stage === 'matching') { מחפש חיוב מתאים }
+            @else if (doc.stage === 'analyzing') { ✦ מנתח את המסמך }
+            @else if (doc.stage === 'saving') { שומר את פרטי המסמך }
+            @else { ממתין לניתוח }
+          </div>
+          @if (!hit && doc.stage === 'analyzing') { <div class="laser"></div> }
+        } @else {
+          @for (row of [1, 2, 3]; track row) {
+            <div class="mail">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                <rect x="2" y="4" width="20" height="16" rx="4"/><path d="m3 7 9 7 9-7"/>
+              </svg><b></b>
+            </div>
+          }
+          @if (scanning()) { <div class="laser"></div> }
+        }
+      </div>
+      @if (hit) {
+        @for (burst of [hit]; track burst.document.key) {
+          <div aria-hidden="true" class="party" [class.single]="burst.count === 1">
+            @for (piece of confetti; track $index) {
+              <i [style.--x]="piece.x+'px'" [style.--y]="piece.y+'px'"
+                 [style.animation-delay.ms]="piece.delay" [style.background-color]="piece.color"></i>
+            }
+          </div>
+        }
+      }
+    </div>
+    <footer>
+      <div><b>{{ documents() ? counts.total : '—' }}</b>נמצאו</div>
+      <div><b>{{ documents() ? counts.pending.length : '—' }}</b>{{ stopped ? 'ממתינים' : 'בתהליך' }}</div>
+      <div><b>{{ documents() ? counts.matched.length : '—' }}</b>הותאמו</div>
+      <div><b>{{ documents() ? counts.review : '—' }}</b>לבדיקה</div>
+    </footer>
+  </section>
+  @if (finished()) {
+    <div class="actions" dir="rtl">
+      @if (counts.matched.length) {
+        <app-p-button [buttonText]="'לצפייה בהתאמות ('+counts.matched.length+')'" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" (onButtonClicked)="matches.emit()" />
+      }
+      @if (counts.review) {
+        <app-p-button [buttonText]="'לבדיקת המסמכים ('+counts.review+')'" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" (onButtonClicked)="review.emit()" />
+      }
+      <app-p-button buttonText="מזעור" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" (onButtonClicked)="minimize.emit()" />
+    </div>
+  } @else if (stopped && canRetry()) {
+    <div class="actions">
+      <app-p-button buttonText="ניסיון נוסף" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" (onButtonClicked)="retry.emit()" />
+    </div>
+  }
+}
