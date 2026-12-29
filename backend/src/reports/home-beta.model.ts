@@ -62,6 +62,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
     const approved = c.confirmed || s?.confirmed;
     const reportingPeriod = s?.vatReportingDate ?? c.vatReportingDate ??
       s?.annualReportingYear ?? c.annualReportingYear;
+    const technical = !annual && scope === ExpenseReportScope.TECHNICAL;
     const blocked = !!(
       s?.isRejected ||
       s?.reviewDisposition ||
@@ -88,12 +89,13 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       attachedIds.push(shared.id);
     }
     const rejected = documentId && doc.status === ExtractedDocStatus.REJECTED;
-    const noDocumentRequired = kind === 'income' ||
+    const noDocumentRequired = technical || kind === 'income' ||
       (kind === 'private' && s?.privateOverride && c.subCategory === 'שונות') ||
       (kind === 'business' && (cardFxFee || ['61100', '61110', '61120'].includes(c.sub?.account?.code)));
     const evidence = attachedIds.length || (documentId && !rejected)
       ? 'linked' : rejected ? 'rejected' : noDocumentRequired ? 'not-required' : 'missing';
-    const editable = !(blocked || locked || approved);
+    const editable = !(locked || approved || s?.isRejected ||
+      (s?.reviewDisposition && s.reviewDisposition !== 'annual'));
     return {
       id: c.externalTransactionId,
       transactionId: s?.id ?? null,
@@ -117,13 +119,13 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       paymentIdentifier: c.paymentIdentifier,
       sourceRecordId: c.sourceRecordId,
       sourceType: c.source?.sourceType,
-      annual,
+      annual, technical,
       canAttachDocument: !shared && !!s && Number(c.amount) < 0 &&
         (kind === 'business' || (annual && !s.isRejected && !!(locked || approved))),
       kind,
       evidence,
       documentId,
-      canUnlink: !!(editable && documentId && s?.businessNumber && doc.status === ExtractedDocStatus.PENDING_REVIEW &&
+      canUnlink: !!(!blocked && editable && documentId && s?.businessNumber && doc.status === ExtractedDocStatus.PENDING_REVIEW &&
         !doc.confirmedExpenseId && doc.documentKind === DocumentKind.EXPENSE_INVOICE && Number(c.amount) < 0),
       sharedFromTransactionId: shared?.matchedTransactionId ?? null,
       matchStatus: documentId ? doc.matchStatus : null,
