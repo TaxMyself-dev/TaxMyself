@@ -15,12 +15,12 @@
   font-size: 18px;
   font-weight: 600;
   margin: 0;
-  color: #1f2937;
+  color: var(--night-ink, #1f2937);
 }
 
 .empty-state {
   padding: 24px 8px;
-  color: #6b7280;
+  color: var(--night-muted, #6b7280);
   font-size: 14px;
   text-align: center;
 }

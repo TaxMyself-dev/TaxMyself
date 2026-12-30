@@ -11,7 +11,7 @@ import { IonicModule } from '@ionic/angular';
 import { MessageService } from 'primeng/api';
 import { DialogService } from 'primeng/dynamicdialog';
 import { providePrimeNG } from 'primeng/config';
-import Aura from '@primeng/themes/aura';
+import { appTheme } from '../../theme-preset';
 import { GenericService } from '../../services/generic.service';
 import { AuthService } from '../../services/auth.service';
 import { AdminAiCostsComponent } from './admin-ai-costs.component';
@@ -31,13 +31,18 @@ describe('Admin action layout', () => {
   const html = document.documentElement;
   const hydrated = html.classList.contains('hydrated');
   const dir = html.dir;
+  const initialTheme = html.getAttribute('data-theme');
   afterEach(() => {
     viewport.style.cssText = original;
     html.dir = dir;
+    if (initialTheme) html.setAttribute('data-theme', initialTheme);
+    else html.removeAttribute('data-theme');
     if (!hydrated) html.classList.remove('hydrated');
   });
-  for (const width of [320,360,390,1366]) {
-    it('fits admin actions at ' + width, async () => {
+  for (const [width, mode] of [[320, 'light'], [360, 'dark'], [390, 'light'], [768, 'dark'],
+    [1024, 'light'], [1366, 'light'], [1440, 'dark']] as const) {
+    it('fits admin actions at ' + width + ' in ' + mode, async () => {
+      html.dataset['theme'] = mode;
       viewport.style.cssText = 'display:block!important;width:' + width + 'px!important;height:' + (width === 320 ? 568 : 768) + 'px!important';
       html.dir = 'rtl';
       html.classList.add('hydrated');
@@ -46,7 +51,7 @@ describe('Admin action layout', () => {
         imports:[SetupHostComponent,
           AdminPanelPage, IonicModule.forRoot({animated:false}), NoopAnimationsModule],
         providers:[provideRouter([]), provideHttpClient(), provideHttpClientTesting(), MessageService, DialogService,
-          providePrimeNG({theme:{preset:Aura}}),
+          providePrimeNG({ theme: appTheme }),
           {provide:GenericService,useValue:{isMobile:signal(width<=768),businesses:signal([]),businessSelectItems:signal([])}},
           {provide:AuthService,useValue:{getCurrentAuthUser:()=>({uid:"owner"}),getUserDataFromLocalStorage:()=>null,isViewingAsClient:()=>false}}],
       });

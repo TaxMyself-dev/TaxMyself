@@ -1,9 +1,9 @@
 .sync-sim-actions {
   margin-top: 24px;
   padding: 16px;
-  border: 1px dashed #f59e0b;
+  border: 1px dashed var(--night-action, #f59e0b);
   border-radius: 12px;
-  background: #fffbeb;
+  background: var(--night-sand, #fffbeb);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -13,13 +13,13 @@
     margin: 0;
     font-size: 16px;
     font-weight: 700;
-    color: #92400e;
+    color: var(--night-amber, #92400e);
   }
 
   &__hint {
     margin: 0 0 8px;
     font-size: 13px;
-    color: #78350f;
+    color: var(--night-amber, #78350f);
     line-height: 1.5;
   }
 }
@@ -38,7 +38,7 @@
 .consent-dialog {
   width: 100%;
   max-width: 560px;
-  background: #ffffff;
+  background: var(--night-panel, #ffffff);
   border-radius: 16px;
   box-shadow: 0 16px 60px rgba(0, 0, 0, 0.25);
   padding: 28px 24px 24px;
@@ -53,7 +53,7 @@
     background: transparent;
     cursor: pointer;
     padding: 4px;
-    color: #6b7280;
+    color: var(--night-muted, #6b7280);
     font-size: 18px;
   }
 
@@ -75,7 +75,7 @@
     margin: 0;
     font-size: 24px;
     font-weight: 700;
-    color: #111827;
+    color: var(--night-ink, #111827);
     text-align: center;
   }
 
@@ -83,7 +83,7 @@
     margin: 0 0 8px;
     font-size: 18px;
     font-weight: 600;
-    color: #111827;
+    color: var(--night-ink, #111827);
     text-align: center;
   }
 
@@ -92,7 +92,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    background: #f9fafb;
+    background: var(--night-sky, #f9fafb);
     border-radius: 12px;
     padding: 18px;
   }
@@ -103,7 +103,7 @@
     gap: 12px;
     font-size: 16px;
     line-height: 1.6;
-    color: #374151;
+    color: var(--night-ink, #374151);
   }
 
   &__point-icon {
@@ -120,7 +120,7 @@
     cursor: pointer;
     font-size: 16px;
     line-height: 1.5;
-    color: #111827;
+    color: var(--night-ink, #111827);
     font-weight: 500;
     width: 100%;
   }
@@ -131,7 +131,7 @@
     height: 18px;
     flex-shrink: 0;
     cursor: pointer;
-    accent-color: #111827;
+    accent-color: var(--night-action, #111827);
   }
 
   &__actions {
@@ -152,8 +152,8 @@
     transition: opacity 0.2s;
 
     &--primary {
-      background: #111827;
-      color: #ffffff;
+      background: var(--night-expense, #111827);
+      color: var(--night-page, #ffffff);
 
       &:disabled {
         opacity: 0.4;
@@ -162,11 +162,11 @@
     }
 
     &--secondary {
-      background: #f3f4f6;
-      color: #374151;
+      background: var(--night-sky, #f3f4f6);
+      color: var(--night-ink, #374151);
 
       &:hover {
-        background: #e5e7eb;
+        background: var(--night-hover, #e5e7eb);
       }
     }
   }

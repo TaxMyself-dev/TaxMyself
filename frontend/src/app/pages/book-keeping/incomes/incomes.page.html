@@ -53,7 +53,7 @@
         <p style="margin: 0 0 0.5rem 0;">
             לקבלת מספר הקצאה מרשות המיסים
             <a [href]="taxAuthorityUrl" target="_blank" rel="noopener"
-               style="color: #1976d2; text-decoration: underline; font-weight: 600; margin-inline-start: 0.25rem;">
+               style="color: var(--night-blue, #1976d2); text-decoration: underline; font-weight: 600; margin-inline-start: 0.25rem;">
                 לחץ כאן
                 <i class="pi pi-external-link" style="font-size: 0.8rem; margin-inline-start: 0.25rem;"></i>
             </a>
@@ -113,12 +113,12 @@
         }
 
         <!-- Step 3: paste the number you got and create the doc. -->
-        <p style="margin: 0.5rem 0 1.5rem 0; color: #555;">
+        <p style="margin: 0.5rem 0 1.5rem 0; color: var(--night-muted, #555);">
             לאחר שקיבלת את המספר, הזן אותו בשדה הבא והפק את המסמך:
         </p>
         <div class="p-field">
             <label for="allocationInput"
-                   style="display: block; font-weight: 700; font-size: 1rem; color: #111; margin-bottom: 0.4rem;">
+                   style="display: block; font-weight: 700; font-size: 1rem; color: var(--night-ink, #111); margin-bottom: 0.4rem;">
                 מספר הקצאה
             </label>
             <input id="allocationInput" type="text" class="p-inputtext p-component"

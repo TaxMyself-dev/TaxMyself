@@ -21,12 +21,12 @@
   margin: 0 0 6px;
   font-size: 1.4rem;
   font-weight: 600;
-  color: #1a1a1a;
+  color: var(--night-ink, #1a1a1a);
 }
 
 .page-subtitle {
   margin: 0;
-  color: #666;
+  color: var(--night-muted, #666);
   font-size: 0.95rem;
 }
 
@@ -38,19 +38,19 @@
   margin: 0 0 12px;
   font-size: 1.05rem;
   font-weight: 600;
-  color: #1a1a1a;
+  color: var(--night-ink, #1a1a1a);
 }
 
 .section-count {
   margin-inline-start: 6px;
-  color: #666;
+  color: var(--night-muted, #666);
   font-weight: 400;
 }
 
 .loading-text,
 .empty-text {
   margin: 0;
-  color: #666;
+  color: var(--night-muted, #666);
   padding: 12px 0;
   font-size: 0.95rem;
 }
@@ -70,14 +70,14 @@
   justify-content: space-between;
   gap: 16px;
   padding: 16px;
-  background: #fff;
-  border: 1px solid #e8e8e8;
+  background: var(--night-panel, #fff);
+  border: 1px solid var(--night-line, #e8e8e8);
   border-radius: 12px;
   flex-wrap: wrap;
 
   &.task-card-recent {
-    background: #fafafa;
-    border-color: #ececec;
+    background: var(--night-soft, #fafafa);
+    border-color: var(--night-line, #ececec);
   }
 }
 
@@ -92,17 +92,17 @@
 .task-card-title {
   font-size: 1.05rem;
   font-weight: 600;
-  color: #1a1a1a;
+  color: var(--night-ink, #1a1a1a);
 }
 
 .task-card-meta {
   font-size: 0.85rem;
-  color: #666;
+  color: var(--night-muted, #666);
 }
 
 .task-card-hint {
   font-size: 0.9rem;
-  color: #444;
+  color: var(--night-ink, #444);
   margin-top: 6px;
 }
 
@@ -119,14 +119,14 @@
 }
 
 .task-status-WAITING_FOR_CLIENT {
-  background: #fff4e0;
-  color: #b07a00;
+  background: var(--night-sand, #fff4e0);
+  color: var(--night-amber, #b07a00);
 }
 .task-status-READY_TO_PREPARE {
-  background: #e8f4ff;
-  color: #1565c0;
+  background: var(--night-sky, #e8f4ff);
+  color: var(--night-blue, #1565c0);
 }
 .task-status-REPORTED {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: var(--night-mint, #e8f5e9);
+  color: var(--night-action, #2e7d32);
 }

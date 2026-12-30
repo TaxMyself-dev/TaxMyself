@@ -29,12 +29,12 @@
           <form [formGroup]="form" class="wrap-inner-inputs">
             <p-datepicker (onClose)="getButtonText()" placeholder="תאריך התחלה" formControlName="startDate"
               [iconDisplay]="'input'" [showIcon]="true" inputId="startDate" [dateFormat]="'dd/mm/yy'"
-              [style]="{ 'borderBottom': '1px solid rgb(186, 183, 183)' }" [maxDate]="today"></p-datepicker>
+              [style]="{ 'borderBottom': '1px solid var(--night-field, rgb(186, 183, 183))' }" [maxDate]="today"></p-datepicker>
 
             <p-datepicker (onClose)="getButtonText()" placeholder="תאריך סוף" formControlName="endDate"
               [iconDisplay]="'input'" [showIcon]="true" [maxDate]="today" inputId="endDate" [dateFormat]="'dd/mm/yy'"
               [minDate]="form.get('startDate')?.value"
-              [style]="{ 'borderBottom': '1px solid rgb(186, 183, 183)' }"></p-datepicker>
+              [style]="{ 'borderBottom': '1px solid var(--night-field, rgb(186, 183, 183))' }"></p-datepicker>
           </form>
         </div>
         }

@@ -12,7 +12,7 @@ import { ProgressSpinnerModule } from 'primeng/progressspinner';
   `,
   styles: [`
     :host { display: grid; place-content: center; justify-items: center; gap: 22px; }
-    :host(.fullscreen) { position: fixed; inset: 0; background: white; }
+    :host(.fullscreen) { position: fixed; inset: 0; background: var(--night-panel, white); }
   `],
 })
 export class ScreenLoaderComponent {

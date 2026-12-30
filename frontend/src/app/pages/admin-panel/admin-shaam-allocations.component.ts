@@ -26,7 +26,7 @@ import { ShaamService, ShaamUnknownAllocationAttempt } from '../../services/shaa
       </article>
     </section>
   `,
-  styles: [`.shaam-unknown{padding:1rem}.attempt{border:1px solid #d9d9d9;border-radius:8px;padding:1rem;margin:1rem 0}dl div{display:flex;gap:.5rem;margin-bottom:.35rem}dt{font-weight:700}label{display:block;margin:.65rem 0}input{display:block;width:min(30rem,100%);padding:.5rem}.actions{display:flex;gap:.5rem;flex-wrap:wrap}`],
+  styles: [`.shaam-unknown{padding:1rem}.attempt{border:1px solid var(--night-line, #d9d9d9);border-radius:8px;padding:1rem;margin:1rem 0}dl div{display:flex;gap:.5rem;margin-bottom:.35rem}dt{font-weight:700}label{display:block;margin:.65rem 0}input{display:block;width:min(30rem,100%);padding:.5rem}.actions{display:flex;gap:.5rem;flex-wrap:wrap}`],
 })
 export class AdminShaamAllocationsComponent implements OnInit {
   attempts: ShaamUnknownAllocationAttempt[] = [];

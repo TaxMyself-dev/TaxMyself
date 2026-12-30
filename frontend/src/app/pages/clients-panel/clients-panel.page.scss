@@ -28,7 +28,7 @@
   margin: 0;
   font-size: 1.5rem;
   font-weight: 600;
-  color: #1a1a1a;
+  color: var(--night-ink, #1a1a1a);
 }
 
 .panel-actions {
@@ -39,8 +39,8 @@
 }
 
 .clients-list-section {
-  background: #fff;
-  border: 1px solid #e8e8e8;
+  background: var(--night-panel, #fff);
+  border: 1px solid var(--night-line, #e8e8e8);
   border-radius: 12px;
   padding: 20px;
   min-height: 120px;
@@ -49,7 +49,7 @@
 .loading-text,
 .empty-text {
   margin: 0;
-  color: #666;
+  color: var(--night-muted, #666);
   font-size: 1rem;
 }
 
@@ -61,7 +61,7 @@
 
 .client-item {
   padding: 12px 0;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--night-line, #eee);
   &:last-child {
     border-bottom: none;
   }
@@ -69,7 +69,7 @@
 
 .client-name {
   font-size: 1rem;
-  color: #333;
+  color: var(--night-ink, #333);
 }
 
 .clients-table-wrap {
@@ -81,31 +81,31 @@
   border-collapse: collapse;
   font-size: 0.95rem;
   thead {
-    background: #f5f5f5;
+    background: var(--night-soft, #f5f5f5);
     th {
       text-align: right;
       padding: 10px 8px;
       font-weight: 600;
-      color: #333;
-      border-bottom: 2px solid #e0e0e0;
+      color: var(--night-ink, #333);
+      border-bottom: 2px solid var(--night-line, #e0e0e0);
     }
   }
   tbody tr {
-    border-bottom: 1px solid #eee;
+    border-bottom: 1px solid var(--night-line, #eee);
     &:hover {
-      background: #fafafa;
+      background: var(--night-hover, #fafafa);
     }
   }
   tbody tr.user-row {
-    border-top: 2px solid #d0d0d0;
+    border-top: 2px solid var(--night-field, #d0d0d0);
   }
   tbody tr.business-row td {
-    background: #fafafa;
+    background: var(--night-soft, #fafafa);
   }
   td {
     padding: 10px 8px;
     text-align: right;
-    color: #444;
+    color: var(--night-ink, #444);
   }
   .cell-actions {
     width: 130px;
@@ -128,31 +128,31 @@
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid #ddd;
+  border: 1px solid var(--night-line, #ddd);
   border-radius: 8px;
-  background: #fff;
-  color: #333;
+  background: var(--night-panel, #fff);
+  color: var(--night-ink, #333);
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
   .pi {
     font-size: 1rem;
   }
   &:hover {
-    background: #1a1a1a;
-    color: #fff;
-    border-color: #1a1a1a;
+    background: var(--night-ink, #1a1a1a);
+    color: var(--night-page, #fff);
+    border-color: var(--night-field, #1a1a1a);
   }
 }
 
 .btn-upload-drive:hover {
-  background: #1565c0;
-  color: #fff;
-  border-color: #1565c0;
+  background: var(--night-expense, #1565c0);
+  color: var(--night-page, #fff);
+  border-color: var(--night-blue, #1565c0);
 }
 
 .btn-delete-client:hover {
-  background: #c62828;
-  border-color: #c62828;
+  background: var(--night-red, #c62828);
+  border-color: var(--night-red, #c62828);
 }
 
 .create-client-form .form-select {
@@ -174,16 +174,16 @@
 
 .create-client-form .form-label {
   font-weight: 500;
-  color: #363636;
+  color: var(--night-ink, #363636);
 }
 
 .create-client-form .required {
-  color: #e24c4c;
+  color: var(--night-red, #e24c4c);
 }
 
 .create-client-form .form-input {
   padding: 8px 12px;
-  border: 1px solid #ebe8e8;
+  border: 1px solid var(--night-field, #ebe8e8);
   border-radius: 8px;
   font-size: 16px;
   direction: rtl;
@@ -191,7 +191,7 @@
 
 .create-client-form .form-error {
   font-size: 12px;
-  color: #e24c4c;
+  color: var(--night-red, #e24c4c);
 }
 
 .referral-link-section {
@@ -202,7 +202,7 @@
   margin-bottom: 16px;
   padding: 12px 16px;
   border-radius: 8px;
-  background-color: #f5f5f7;
+  background-color: var(--night-soft, #f5f5f7);
 
   .referral-link-label {
     font-weight: 600;
@@ -250,17 +250,17 @@
 
   .filter-label {
     font-weight: 500;
-    color: #363636;
+    color: var(--night-ink, #363636);
     font-size: 0.9rem;
   }
 
   .form-input {
     padding: 8px 12px;
-    border: 1px solid #ebe8e8;
+    border: 1px solid var(--night-field, #ebe8e8);
     border-radius: 8px;
     font-size: 14px;
     direction: rtl;
-    background: #fff;
+    background: var(--night-panel, #fff);
   }
 
   .form-select {
@@ -271,13 +271,13 @@
 /* Task table — visual cues for status */
 .tasks-table {
   tbody tr.task-overdue td {
-    color: #c62828;
+    color: var(--night-red, #c62828);
   }
   tbody tr.task-due-soon td {
-    color: #b07a00;
+    color: var(--night-amber, #b07a00);
   }
   tbody tr.task-done td {
-    color: #888;
+    color: var(--night-muted, #888);
     text-decoration: line-through;
   }
 }
@@ -291,57 +291,57 @@
   white-space: nowrap;
 }
 .task-badge-open {
-  background: #e8f4ff;
-  color: #1565c0;
+  background: var(--night-sky, #e8f4ff);
+  color: var(--night-blue, #1565c0);
 }
 .task-badge-overdue {
-  background: #fdecea;
-  color: #c62828;
+  background: var(--night-rose, #fdecea);
+  color: var(--night-red, #c62828);
 }
 .task-badge-soon {
-  background: #fff4e0;
-  color: #b07a00;
+  background: var(--night-sand, #fff4e0);
+  color: var(--night-amber, #b07a00);
 }
 .task-badge-done {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: var(--night-mint, #e8f5e9);
+  color: var(--night-action, #2e7d32);
 }
 
 /* Annual-report status pills inside the tasks table */
 .annual-status-WAITING_FOR_DOCS {
-  background: #fff4e0;
-  color: #b07a00;
+  background: var(--night-sand, #fff4e0);
+  color: var(--night-amber, #b07a00);
 }
 .annual-status-READY_TO_PREPARE {
-  background: #e8f4ff;
-  color: #1565c0;
+  background: var(--night-sky, #e8f4ff);
+  color: var(--night-blue, #1565c0);
 }
 .annual-status-REPORTED {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: var(--night-mint, #e8f5e9);
+  color: var(--night-action, #2e7d32);
 }
 
 /* Periodic-report (VAT / advance-tax) workflow status pills */
 .workflow-status-WAITING_FOR_CLIENT {
-  background: #fff4e0;
-  color: #b07a00;
+  background: var(--night-sand, #fff4e0);
+  color: var(--night-amber, #b07a00);
 }
 .workflow-status-READY_TO_PREPARE {
-  background: #e8f4ff;
-  color: #1565c0;
+  background: var(--night-sky, #e8f4ff);
+  color: var(--night-blue, #1565c0);
 }
 .workflow-status-REPORTED {
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: var(--night-mint, #e8f5e9);
+  color: var(--night-action, #2e7d32);
 }
 
 .btn-mark-reported {
-  color: #1565c0;
+  color: var(--night-blue, #1565c0);
 
   &:hover {
-    background: #1565c0;
-    color: #fff;
-    border-color: #1565c0;
+    background: var(--night-expense, #1565c0);
+    color: var(--night-page, #fff);
+    border-color: var(--night-blue, #1565c0);
   }
 }
 
@@ -368,16 +368,16 @@
   font-weight: 600;
 }
 .owner-system {
-  background: #eceff1;
-  color: #455a64;
+  background: var(--night-sky, #eceff1);
+  color: var(--night-muted, #455a64);
 }
 .owner-accountant {
-  background: #e8f4ff;
-  color: #1565c0;
+  background: var(--night-sky, #e8f4ff);
+  color: var(--night-blue, #1565c0);
 }
 .owner-client {
-  background: #f3e5f5;
-  color: #7b1fa2;
+  background: var(--night-sky, #f3e5f5);
+  color: var(--night-blue, #7b1fa2);
 }
 
 .status-badge {
@@ -386,18 +386,18 @@
   border-radius: 12px;
   font-size: 12px;
   font-weight: 600;
-  background: #e8f5e9;
-  color: #2e7d32;
+  background: var(--night-mint, #e8f5e9);
+  color: var(--night-action, #2e7d32);
 
   &.status-pending {
-    background: #fff4e0;
-    color: #b07a00;
+    background: var(--night-sand, #fff4e0);
+    color: var(--night-amber, #b07a00);
   }
 }
 
 /* A row that loses the D4 by-name merge to a higher layer. */
 .overridden-row td {
-  color: #9e9e9e;
+  color: var(--night-muted, #9e9e9e);
 }
 
 .form-field-inline {

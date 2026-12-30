@@ -113,16 +113,16 @@ import {
         overflow-wrap: anywhere;
         font-size: 14px;
         line-height: 1.25;
-        background: #edf2f0;
+        background: var(--night-mint, #edf2f0);
         border-radius: 50%;
-        color: #526660;
+        color: var(--night-muted, #526660);
       }
       button {
         margin: 4px;
         padding: 7px 12px;
-        border: 1px solid #a8bcb3;
+        border: 1px solid var(--night-field, #a8bcb3);
         border-radius: 6px;
-        background: white;
+        background: var(--night-panel, white);
       }
       p {
         font-size: 12px;

@@ -20,7 +20,7 @@ import { DriveDocsService } from '../../services/drive-docs.service';
   `,
   styles: [`
     :host { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: auto; }
-    iframe { flex: 1 1 auto; width: 100%; min-height: 55vh; border: 0; background: white; }
+    iframe { flex: 1 1 auto; width: 100%; min-height: 55vh; border: 0; background: var(--kit-paper); color-scheme: light; }
     img { display: block; width: 100%; height: auto; object-fit: contain; }
     p, button { margin: 12px; }
   `],

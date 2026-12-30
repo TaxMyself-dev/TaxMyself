@@ -1,3 +1,4 @@
+import { externalTheme } from './external-theme';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { getStorage, ref, getDownloadURL, deleteObject, uploadString } from "@angular/fire/storage";
@@ -9,6 +10,14 @@ import { environment } from 'src/environments/environment';
 import * as Tesseract from 'tesseract.js';
 import { GenericService } from './generic.service';
 import { ICreateDataDoc, IRowDataTable } from '../shared/interface';
+
+const previewTheme = () => externalTheme(`
+      body { background: var(--page); color: var(--ink); }
+      .top-bar, .toolbar, .header { background: var(--soft); }
+      button, .close-btn { background: var(--action); color: var(--page); }
+      button:hover, .close-btn:hover { background: var(--good); }
+      iframe { color-scheme: light; }
+`);
 
 export interface IFileUploadItem {
   id: number;
@@ -161,7 +170,7 @@ export class FilesService {
           iframe { flex: 1; border: none; }
           button { padding: 10px 20px; font-size: 16px; background-color: #007bff; color: white; border: none; cursor: pointer; }
           .top-bar { text-align: left; padding: 10px; background-color: #f0f0f0; }
-        </style>
+        ${previewTheme()}</style>
       </head>
       <body>
         <div class="top-bar">
@@ -216,7 +225,7 @@ export class FilesService {
             width: 100%;
             border: none;
           }
-        </style>
+        ${previewTheme()}</style>
       </head>
       <body>
         <div class="top-bar">
@@ -284,7 +293,7 @@ export class FilesService {
           .close-btn:hover {
             background-color: #c9302c;
           }
-        </style>
+        ${previewTheme()}</style>
       </head>
       <body>
         <div class="header">
@@ -332,7 +341,7 @@ export class FilesService {
               padding: 5px 10px;
               cursor: pointer;
             }
-          </style>
+          ${previewTheme()}</style>
         </head>
         <body>
           <div class="toolbar">

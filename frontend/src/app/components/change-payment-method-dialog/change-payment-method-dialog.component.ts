@@ -1,3 +1,4 @@
+import { externalTheme } from '../../services/external-theme';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -132,8 +133,13 @@ const fieldCss = (selector: string) => `
  */
 const oneLine = (css: string) => css.replace(/\s+/g, ' ').trim();
 
-const CARD_FIELD_CSS = oneLine(fieldCss('#cardNumber'));
-const CVV_FIELD_CSS = oneLine(fieldCss('#cvvField'));
+// Hosted frames receive the current palette once with their secure init.
+const hostedCss = (selector: string) => oneLine(fieldCss(selector) + externalTheme(`
+  ${selector} { background: var(--panel); color: var(--ink); border-color: var(--field); }
+  ${selector}::placeholder { color: var(--muted); }
+  ${selector}:focus { border-color: var(--focus); }
+  ${selector}.invalid { border-color: var(--red); }
+`));
 
 type DialogState = 'loading' | 'ready' | 'submitting' | 'waiting' | 'timeout';
 
@@ -405,11 +411,12 @@ export class ChangePaymentMethodDialogComponent {
       return;
     }
     this.masterInitSent = true;
+    const cardCss = hostedCss('#cardNumber');
     this.postToMaster({
       action: 'init',
-      cardFieldCSS: CARD_FIELD_CSS,
-      cvvFieldCSS: CVV_FIELD_CSS,
-      reCaptchaFieldCSS: CARD_FIELD_CSS,
+      cardFieldCSS: cardCss,
+      cvvFieldCSS: hostedCss('#cvvField'),
+      reCaptchaFieldCSS: cardCss,
       placeholder: '0000 0000 0000 0000',
       cvvPlaceholder: 'CVV',
       lowProfileCode: lowProfileId,

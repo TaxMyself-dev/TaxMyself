@@ -16,11 +16,11 @@
   gap: 12px;
   padding: 48px 24px;
   font-size: 1rem;
-  color: #4b5563;
+  color: var(--night-muted, #4b5563);
 
   i {
     font-size: 1.4rem;
-    color: #1d4ed8;
+    color: var(--night-blue, #1d4ed8);
   }
 }
 
@@ -33,7 +33,7 @@
 
 .redirect-prompt-icon {
   font-size: 1.6rem;
-  color: #f59e0b;
+  color: var(--night-amber, #f59e0b);
 }
 
 .pnl-report-wrap-screen {
@@ -71,7 +71,7 @@
 
 .text-header {
   font-size: 1.2rem;
-  color: #666;
+  color: var(--night-muted, #666);
   margin-top: 0.5rem;
   display: flex;
 }
@@ -90,7 +90,7 @@
   flex-direction: column;
   justify-content: center;
   border: 1px solid;
-  border-color: #f8e7e7;
+  border-color: var(--night-line, #f8e7e7);
   border-radius: 15px;
   margin-top: 15px;
 }
@@ -132,15 +132,15 @@
 .output-pnl-report {
   display: flex;
   justify-content: space-between;
-  border-bottom: #f8e7e7 1px solid;
+  border-bottom: var(--night-line, #f8e7e7) 1px solid;
   padding: 10px;
   margin-left: 15px;
   margin-right: 15px;
 }
 
 .value-field-report{
-  border: 1px solid #f8e7e7;
-  color: gray;
+  border: 1px solid var(--night-field, #f8e7e7);
+  color: var(--night-muted, gray);
   border-radius: 5px;
   padding-bottom: 1px;
   padding-top: 1px;
@@ -156,13 +156,13 @@
 }
 
 .expense-total-row {
-  background-color: #fff7f7;
-  border-top: 2px solid #f2d4d4;
+  background-color: var(--night-rose, #fff7f7);
+  border-top: 2px solid var(--night-line, #f2d4d4);
   font-weight: 700;
 }
 
 .input-container {
-  border: 1px solid #f8e7e7;
+  border: 1px solid var(--night-field, #f8e7e7);
   width: 20%;
   border-radius: 5px;
   height: 30px;
@@ -179,7 +179,7 @@
 // }
 
 .field-report{
-  color: black;
+  color: var(--night-ink, black);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -216,7 +216,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #2e7d32;
+  color: var(--night-action, #2e7d32);
   font-weight: 600;
 
   .pi-check-circle {
@@ -228,10 +228,10 @@
   width: min(920px, 95%);
   margin: 16px auto 0;
   padding: 14px 18px;
-  border: 1px solid #b9d8ff;
+  border: 1px solid var(--night-line, #b9d8ff);
   border-radius: 12px;
-  background: #f2f8ff;
-  color: #173b63;
+  background: var(--night-sky, #f2f8ff);
+  color: var(--night-ink, #173b63);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -239,9 +239,9 @@
 }
 
 .inbox-processing-banner--failed {
-  border-color: #efb5b5;
-  background: #fff5f5;
-  color: #8b1e1e;
+  border-color: var(--night-line, #efb5b5);
+  background: var(--night-rose, #fff5f5);
+  color: var(--night-red, #8b1e1e);
 }
 
 .inbox-processing-banner__content {
@@ -254,8 +254,8 @@
   border: 0;
   border-radius: 999px;
   padding: 9px 16px;
-  background: #111827;
-  color: #fff;
+  background: var(--night-expense, #111827);
+  color: var(--night-page, #fff);
   font: inherit;
   cursor: pointer;
   white-space: nowrap;

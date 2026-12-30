@@ -31,8 +31,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: #ffffff;
-  border: 1px solid #d0d0d0;
+  background: var(--night-panel, #ffffff);
+  border: 1px solid var(--night-field, #d0d0d0);
   border-radius: 8px;
   padding: 12px;
   width: 200px;                    // ← קובע רוחב שלא יקרוס
@@ -46,21 +46,21 @@
   cursor: pointer;
   padding: 10px;
   border-radius: 6px;
-  background: #f7f7f7;
+  background: var(--night-soft, #f7f7f7);
   font-size: 15px;
   text-align: right;
   transition: 0.2s;
 }
 
 .option:hover {
-  background: #e8e8e8;
+  background: var(--night-hover, #e8e8e8);
 }
 
 .manual-allocation-details {
   margin: 0.75rem 0;
   padding: 1rem;
-  background: #f5f7fb;
-  border: 1px solid #d8deea;
+  background: var(--night-sky, #f5f7fb);
+  border: 1px solid var(--night-line, #d8deea);
   border-radius: 8px;
 }
 
@@ -71,7 +71,7 @@
 
 .manual-allocation-details__hint {
   margin: 0.25rem 0 1rem;
-  color: #596273;
+  color: var(--night-muted, #596273);
   font-size: 0.85rem;
 }
 
@@ -91,8 +91,8 @@
   input,
   textarea {
     width: 100%;
-    background: #fff;
-    color: #1f2937;
+    background: var(--night-panel, #fff);
+    color: var(--night-ink, #1f2937);
     cursor: text;
     font-weight: 400;
   }
@@ -114,11 +114,11 @@
 .manual-allocation-details__status {
   display: block;
   margin-top: 0.5rem;
-  color: #596273;
+  color: var(--night-muted, #596273);
 }
 
 .manual-allocation-details__status--error {
-  color: #b42318;
+  color: var(--night-red, #b42318);
 }
 
 @media (max-width: 600px) {

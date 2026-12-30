@@ -11,7 +11,7 @@
   
   .overlay, .overlay-button {
     position: absolute;
-    color: white;
+    color: var(--night-ink, white);
   }
   
   .overlay p {

@@ -33,11 +33,11 @@
   margin-bottom: 14px;
   padding: 10px 12px;
   border-radius: 8px;
-  background: #f4f6f8;
-  color: #333;
+  background: var(--night-sky, #f4f6f8);
+  color: var(--night-ink, #333);
 
   span {
     margin-inline-start: 4px;
-    color: #667085;
+    color: var(--night-muted, #667085);
   }
 }

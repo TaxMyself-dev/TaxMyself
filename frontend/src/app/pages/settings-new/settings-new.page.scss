@@ -1,16 +1,16 @@
 :host {
-  --new-text:#363636; --new-muted:#808080; --new-stroke:#ebebeb; --new-selected:#f1f1f1;
-  display:flex; height:100%; min-height:0; color:var(--new-text); background:#fff;
+  --new-text:var(--night-ink, #363636); --new-muted:var(--night-muted, #808080); --new-stroke:var(--night-line, #ebebeb); --new-selected:var(--night-soft, #f1f1f1);
+  display:flex; height:100%; min-height:0; color:var(--new-text); background:var(--night-panel, #fff);
   font-family:'Simpler',Arial,sans-serif; font-size:16px;
 }
 * { box-sizing:border-box; }
 .settings-layout { display:flex; flex:1; min-height:0; width:100%; }
-button { cursor:pointer; color:inherit; font:inherit; background:white; border:1px solid var(--new-stroke); border-radius:30px; padding:9px 24px; min-height:39px; }
+button { cursor:pointer; color:inherit; font:inherit; background:var(--night-panel, white); border:1px solid var(--new-stroke); border-radius:30px; padding:9px 24px; min-height:39px; }
 button:hover { background:var(--new-selected); }
-button:focus-visible { outline:2px solid #267d78; outline-offset:3px; }
+button:focus-visible { outline:2px solid var(--night-focus, #267d78); outline-offset:3px; }
 button:disabled { opacity:.5; cursor:default; }
-button.primary { background:var(--new-text); color:white; border-color:var(--new-text); }
-.settings-sidebar { flex:0 0 256px; padding:0 12px; background:rgba(241,241,241,.4); border-inline-end:1px solid var(--new-stroke); overflow:auto; }
+button.primary { background:var(--new-text); color:var(--night-page, white); border-color:var(--new-text); }
+.settings-sidebar { flex:0 0 256px; padding:0 12px; background:var(--night-soft, rgba(241,241,241,.4)); border-inline-end:1px solid var(--new-stroke); overflow:auto; }
 h1 { font-size:22px; font-weight:700; margin:14px 1px 18px; }
 .settings-navigation button { border:0; background:transparent; width:100%; min-height:34px; padding:8px 0; text-align:right; font-size:14px; line-height:18px; border-radius:10px; }
 .settings-navigation .group-toggle { display:flex; align-items:center; justify-content:space-between; padding-inline-end:10px; font-weight:700; color:var(--new-muted); }
@@ -19,7 +19,7 @@ h1 { font-size:22px; font-weight:700; margin:14px 1px 18px; }
 .chevron.closed { transform:rotate(90deg); }
 .settings-navigation nav[hidden] { display:none; }
 .settings-navigation nav button { padding-inline-start:29px; }
-.settings-navigation nav button.active { background:#ebebeb; font-weight:700; }
+.settings-navigation nav button.active { background:var(--night-soft, #ebebeb); font-weight:700; }
 .settings-navigation .logout { display:flex; align-items:center; gap:8px; color:var(--new-muted); font-weight:700; margin-top:12px; }
 .settings-scroll { flex:1; min-width:0; overflow-y:auto; overscroll-behavior:contain; scroll-behavior:smooth; }
 .settings-content { width:min(100%,1086px); padding:48px 53px 80px; margin-inline:auto; }
@@ -35,7 +35,7 @@ fieldset { border:0; padding:0; margin:0; min-width:0; }
 .family-add > button { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
 .family-add-chevron { flex:0 0 auto; font-size:10px; line-height:1; transform:rotate(0deg); transform-origin:center; transition:transform 220ms cubic-bezier(.4,0,.2,1); }
 .family-add-chevron.is-open { transform:rotate(180deg); }
-.family-options { position:absolute; top:43px; inset-inline-start:0; z-index:2; background:white; box-shadow:0 4px 16px #0002; padding:6px; border:1px solid var(--new-stroke); border-radius:8px; }
+.family-options { position:absolute; top:43px; inset-inline-start:0; z-index:2; background:var(--night-panel, white); box-shadow:0 4px 16px #0002; padding:6px; border:1px solid var(--new-stroke); border-radius:8px; }
 .family-options button { display:block; width:100%; border:0; border-radius:4px; font-size:14px; text-align:right; }
 .business-section { margin-top:64px; }
 .section-heading { display:flex; justify-content:space-between; gap:16px; align-items:center; margin-bottom:16px; }
@@ -43,8 +43,8 @@ fieldset { border:0; padding:0; margin:0; min-width:0; }
 .section-heading p { color:var(--new-muted); margin:0; line-height:1.5; }
 .add-business { padding:0; font-size:28px; font-weight:300; flex:0 0 39px; width:39px; }
 .business-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
-.business-card { border:1px solid var(--new-stroke); border-radius:8px; padding:20px; background:linear-gradient(180deg,rgba(158,184,249,.1),rgba(255,255,255,0)); min-width:0; }
-.business-card.editing,.business-card:focus-within { border-color:#d9d6d6; box-shadow:0 4px 14px #00000015; }
+.business-card { border:1px solid var(--new-stroke); border-radius:8px; padding:20px; background:linear-gradient(180deg,var(--night-sky, rgba(158,184,249,.1)),rgba(255,255,255,0)); min-width:0; }
+.business-card.editing,.business-card:focus-within { border-color:var(--night-field, #d9d6d6); box-shadow:0 4px 14px #00000015; }
 @media(min-width:1100.01px) {
   .business-card {
     display:grid;
@@ -64,7 +64,7 @@ fieldset { border:0; padding:0; margin:0; min-width:0; }
 .editing .business-header { flex-wrap:wrap; }
 .editing .business-image { flex:1 1 100%; }
 .card-tools { position:absolute; top:-8px; inset-inline-end:-8px; display:flex; gap:2px; }
-.card-tools button { padding:6px; border:0; min-height:30px; color:#1683ff; background:transparent; }
+.card-tools button { padding:6px; border:0; min-height:30px; color:var(--night-blue, #1683ff); background:transparent; }
 .business-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 30px; }
 .view-only,.empty-state { color:var(--new-muted); line-height:1.6; }
 :host ::ng-deep .business-fields app-new-settings-field .label { font-size:14px; font-weight:700; }
@@ -88,7 +88,7 @@ fieldset { border:0; padding:0; margin:0; min-width:0; }
   .business-fields { gap:20px 16px; }
   .business-section { margin-top:40px; }
 }
-.settings-sheet-links,.settings-sheet-footer { --new-muted:#808080; }
+.settings-sheet-links,.settings-sheet-footer { --new-muted:var(--night-muted, #808080); }
 .settings-sheet-links.settings-navigation button,
 .settings-sheet-footer.settings-navigation button { min-height:44px; }
 .settings-sheet-footer { width:100%; }

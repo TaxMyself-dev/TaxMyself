@@ -2,13 +2,13 @@
 // Palette shared with my-subscription-tab (the page this dialog opens from) so
 // the two read as one design. Field geometry is NOT redefined here: the expiry
 // dropdowns are stock app selects, and the hosted fields are matched to them.
-$accent: #b8912f;
-$accent-soft-bg: #fdf5e0;
-$accent-soft-border: #f5e6bb;
-$ink: #1a1a1a;
-$ink-muted: #667085;
-$border-soft: #f0f1f3;
-$danger: #e24c4c;
+$accent: var(--night-amber, #b8912f);
+$accent-soft-bg: var(--night-sand, #fdf5e0);
+$accent-soft-border: var(--night-line, #f5e6bb);
+$ink: var(--night-ink, #1a1a1a);
+$ink-muted: var(--night-muted, #667085);
+$border-soft: var(--night-line, #f0f1f3);
+$danger: var(--night-red, #e24c4c);
 
 // The one height every control in this dialog shares. Derived from a default
 // `app-input-select` (`.p-select`): Aura form.field.padding.y (0.5rem) top and
@@ -30,7 +30,7 @@ $label-gap: 10px;
 :host ::ng-deep .p-dialog.cpm-shell {
   border-radius: 20px;
   border: none;
-  background: #fff;
+  background: var(--night-panel, #fff);
   box-shadow:
     0 1px 3px rgba(16, 24, 40, 0.06),
     0 24px 48px -12px rgba(16, 24, 40, 0.18);
@@ -38,7 +38,7 @@ $label-gap: 10px;
   .p-dialog-content {
     padding: 30px 28px 24px;
     border-radius: 20px;
-    background: #fff;
+    background: var(--night-panel, #fff);
   }
 }
 
@@ -140,7 +140,7 @@ $label-gap: 10px;
   gap: 5px;
   margin-top: -8px;
   font-size: 13px;
-  color: red; // matches `.error-text` in input-text.component.html
+  color: var(--night-red, red); // matches `.error-text` in input-text.component.html
 
   i {
     font-size: 12px;
@@ -165,7 +165,7 @@ $label-gap: 10px;
 }
 
 .cpm-expiry-sep {
-  color: rgb(186, 183, 183);
+  color: var(--night-muted, rgb(186, 183, 183));
 }
 
 /* The app's selects are used as-is — the ONLY declaration is a width reset,
@@ -231,7 +231,7 @@ $label-gap: 10px;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: rgba(255, 255, 255, 0.95);
+  background: var(--night-panel, rgba(255, 255, 255, 0.95));
   backdrop-filter: blur(2px);
   border-radius: 16px;
   z-index: 1;
@@ -281,18 +281,18 @@ $label-gap: 10px;
   }
 
   &.cpm-state-icon-error {
-    background: #fdecea;
+    background: var(--night-rose, #fdecea);
 
     i {
-      color: #c0392b;
+      color: var(--night-red, #c0392b);
     }
   }
 
   &.cpm-state-icon-info {
-    background: #e8f0fe;
+    background: var(--night-sky, #e8f0fe);
 
     i {
-      color: #1a56db;
+      color: var(--night-blue, #1a56db);
     }
   }
 }
@@ -301,7 +301,7 @@ $label-gap: 10px;
   margin: 0;
   font-size: 14px;
   line-height: 1.65;
-  color: #475467;
+  color: var(--night-muted, #475467);
   max-width: 340px;
 }
 
@@ -313,11 +313,11 @@ $label-gap: 10px;
   gap: 10px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: #fef3f2;
-  border: 1px solid #fecdca;
+  background: var(--night-rose, #fef3f2);
+  border: 1px solid var(--night-line, #fecdca);
   font-size: 13px;
   line-height: 1.55;
-  color: #b42318;
+  color: var(--night-red, #b42318);
 
   i {
     flex-shrink: 0;
@@ -370,7 +370,7 @@ $label-gap: 10px;
   gap: 6px;
   font-size: 12px;
   line-height: 1.5;
-  color: #98a2b3;
+  color: var(--night-muted, #98a2b3);
   text-align: center;
 
   i {

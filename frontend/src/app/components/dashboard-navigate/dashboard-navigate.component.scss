@@ -9,7 +9,7 @@ a {
 
 .main-container {
     border: 1px solid;
-    border-color: #f8e7e7;
+    border-color: var(--night-line, #f8e7e7);
     border-radius: 8px;
     padding: 20px;
     gap: 10px;
@@ -46,13 +46,7 @@ a {
     margin-top: 9px;
     font-size: 20px;
     font-weight: 550;
-    color: #363636;
-}
-
-@media (prefers-color-scheme: dark) {
-    .title-card {
-        color: #fff;
-    }
+    color: var(--night-ink, #363636);
 }
 
 .footer-card {
@@ -68,5 +62,5 @@ a {
 
 .text-card {
     display: flex;
-    color: gray;
+    color: var(--night-muted, gray);
 }

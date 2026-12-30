@@ -21,7 +21,7 @@ import { AuthService } from '../services/auth.service';
       </aside>
     }`,
   styles:[`
-    aside {padding:18px 20px;margin:0;background:#f0f8f5;border:1px solid #c7ded7;border-radius:18px;color:#1a2551;min-width:0;overflow-wrap:anywhere;} :host{width:100%;font-family:inherit;}
+    aside {padding:18px 20px;margin:0;background:var(--night-mint, #f0f8f5);border:1px solid var(--night-line, #c7ded7);border-radius:18px;color:var(--night-navy, #1a2551);min-width:0;overflow-wrap:anywhere;} :host{width:100%;font-family:inherit;}
     header{display:flex;justify-content:space-between;gap:16px;align-items:center;}p{line-height:1.7;margin:12px 0;}
     header app-p-button{flex:none;}
     a{color:inherit;font-weight:600;text-decoration:underline;}

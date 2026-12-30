@@ -1,9 +1,9 @@
 .circle {
   --box-shadow: 0;
     --background: transparent;
-    --color: black;
+    --color: var(--night-ink, black);
     font-weight: bolder;
-    border: 3px solid rgb(5, 5, 30);
+    border: 3px solid var(--night-blue, rgb(5, 5, 30));
     border-radius: 50%;
     width: 150px;
     height: 150px;
@@ -19,7 +19,7 @@
     }
 
     &.selected {
-        border-color: rgb(79, 171, 79);
+        border-color: var(--night-action, rgb(79, 171, 79));
         @media only screen and (max-width: 495px) {
           width: 100px;
           height: 100px;
@@ -45,7 +45,7 @@
 
   .button-item-navigate-my-account {
     &.selected {
-        border-color: rgb(79, 171, 79);
+        border-color: var(--night-action, rgb(79, 171, 79));
     }
 
     &:not(:first-of-type) {

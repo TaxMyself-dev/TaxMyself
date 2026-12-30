@@ -1,0 +1,270 @@
+// ---- Link-picker dialog (tx_only "קשר למסמך קיים") --------------------
+
+.link-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px;
+}
+
+.link-dialog-row-label {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--night-ink, #111827);
+}
+
+.link-dialog-label {
+  font-size: 0.8rem;
+  color: var(--night-muted, #4b5563);
+}
+
+.link-dialog-select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--night-field, #d1d5db);
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.link-dialog-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--night-muted, #9ca3af);
+  font-size: 0.78rem;
+
+  &::before, &::after {
+    content: '';
+    flex: 1 1 auto;
+    height: 1px;
+    background: var(--night-soft, #e5e7eb);
+  }
+}
+
+.link-dialog-upload-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px dashed var(--night-field, #9ca3af);
+  border-radius: 6px;
+  background: var(--night-panel, white);
+  color: var(--night-ink, #374151);
+  font-size: 0.85rem;
+  cursor: pointer;
+
+  &:hover:not(:disabled) { background: var(--night-soft, #f9fafb); border-color: var(--night-field, #6b7280); }
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+}
+
+.link-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+// ---- Optional rejection-reason dialog ---------------------------------
+
+.reject-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px;
+}
+
+.reject-dialog-row-label {
+  margin: 0 0 4px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--night-ink, #111827);
+}
+
+.reject-dialog-label {
+  font-size: 0.82rem;
+  color: var(--night-ink, #374151);
+
+  span { color: var(--night-muted, #6b7280); font-weight: 400; }
+}
+
+.reject-dialog-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 96px;
+  padding: 8px 10px;
+  border: 1px solid var(--night-field, #d1d5db);
+  border-radius: 6px;
+  font: inherit;
+  line-height: 1.5;
+
+  &:focus {
+    outline: none;
+    border-color: var(--night-field, #6b7280);
+    box-shadow: 0 0 0 2px var(--night-shade, rgba(107, 114, 128, 0.12));
+  }
+}
+
+.reject-dialog-counter {
+  align-self: flex-end;
+  color: var(--night-muted, #6b7280);
+  font-size: 0.72rem;
+}
+
+.reject-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+// ---- Triage dialog (D8 "מיין" — UNIDENTIFIED rows) --------------------
+
+.triage-dialog-body {
+  padding: 4px 2px;
+}
+
+.triage-dialog-row-label {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--night-ink, #111827);
+}
+
+.triage-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.classification-dialog__intro {
+  margin: 0 0 1rem;
+  color: var(--night-muted, #475569);
+}
+
+.classification-dialog__choices {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.classification-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: 100%;
+  padding: 1rem;
+  border: 1px solid var(--night-line, #dbe3ee);
+  border-radius: 12px;
+  background: var(--night-panel, #fff);
+  color: var(--night-ink, #172033);
+  text-align: right;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--night-blue, #38a3ff);
+    background: var(--night-hover, #f7fbff);
+    outline: none;
+  }
+
+  span {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  strong {
+    font-size: 1rem;
+  }
+
+  small {
+    color: var(--night-muted, #64748b);
+    line-height: 1.4;
+  }
+}
+
+.classification-choice__icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--night-sky, #e7f5ff);
+  color: var(--night-blue, #0284c7);
+  font-size: 1.1rem;
+}
+.review-source-icon {
+  color: var(--night-muted, #64748b);
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+.review-source-bank { color: var(--night-amber, #b59a62); }
+.review-select-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.review-select-checkbox {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  line-height: 0;
+}
+.review-select-checkbox p-checkbox { display: inline-flex; align-items: center; margin: 0; }
+:host ::ng-deep .review-select-checkbox .p-checkbox { margin: 0; vertical-align: middle; }
+:host ::ng-deep .review-table--regular .review-select-cell .supplier-bookmark {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  align-self: center;
+  background: var(--night-panel, #fff);
+  border-radius: 4px;
+}
+:host ::ng-deep .review-table:not(.review-table--regular) .chevron-slot { order: -2; }
+:host ::ng-deep .review-table:not(.review-table--regular) .supplier-bookmark { order: -1; }
+.review-supplier-document {
+  padding-inline-start: 1.55rem;
+  margin-top: 5px;
+  font-size: .8rem;
+  text-align: start;
+}
+.review-document-link, .review-missing-document {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.review-missing-document { color: var(--night-red, #b91c1c); }
+.review-document-link:hover { text-decoration: underline; }
+.review-missing-document:disabled { opacity: .6; cursor: wait; }
+.review-physical-document {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 7px;
+  white-space: normal;
+  font-size: .75rem;
+  cursor: pointer;
+}
+.review-physical-document input { margin: 0; accent-color: var(--night-action, #15803d); }
+
+@media (max-width: 768px) {
+  .report-review-page { padding-inline: 12px; }
+  .dialog-body, .dialog-body:not(.with-preview) { width: 100%; flex-direction: column; }
+  .dialog-body.with-preview .dialog-main { flex-basis: auto; }
+  .preview-panel { flex-basis: auto; }
+  .toolbar-row { flex-wrap: wrap; }
+
+  :host ::ng-deep .review-table app-mobile-row-card {
+    .review-select-cell { display: flex; align-items: center; gap: 8px; }
+    .supplier-name-input { white-space: normal; overflow-wrap: anywhere; }
+    .review-document-status { min-width: 0; }
+  }
+}

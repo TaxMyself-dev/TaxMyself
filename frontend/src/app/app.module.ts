@@ -3,7 +3,7 @@ import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-l
 import { AiChatComponent } from './components/ai-chat/ai-chat.component';
 import { BankingToastContentComponent } from './components/open-banking-management/banking-toast-content.component';
 import { SetupHostComponent } from './pages/agent-setup/setup-host.component';
-import { NgModule } from '@angular/core';
+import { inject, NgModule, provideAppInitializer } from '@angular/core';
 import { BrowserModule } from '@angular/platform-browser';
 import { RouteReuseStrategy } from '@angular/router';
 import { IonicModule, IonicRouteStrategy } from '@ionic/angular';
@@ -25,7 +25,8 @@ import { NgxEchartsModule } from 'ngx-echarts';
 // PrimeNG
 import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { providePrimeNG } from 'primeng/config';
-import Aura from '@primeng/themes/aura';
+import { appTheme } from './theme-preset';
+import { ThemeService } from './services/theme.service';
 import { TopNavComponent } from "./components/topNav/topNav.component";
 import { ButtonComponent } from "./components/button/button.component";
 import { MessageService } from 'primeng/api';
@@ -74,7 +75,8 @@ import { PwaBannersComponent } from './components/pwa-banners/pwa-banners.compon
     AiChatComponent,
 ],
   providers: [
-    providePrimeNG({theme: {preset: Aura}}),
+    provideAppInitializer(() => { inject(ThemeService); }),
+    providePrimeNG({ theme: appTheme }),
     { provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
     { provide: HTTP_INTERCEPTORS, useClass: TransactionCacheInterceptor, multi: true },
     { provide: HTTP_INTERCEPTORS, useClass: AuthInterceptor, multi: true },

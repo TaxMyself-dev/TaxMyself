@@ -75,3 +75,22 @@
   .presentation-controls { gap:10px; }
   .nav-button { min-width:82px; min-height:40px; padding-inline:10px; }
 }
+
+// The approved slide art is a fixed, light document inside themed controls.
+:host-context(html[data-theme="dark"]) {
+  .presentation:fullscreen { background: var(--kit-page); }
+  .toolbar-button, .presentation-toolbar__counter { color: var(--kit-muted); }
+  .presentation-toolbar__title { color: var(--kit-ink); }
+  .slide-frame { color: var(--brand-ink); color-scheme: light; }
+  .nav-button--primary {
+    border-color: var(--kit-lime);
+    background: var(--kit-lime);
+    color: var(--kit-onlime);
+  }
+  .nav-button--secondary {
+    border-color: var(--kit-field);
+    background: var(--kit-panel);
+    color: var(--kit-ink);
+  }
+  .progress-track { background: var(--kit-line); }
+}

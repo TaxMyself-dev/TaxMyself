@@ -93,7 +93,7 @@ p.block-title {
 
 .last-login {
   font-size: 14px;
-  color: #808080;
+  color: var(--night-muted, #808080);
   white-space: nowrap;
 }
 
@@ -163,7 +163,7 @@ p.block-title {
   justify-content: center;
   padding: 40px;
   font-size: 24px;
-  color: #808080;
+  color: var(--night-muted, #808080);
 }
 
 .transaction-cards-list {
@@ -174,7 +174,7 @@ p.block-title {
 
 .cards-empty {
   text-align: center;
-  color: #808080;
+  color: var(--night-muted, #808080);
   font-size: 16px;
   padding: 24px 0;
   margin: 0;
@@ -211,30 +211,20 @@ p.block-title {
 }
 
 .avatar-style {
-  background-color: #dee9fc;
-  color: #1a2551;
+  background-color: var(--night-sky, #dee9fc);
+  color: var(--night-navy, #1a2551);
 }
 
 .avatar-text {
   font-size: 22px;
   font-weight: 400;
-  color: #363636;
+  color: var(--night-ink, #363636);
 }
 
 .block-title {
   font-size: 20px;
   font-weight: 550;
-  color: #363636;
-}
-
-@media (prefers-color-scheme: dark) {
-  .avatar-text {
-    color: #fff;
-  }
-
-  .block-title {
-    color: #fff;
-  }
+  color: var(--night-ink, #363636);
 }
 
 // ─── CardCom payment result banner ───────────────────────────────────────────
@@ -251,26 +241,26 @@ p.block-title {
   box-sizing: border-box;
 
   &--success {
-    background-color: #e6f4ea;
-    .payment-result-banner__icon { color: #2e7d32; }
+    background-color: var(--night-mint, #e6f4ea);
+    .payment-result-banner__icon { color: var(--night-action, #2e7d32); }
   }
   &--warning {
-    background-color: #fff4e0;
-    .payment-result-banner__icon { color: #b8860b; }
+    background-color: var(--night-sand, #fff4e0);
+    .payment-result-banner__icon { color: var(--night-amber, #b8860b); }
   }
   &--error {
-    background-color: #fdecea;
-    .payment-result-banner__icon { color: #c62828; }
+    background-color: var(--night-rose, #fdecea);
+    .payment-result-banner__icon { color: var(--night-red, #c62828); }
   }
   &--processing {
-    background-color: #eef3f7;
-    .payment-result-banner__icon { color: #204f56; }
+    background-color: var(--night-sky, #eef3f7);
+    .payment-result-banner__icon { color: var(--night-good, #204f56); }
   }
   // PAYMENT_STATUS_UNKNOWN — deliberately neutral, not red: we do not know the
   // outcome, this is not necessarily a failure, and the user may already be charged.
   &--unknown {
-    background-color: #eef3f7;
-    .payment-result-banner__icon { color: #204f56; }
+    background-color: var(--night-sky, #eef3f7);
+    .payment-result-banner__icon { color: var(--night-good, #204f56); }
   }
 }
 
@@ -293,7 +283,7 @@ p.block-title {
 .payment-result-banner__message {
   font-size: 15px;
   font-weight: 600;
-  color: #204f56;
+  color: var(--night-good, #204f56);
   margin: 0;
   line-height: 1.4;
   white-space: pre-line;
@@ -302,7 +292,7 @@ p.block-title {
 .payment-result-banner__detail {
   font-size: 13px;
   font-weight: 400;
-  color: #5a6a6e;
+  color: var(--night-muted, #5a6a6e);
   margin: 0;
 }
 
@@ -315,7 +305,7 @@ p.block-title {
   background: none;
   border: none;
   cursor: pointer;
-  color: #5a6a6e;
+  color: var(--night-muted, #5a6a6e);
   font-size: 14px;
   flex-shrink: 0;
   padding: 2px;
@@ -342,7 +332,7 @@ p.block-title {
 .banking-banner {
   position: relative;
   overflow: hidden;
-  background-color: #d9ef70;                              // fallback while image loads
+  background-color: var(--night-lime, #d9ef70);                              // fallback while image loads
   background-image: url('/assets/open-banking-banner-bg.jpeg');
   background-size: cover;
   background-position: center;
@@ -365,7 +355,7 @@ p.block-title {
     content: '';
     position: absolute;
     inset: 0;
-    background: rgba(255, 255, 255, 0.35);
+    background: var(--night-panel, rgba(255, 255, 255, 0.35));
     z-index: 0;
     pointer-events: none;
   }
@@ -409,7 +399,7 @@ p.block-title {
 .banking-banner__title {
   font-size: 22px;
   font-weight: 700;
-  color: #204f56;
+  color: var(--night-good, #204f56);
   margin: 0;
   line-height: normal;
 }
@@ -417,7 +407,7 @@ p.block-title {
 .banking-banner__body {
   font-size: 16px;
   font-weight: 400;
-  color: #204f56;
+  color: var(--night-good, #204f56);
   margin: 0;
   line-height: normal;
 }
@@ -566,7 +556,7 @@ p.block-title {
   .block-title {
     font-size: 14px;
     font-weight: 700;
-    color: #808080;
+    color: var(--night-muted, #808080);
   }
 
   .table-block {
@@ -613,7 +603,7 @@ p.block-title {
 .feezback-dialog {
   width: 100%;
   max-width: 520px;
-  background: #ffffff;
+  background: var(--night-panel, #ffffff);
   border-radius: 16px;
   box-shadow: 0 16px 60px rgba(0, 0, 0, 0.25);
   padding: 22px 22px 18px 22px;
@@ -643,7 +633,7 @@ p.block-title {
   font-size: 20px;
   font-weight: 700;
   line-height: 1.3;
-  color: #111827;
+  color: var(--night-ink, #111827);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -654,9 +644,9 @@ p.block-title {
     line-height: 1;
   }
 
-  &--success &__icon { color: #16a34a; }
-  &--warning &__icon { color: #f59e0b; }
-  &--error   &__icon { color: #dc2626; }
+  &--success &__icon { color: var(--night-action, #16a34a); }
+  &--warning &__icon { color: var(--night-amber, #f59e0b); }
+  &--error   &__icon { color: var(--night-red, #dc2626); }
 }
 
 .feezback-dialog-retry-all {
@@ -670,7 +660,7 @@ p.block-title {
   background: transparent;
   cursor: pointer;
   padding: 4px;
-  color: #6b7280;
+  color: var(--night-muted, #6b7280);
   font-size: 18px;
 }
 
@@ -690,7 +680,7 @@ p.block-title {
   margin: 12px 0 16px 0;
   font-size: 16px;
   line-height: 1.6;
-  color: #4b5563;
+  color: var(--night-muted, #4b5563);
   white-space: pre-wrap;
   position: relative;
   z-index: 2;
@@ -700,7 +690,7 @@ p.block-title {
   }
 
   &__icon {
-    color: #16a34a;
+    color: var(--night-action, #16a34a);
     font-size: 20px;
     margin-inline-end: 8px;
     vertical-align: middle;
@@ -742,10 +732,10 @@ p.block-title {
       animation-duration: 2.2s + ($i % 5) * 0.22s;
     }
   }
-  &__piece:nth-child(4n + 1) { background: #f59e0b; }
-  &__piece:nth-child(4n + 2) { background: #16a34a; }
-  &__piece:nth-child(4n + 3) { background: #3b82f6; }
-  &__piece:nth-child(4n)     { background: #ec4899; }
+  &__piece:nth-child(4n + 1) { background: var(--night-sand, #f59e0b); }
+  &__piece:nth-child(4n + 2) { background: var(--night-mint, #16a34a); }
+  &__piece:nth-child(4n + 3) { background: var(--night-sky, #3b82f6); }
+  &__piece:nth-child(4n)     { background: var(--night-sand, #ec4899); }
 }
 
 @keyframes feezback-confetti-fall {
@@ -790,7 +780,7 @@ p.block-title {
   margin: 0;
   font-size: 24px;
   font-weight: 700;
-  color: #111827;
+  color: var(--night-ink, #111827);
   text-align: center;
 }
 
@@ -798,7 +788,7 @@ p.block-title {
   margin: 0 0 8px;
   font-size: 18px;
   font-weight: 600;
-  color: #111827;
+  color: var(--night-ink, #111827);
   text-align: center;
 }
 
@@ -807,7 +797,7 @@ p.block-title {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: #f9fafb;
+  background: var(--night-sky, #f9fafb);
   border-radius: 12px;
   padding: 18px;
 }
@@ -818,7 +808,7 @@ p.block-title {
   gap: 12px;
   font-size: 16px;
   line-height: 1.6;
-  color: #374151;
+  color: var(--night-ink, #374151);
 
   &__icon {
     font-size: 20px;
@@ -835,7 +825,7 @@ p.block-title {
   cursor: pointer;
   font-size: 16px;
   line-height: 1.5;
-  color: #111827;
+  color: var(--night-ink, #111827);
   font-weight: 500;
   width: 100%;
 }
@@ -846,7 +836,7 @@ p.block-title {
   height: 18px;
   flex-shrink: 0;
   cursor: pointer;
-  accent-color: #111827;
+  accent-color: var(--night-action, #111827);
 }
 
 .consent-dialog-actions {
@@ -863,7 +853,7 @@ p.block-title {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  background: #f9fafb;
+  background: var(--night-sky, #f9fafb);
   border-radius: 12px;
   padding: 18px 22px;
   direction: rtl;
@@ -881,7 +871,7 @@ p.block-title {
     margin: 0;
     font-size: 16px;
     font-weight: 700;
-    color: #111827;
+    color: var(--night-ink, #111827);
   }
 
   &__list {
@@ -896,22 +886,22 @@ p.block-title {
   align-items: center;
   gap: 10px;
   font-size: 15px;
-  color: #374151;
+  color: var(--night-ink, #374151);
 
   .pi {
     font-size: 20px;
     flex-shrink: 0;
   }
 
-  &--success .pi { color: #16a34a; }
-  &--failed  .pi { color: #dc2626; }
+  &--success .pi { color: var(--night-action, #16a34a); }
+  &--failed  .pi { color: var(--night-red, #dc2626); }
   // Direct/Debit card — intentionally skipped (bank feed covers it): neutral, not an error.
-  &--skipped .pi { color: #6b7280; }
+  &--skipped .pi { color: var(--night-muted, #6b7280); }
 
   &__name  { font-weight: 600; }
-  &__pan   { color: #6b7280; font-size: 13px; }
-  &__count { color: #6b7280; font-size: 13px; margin-right: auto; }
-  &__direct-note { color: #6b7280; font-size: 13px; margin-right: auto; }
+  &__pan   { color: var(--night-muted, #6b7280); font-size: 13px; }
+  &__count { color: var(--night-muted, #6b7280); font-size: 13px; margin-right: auto; }
+  &__direct-note { color: var(--night-muted, #6b7280); font-size: 13px; margin-right: auto; }
 
   app-p-button { margin-right: auto; }
 }

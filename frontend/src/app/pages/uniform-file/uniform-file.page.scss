@@ -53,8 +53,8 @@
   }
 
   .report-details-card {
-    background: #f8f9fa;
-    border: 1px solid #dee2e6;
+    background: var(--night-sky, #f8f9fa);
+    border: 1px solid var(--night-line, #dee2e6);
     border-radius: 8px;
     padding: 16px 20px;
     margin-bottom: 20px;
@@ -73,11 +73,11 @@
   }
 
   .shaam-card {
-    border: 1px solid #d9e2ec;
+    border: 1px solid var(--night-line, #d9e2ec);
     border-radius: 10px;
     padding: 18px 20px;
     margin-bottom: 24px;
-    background: #fff;
+    background: var(--night-panel, #fff);
     text-align: right;
   }
 
@@ -96,18 +96,18 @@
   .connection-status {
     border-radius: 999px;
     padding: 6px 12px;
-    background: #eef2f6;
+    background: var(--night-sky, #eef2f6);
     white-space: nowrap;
 
     &[data-status='connected'] {
-      color: #176b38;
-      background: #e5f6eb;
+      color: var(--night-good, #176b38);
+      background: var(--night-mint, #e5f6eb);
     }
 
     &[data-status='reauth-required'],
     &[data-status='error'] {
-      color: #8a3b12;
-      background: #fff1e7;
+      color: var(--night-amber, #8a3b12);
+      background: var(--night-sand, #fff1e7);
     }
   }
 
@@ -125,17 +125,17 @@
   .shaam-button {
     border-radius: 8px;
     padding: 10px 16px;
-    border: 1px solid #1f2937;
+    border: 1px solid var(--night-field, #1f2937);
     cursor: pointer;
 
     &.primary {
-      color: #fff;
-      background: #1f2937;
+      color: var(--night-page, #fff);
+      background: var(--night-expense, #1f2937);
     }
 
     &.secondary {
-      color: #1f2937;
-      background: #fff;
+      color: var(--night-ink, #1f2937);
+      background: var(--night-panel, #fff);
     }
 
     &:disabled {
@@ -146,19 +146,19 @@
 
   .submission-status {
     margin-top: 16px;
-    border-right: 4px solid #64748b;
+    border-right: 4px solid var(--night-field, #64748b);
     padding: 10px 12px;
-    background: #f8fafc;
+    background: var(--night-sky, #f8fafc);
 
     &[data-state='APPROVED'] {
-      border-color: #18864b;
-      background: #effaf3;
+      border-color: var(--night-action, #18864b);
+      background: var(--night-mint, #effaf3);
     }
 
     &[data-state='REJECTED'],
     &[data-state='UNKNOWN_OUTCOME'] {
-      border-color: #b9472f;
-      background: #fff5f2;
+      border-color: var(--night-red, #b9472f);
+      background: var(--night-sand, #fff5f2);
     }
   }
 
@@ -168,7 +168,7 @@
 
   .submission-error {
     margin: 8px 0 0;
-    color: #9b2c2c;
+    color: var(--night-red, #9b2c2c);
   }
 
   .uniform-file-header {
@@ -199,7 +199,7 @@
 
   .text-header {
     font-size: 1.2rem;
-    color: #666;
+    color: var(--night-muted, #666);
     margin-top: 0.5rem;
   }
   
@@ -213,7 +213,7 @@
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    border: 2px solid rgb(79, 171, 79);
+    border: 2px solid var(--night-action, rgb(79, 171, 79));
     border-radius: 15px;
     padding: 10px;
     margin: 10px;
@@ -228,8 +228,8 @@
   }
   
   .value-field-report{
-    border: 1px solid black;
-    color: gray;
+    border: 1px solid var(--night-field, black);
+    color: var(--night-muted, gray);
     border-radius: 5px;
     padding-bottom: 1px;
     padding-top: 1px;
@@ -258,7 +258,7 @@
   }
   
   .field-report{
-    color: black;
+    color: var(--night-ink, black);
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -357,7 +357,7 @@
       flex-direction: column;
       justify-content: center;
       align-items: center;
-      border: 2px solid rgb(79, 171, 79);
+      border: 2px solid var(--night-action, rgb(79, 171, 79));
       border-radius: 15px;
       padding: 10px;
       margin-top: 10px;
@@ -381,7 +381,7 @@
       flex-direction: column;
       justify-content: center;
       align-items: center;
-      border: 2px solid rgb(79, 171, 79);
+      border: 2px solid var(--night-action, rgb(79, 171, 79));
       border-radius: 15px;
       padding: 10px;
       margin: 10px;

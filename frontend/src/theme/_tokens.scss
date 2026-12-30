@@ -1,0 +1,71 @@
+/* KeepInTax · Design proposal 01 · d0fed7955 */
+:root, html[data-theme="light"] {
+  color-scheme: light;
+  --kit-page: #F5F7F7; /* רקע האפליקציה */
+  --kit-panel: #FFFFFF; /* כרטיס ושדה */
+  --kit-soft: #EDF2F1; /* רקע משני ומושבת */
+  --kit-float: #FFFFFF; /* חלון צף */
+  --kit-ink: #12363C; /* טקסט ראשי וכפתור נגדי */
+  --kit-muted: #50686C; /* טקסט משני */
+  --kit-line: #DCE7E4; /* קווי הפרדה */
+  --kit-field: #748887; /* גבול שדה פעיל */
+  --kit-action: #14765F; /* קישור ופעולה */
+  --kit-focus: #006B58; /* מיקוד מקלדת */
+  --kit-hover: #DDEDE8; /* מעבר עכבר */
+  --kit-lime: #EBFD71; /* פעולה ראשית */
+  --kit-limehover: #DEEF59; /* פעולה במעבר עכבר */
+  --kit-onlime: #1B1B1B; /* טקסט על ליים */
+  --kit-brand: #57BC97; /* סמל המותג */
+  --kit-mint: #E5F7EF; /* בחירה והצלחה */
+  --kit-good: #11624D; /* הצלחה והכנסה */
+  --kit-sand: #FFF5DF; /* רקע אזהרה */
+  --kit-amber: #80500B; /* ממתין לטיפול */
+  --kit-rose: #FDECEB; /* רקע שגיאה */
+  --kit-red: #A62632; /* שגיאה ומחיקה */
+  --kit-sky: #E8F1FF; /* כרטיס סיכום ומידע */
+  --kit-navy: #1A2551; /* כותרת סיכום */
+  --kit-blue: #244F91; /* מידע וקישור בכרטיס */
+  --kit-matched: #204F56; /* מסמכים תואמים */
+  --kit-pending: #5485F1; /* התאמות לאישור */
+  --kit-missing: #ED853F; /* מסמכים חסרים */
+  --kit-income: #167860; /* גרף הכנסות */
+  --kit-expense: #526FC8; /* גרף הוצאות */
+  --kit-paper: #FFFFFF; /* נייר ומסמך */
+  --kit-print: #162D32; /* דיו על מסמך */
+  --kit-shade: #16343818; /* צל */
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --kit-page: #0D1D21; /* רקע האפליקציה */
+  --kit-panel: #142A30; /* כרטיס ושדה */
+  --kit-soft: #203A3F; /* רקע משני ומושבת */
+  --kit-float: #19343A; /* חלון צף */
+  --kit-ink: #EDF9F7; /* טקסט ראשי וכפתור נגדי */
+  --kit-muted: #B5CDCD; /* טקסט משני */
+  --kit-line: #355157; /* קווי הפרדה */
+  --kit-field: #719593; /* גבול שדה פעיל */
+  --kit-action: #76DCBA; /* קישור ופעולה */
+  --kit-focus: #8AF4D5; /* מיקוד מקלדת */
+  --kit-hover: #2B4A4F; /* מעבר עכבר */
+  --kit-lime: #EBFD71; /* פעולה ראשית */
+  --kit-limehover: #D9F35B; /* פעולה במעבר עכבר */
+  --kit-onlime: #1B1B1B; /* טקסט על ליים */
+  --kit-brand: #57BC97; /* סמל המותג */
+  --kit-mint: #194439; /* בחירה והצלחה */
+  --kit-good: #8EE7C2; /* הצלחה והכנסה */
+  --kit-sand: #432E15; /* רקע אזהרה */
+  --kit-amber: #FFCE88; /* ממתין לטיפול */
+  --kit-rose: #49292E; /* רקע שגיאה */
+  --kit-red: #FFACAF; /* שגיאה ומחיקה */
+  --kit-sky: #192F4B; /* כרטיס סיכום ומידע */
+  --kit-navy: #E0EBFF; /* כותרת סיכום */
+  --kit-blue: #A5CCFF; /* מידע וקישור בכרטיס */
+  --kit-matched: #70D5BD; /* מסמכים תואמים */
+  --kit-pending: #82ABFF; /* התאמות לאישור */
+  --kit-missing: #FFAB70; /* מסמכים חסרים */
+  --kit-income: #76DCBA; /* גרף הכנסות */
+  --kit-expense: #96AEFF; /* גרף הוצאות */
+  --kit-paper: #FFFFFF; /* נייר ומסמך */
+  --kit-print: #162D32; /* דיו על מסמך */
+  --kit-shade: #00000042; /* צל */
+}

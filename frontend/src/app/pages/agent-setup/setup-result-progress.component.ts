@@ -27,15 +27,15 @@ import { Component, input } from '@angular/core';
     }
   `,
   styles: [`
-    :host { display:block; margin-block:12px; color:#204f56; font-size:13px; }
+    :host { display:block; margin-block:12px; color:var(--night-good, #204f56); font-size:13px; }
     .progress-caption { display:flex; justify-content:space-between; align-items:center; gap:8px; direction:rtl; }
     .progress-status { display:inline-flex; align-items:center; gap:6px; }
-    .progress-status i { color:#23846d; }
+    .progress-status i { color:var(--night-action, #23846d); }
     .progress-end { display:inline-flex; align-items:center; gap:6px; }
     @media(prefers-reduced-motion:reduce) { .progress-status i { animation:none; } }
-    progress { display:block; width:100%; height:8px; accent-color:#23846d; margin-top:5px; }
-    progress::-webkit-progress-bar { background:#dceee8; border-radius:8px; }
-    progress::-webkit-progress-value { background:#23846d; border-radius:8px; }
+    progress { display:block; width:100%; height:8px; accent-color:var(--night-action, #23846d); margin-top:5px; }
+    progress::-webkit-progress-bar { background:var(--night-mint, #dceee8); border-radius:8px; }
+    progress::-webkit-progress-value { background:var(--night-action, #23846d); border-radius:8px; }
   `],
 })
 export class SetupResultProgressComponent {

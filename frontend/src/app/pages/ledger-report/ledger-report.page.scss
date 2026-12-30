@@ -42,7 +42,7 @@
 
   .text-header {
     margin: 0.25rem 0 0;
-    color: #666;
+    color: var(--night-muted, #666);
   }
 }
 
@@ -79,9 +79,9 @@
   width: 40px;
   height: 40px;
   border-radius: 8px;
-  border: 1px solid #d8e0ea;
-  background: #fff;
-  color: #34516e;
+  border: 1px solid var(--night-line, #d8e0ea);
+  background: var(--night-panel, #fff);
+  color: var(--night-ink, #34516e);
   font-size: 1.15rem;
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -91,7 +91,7 @@
   }
 
   &:hover:not(:disabled) {
-    background: #eef2f7;
+    background: var(--night-soft, #eef2f7);
   }
 
   &:disabled {
@@ -107,11 +107,11 @@
 
   .je-entry-card {
     position: relative;
-    border: 1px solid #d8e0ea;
+    border: 1px solid var(--night-line, #d8e0ea);
     border-radius: 6px;
     padding: 0.9rem 1rem;
     margin-bottom: 0.9rem;
-    background: #fafbfc;
+    background: var(--night-sky, #fafbfc);
   }
 
   .je-card-grid {
@@ -165,7 +165,7 @@
 
     input {
       padding: 6px 8px;
-      border: 1px solid #d8e0ea;
+      border: 1px solid var(--night-field, #d8e0ea);
       border-radius: 4px;
       font: inherit;
     }
@@ -183,29 +183,29 @@
     left: 0.5rem;
     border: none;
     background: transparent;
-    color: #c0392b;
+    color: var(--night-red, #c0392b);
     cursor: pointer;
     font-size: 1rem;
 
     &:disabled {
-      color: #ccc;
+      color: var(--night-muted, #ccc);
       cursor: not-allowed;
     }
   }
 
   .je-add-card {
     margin-top: 0.25rem;
-    border: 1px solid #000;
-    background: #000;
-    color: #fff;
+    border: 1px solid var(--night-field, #000);
+    background: var(--night-ink, #000);
+    color: var(--night-page, #fff);
     border-radius: 4px;
     padding: 6px 12px;
     cursor: pointer;
     font: inherit;
 
     &:hover {
-      background: #222;
-      border-color: #222;
+      background: var(--night-soft, #222);
+      border-color: var(--night-field, #222);
     }
   }
 
@@ -220,13 +220,13 @@
   // its own "p-button" class (siblings, not nested) — a descendant selector
   // like ".je-footer-btn .p-button" never matches. Target the button itself.
   ::ng-deep .je-footer .je-footer-btn {
-    background: #000;
-    border-color: #000;
-    color: #fff;
+    background: var(--night-ink, #000);
+    border-color: var(--night-field, #000);
+    color: var(--night-page, #fff);
 
     &:hover {
-      background: #222;
-      border-color: #222;
+      background: var(--night-soft, #222);
+      border-color: var(--night-field, #222);
     }
   }
 }
@@ -247,14 +247,14 @@
 }
 
 .ledger-account-header {
-  background: #eef2f7;
-  border: 1px solid #d8e0ea;
+  background: var(--night-sky, #eef2f7);
+  border: 1px solid var(--night-line, #d8e0ea);
   border-radius: 6px;
   padding: 10px 16px;
   margin-bottom: 0.6rem;
   font-size: 1.15rem;
   font-weight: 700;
-  color: #1a2d4a;
+  color: var(--night-ink, #1a2d4a);
 }
 
 .ledger-table-wrap {
@@ -273,7 +273,7 @@
 
   th,
   td {
-    border: 1px solid #e3e3e3;
+    border: 1px solid var(--night-line, #e3e3e3);
     padding: 8px 10px;
     text-align: right !important;
     white-space: nowrap;
@@ -286,22 +286,22 @@
   }
 
   thead th {
-    background: #f4f6f9;
+    background: var(--night-sky, #f4f6f9);
     font-weight: 700;
   }
 
   // Opening balance row is always the first tbody row — exclude it from zebra striping
   tbody tr:nth-child(even):not(.opening-balance-row) {
-    background: #fafbfc;
+    background: var(--night-sky, #fafbfc);
   }
 
   .opening-balance-row {
-    background: #dde8f5;
-    border-top: 2px solid #b8cfe8;
-    border-bottom: 2px solid #b8cfe8;
+    background: var(--night-sky, #dde8f5);
+    border-top: 2px solid var(--night-field, #b8cfe8);
+    border-bottom: 2px solid var(--night-field, #b8cfe8);
 
     td {
-      color: #1a3a5c;
+      color: var(--night-ink, #1a3a5c);
       font-style: italic;
     }
 
@@ -316,7 +316,7 @@
     cursor: pointer;
 
     &:hover {
-      background: #e0eaf8 !important;
+      background: var(--night-hover, #e0eaf8) !important;
     }
   }
 
@@ -325,7 +325,7 @@
   }
 
   tfoot .ledger-summary-row {
-    background: #eef2f7;
+    background: var(--night-sky, #eef2f7);
     font-weight: 700;
 
     .summary-label {
@@ -336,7 +336,7 @@
 
 .ledger-no-data {
   text-align: center;
-  color: #888;
+  color: var(--night-muted, #888);
   padding: 1.5rem;
 }
 
@@ -347,7 +347,7 @@
   .je-detail-loading {
     text-align: center;
     padding: 1.5rem;
-    color: #666;
+    color: var(--night-muted, #666);
   }
 
   .je-detail-meta {
@@ -355,8 +355,8 @@
     flex-wrap: wrap;
     gap: 0.6rem 1.5rem;
     font-size: 0.88rem;
-    background: #f4f6f9;
-    border: 1px solid #d8e0ea;
+    background: var(--night-sky, #f4f6f9);
+    border: 1px solid var(--night-line, #d8e0ea);
     border-radius: 6px;
     padding: 8px 12px;
     margin-bottom: 1rem;
@@ -368,13 +368,13 @@
     font-size: 0.9rem;
 
     th, td {
-      border: 1px solid #e3e3e3;
+      border: 1px solid var(--night-line, #e3e3e3);
       padding: 6px 10px;
       text-align: right;
     }
 
     thead th {
-      background: #f4f6f9;
+      background: var(--night-sky, #f4f6f9);
       font-weight: 700;
     }
 
@@ -387,7 +387,7 @@
     }
 
     tfoot .je-detail-totals {
-      background: #eef2f7;
+      background: var(--night-sky, #eef2f7);
       font-weight: 700;
 
       .totals-label {
@@ -402,8 +402,8 @@
     font-weight: 600;
     text-align: left;
 
-    &.balanced   { color: #2e7d32; }
-    &.unbalanced { color: #c62828; }
+    &.balanced   { color: var(--night-action, #2e7d32); }
+    &.unbalanced { color: var(--night-red, #c62828); }
   }
 }
 

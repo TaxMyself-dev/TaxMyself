@@ -6,7 +6,7 @@
 .business-detail-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; }
 .business-detail-heading h4 { margin:0; font-size:18px; }
 .business-detail-section p { font-size:14px; line-height:1.6; color:var(--new-muted); }
-.business-detail-section [role=alert] { color:#a12626; }
+.business-detail-section [role=alert] { color:var(--night-red, #a12626); }
 .business-detail-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .business-detail-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 30px; margin-top:16px; }
 .business-detail-section .business-detail-fields + .business-detail-actions { margin-top:16px; }

@@ -19,7 +19,7 @@
   .gmail-muted {
     margin: 0;
     font-size: 0.85rem;
-    color: #6b7280;
+    color: var(--night-muted, #6b7280);
   }
 
   .mail-grid {
@@ -39,15 +39,15 @@
     border-radius: 30px;
     padding: 4px 10px;
     font-size: 14px;
-    color: #26765b;
+    color: var(--night-good, #26765b);
     background: #57bc971a;
     &::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-    &.problem { color: #a44920; background: #fff0e9; }
+    &.problem { color: var(--night-amber, #a44920); background: var(--night-sand, #fff0e9); }
   }
   .mail-identity strong { font-size: 18px; }
   .mail-identity .gmail-muted { margin-top: 4px; }
   .mail-result, .controls {
-    border-top: 1px solid var(--new-stroke, #ebebeb);
+    border-top: 1px solid var(--new-stroke, var(--night-line, #ebebeb));
     padding-top: 14px;
   }
   .mail-result {
@@ -55,27 +55,27 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     p { margin: 0; }
-    a { color: #226960; font-size: 14px; }
+    a { color: var(--night-good, #226960); font-size: 14px; }
   }
   .controls {
-    color: #606060; font-size: 14px;
+    color: var(--night-muted, #606060); font-size: 14px;
     details[open] { width: 100%; }
     summary { cursor: pointer; padding: 5px 0; }
     .gmail-actions { margin-top: 10px; }
   }
   .gmail-error, .gmail-running { display: flex; gap: 8px; line-height: 1.5; }
   .gmail-running i { margin-top: 4px; }
-  .gmail-error { color: #954218; }
+  .gmail-error { color: var(--night-amber, #954218); }
   .gmail-card {
     min-width: 0;
     overflow-wrap: anywhere;
-    color: var(--new-text, #363636);
+    color: var(--new-text, var(--night-ink, #363636));
     &:has(.gmail-run-diagnostics) { grid-column: 1 / -1; }
   }
   .gmail-actions app-p-button { max-width: 100%; }
   .gmail-run-diagnostics { min-width: 0; }
   .gmail-run-diagnostics summary { cursor: pointer; }
-  .gmail-run-diagnostics pre { max-height: 320px; overflow: auto; background: #fafafa; padding: 12px; }
+  .gmail-run-diagnostics pre { max-height: 320px; overflow: auto; background: var(--night-soft, #fafafa); padding: 12px; }
   .gmail-date-range .gmail-date-field { flex: 1 1 135px; }
   .gmail-date-range {
     display: flex;
@@ -98,9 +98,9 @@
     flex-direction: column;
     gap: 14px;
     padding: 20px;
-    border: 1px solid var(--new-stroke, #ebebeb);
+    border: 1px solid var(--new-stroke, var(--night-line, #ebebeb));
     border-radius: 8px;
-    background: linear-gradient(180deg, #9eb8f91a, transparent);
+    background: linear-gradient(180deg, var(--night-sky, #9eb8f91a), transparent);
   }
 
   .gmail-global-actions {
@@ -123,7 +123,7 @@
   .gmail-muted {
     margin: 0;
     font-size: 0.85rem;
-    color: #6b7280;
+    color: var(--night-muted, #6b7280);
   }
 
   .gmail-import-bulk-actions {
@@ -143,16 +143,16 @@
     align-items: flex-start;
     gap: 10px;
     padding: 10px 12px;
-    border: 1px solid #e5e7eb;
+    border: 1px solid var(--night-line, #e5e7eb);
     border-radius: 8px;
-    background: #fff;
+    background: var(--night-panel, #fff);
 
     // EXPIRED או ACTIVE ללא משיכה ראשונית — לא ניתנים לבחירה
     &.gmail-import-account--disabled {
-      background: #f9fafb;
+      background: var(--night-soft, #f9fafb);
 
       .gmail-import-account-email {
-        color: #6b7280;
+        color: var(--night-muted, #6b7280);
         cursor: default;
       }
     }
@@ -181,7 +181,7 @@
     gap: 6px;
     font-size: 0.8rem;
     line-height: 1.4;
-    color: #b45309;
+    color: var(--night-amber, #b45309);
 
     i {
       margin-top: 2px;
@@ -195,7 +195,7 @@
   border: none;
   padding: 4px 0;
   font-size: 0.85rem;
-  color: #1d4ed8;
+  color: var(--night-blue, #1d4ed8);
   cursor: pointer;
   align-self: flex-start;
 
@@ -204,7 +204,7 @@
   }
 
   &:disabled {
-    color: #9ca3af;
+    color: var(--night-muted, #9ca3af);
     cursor: default;
   }
 }
@@ -247,26 +247,26 @@
   background: url('/assets/icons/outlook.svg') center / contain no-repeat;
 }
 .email-routing-content { display: grid; gap: 24px; text-align: start; }
-.email-routing-intro { margin: 0; color: #111827; line-height: 1.6; }
-.email-routing-help { margin: 8px 0 0; color: #64748b; font-size: .88rem; line-height: 1.6; }
-.email-routing-default { padding-bottom: 22px; border-bottom: 1px solid #e2e8f0; }
+.email-routing-intro { margin: 0; color: var(--night-ink, #111827); line-height: 1.6; }
+.email-routing-help { margin: 8px 0 0; color: var(--night-muted, #64748b); font-size: .88rem; line-height: 1.6; }
+.email-routing-default { padding-bottom: 22px; border-bottom: 1px solid var(--night-line, #e2e8f0); }
 .email-routing-section-heading, .email-routing-rule-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.email-routing-section-heading h4 { margin: 0; font-size: 1rem; font-weight: 600; color: #111827; }
-.email-routing-empty { display: flex; gap: 14px; align-items: flex-start; padding: 24px 16px; margin-top: 16px; background: #f8fafc; border-radius: 10px; color: #64748b;
-  i { margin-top: 3px; } strong { color: #334155; font-weight: 500; } p { margin: 6px 0 0; font-size: .87rem; line-height: 1.6; }
+.email-routing-section-heading h4 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--night-ink, #111827); }
+.email-routing-empty { display: flex; gap: 14px; align-items: flex-start; padding: 24px 16px; margin-top: 16px; background: var(--night-sky, #f8fafc); border-radius: 10px; color: var(--night-muted, #64748b);
+  i { margin-top: 3px; } strong { color: var(--night-ink, #334155); font-weight: 500; } p { margin: 6px 0 0; font-size: .87rem; line-height: 1.6; }
 }
-.email-routing-rule { padding: 16px 0; border-bottom: 1px solid #e2e8f0; }
-.email-routing-rule-heading { margin-bottom: 12px; strong { font-size: .9rem; font-weight: 500; color: #475569; } }
+.email-routing-rule { padding: 16px 0; border-bottom: 1px solid var(--night-line, #e2e8f0); }
+.email-routing-rule-heading { margin-bottom: 12px; strong { font-size: .9rem; font-weight: 500; color: var(--night-muted, #475569); } }
 .email-routing-rule-fields { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); gap: 16px; align-items: start; }
 .email-routing-rule-destination { grid-column: 1 / -1; }
-.email-routing-priority { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: #64748b; font-size: .84rem; line-height: 1.6; i { margin-top: 4px; } }
+.email-routing-priority { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--night-muted, #64748b); font-size: .84rem; line-height: 1.6; i { margin-top: 4px; } }
 .email-routing-footer { display: flex; align-items: center; justify-content: flex-end; gap: 12px; width: 100%; padding-top: 8px; }
-.email-routing-error { color: #b91c1c; background: #fef2f2; border-radius: 8px; padding: 12px; margin: 16px 0 0; font-size: .9rem; line-height: 1.6; }
+.email-routing-error { color: var(--night-red, #b91c1c); background: var(--night-rose, #fef2f2); border-radius: 8px; padding: 12px; margin: 16px 0 0; font-size: .9rem; line-height: 1.6; }
 :host ::ng-deep .email-routing-dialog {
-  .p-dialog-header { padding: 24px 24px 16px; } .p-dialog-content { padding: 4px 24px 24px; } .p-dialog-footer { padding: 12px 24px 20px; border-top: 1px solid #e2e8f0; }
+  .p-dialog-header { padding: 24px 24px 16px; } .p-dialog-content { padding: 4px 24px 24px; } .p-dialog-footer { padding: 12px 24px 20px; border-top: 1px solid var(--night-line, #e2e8f0); }
   app-input-select, app-input-text { display: block; min-width: 0; width: 100%; }
   .p-select, .p-inputtext { width: 100%; min-width: 0; }
-  .input-label { font-size: .9rem; color: #334155; }
+  .input-label { font-size: .9rem; color: var(--night-ink, #334155); }
   app-input-text input { direction: ltr; text-align: start; }
 }
 @media(max-width:520px) {
@@ -278,9 +278,9 @@
 .gmail-run-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 10px; font-size: .85rem; }
 .mail-counts {
   margin: 12px 0 0;
-  div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--new-stroke, #ebebeb); }
+  div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--new-stroke, var(--night-line, #ebebeb)); }
   dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .imported { font-weight: 700; color: var(--new-text, #363636); }
+  .imported { font-weight: 700; color: var(--new-text, var(--night-ink, #363636)); }
 }
 .gmail-run-diagnostics { margin-top: 12px; overflow-wrap: anywhere; }
 

@@ -8,11 +8,13 @@
     "mobile": "ng serve --configuration mobile --host 0.0.0.0 --port 4200 -o",
     "start": "node scripts/start-local.js",
     "start:billing": "ng serve --port 4200 -o",
+    "prebuild": "npm run check:theme",
     "build": "ng build",
     "build:dev": "ng build --configuration dev",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
-    "lint": "ng lint"
+    "check:theme": "node scripts/check-theme.cjs",
+    "lint": "npm run check:theme && ng lint"
   },
   "private": true,
   "dependencies": {

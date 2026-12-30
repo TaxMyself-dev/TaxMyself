@@ -22,14 +22,14 @@
 
 .locked-period-icon {
     font-size: 1.6rem;
-    color: #f59e0b;
+    color: var(--night-amber, #f59e0b);
     margin-top: 4px;
 }
 
 .locked-period-select {
     width: 200px;
     padding: 6px 10px;
-    border: 1px solid #cbd5e1;
+    border: 1px solid var(--night-field, #cbd5e1);
     border-radius: 6px;
     font-size: 0.95rem;
     margin-top: 6px;
@@ -71,7 +71,7 @@
     height: auto;            // was 250px — fixed height clips content on mobile
     min-height: 0;
     align-items: flex-start;
-    background: linear-gradient(to right, #ffff, #ebeaea);
+    background: linear-gradient(to right, var(--night-panel, #ffff), var(--night-soft, #ebeaea));
     padding: 27px;
 }
 
@@ -88,7 +88,7 @@
 
 .advanced-section {
   margin-top: 1rem;
-  border-top: 1px solid #ddd;
+  border-top: 1px solid var(--night-line, #ddd);
   padding-top: 0.5rem;
 
   .advanced-header {
@@ -140,7 +140,7 @@
   .buttons { margin-top: 16px; }
   .sub-content-container { order: -1; }
   .classify-once { margin: 0; }
-  .subcategory-details { gap: 12px 16px; padding: 14px; border-radius: 8px; background: var(--p-content-hover-background, #f7f8fa); }
+  .subcategory-details { gap: 12px 16px; padding: 14px; border-radius: 8px; background: var(--p-content-hover-background, var(--night-sky, #f7f8fa)); }
   .detail-row { margin: 0; gap: 6px; }
   .advanced-section { margin-top: 0; }
   .advanced-section .advanced-fields { gap: 16px; }

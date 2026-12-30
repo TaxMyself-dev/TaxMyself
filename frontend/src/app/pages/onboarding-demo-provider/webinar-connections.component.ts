@@ -86,8 +86,8 @@ interface Review { documents: DocumentRow[]; generation: number }
   styles: [`
     :host {display:grid;gap:12px;min-width:0}
     .actions {display:flex;flex-wrap:wrap;gap:10px}
-    article {display:grid;gap:8px;padding-block:14px;border-top:1px solid #dce8ea}
-    progress {display:block;width:100%;accent-color:#23846d}
+    article {display:grid;gap:8px;padding-block:14px;border-top:1px solid var(--night-line, #dce8ea)}
+    progress {display:block;width:100%;accent-color:var(--night-action, #23846d)}
     h3,p {margin:0}
   `],
 })

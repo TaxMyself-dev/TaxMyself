@@ -1,3 +1,4 @@
+import { ThemeService } from '../../services/theme.service';
 import { TrialHistoryNoticeComponent } from 'src/app/components/trial-history-notice.component';
 import { Component, computed, effect, inject, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
@@ -343,6 +344,8 @@ export class FlowAnalysisComponent {
 
   readonly totalExpenses = computed(() => this.apiData()?.totalExpenses ?? 0);
 
+  private readonly chartTheme = inject(ThemeService);
+
   readonly cashflowSeries = computed<LineChartSeries[]>(() => {
     const data = this.apiData();
     if (!data?.monthlyFlow?.length) return [];
@@ -350,13 +353,13 @@ export class FlowAnalysisComponent {
     const result: LineChartSeries[] = [];
     if (this.showExpenses()) {
       result.push({
-        name: 'הוצאות', color: '#6C63FF',
+        name: 'הוצאות', color: this.chartTheme.effective() === 'dark' ? this.chartTheme.color('expense') : '#6C63FF',
         data: data.monthlyFlow.map((m, i) => ({ label: labels[i], value: m.expenses })),
       });
     }
     if (this.showIncomes()) {
       result.push({
-        name: 'הכנסות', color: '#45C486',
+        name: 'הכנסות', color: this.chartTheme.effective() === 'dark' ? this.chartTheme.color('income') : '#45C486',
         data: data.monthlyFlow.map((m, i) => ({ label: labels[i], value: m.incomes })),
       });
     }

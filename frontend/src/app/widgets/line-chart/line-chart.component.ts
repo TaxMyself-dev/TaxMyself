@@ -1,4 +1,5 @@
-import { Component, computed, input } from '@angular/core';
+import { ThemeService } from '../../services/theme.service';
+import { Component, computed, inject, input } from '@angular/core';
 import { NgxEchartsModule } from 'ngx-echarts';
 import { EChartsOption } from 'echarts';
 
@@ -24,7 +25,11 @@ export class LineChartComponent {
   series    = input<LineChartSeries[]>([]);
   chartType = input<'line' | 'bar'>('line');
 
+  private readonly theme = inject(ThemeService);
+
   chartOption = computed<EChartsOption>(() => {
+    const night = this.theme.effective() === 'dark';
+    const label = night ? this.theme.color('muted') : '#8F8F8F';
     const allSeries = this.series();
     const type      = this.chartType();
     const labels    = allSeries[0]?.data.map(p => p.label) ?? [];
@@ -47,13 +52,18 @@ export class LineChartComponent {
       },
 
       tooltip: {
+        ...(this.theme.effective() === 'dark' ? {
+          backgroundColor: this.theme.color('float'),
+          borderColor: this.theme.color('line'),
+          textStyle: { color: this.theme.color('ink') },
+        } : {}),
         trigger: 'axis',
         valueFormatter: (value) => `₪ ${Number(value).toLocaleString('he-IL')}`,
       },
 
       legend: allSeries.length > 1
         ? { show: true, bottom: 0, right: 0, orient: 'horizontal', icon: 'circle', align: 'right',
-           textStyle: { color: '#8F8F8F', fontSize: 11 } }
+           textStyle: { color: label, fontSize: 11 } }
         : { show: false },
 
       xAxis: {
@@ -62,7 +72,7 @@ export class LineChartComponent {
         data: labels,
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { margin: 8, color: '#8F8F8F', fontSize: 11 },
+        axisLabel: { margin: 8, color: label, fontSize: 11 },
       },
 
       yAxis: {
@@ -73,14 +83,14 @@ export class LineChartComponent {
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: {
-          color: '#8F8F8F',
+          color: label,
           fontSize: 11,
           margin: 4,
           formatter: (value: number) => value.toLocaleString('he-IL'),
         },
         splitLine: {
           show: true,
-          lineStyle: { color: '#EEEEEE' },
+          lineStyle: { color: night ? this.theme.color('line') : '#EEEEEE' },
         },
       },
 
@@ -92,7 +102,7 @@ export class LineChartComponent {
           text: 'אין נתונים עבור נתונים אלו',
           fontSize: 16,
           fontWeight: 500,
-          fill: '#666',
+          fill: night ? this.theme.color('ink') : '#666',
         },
       } as any) : undefined,
 

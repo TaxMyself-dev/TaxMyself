@@ -7,25 +7,25 @@
 }
 
 .mail-demo {
-  --mail-accent: #184c8d;
-  --mail-soft: #edf3fb;
+  --mail-accent: var(--night-blue, #184c8d);
+  --mail-soft: var(--night-sky, #edf3fb);
   max-width: 43rem;
   width: 100%;
   margin: auto;
   padding: 0;
   flex: none;
   overflow: hidden;
-  border: 1px solid #d8e2ee;
+  border: 1px solid var(--night-line, #d8e2ee);
   border-radius: 1.5rem;
-  background: #fff;
-  color: #16263b;
+  background: var(--night-panel, #fff);
+  color: var(--night-ink, #16263b);
   box-shadow: 0 .75rem 2.75rem #273c5d0d;
   container-type: inline-size;
 }
 
 .mail-demo[data-provider="outlook"] {
-  --mail-accent: #005a9c;
-  --mail-soft: #e9f5fc;
+  --mail-accent: var(--night-ink, #005a9c);
+  --mail-soft: var(--night-sky, #e9f5fc);
 }
 
 .mail-demo-header {
@@ -36,7 +36,7 @@
   gap: .5rem;
   min-height: 3.4rem;
   padding: .75rem clamp(1rem, 4vw, 2.2rem);
-  border-block-end: 1px solid #e2e8f0;
+  border-block-end: 1px solid var(--night-line, #e2e8f0);
   font-weight: 700;
 }
 
@@ -68,12 +68,12 @@
 
 .mail-demo-header.google-header { justify-content: start; padding-inline: 1rem; font-weight: 500; }
 .mail-demo[data-step="account"] .mail-demo-body { display: block; min-height: 0; }
-.google-account { text-align: left; color: #1f1f1f; }
+.google-account { text-align: left; color: var(--night-ink, #1f1f1f); }
 .google-account h2 { font-size: clamp(1.6rem, 6cqi, 2.75rem); font-weight: 400; margin-block: 1em .65em; }
-.composio-mark, .google-identity span { display: grid; place-items: center; color: white; }
-.composio-mark { width: 3.75rem; aspect-ratio: 1; background: #111; font-size: 1.6rem; }
+.composio-mark, .google-identity span { display: grid; place-items: center; color: var(--night-ink, white); }
+.composio-mark { width: 3.75rem; aspect-ratio: 1; background: var(--night-soft, #111); font-size: 1.6rem; }
 .google-identity { display: flex; align-items: center; gap: .65rem; overflow-wrap: anywhere; }
-.google-identity span { flex: none; width: 1.9rem; aspect-ratio: 1; border-radius: 50%; background: #7b1fa2; }
+.google-identity span { flex: none; width: 1.9rem; aspect-ratio: 1; border-radius: 50%; background: var(--night-sky, #7b1fa2); }
 
 .mail-demo-address {
   display: inline-flex;
@@ -105,25 +105,25 @@
   justify-content: center;
   gap: .6rem;
   padding: 1rem clamp(1rem, 4vw, 2.2rem);
-  border-block-start: 1px solid #e2e8f0;
+  border-block-start: 1px solid var(--night-line, #e2e8f0);
 }
 
 .mail-demo-bridge {
-  --mail-gradient: linear-gradient(135deg, #e8dff9, #ffd9c3 60%, #fff);
+  --mail-gradient: linear-gradient(135deg, var(--night-ink, #e8dff9), var(--night-ink, #ffd9c3) 60%, var(--night-ink, #fff));
   max-width: 25rem;
-  background: var(--mail-gradient) top / 100% 9rem no-repeat, #fff;
+  background: var(--mail-gradient) top / 100% 9rem no-repeat, var(--night-panel, #fff);
 }
 
 .mail-demo-bridge[data-provider="outlook"] {
-  --mail-gradient: linear-gradient(135deg, #dce8ff, #bdeaf6 60%, #fff);
+  --mail-gradient: linear-gradient(135deg, var(--night-ink, #dce8ff), var(--night-blue, #bdeaf6) 60%, var(--night-ink, #fff));
 }
 
 .mail-demo-bridge[data-step="connecting"],
 .mail-demo-bridge[data-step="success"] {
-  --mail-gradient: linear-gradient(135deg, #bcf1d6, #cae4ff 65%, #fff);
+  --mail-gradient: linear-gradient(135deg, var(--night-action, #bcf1d6), var(--night-ink, #cae4ff) 65%, var(--night-ink, #fff));
 }
 
-.mail-demo-bridge .mail-demo-header { background: #ffffffa8; }
+.mail-demo-bridge .mail-demo-header { background: var(--night-panel, #ffffffa8); }
 .mail-demo-bridge .mail-demo-body { display: block; min-height: 18rem; text-align: center; }
 .mail-demo-bridge .mail-demo-heading h2 { font-size: 1.4rem; }
 .mail-demo-bridge .mail-demo-actions { justify-content: center; min-height: 4.2rem; }
@@ -143,14 +143,14 @@
   width: 3.7rem;
   aspect-ratio: 1;
   border-radius: 1rem;
-  background: #fff;
+  background: var(--night-panel, #fff);
   font-size: 1.5rem;
   box-shadow: 0 .15rem .65rem #28364a13;
 }
 
 .mail-demo-marks img { width: 2rem; height: 2rem; object-fit: contain; }
 .mail-demo-marks .pi-spinner,
-.mail-demo-marks .pi-check-circle { color: #117449; font-size: 1.35rem; }
+.mail-demo-marks .pi-check-circle { color: var(--night-good, #117449); font-size: 1.35rem; }
 
 @container (max-width: 38rem) {
   .mail-demo-body { grid-template-columns: minmax(0, 1fr); min-height: 0; gap: 1rem; }

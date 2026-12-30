@@ -2,11 +2,11 @@
 // Ported from landing/src/styles/global.css :root block.
 // Kept as host-scoped variables so they don't leak into the global scope.
 :host {
-  --color-primary:      #1a2551;
-  --color-card-border:  #204f56;
-  --color-featured-bg:  #ebfd72;
-  --color-text:         #1b1b1b;
-  --color-text-secondary: #363636;
+  --color-primary:      var(--night-navy, #1a2551);
+  --color-card-border:  var(--night-blue, #204f56);
+  --color-featured-bg:  var(--night-lime, #ebfd72);
+  --color-text:         var(--night-ink, #1b1b1b);
+  --color-text-secondary: var(--night-muted, #363636);
   --radius:             20px;
   --shadow-card:        0 4px 24px rgba(0, 0, 0, 0.12);
   --border-subtle:      rgba(0, 0, 0, 0.06);
@@ -21,7 +21,7 @@
 .plans-page {
   flex: 1 1 auto;
   padding: clamp(1.5rem, 4vw, 3rem) clamp(1rem, 3vw, 2rem);
-  background: #f4f6f9;
+  background: var(--night-sky, #f4f6f9);
   overflow-y: auto;
 }
 
@@ -30,8 +30,8 @@
   margin-inline: auto;
   padding: clamp(1.75rem, 4vw, 3rem);
   box-sizing: border-box;
-  background: #fff;
-  border: 1px solid #dce3ec;
+  background: var(--night-panel, #fff);
+  border: 1px solid var(--night-line, #dce3ec);
   border-radius: 24px;
   box-shadow: 0 14px 40px rgba(26, 37, 81, 0.08);
 }
@@ -40,22 +40,22 @@
   max-width: 760px;
   margin: 0 auto 24px;
   padding: 16px 20px;
-  border: 1px solid #b8c3d6;
+  border: 1px solid var(--night-field, #b8c3d6);
   border-radius: 14px;
-  background: #f1f4f8;
+  background: var(--night-sky, #f1f4f8);
   color: var(--color-primary);
   text-align: center;
   font-weight: 600;
 }
 
 .plans-feedback--error {
-  border-color: #e8b9b5;
-  background: #fff1f0;
-  color: #b42318;
+  border-color: var(--night-field, #e8b9b5);
+  background: var(--night-rose, #fff1f0);
+  color: var(--night-red, #b42318);
 }
 
 .plan-change-panel {
-  background: #fff;
+  background: var(--night-panel, #fff);
   border: 1px solid var(--color-card-border);
   border-radius: var(--radius);
   padding: 24px;
@@ -151,7 +151,7 @@
 
 // ─── Card ─────────────────────────────────────────────────────────────────────
 .pricing-card {
-  background: #fff;
+  background: var(--night-panel, #fff);
   border: 1px solid var(--color-card-border);
   border-radius: var(--radius);
   padding: 2rem 2.75rem 2.5rem;
@@ -168,7 +168,7 @@
 }
 
 .pricing-card--featured {
-  background: var(--color-featured-bg);
+  background: var(--night-mint, var(--color-featured-bg));
   border-width: 2px;
 
   &:hover {
@@ -187,7 +187,7 @@
 
 .pricing-card__badge {
   display: inline-block;
-  background: var(--color-primary);
+  background: var(--night-page, var(--color-primary));
   color: var(--color-featured-bg);
   font-size: 0.8125rem;
   font-weight: 400;
@@ -270,7 +270,7 @@
     width: 26px;
     height: 26px;
     border-radius: 50%;
-    background: #fff;
+    background: var(--night-panel, #fff);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
   }
 
@@ -347,8 +347,8 @@
 .pricing-card__cta {
   width: 100%;
   padding: 0.75rem 1.5rem;
-  background: var(--color-primary);
-  color: #fff;
+  background: var(--night-page, var(--color-primary));
+  color: var(--night-ink, #fff);
   border: none;
   border-radius: 10px;
   font-size: 1rem;
@@ -379,8 +379,8 @@
 .cta-spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  border-top-color: #fff;
+  border: 2px solid var(--night-line, rgba(255, 255, 255, 0.35));
+  border-top-color: var(--night-line, #fff);
   border-radius: 50%;
   animation: cta-spin 0.65s linear infinite;
   flex-shrink: 0;

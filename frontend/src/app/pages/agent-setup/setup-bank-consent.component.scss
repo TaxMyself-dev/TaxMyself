@@ -4,7 +4,7 @@
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  color: #111827;
+  color: var(--night-ink, #111827);
   text-align: center;
 }
 
@@ -19,7 +19,7 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: #6b7280;
+  color: var(--night-muted, #6b7280);
   cursor: pointer;
 }
 
@@ -35,8 +35,8 @@
   margin: 0;
   padding: 18px;
   border-radius: 12px;
-  background: #f7f8f9;
-  color: #374151;
+  background: var(--night-sky, #f7f8f9);
+  color: var(--night-ink, #374151);
   text-align: start;
   list-style: none;
   font-size: 16px;
@@ -56,5 +56,5 @@
   font-size: 16px;
 }
 
-.bank-consent-choice input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #111827; }
+.bank-consent-choice input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--night-action, #111827); }
 .bank-consent-actions { display: flex; flex-direction: row-reverse; gap: 12px; margin-top: 10px; }

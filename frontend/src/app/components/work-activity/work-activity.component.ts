@@ -48,8 +48,8 @@ import { AutomationActivityService, Notice } from '../../services/automation-act
         min-width: 0;
         padding: 12px 14px;
         border-radius: 14px;
-        background: #f7faff;
-        color: #1a2551;
+        background: var(--night-sky, #f7faff);
+        color: var(--night-navy, #1a2551);
         font: 15px/1.35 Simpler, Arial, sans-serif;
         text-align: right;
       }
@@ -70,7 +70,7 @@ import { AutomationActivityService, Notice } from '../../services/automation-act
       }
       .copy span,
       small {
-        color: #40577a;
+        color: var(--night-blue, #40577a);
       }
       .mark {
         display: grid;
@@ -78,8 +78,8 @@ import { AutomationActivityService, Notice } from '../../services/automation-act
         width: 34px;
         height: 34px;
         border-radius: 50%;
-        background: #dff5ea;
-        color: #166753;
+        background: var(--night-mint, #dff5ea);
+        color: var(--night-good, #166753);
         flex: none;
       }
       .bubble {
@@ -89,18 +89,18 @@ import { AutomationActivityService, Notice } from '../../services/automation-act
         left: 20px;
         width: min(375px, calc(100vw - 40px));
         box-sizing: border-box;
-        background: #1a2551;
-        color: white;
+        background: var(--night-expense, #1a2551);
+        color: var(--night-page, white);
         box-shadow: 0 8px 28px #0f1e4533;
         border-radius: 19px;
       }
       .bubble .copy span,
       .bubble small {
-        color: #dae7ff;
+        color: var(--night-ink, #dae7ff);
       }
       .bubble .mark {
-        background: #ebfd71;
-        color: #1a2551;
+        background: var(--night-lime, #ebfd71);
+        color: var(--night-onlime, #1a2551);
       }
       @media (max-width: 600px) {
         .bubble {

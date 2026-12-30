@@ -11,7 +11,7 @@ import { ISelectItem } from '../../shared/interface';
     (onChangeInputSelect)="changed($event)" />`,
   styles: [`:host {display:block; min-width:0; width:100%;}
     :host ::ng-deep .input-select-wrapper, :host ::ng-deep .p-select {width:100%; min-width:0;}
-    :host ::ng-deep .p-select {border:1px solid #ebebeb; border-radius:30px; font:inherit; color:#363636;}
+    :host ::ng-deep .p-select {border:1px solid var(--night-field, #ebebeb); border-radius:30px; font:inherit; color:var(--night-ink, #363636);}
   `],
 })
 export class SettingsNewSelectComponent implements OnChanges {

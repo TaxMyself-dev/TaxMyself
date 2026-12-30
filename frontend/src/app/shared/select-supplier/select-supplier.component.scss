@@ -30,7 +30,7 @@
 }
 
 .tr-content {
-    border-bottom: 1px solid lightgray;
+    border-bottom: 1px solid var(--night-line, lightgray);
 }
 
 .wrap-error {
@@ -48,10 +48,10 @@
     justify-content: center;
     width: 70%;
     height: 50%;
-    border: 3px solid black;
+    border: 3px solid var(--night-field, black);
     border-radius: 15px;
     text-align: center;
-    color: red;
+    color: var(--night-red, red);
 }
 
 .wrap-message {
@@ -84,7 +84,7 @@
 }
 
 .not-suppliers-text {
-    border: red 1px solid;
+    border: var(--night-red, red) 1px solid;
     display: flex;
     align-items: center;
     justify-content: center;

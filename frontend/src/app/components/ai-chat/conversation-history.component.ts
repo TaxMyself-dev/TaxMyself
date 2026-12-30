@@ -119,7 +119,7 @@ import { ButtonSize } from '../button/button.enum';
         align-items: center;
         gap: 8px;
         padding: 12px 0;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid var(--night-line, #eee);
       }
       app-conversation-name {
         flex: 1;
@@ -131,12 +131,12 @@ import { ButtonSize } from '../button/button.enum';
       }
       .confirmation {
         width: 100%;
-        background: #f6f7f8;
+        background: var(--night-soft, #f6f7f8);
         padding: 12px;
         border-radius: 8px;
       }
       [role='alert'] {
-        color: #a42727;
+        color: var(--night-red, #a42727);
       }
       @media (max-width: 768px) {
         article {

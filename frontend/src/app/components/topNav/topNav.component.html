@@ -1,3 +1,10 @@
+<ng-template #themeAction>
+  <app-p-button class="theme-action" icon="theme-switch"
+    [buttonText]="theme.effective() === 'dark' ? 'מעבר למצב בהיר' : 'מעבר למצב כהה'"
+    [iconOnly]="!isMobile()" variant="text" [buttonSize]="isMobile() ? ButtonSize.AUTO : ButtonSize.ICON"
+    [buttonColor]="ButtonColor.TRANSPARET" (onButtonClicked)="theme.toggle()" />
+</ng-template>
+
 <ng-template #assistantTrigger>
   @if (aiChat.owner(); as owner) {
     <div class="ai-chat-entry" #assistantEntry>
@@ -69,6 +76,7 @@
           <li><app-p-button buttonText="הפקת מסמך" variant="text" (onButtonClicked)="onCreateDocumentClick()" /></li>
         }
         <li><app-p-button buttonText="הגדרות" variant="text" (onButtonClicked)="openSettings()" /></li>
+        <li><ng-container *ngTemplateOutlet="themeAction" /></li>
         <li>
           <a [href]="supportUrl" target="_blank" rel="noopener noreferrer">צור קשר</a>
         </li>
@@ -89,6 +97,7 @@
     </ng-template>
     <ng-template pTemplate="end" >
         <div class="top-nav-buttons"><app-whatsapp-support />
+            <ng-container *ngTemplateOutlet="themeAction" />
             @if (isInstalledPwa()) {
                 <app-p-button icon="pi pi-refresh" buttonText="רענון" [iconOnly]="true" variant="text"
                     [buttonSize]="ButtonSize.SMALL" [disabled]="isRefreshing()" (onButtonClicked)="refreshApp()" />

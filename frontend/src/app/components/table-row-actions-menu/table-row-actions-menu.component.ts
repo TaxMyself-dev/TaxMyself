@@ -32,17 +32,17 @@ import { IGenericTableAction } from '../generic-table/table-actions';
   `,
   styles: [`
     :host { display: block; position: relative; }
-    .actions-trigger { min-width: 44px; min-height: 44px; border: 1px solid #ebebeb;
-      border-radius: 50%; background: white; color: #363636; }
+    .actions-trigger { min-width: 44px; min-height: 44px; border: 1px solid var(--night-line, #ebebeb);
+      border-radius: 50%; background: var(--night-panel, white); color: var(--night-ink, #363636); }
     .actions-dropdown { position: fixed; min-width: 180px; overflow-y: auto;
-      padding: 4px 0; border: 1px solid #ebebeb; border-radius: 8px;
-      background: white; box-shadow: 0 4px 12px #0000001a; z-index: 100; }
+      padding: 4px 0; border: 1px solid var(--night-line, #ebebeb); border-radius: 8px;
+      background: var(--night-panel, white); box-shadow: 0 4px 12px #0000001a; z-index: 100; }
     .action-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
-      padding: 10px 16px; border: 0; background: transparent; color: #363636;
+      padding: 10px 16px; border: 0; background: transparent; color: var(--night-ink, #363636);
       font-size: 14px; text-align: right; white-space: normal; }
-    .action-item:hover { background: #f5f5f5; }
+    .action-item:hover { background: var(--night-hover, #f5f5f5); }
     .action-item:disabled { opacity: .6; cursor: wait; }
-    .action-item i { color: #808080; }
+    .action-item i { color: var(--night-muted, #808080); }
   `],
 })
 export class TableRowActionsMenuComponent {

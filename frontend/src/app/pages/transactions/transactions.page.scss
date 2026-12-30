@@ -10,7 +10,7 @@
   width: 94%;
   box-sizing: border-box;
   flex-shrink: 0;
-  background: #d9ef70 url('/assets/open-banking-banner-bg.jpeg') center / cover no-repeat;
+  background: var(--night-lime, #d9ef70) url('/assets/open-banking-banner-bg.jpeg') center / cover no-repeat;
   border-radius: 10px;
   padding: 20px 50px;
   display: flex;
@@ -19,12 +19,12 @@
   gap: 16px;
   min-height: 101px;
   text-align: right;
-  &::before { content: ''; position: absolute; inset: 0; background: rgba(255, 255, 255, .35); pointer-events: none; }
+  &::before { content: ''; position: absolute; inset: 0; background: var(--night-panel, rgba(255, 255, 255, .35)); pointer-events: none; }
   > * { position: relative; z-index: 1; }
 }
 .banking-banner__text { flex: 1; }
-.banking-banner__title { font-size: 22px; font-weight: 700; color: #204f56; margin: 0; }
-.banking-banner__body { font-size: 16px; color: #204f56; margin: 0; }
+.banking-banner__title { font-size: 22px; font-weight: 700; color: var(--night-good, #204f56); margin: 0; }
+.banking-banner__body { font-size: 16px; color: var(--night-good, #204f56); margin: 0; }
 .banking-consent-actions { display: flex; gap: 12px; margin-top: 20px; }
 @media (max-width: 768px) {
   .banking-banner { flex-direction: column; align-items: flex-end; padding: 30px 30px 19px; min-height: 233px; }
@@ -55,16 +55,10 @@
 .block-title {
   font-size: 20px;
   font-weight: 550;
-  color: #363636;
+  color: var(--night-ink, #363636);
   margin: 0;
   align-self: baseline;
   margin-right: 48px;
-}
-
-@media (prefers-color-scheme: dark) {
-  .block-title {
-    color: #fff;
-  }
 }
 
 .wrap-checkboxes {

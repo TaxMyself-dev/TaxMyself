@@ -113,11 +113,11 @@ export class PaymentListDirective<T extends {id: number | string; sourceRecordId
   styles: [`
     :host { display:flex; align-items:center; gap:10px; text-align:start; line-height:1.35; font-weight:400; }
     img,i { flex:none; border-radius:9px; object-fit:contain; }
-    i { display:grid; place-items:center; width:32px; height:32px; background:#eaf4f0; color:#236051; }
-    .copy { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; color:#536a65; font-size:14px; }
-    strong { color:#183e39; font-size:16px; font-weight:600; }
-    strong .confirmation { display:inline; width:auto; height:auto; background:none; color:#3a9e7d; font-size:14px; margin-inline-start:5px; }
-    strong .confirmation.inactive { color:#b52f39; }
+    i { display:grid; place-items:center; width:32px; height:32px; background:var(--night-mint, #eaf4f0); color:var(--night-good, #236051); }
+    .copy { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; color:var(--night-muted, #536a65); font-size:14px; }
+    strong { color:var(--night-good, #183e39); font-size:16px; font-weight:600; }
+    strong .confirmation { display:inline; width:auto; height:auto; background:none; color:var(--night-action, #3a9e7d); font-size:14px; margin-inline-start:5px; }
+    strong .confirmation.inactive { color:var(--night-red, #b52f39); }
     bdi { white-space:nowrap; font-variant-numeric:tabular-nums; }
     @media(max-width:540px) {
       :host { gap:6px; align-items:flex-start; }

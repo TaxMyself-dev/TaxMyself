@@ -7,7 +7,7 @@
   app-p-button { min-width: 0; max-width: 100%; }
   ::ng-deep button.auto { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 }
-.progress .recommended, .legend .recommended::before { background: #7c3aed; }
+.progress .recommended, .legend .recommended::before { background: var(--night-pending, #7c3aed); }
 .recommendation-badge {
   // Keep the recommendation above the transparent mobile row-details hit target.
   position: relative;
@@ -16,19 +16,19 @@
   display: inline-flex;
   max-width: 100%;
   align-items: center;
-  background: #f1eaff;
-  color: #5922a3;
+  background: var(--night-sky, #f1eaff);
+  color: var(--night-blue, #5922a3);
   border-radius: 18px;
   padding-inline-start: 8px;
   app-p-button { min-width: 0; }
-  ::ng-deep button.auto { color: #5922a3; min-width: 0; max-width: 100%; padding-inline: 7px; font-size: 15px; }
+  ::ng-deep button.auto { color: var(--night-blue, #5922a3); min-width: 0; max-width: 100%; padding-inline: 7px; font-size: 15px; }
   &::before {
     content: '';
     width: 7px;
     height: 7px;
     flex: none;
     border-radius: 50%;
-    background: #7c3aed;
+    background: var(--night-pending, #7c3aed);
   }
   &:hover, &:focus-within { z-index: 2; }
   &:hover .recommendation-tip, &:focus-within .recommendation-tip { display: block; }
@@ -37,7 +37,7 @@
   .recommendation-badge::before { animation: suggestion-pulse 1.5s ease-out 2; }
 }
 @keyframes suggestion-pulse {
-  from { box-shadow: 0 0 0 0 #7c3aed4a; }
+  from { box-shadow: 0 0 0 0 var(--night-shade, #7c3aed4a); }
   to { box-shadow: 0 0 0 6px transparent; }
 }
 .recommendation-tip {
@@ -48,8 +48,8 @@
   bottom: 100%;
   padding: 10px 14px;
   border-radius: 10px;
-  background: #17354e;
-  color: white;
+  background: var(--night-expense, #17354e);
+  color: var(--night-page, white);
   width: min(285px, 65vw);
   font-size: 15px;
   line-height: 1.5;
@@ -60,7 +60,7 @@
   gap: 16px;
   overflow-wrap: anywhere;
   table { table-layout: fixed; border-collapse: collapse; text-align: start; }
-  th, td { text-align: start; border-bottom: 1px solid #e6e8ef; padding-block: 10px; }
+  th, td { text-align: start; border-bottom: 1px solid var(--night-line, #e6e8ef); padding-block: 10px; }
   th:first-child { width: 22%; }
-  .recommendation-reason { background: #f1eaff; color: #441780; padding: 12px; border-radius: 10px; }
+  .recommendation-reason { background: var(--night-sky, #f1eaff); color: var(--night-ink, #441780); padding: 12px; border-radius: 10px; }
 }

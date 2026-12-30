@@ -1,3 +1,4 @@
+import { AppearanceSettingsComponent } from './appearance-settings.component';
 import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
 import { WebinarConnectionsComponent } from '../onboarding-demo-provider/webinar-connections.component';
 import { PaymentIdentityComponent, PaymentListDirective } from '../../shared/payment-identity';
@@ -45,7 +46,7 @@ export function activePersonalSection(businessTop: number, viewportTop: number, 
 
 @Component({
   selector: 'app-settings-new', standalone: true,
-  imports: [SetupBankConsentComponent, WebinarConnectionsComponent, PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
+  imports: [AppearanceSettingsComponent, SetupBankConsentComponent, WebinarConnectionsComponent, PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
   templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss', './business-settings-section.scss'],
 })
 export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, OnDestroy {

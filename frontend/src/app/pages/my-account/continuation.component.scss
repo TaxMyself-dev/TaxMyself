@@ -9,11 +9,11 @@
   gap: 16px;
 }
 .card {
-  background: #eaf7f4;
-  border: 1px solid #c7e5df;
+  background: var(--night-mint, #eaf7f4);
+  border: 1px solid var(--night-line, #c7e5df);
   padding: 20px 24px;
   border-radius: 20px;
-  color: #193f40;
+  color: var(--night-good, #193f40);
   flex-wrap: wrap;
 }
 .card > i {
@@ -51,7 +51,7 @@ h2 {
 .body {
   display: grid;
   gap: 16px;
-  color: #262f32;
+  color: var(--night-ink, #262f32);
   font-size: 17px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -59,7 +59,7 @@ h2 {
 p,
 small,
 .step span {
-  color: #526167;
+  color: var(--night-muted, #526167);
 }
 .step {
   margin-top: 6px;
@@ -72,13 +72,13 @@ progress {
   border: 0;
   border-radius: 10px;
   overflow: hidden;
-  accent-color: #217970;
+  accent-color: var(--night-action, #217970);
 }
 progress::-webkit-progress-bar {
-  background: #e1ebea;
+  background: var(--night-mint, #e1ebea);
 }
 progress::-webkit-progress-value {
-  background: #217970;
+  background: var(--night-action, #217970);
   border-radius: 10px;
 }
 .body progress {
@@ -87,7 +87,7 @@ progress::-webkit-progress-value {
 .payment {
   display: grid;
   gap: 8px;
-  background: #f1f6f7;
+  background: var(--night-mint, #f1f6f7);
   padding: 22px;
   border-radius: 16px;
   font-size: 21px;
@@ -114,7 +114,7 @@ label {
   padding: 0 2px;
   border: 0;
   background: transparent;
-  color: #135f60;
+  color: var(--night-good, #135f60);
   font: inherit;
   font-size: 15px;
   font-weight: 600;
@@ -136,7 +136,7 @@ label {
   min-width: 0;
   box-sizing: border-box;
   border-radius: 14px;
-  border: 1px solid #96acac;
+  border: 1px solid var(--night-field, #96acac);
   font: inherit;
   line-height: 22px;
   padding: 12px 14px;
@@ -152,17 +152,17 @@ textarea {
   resize: none;
 }
 textarea:focus {
-  outline: 2px solid #217970;
+  outline: 2px solid var(--night-focus, #217970);
 }
 .send {
   padding-top: 18px;
-  border-top: 1px solid #dee7e7;
+  border-top: 1px solid var(--night-line, #dee7e7);
 }
 [role='alert'] {
-  color: #982d25;
+  color: var(--night-red, #982d25);
 }
 a {
-  color: #135f60;
+  color: var(--night-good, #135f60);
 }
 .navigation,
 .send {
@@ -216,13 +216,13 @@ a {
   min-width: 0;
   font-size: 16px;
   padding: 8px 0;
-  & + & { border-top: 1px solid #d7e4e2; }
+  & + & { border-top: 1px solid var(--night-line, #d7e4e2); }
   .line > bdi { font-size: 19px; }
 }
 .separate, .split-note {
-  background: #e1f4ee;
+  background: var(--night-mint, #e1f4ee);
   border-radius: 12px;
-  color: #154e46;
+  color: var(--night-good, #154e46);
   padding: 12px;
 }
 .split-note { font-size: 15px; }

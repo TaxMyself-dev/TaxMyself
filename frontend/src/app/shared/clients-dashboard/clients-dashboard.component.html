@@ -108,22 +108,22 @@
     <p *ngIf="accountsDialogLoading()">טוען נתונים מ-Feezback...</p>
 
     <ng-container *ngIf="!accountsDialogLoading() && accountsDialogData()">
-      <div *ngIf="accountsDialogSources().length > 0" style="margin-bottom: 16px; padding: 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px;">
+      <div *ngIf="accountsDialogSources().length > 0" style="margin-bottom: 16px; padding: 12px; background: var(--night-sky, #f9fafb); border: 1px solid var(--night-line, #e5e7eb); border-radius: 6px;">
         <div style="font-weight: 600; margin-bottom: 8px;">חשבונות וכרטיסים פעילים ({{ accountsDialogSources().length }})</div>
-        <div *ngFor="let src of accountsDialogSources()" style="padding: 6px 0; border-top: 1px solid #f1f5f9;">
+        <div *ngFor="let src of accountsDialogSources()" style="padding: 6px 0; border-top: 1px solid var(--night-line, #f1f5f9);">
           <div style="display: flex; align-items: center; gap: 10px;">
-            <i [class]="src.type === 'bank' ? 'pi pi-building' : 'pi pi-credit-card'" style="font-size: 1.1rem; color: #475569;"></i>
+            <i [class]="src.type === 'bank' ? 'pi pi-building' : 'pi pi-credit-card'" style="font-size: 1.1rem; color: var(--night-muted, #475569);"></i>
             <span style="font-weight: 600; min-width: 90px; font-family: monospace;">{{ src.paymentIdentifier }}</span><span *ngIf="src.connectionRole === 'spouse'">בן/בת הזוג</span>
-            <span style="color: #6b7280; min-width: 50px;">{{ src.type === 'bank' ? 'בנק' : 'אשראי' }}</span>
+            <span style="color: var(--night-muted, #6b7280); min-width: 50px;">{{ src.type === 'bank' ? 'בנק' : 'אשראי' }}</span>
             <i [class]="src.consentStatus === 'valid' ? 'pi pi-check-circle' : 'pi pi-times-circle'"
                [style.color]="consentStatusColor(src.consentStatus)"
                [title]="src.consentStatus"
                style="font-size: 1.1rem;"></i>
-            <span *ngIf="src.ownerName" style="color: #6b7280; flex: 1; text-align: start;">{{ src.ownerName }}</span>
+            <span *ngIf="src.ownerName" style="color: var(--night-muted, #6b7280); flex: 1; text-align: start;">{{ src.ownerName }}</span>
             <span *ngIf="!src.ownerName" style="flex: 1;"></span>
 
             <span *ngIf="pullResultByKey()[sourceKey(src)] as res"
-                  [style.color]="res.status === 'success' ? '#16a34a' : '#dc2626'"
+                  [style.color]="res.status === 'success' ? 'var(--night-action, #16a34a)' : 'var(--night-red, #dc2626)'"
                   style="font-size: 0.85rem; font-weight: 500; white-space: nowrap;">
               <ng-container *ngIf="res.status === 'success'">✓ {{ res.transactionCount }} תנועות</ng-container>
               <ng-container *ngIf="res.status !== 'success'">✗ נכשל</ng-container>
@@ -139,43 +139,43 @@
             </app-p-button>
           </div>
 
-          <div style="margin-top: 4px; font-size: 11px; color: #6b7280; font-family: monospace; direction: ltr; text-align: left; word-break: break-all;">
+          <div style="margin-top: 4px; font-size: 11px; color: var(--night-muted, #6b7280); font-family: monospace; direction: ltr; text-align: left; word-break: break-all;">
             consentId: {{ src.consentId ?? '—' }}&nbsp; | &nbsp;resourceId: {{ src.resourceId ?? '—' }}
           </div>
 
           <ng-container *ngIf="pullResultByKey()[sourceKey(src)] as res">
             <pre style="margin: 8px 0 2px; max-height: 30vh; overflow: auto; direction: ltr; text-align: left; font-size: 12px; padding: 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-word;"
-                 [style.background]="res.status === 'success' ? '#f0fdf4' : '#fef2f2'"
-                 [style.border]="res.status === 'success' ? '1px solid #bbf7d0' : '1px solid #fecaca'">{{ pullSummary(res) | json }}</pre>
+                 [style.background]="res.status === 'success' ? 'var(--night-mint, #f0fdf4)' : 'var(--night-rose, #fef2f2)'"
+                 [style.border]="res.status === 'success' ? '1px solid var(--night-line, #bbf7d0)' : '1px solid var(--night-line, #fecaca)'">{{ pullSummary(res) | json }}</pre>
 
             <details *ngIf="res.rawTransactionsResponse" style="margin: 4px 0 2px;">
-              <summary style="cursor: pointer; color: #6b7280; font-size: 0.85rem; display: flex; align-items: center; gap: 8px;">
+              <summary style="cursor: pointer; color: var(--night-muted, #6b7280); font-size: 0.85rem; display: flex; align-items: center; gap: 8px;">
                 <span>הצג JSON תנועות מלא</span>
                 <button type="button"
                         (click)="$event.preventDefault(); $event.stopPropagation(); copyJson(res.rawTransactionsResponse)"
-                        style="margin-inline-start: auto; cursor: pointer; font-size: 0.8rem; padding: 2px 8px; border: 1px solid #d1d5db; border-radius: 4px; background: #fff; color: #374151; display: inline-flex; align-items: center; gap: 4px;">
+                        style="margin-inline-start: auto; cursor: pointer; font-size: 0.8rem; padding: 2px 8px; border: 1px solid var(--night-line, #d1d5db); border-radius: 4px; background: var(--night-panel, #fff); color: var(--night-ink, #374151); display: inline-flex; align-items: center; gap: 4px;">
                   <i class="pi pi-copy" style="font-size: 0.8rem;"></i> העתק JSON
                 </button>
               </summary>
-              <pre style="max-height: 40vh; overflow: auto; direction: ltr; text-align: left; font-size: 11px; background: #f6f8fa; padding: 10px; border-radius: 6px; margin-top: 6px; white-space: pre-wrap; word-break: break-word;">{{ res.rawTransactionsResponse | json }}</pre>
+              <pre style="max-height: 40vh; overflow: auto; direction: ltr; text-align: left; font-size: 11px; background: var(--night-sky, #f6f8fa); padding: 10px; border-radius: 6px; margin-top: 6px; white-space: pre-wrap; word-break: break-word;">{{ res.rawTransactionsResponse | json }}</pre>
             </details>
           </ng-container>
         </div>
       </div>
-      <div *ngIf="accountsDialogSources().length === 0" style="margin-bottom: 16px; color: #6b7280; font-style: italic;">
+      <div *ngIf="accountsDialogSources().length === 0" style="margin-bottom: 16px; color: var(--night-muted, #6b7280); font-style: italic;">
         אין חשבונות או כרטיסים פעילים.
       </div>
 
       <details>
-        <summary style="cursor: pointer; color: #6b7280; font-size: 0.9rem; margin-bottom: 6px; display: flex; align-items: center; gap: 8px;">
+        <summary style="cursor: pointer; color: var(--night-muted, #6b7280); font-size: 0.9rem; margin-bottom: 6px; display: flex; align-items: center; gap: 8px;">
           <span>הצג JSON מלא</span>
           <button type="button"
                   (click)="$event.preventDefault(); $event.stopPropagation(); copyJson(accountsDialogData())"
-                  style="margin-inline-start: auto; cursor: pointer; font-size: 0.8rem; padding: 2px 8px; border: 1px solid #d1d5db; border-radius: 4px; background: #fff; color: #374151; display: inline-flex; align-items: center; gap: 4px;">
+                  style="margin-inline-start: auto; cursor: pointer; font-size: 0.8rem; padding: 2px 8px; border: 1px solid var(--night-line, #d1d5db); border-radius: 4px; background: var(--night-panel, #fff); color: var(--night-ink, #374151); display: inline-flex; align-items: center; gap: 4px;">
             <i class="pi pi-copy" style="font-size: 0.8rem;"></i> העתק JSON
           </button>
         </summary>
-        <pre style="max-height: 50vh; overflow: auto; direction: ltr; text-align: left; font-size: 12px; background: #f6f8fa; padding: 12px; border-radius: 6px;">{{ accountsDialogData() | json }}</pre>
+        <pre style="max-height: 50vh; overflow: auto; direction: ltr; text-align: left; font-size: 12px; background: var(--night-sky, #f6f8fa); padding: 12px; border-radius: 6px;">{{ accountsDialogData() | json }}</pre>
       </details>
     </ng-container>
 
@@ -195,10 +195,10 @@
     [rtl]="true"
     [style]="{ width: '420px', maxWidth: '95vw' }">
     <div style="display: flex; align-items: center; gap: 16px; padding: 8px;">
-      <i class="pi pi-spin pi-spinner" style="font-size: 2.2rem; color: #2563eb;"></i>
+      <i class="pi pi-spin pi-spinner" style="font-size: 2.2rem; color: var(--night-blue, #2563eb);"></i>
       <div>
         <div style="font-weight: 600; margin-bottom: 4px;">מעדכן את החשבונות של {{ refreshingSourcesName() }}</div>
-        <div style="color: #6b7280; font-size: 0.9rem;">פנייה ל-Feezback ועדכון מסד הנתונים — לא לסגור...</div>
+        <div style="color: var(--night-muted, #6b7280); font-size: 0.9rem;">פנייה ל-Feezback ועדכון מסד הנתונים — לא לסגור...</div>
       </div>
     </div>
   </p-dialog>
@@ -216,32 +216,32 @@
 
   <div style="display: flex; gap: 12px; align-items: end; margin-bottom: 16px; flex-wrap: wrap;">
     <div>
-      <label style="display: block; font-size: 0.85rem; color: #6b7280; margin-bottom: 4px;">מס׳ עוסק</label>
+      <label style="display: block; font-size: 0.85rem; color: var(--night-muted, #6b7280); margin-bottom: 4px;">מס׳ עוסק</label>
       <input type="text"
              [ngModel]="driveDialogBusinessNumber()"
              (ngModelChange)="driveDialogBusinessNumber.set($event)"
              [disabled]="driveDialogLoading()"
              placeholder="ח.פ. / עוסק מורשה"
-             style="padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; min-width: 160px;" />
+             style="padding: 6px 10px; border: 1px solid var(--night-line, #d1d5db); border-radius: 6px; min-width: 160px;" />
     </div>
     <div>
-      <label style="display: block; font-size: 0.85rem; color: #6b7280; margin-bottom: 4px;">שנה</label>
+      <label style="display: block; font-size: 0.85rem; color: var(--night-muted, #6b7280); margin-bottom: 4px;">שנה</label>
       <select
         [ngModel]="driveDialogYear()"
         (ngModelChange)="driveDialogYear.set($event)"
         [disabled]="driveDialogLoading()"
-        style="padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; min-width: 100px;">
+        style="padding: 6px 10px; border: 1px solid var(--night-line, #d1d5db); border-radius: 6px; min-width: 100px;">
         <option *ngFor="let y of driveYearOptions" [ngValue]="y">{{ y }}</option>
       </select>
     </div>
 
     <div>
-      <label style="display: block; font-size: 0.85rem; color: #6b7280; margin-bottom: 4px;">חודש</label>
+      <label style="display: block; font-size: 0.85rem; color: var(--night-muted, #6b7280); margin-bottom: 4px;">חודש</label>
       <select
         [ngModel]="driveDialogMonth()"
         (ngModelChange)="driveDialogMonth.set($event)"
         [disabled]="driveDialogLoading()"
-        style="padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 6px; min-width: 80px;">
+        style="padding: 6px 10px; border: 1px solid var(--night-line, #d1d5db); border-radius: 6px; min-width: 80px;">
         <option *ngFor="let m of driveMonthOptions" [ngValue]="m">{{ m | number:'2.0-0' }}</option>
       </select>
     </div>
@@ -255,23 +255,23 @@
     </app-p-button>
   </div>
 
-  <div *ngIf="driveSyncSummary() as summary" style="margin-bottom: 12px; padding: 10px 12px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; font-size: 0.9rem;">
+  <div *ngIf="driveSyncSummary() as summary" style="margin-bottom: 12px; padding: 10px 12px; background: var(--night-sky, #f9fafb); border: 1px solid var(--night-line, #e5e7eb); border-radius: 6px; font-size: 0.9rem;">
     סה"כ בתיקייה: {{ summary.total }} &nbsp;|&nbsp;
-    <span style="color: #16a34a;">עובדו כעת: {{ summary.processed }}</span> &nbsp;|&nbsp;
-    <span style="color: #6b7280;">דולגו (קיימים): {{ summary.skipped }}</span> &nbsp;|&nbsp;
-    <span style="color: #dc2626;">נכשלו: {{ summary.failed }}</span>
+    <span style="color: var(--night-action, #16a34a);">עובדו כעת: {{ summary.processed }}</span> &nbsp;|&nbsp;
+    <span style="color: var(--night-muted, #6b7280);">דולגו (קיימים): {{ summary.skipped }}</span> &nbsp;|&nbsp;
+    <span style="color: var(--night-red, #dc2626);">נכשלו: {{ summary.failed }}</span>
   </div>
 
-  <div *ngIf="driveDialogLoading() && !driveSyncSummary()" style="color: #6b7280;">
+  <div *ngIf="driveDialogLoading() && !driveSyncSummary()" style="color: var(--night-muted, #6b7280);">
     <i class="pi pi-spin pi-spinner" style="margin-left: 8px;"></i>
     מסנכרן עם Drive ושולח ל-Claude OCR — זה יכול לקחת מספר שניות לכל קובץ...
   </div>
 
-  <div *ngIf="driveSyncSummary() && driveExtractedDocs().length === 0" style="color: #6b7280; font-style: italic;">
+  <div *ngIf="driveSyncSummary() && driveExtractedDocs().length === 0" style="color: var(--night-muted, #6b7280); font-style: italic;">
     אין מסמכים מחולצים לחודש זה.
   </div>
 
-  <div *ngIf="driveExtractedDocs().length > 0" style="max-height: 60vh; overflow: auto; border: 1px solid #e5e7eb; border-radius: 6px;">
+  <div *ngIf="driveExtractedDocs().length > 0" style="max-height: 60vh; overflow: auto; border: 1px solid var(--night-line, #e5e7eb); border-radius: 6px;">
     @if (viewport.mobile()) {
         @for (doc of driveExtractedDocs(); track doc) {
           <app-admin-row-card [heading]="doc.driveFileName" [highlight]="driveStatusLabel(doc.status)"
@@ -281,21 +281,21 @@
         }
       } @else {
         <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
-      <thead style="background: #f3f4f6; position: sticky; top: 0;">
+      <thead style="background: var(--night-sky, #f3f4f6); position: sticky; top: 0;">
         <tr>
-          <th style="padding: 8px; text-align: start; border-bottom: 1px solid #e5e7eb;">קובץ</th>
-          <th style="padding: 8px; text-align: start; border-bottom: 1px solid #e5e7eb;">ספק</th>
-          <th style="padding: 8px; text-align: start; border-bottom: 1px solid #e5e7eb;">מס׳ עוסק</th>
-          <th style="padding: 8px; text-align: start; border-bottom: 1px solid #e5e7eb;">תאריך</th>
-          <th style="padding: 8px; text-align: start; border-bottom: 1px solid #e5e7eb;">מס׳ חשבונית</th>
-          <th style="padding: 8px; text-align: end; border-bottom: 1px solid #e5e7eb;">סכום</th>
-          <th style="padding: 8px; text-align: end; border-bottom: 1px solid #e5e7eb;">מע״מ</th>
-          <th style="padding: 8px; text-align: start; border-bottom: 1px solid #e5e7eb;">קטגוריה</th>
-          <th style="padding: 8px; text-align: start; border-bottom: 1px solid #e5e7eb;">סטטוס</th>
+          <th style="padding: 8px; text-align: start; border-bottom: 1px solid var(--night-line, #e5e7eb);">קובץ</th>
+          <th style="padding: 8px; text-align: start; border-bottom: 1px solid var(--night-line, #e5e7eb);">ספק</th>
+          <th style="padding: 8px; text-align: start; border-bottom: 1px solid var(--night-line, #e5e7eb);">מס׳ עוסק</th>
+          <th style="padding: 8px; text-align: start; border-bottom: 1px solid var(--night-line, #e5e7eb);">תאריך</th>
+          <th style="padding: 8px; text-align: start; border-bottom: 1px solid var(--night-line, #e5e7eb);">מס׳ חשבונית</th>
+          <th style="padding: 8px; text-align: end; border-bottom: 1px solid var(--night-line, #e5e7eb);">סכום</th>
+          <th style="padding: 8px; text-align: end; border-bottom: 1px solid var(--night-line, #e5e7eb);">מע״מ</th>
+          <th style="padding: 8px; text-align: start; border-bottom: 1px solid var(--night-line, #e5e7eb);">קטגוריה</th>
+          <th style="padding: 8px; text-align: start; border-bottom: 1px solid var(--night-line, #e5e7eb);">סטטוס</th>
         </tr>
       </thead>
       <tbody>
-        <tr *ngFor="let doc of driveExtractedDocs()" style="border-bottom: 1px solid #f1f5f9;">
+        <tr *ngFor="let doc of driveExtractedDocs()" style="border-bottom: 1px solid var(--night-line, #f1f5f9);">
           <td style="padding: 8px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" [title]="doc.driveFileName">{{ doc.driveFileName }}</td>
           <td style="padding: 8px;">{{ doc.supplier || '—' }}</td>
           <td style="padding: 8px; font-variant-numeric: tabular-nums;">{{ doc.supplierId || '—' }}</td>
@@ -316,8 +316,8 @@
   </div>
 
   <details *ngIf="driveExtractedDocs().length > 0" style="margin-top: 12px;">
-    <summary style="cursor: pointer; color: #6b7280; font-size: 0.85rem;">הצג JSON מלא</summary>
-    <pre style="max-height: 40vh; overflow: auto; direction: ltr; text-align: left; font-size: 11px; background: #f6f8fa; padding: 10px; border-radius: 6px; margin-top: 6px;">{{ driveExtractedDocs() | json }}</pre>
+    <summary style="cursor: pointer; color: var(--night-muted, #6b7280); font-size: 0.85rem;">הצג JSON מלא</summary>
+    <pre style="max-height: 40vh; overflow: auto; direction: ltr; text-align: left; font-size: 11px; background: var(--night-sky, #f6f8fa); padding: 10px; border-radius: 6px; margin-top: 6px;">{{ driveExtractedDocs() | json }}</pre>
   </details>
 </p-dialog>
 

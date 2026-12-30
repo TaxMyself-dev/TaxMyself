@@ -43,7 +43,7 @@
     width: 120px;
     text-align: left;
     font-size: 16px;
-    color: #8b8b8b;
+    color: var(--night-muted, #8b8b8b);
     direction: ltr;
     unicode-bidi: isolate;
     font-variant-numeric: tabular-nums;
@@ -60,7 +60,7 @@
   
   .legend-label {
     font-size: 16px;
-    color: #8b8b8b;
+    color: var(--night-muted, #8b8b8b);
     white-space: nowrap;
     font-weight: 600;
   }
@@ -89,11 +89,11 @@
   .total {
     font-size: 30px;
     font-weight: 500;
-    color: #333;
+    color: var(--night-ink, #333);
   }
   
   .subtitle {
     margin-top: 6px;
     font-size: 13px;
-    color: #777;
+    color: var(--night-muted, #777);
   }

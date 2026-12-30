@@ -4,10 +4,10 @@
   align-items: center;
   min-height: 100vh;
   padding: 2rem;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, var(--night-sky, #667eea) 0%, var(--night-sky, #764ba2) 100%);
 
   .result-card {
-    background: white;
+    background: var(--night-panel, white);
     border-radius: 16px;
     padding: 3rem;
     max-width: 900px;
@@ -23,12 +23,12 @@
 
       .loading-text {
         margin: 0;
-        color: #333;
+        color: var(--night-ink, #333);
         font-size: 1.5rem;
       }
 
       .loading-message {
-        color: #666;
+        color: var(--night-muted, #666);
         margin: 0;
       }
     }
@@ -38,45 +38,45 @@
       margin-bottom: 1.5rem;
 
       &.success {
-        color: #28a745;
+        color: var(--night-action, #28a745);
       }
 
       &.error {
-        color: #dc3545;
+        color: var(--night-red, #dc3545);
       }
     }
 
     .result-title {
       font-size: 2rem;
       margin: 0 0 1rem 0;
-      color: #333;
+      color: var(--night-ink, #333);
     }
 
     .result-message {
       font-size: 1.1rem;
-      color: #666;
+      color: var(--night-muted, #666);
       margin: 0 0 2rem 0;
       line-height: 1.6;
 
       &.error-message {
-        color: #dc3545;
+        color: var(--night-red, #dc3545);
       }
     }
 
     .token-info {
-      background: #f8f9fa;
+      background: var(--night-sky, #f8f9fa);
       border-radius: 8px;
       padding: 1rem;
       margin: 1.5rem 0;
 
       .token-label {
         font-weight: bold;
-        color: #333;
+        color: var(--night-ink, #333);
         margin: 0 0 0.5rem 0;
       }
 
       .token-expiry {
-        color: #666;
+        color: var(--night-muted, #666);
         margin: 0;
         font-size: 0.9rem;
       }
@@ -89,14 +89,14 @@
 
       .section-title {
         font-size: 1.3rem;
-        color: #333;
+        color: var(--night-ink, #333);
         margin: 0 0 1rem 0;
         font-weight: bold;
       }
 
       .response-box {
-        background: #f8f9fa;
-        border: 1px solid #dee2e6;
+        background: var(--night-sky, #f8f9fa);
+        border: 1px solid var(--night-line, #dee2e6);
         border-radius: 8px;
         padding: 1.5rem;
         margin-bottom: 1rem;
@@ -110,7 +110,7 @@
           padding: 0;
           font-family: 'Courier New', monospace;
           font-size: 0.85rem;
-          color: #212529;
+          color: var(--night-ink, #212529);
           white-space: pre-wrap;
           word-wrap: break-word;
           overflow-x: auto;
@@ -122,8 +122,8 @@
           position: absolute;
           top: 0.5rem;
           left: 0.5rem;
-          background: #007bff;
-          color: white;
+          background: var(--night-expense, #007bff);
+          color: var(--night-page, white);
           border: none;
           border-radius: 4px;
           padding: 0.5rem 1rem;
@@ -135,7 +135,7 @@
           transition: background 0.2s;
 
           &:hover {
-            background: #0056b3;
+            background: var(--night-blue, #0056b3);
           }
 
           i {

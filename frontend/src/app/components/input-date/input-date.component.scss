@@ -7,11 +7,11 @@
 
 .input-label {
     padding-bottom: 7px;
-    color: #204F56;
+    color: var(--night-good, #204F56);
 }
 
 .required {
-    color: red;
+    color: var(--night-red, red);
 }
 
 p {

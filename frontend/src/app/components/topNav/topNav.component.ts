@@ -1,3 +1,4 @@
+import { ThemeService } from '../../services/theme.service';
 import { ONBOARDING_PATH, ONBOARDING_RESUME_NAV_SOURCE } from '../../pages/agent-onboarding/onboarding-navigation';
 import { MyAgentService } from '../my-agent/my-agent.service';
 import { SetupReminderService } from '../../pages/agent-setup/setup-reminder.service';
@@ -34,6 +35,7 @@ import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TopNavComponent {
+    readonly theme = inject(ThemeService);
     readonly aiChat = inject(AiChatService);
     @ViewChild(Menubar) private menubar?: Menubar;
 

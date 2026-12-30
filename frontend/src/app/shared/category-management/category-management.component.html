@@ -17,7 +17,7 @@
 
     <!-- Shared filter component (same one used in "מסמכים שהפקתי" etc.) -->
     <app-filter-tab [config]="filterConfig" [parentForm]="filterForm" (apply)="onApplyFilter($event)"></app-filter-tab>
-    <div style="color: #6b7280; font-size: 12px; padding: 4px 0;">
+    <div style="color: var(--night-muted, #6b7280); font-size: 12px; padding: 4px 0;">
       מציג {{ filteredSubCategories().length }} מתוך {{ subCategories().length }}
     </div>
     <div class="table-container-inner">

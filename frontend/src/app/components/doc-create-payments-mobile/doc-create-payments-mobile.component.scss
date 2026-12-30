@@ -22,11 +22,11 @@
 
 // ── Card base ──────────────────────────────────────────────────
 .payment-card {
-  border: 1px solid #ebebeb;
+  border: 1px solid var(--night-line, #ebebeb);
   border-radius: 4px;
   width: 100%;
   box-sizing: border-box;
-  background: #ffffff;
+  background: var(--night-panel, #ffffff);
 }
 
 // ── EDIT card ──────────────────────────────────────────────────
@@ -42,7 +42,7 @@
 .payment-card__title {
   font-size: 14px;
   font-weight: 700;
-  color: #363636;
+  color: var(--night-ink, #363636);
   text-align: right;
   width: 100%;
 }
@@ -51,7 +51,7 @@
 .field-label {
   display: block;
   font-size: 16px;
-  color: #363636;
+  color: var(--night-ink, #363636);
   text-align: right;
   margin-bottom: 4px;
 }
@@ -98,7 +98,7 @@
 .payment-card__description {
   font-size: 16px;
   font-weight: 700;
-  color: #363636;
+  color: var(--night-ink, #363636);
   text-align: right;
   width: 100%;
 }
@@ -120,13 +120,13 @@
 
 .summary-label {
   font-size: 14px;
-  color: #808080;
+  color: var(--night-muted, #808080);
 }
 
 .summary-value {
   font-size: 14px;
   font-weight: 700;
-  color: #363636;
+  color: var(--night-ink, #363636);
   direction: ltr;
   display: flex;
   align-items: baseline;

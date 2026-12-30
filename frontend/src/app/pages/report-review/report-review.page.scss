@@ -21,7 +21,7 @@
 .report-review-title {
   font-size: 1.25rem;
   font-weight: 600;
-  color: #111827;
+  color: var(--night-ink, #111827);
 }
 
 // Default layout: just the table-side content (`.dialog-main` fills the
@@ -59,9 +59,9 @@
   flex: 0 0 40%;
   display: flex;
   flex-direction: column;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--night-line, #e5e7eb);
   border-radius: 6px;
-  background: #f9fafb;
+  background: var(--night-sky, #f9fafb);
   // Height matches the dialog content area so the iframe gets a real
   // box to fill — without this Drive's iframe defaults to ~150px.
   min-height: 75vh;
@@ -71,14 +71,14 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border-bottom: 1px solid #e5e7eb;
-  background: white;
+  border-bottom: 1px solid var(--night-line, #e5e7eb);
+  background: var(--night-panel, white);
   border-radius: 6px 6px 0 0;
 }
 .preview-panel__title {
   flex: 1 1 auto;
   font-size: 0.82rem;
-  color: #374151;
+  color: var(--night-ink, #374151);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -89,20 +89,20 @@
   flex: 0 0 auto;
   width: 28px;
   height: 28px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--night-line, #d1d5db);
   border-radius: 4px;
-  background: white;
+  background: var(--night-panel, white);
   cursor: pointer;
-  color: #4b5563;
+  color: var(--night-muted, #4b5563);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  &:hover { background: #f3f4f6; }
+  &:hover { background: var(--night-hover, #f3f4f6); }
 }
 
 .subtitle {
   font-size: 0.9rem;
-  color: #4b5563;
+  color: var(--night-muted, #4b5563);
   margin: 0 0 10px;
 }
 
@@ -181,16 +181,16 @@
     min-height: 22px;
     width: 100%;            // fill the column; otherwise inputs sit
                             // surrounded by their own implicit padding
-    background: white;
-    border: 1px solid #d1d5db;
+    background: var(--night-soft, white);
+    border: 1px solid var(--night-field, #d1d5db);
     color: inherit;
     cursor: pointer;
   }
   select.cell-editable:disabled,
   input.cell-editable:disabled {
-    background: #f3f4f6;
-    border-color: #e5e7eb;
-    color: #9ca3af;
+    background: var(--night-soft, #f3f4f6);
+    border-color: var(--night-field, #e5e7eb);
+    color: var(--night-muted, #9ca3af);
     cursor: not-allowed;
   }
   // Percent inputs are visually narrower because the column is narrow;
@@ -220,7 +220,7 @@
   }
   .cell-readonly .sum-ils {
     font-size: 0.78rem;
-    color: #6b7280;
+    color: var(--night-muted, #6b7280);
     margin-inline-start: 4px;
   }
 
@@ -230,9 +230,9 @@
   // touches a category/sub-category on any row — that row plus every
   // sibling sharing its supplierId picks up the blue tint, so the user
   // sees at a glance which rows were just updated by the cascade.
-  tr.row-highlighted { background: #dbeafe; }   // blue-100
+  tr.row-highlighted { background: var(--night-sky, #dbeafe); }   // blue-100
   tr.row-pending     { opacity: 0.6; }
-  tr.row-error       { background: #fee2e2 !important; }
+  tr.row-error       { background: var(--night-rose, #fee2e2) !important; }
 
   // Nested document-detail row, synthesized under an expanded matched row
   // (see displayRows/buildDetailRow). A compact one-line summary (file name
@@ -349,14 +349,14 @@
   }
 }
 
-.review-status-success { color: #15803d; }
-.review-status-warning { color: #b45309; }
-.review-status-error { color: #b91c1c; }
+.review-status-success { color: var(--night-good, #15803d); }
+.review-status-warning { color: var(--night-amber, #b45309); }
+.review-status-error { color: var(--night-red, #b91c1c); }
 
 :host ::ng-deep .review-table .cell-readonly.overridden {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  color: #92400e;
+  color: var(--night-amber, #92400e);
 }
 
 // Per-row action buttons. Compact + monochrome by default; semantic
@@ -365,28 +365,28 @@
   display: inline-block;
   padding: 3px 8px;
   margin: 0 2px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--night-line, #d1d5db);
   border-radius: 4px;
-  background: white;
-  color: #374151;
+  background: var(--night-panel, white);
+  color: var(--night-ink, #374151);
   font-size: 0.76rem;
   cursor: pointer;
 
-  &:hover:not(:disabled) { background: #f3f4f6; }
+  &:hover:not(:disabled) { background: var(--night-soft, #f3f4f6); }
   &:disabled { opacity: 0.5; cursor: not-allowed; }
 
   &.act-approve {
-    background: #16a34a; border-color: #16a34a; color: white;
-    &:hover:not(:disabled) { background: #15803d; border-color: #15803d; }
+    background: var(--night-income, #16a34a); border-color: var(--night-action, #16a34a); color: var(--night-page, white);
+    &:hover:not(:disabled) { background: var(--night-good, #15803d); border-color: var(--night-action, #15803d); }
   }
   &.act-archive,
   &.act-reject {
-    color: #b91c1c; border-color: #fca5a5;
-    &:hover:not(:disabled) { background: #fee2e2; }
+    color: var(--night-red, #b91c1c); border-color: var(--night-field, #fca5a5);
+    &:hover:not(:disabled) { background: var(--night-soft, #fee2e2); }
   }
   &.act-link {
-    color: #1d4ed8; border-color: #93c5fd;
-    &:hover:not(:disabled) { background: #dbeafe; }
+    color: var(--night-blue, #1d4ed8); border-color: var(--night-field, #93c5fd);
+    &:hover:not(:disabled) { background: var(--night-soft, #dbeafe); }
   }
 }
 
@@ -394,7 +394,7 @@
   display: inline-block;
   margin-inline-end: 4px;
   font-size: 0.85rem;
-  color: #b91c1c;
+  color: var(--night-red, #b91c1c);
   font-weight: 600;
   cursor: help;
 }
@@ -418,29 +418,29 @@
   margin: 0;
   font-size: 0.9rem;
   line-height: 1.55;
-  color: #4b5563;
-  background: #eff6ff;        // blue-50 — informational tone
-  border: 1px solid #bfdbfe;  // blue-200
-  border-right: 3px solid #1d4ed8; // RTL accent stripe
+  color: var(--night-muted, #4b5563);
+  background: var(--night-sky, #eff6ff);        // blue-50 — informational tone
+  border: 1px solid var(--night-line, #bfdbfe);  // blue-200
+  border-right: 3px solid var(--night-blue, #1d4ed8); // RTL accent stripe
   border-radius: 6px;
   padding: 10px 14px;
-  strong { color: #1e3a8a; }  // blue-900 — anchors the "up to 6 months" callout
+  strong { color: var(--night-blue, #1e3a8a); }  // blue-900 — anchors the "up to 6 months" callout
 }
 .custom-period-label {
   font-size: 0.85rem;
   font-weight: 600;
-  color: #374151;
+  color: var(--night-ink, #374151);
 }
 .custom-period-input {
   width: 100%;
   padding: 8px 12px;
   font-size: 0.95rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--night-field, #d1d5db);
   border-radius: 6px;
   &:focus {
     outline: none;
-    border-color: #1d4ed8;
-    box-shadow: 0 0 0 3px #bfdbfe66;
+    border-color: var(--night-blue, #1d4ed8);
+    box-shadow: 0 0 0 3px var(--night-shade, #bfdbfe66);
   }
 }
 .custom-period-footer {
@@ -486,15 +486,15 @@
   font-size: 17px;   // matches container so the glyph fills the 17x17 box
   line-height: 1;
   cursor: pointer;
-  color: #9ca3af;   // grey-400: not yet saved
+  color: var(--night-muted, #9ca3af);   // grey-400: not yet saved
   flex-shrink: 0;
   transition: color 0.15s ease;
 
-  &:hover { color: #6b7280; } // grey-500
+  &:hover { color: var(--night-muted, #6b7280); } // grey-500
 
   &--saved {
-    color: #16a34a;  // green-600: already saved
-    &:hover { color: #15803d; } // green-700
+    color: var(--night-action, #16a34a);  // green-600: already saved
+    &:hover { color: var(--night-good, #15803d); } // green-700
   }
 }
 
@@ -525,11 +525,11 @@
   width: 17px;
   height: 17px;
   font-size: 14px;
-  color: #6b7280;
+  color: var(--night-muted, #6b7280);
   cursor: pointer;
   flex-shrink: 0;
 
-  &:hover { color: #374151; }
+  &:hover { color: var(--night-ink, #374151); }
 }
 
 // Nested document-detail row's compact one-line summary (see #supplierCell)
@@ -542,7 +542,7 @@
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  color: #6b7280;
+  color: var(--night-muted, #6b7280);
   // Indented to line up with where the parent row's supplier-name TEXT
   // starts, not an arbitrary offset: the parent's .chevron-slot (17px) +
   // gap (6px) + .supplier-bookmark (17px) + gap (6px) all precede the name
@@ -558,7 +558,7 @@
 }
 :host ::ng-deep .review-table .detail-row-doctype {
   flex-shrink: 0;
-  color: #9ca3af;
+  color: var(--night-muted, #9ca3af);
   &::before { content: '•'; margin-inline-end: 6px; }
 }
 // Matches the row-actions hover strip's own preview (pi-eye) icon exactly —
@@ -570,12 +570,12 @@
 // so this doesn't either — kept consistent with the real component.
 :host ::ng-deep .review-table .detail-row-preview {
   cursor: pointer;
-  color: var(--p-button-text-info-color, #0ea5e9);
+  color: var(--p-button-text-info-color, var(--night-blue, #0ea5e9));
   font-size: 13px;
   flex-shrink: 0;
 }
 
-.cell-empty { color: #d1d5db; }
+.cell-empty { color: var(--night-muted, #d1d5db); }
 
 // Footer bar — bulk-approve + select-all toggle. Mirrors the
 // PullDriveDocsDialog footer so the muscle memory carries over.
@@ -585,13 +585,13 @@
   align-items: center;
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--night-field, #e5e7eb);
 }
 .select-info {
   display: flex;
   align-items: center;
   gap: 16px;
-  color: #6b7280;
+  color: var(--night-muted, #6b7280);
   font-size: 0.88rem;
 }
 
@@ -620,8 +620,8 @@
   gap: 6px;
   margin-top: 4px;
   padding: 4px 6px;
-  background: #eff6ff;
-  border: 1px solid #93c5fd;
+  background: var(--night-sky, #eff6ff);
+  border: 1px solid var(--night-field, #93c5fd);
   border-radius: 4px;
   select { flex: 1 1 auto; min-width: 180px; }
 }
@@ -634,8 +634,8 @@
   gap: 6px;
   margin-top: 4px;
   padding: 4px 6px;
-  background: #fffbeb;          // amber-50
-  border: 1px solid #fcd34d;    // amber-300
+  background: var(--night-sand, #fffbeb);          // amber-50
+  border: 1px solid var(--night-action, #fcd34d);    // amber-300
   border-radius: 4px;
 
   &__text {
@@ -644,8 +644,8 @@
     align-items: center;
     gap: 4px;
     font-size: 0.76rem;
-    color: #92400e;             // amber-800
-    i { color: #d97706; }       // amber-600
+    color: var(--night-amber, #92400e);             // amber-800
+    i { color: var(--night-amber, #d97706); }       // amber-600
   }
 }
 
@@ -668,7 +668,7 @@
 // everyone; the choice persists per user).
 .view-toggle {
   display: inline-flex;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--night-line, #d1d5db);
   border-radius: 6px;
   overflow: hidden;
   flex-shrink: 0;
@@ -676,17 +676,17 @@
   &__btn {
     padding: 5px 14px;
     border: none;
-    background: white;
-    color: #374151;
+    background: var(--night-panel, white);
+    color: var(--night-ink, #374151);
     font-size: 0.82rem;
     cursor: pointer;
 
-    & + & { border-inline-start: 1px solid #d1d5db; }
-    &:hover:not(.view-toggle__btn--active) { background: #f3f4f6; }
+    & + & { border-inline-start: 1px solid var(--night-line, #d1d5db); }
+    &:hover:not(.view-toggle__btn--active) { background: var(--night-hover, #f3f4f6); }
 
     &--active {
-      background: #111827;
-      color: white;
+      background: var(--night-expense, #111827);
+      color: var(--night-page, white);
       cursor: default;
     }
   }
@@ -706,292 +706,21 @@
     width: 18px;
     height: 18px;
     border-radius: 4px;
-    border-color: #ebebeb;
+    border-color: var(--night-line, #ebebeb);
   }
   &.p-checkbox-checked .p-checkbox-box {
-    border-color: #acacac;
+    border-color: var(--night-field, #acacac);
   }
   .p-checkbox-icon {
     width: 12px;
     height: 12px;
-    color: #16a34a;
+    color: var(--night-action, #16a34a);
   }
   &.p-checkbox-checked .p-checkbox-icon {
-    color: #16a34a;
+    color: var(--night-action, #16a34a);
   }
   &.p-disabled {
     opacity: 0.45;
     .p-checkbox-box { cursor: not-allowed; }
-  }
-}
-
-// ---- Link-picker dialog (tx_only "קשר למסמך קיים") --------------------
-
-.link-dialog-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 4px 2px;
-}
-
-.link-dialog-row-label {
-  margin: 0;
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: #111827;
-}
-
-.link-dialog-label {
-  font-size: 0.8rem;
-  color: #4b5563;
-}
-
-.link-dialog-select {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  font-size: 0.85rem;
-}
-
-.link-dialog-divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #9ca3af;
-  font-size: 0.78rem;
-
-  &::before, &::after {
-    content: '';
-    flex: 1 1 auto;
-    height: 1px;
-    background: #e5e7eb;
-  }
-}
-
-.link-dialog-upload-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px dashed #9ca3af;
-  border-radius: 6px;
-  background: white;
-  color: #374151;
-  font-size: 0.85rem;
-  cursor: pointer;
-
-  &:hover:not(:disabled) { background: #f9fafb; border-color: #6b7280; }
-  &:disabled { opacity: 0.5; cursor: not-allowed; }
-}
-
-.link-dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-// ---- Optional rejection-reason dialog ---------------------------------
-
-.reject-dialog-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 4px 2px;
-}
-
-.reject-dialog-row-label {
-  margin: 0 0 4px;
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: #111827;
-}
-
-.reject-dialog-label {
-  font-size: 0.82rem;
-  color: #374151;
-
-  span { color: #6b7280; font-weight: 400; }
-}
-
-.reject-dialog-textarea {
-  width: 100%;
-  resize: vertical;
-  min-height: 96px;
-  padding: 8px 10px;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  font: inherit;
-  line-height: 1.5;
-
-  &:focus {
-    outline: none;
-    border-color: #6b7280;
-    box-shadow: 0 0 0 2px rgba(107, 114, 128, 0.12);
-  }
-}
-
-.reject-dialog-counter {
-  align-self: flex-end;
-  color: #6b7280;
-  font-size: 0.72rem;
-}
-
-.reject-dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-// ---- Triage dialog (D8 "מיין" — UNIDENTIFIED rows) --------------------
-
-.triage-dialog-body {
-  padding: 4px 2px;
-}
-
-.triage-dialog-row-label {
-  margin: 0;
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: #111827;
-}
-
-.triage-dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.classification-dialog__intro {
-  margin: 0 0 1rem;
-  color: #475569;
-}
-
-.classification-dialog__choices {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.classification-choice {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
-  width: 100%;
-  padding: 1rem;
-  border: 1px solid #dbe3ee;
-  border-radius: 12px;
-  background: #fff;
-  color: #172033;
-  text-align: right;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-
-  &:hover,
-  &:focus-visible {
-    border-color: #38a3ff;
-    background: #f7fbff;
-    outline: none;
-  }
-
-  span {
-    display: grid;
-    gap: 0.25rem;
-  }
-
-  strong {
-    font-size: 1rem;
-  }
-
-  small {
-    color: #64748b;
-    line-height: 1.4;
-  }
-}
-
-.classification-choice__icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: #e7f5ff;
-  color: #0284c7;
-  font-size: 1.1rem;
-}
-.review-source-icon {
-  color: #64748b;
-  font-size: 1.05rem;
-  flex-shrink: 0;
-}
-.review-source-bank { color: #b59a62; }
-.review-select-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-}
-.review-select-checkbox {
-  display: grid;
-  place-items: center;
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  line-height: 0;
-}
-.review-select-checkbox p-checkbox { display: inline-flex; align-items: center; margin: 0; }
-:host ::ng-deep .review-select-checkbox .p-checkbox { margin: 0; vertical-align: middle; }
-:host ::ng-deep .review-table--regular .review-select-cell .supplier-bookmark {
-  flex: 0 0 24px;
-  width: 24px;
-  height: 24px;
-  align-self: center;
-  background: #fff;
-  border-radius: 4px;
-}
-:host ::ng-deep .review-table:not(.review-table--regular) .chevron-slot { order: -2; }
-:host ::ng-deep .review-table:not(.review-table--regular) .supplier-bookmark { order: -1; }
-.review-supplier-document {
-  padding-inline-start: 1.55rem;
-  margin-top: 5px;
-  font-size: .8rem;
-  text-align: start;
-}
-.review-document-link, .review-missing-document {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 0;
-  padding: 2px 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.review-missing-document { color: #b91c1c; }
-.review-document-link:hover { text-decoration: underline; }
-.review-missing-document:disabled { opacity: .6; cursor: wait; }
-.review-physical-document {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  margin-top: 7px;
-  white-space: normal;
-  font-size: .75rem;
-  cursor: pointer;
-}
-.review-physical-document input { margin: 0; accent-color: #15803d; }
-
-@media (max-width: 768px) {
-  .report-review-page { padding-inline: 12px; }
-  .dialog-body, .dialog-body:not(.with-preview) { width: 100%; flex-direction: column; }
-  .dialog-body.with-preview .dialog-main { flex-basis: auto; }
-  .preview-panel { flex-basis: auto; }
-  .toolbar-row { flex-wrap: wrap; }
-
-  :host ::ng-deep .review-table app-mobile-row-card {
-    .review-select-cell { display: flex; align-items: center; gap: 8px; }
-    .supplier-name-input { white-space: normal; overflow-wrap: anywhere; }
-    .review-document-status { min-width: 0; }
   }
 }

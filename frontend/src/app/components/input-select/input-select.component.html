@@ -56,7 +56,7 @@
       </ng-template>
       @if (group()) {
       <ng-template let-group #group>
-        <span style="color: black; font-size: large;">{{group.label}}</span>
+        <span style="color: var(--night-ink, black); font-size: large;">{{group.label}}</span>
       </ng-template>
       }
       @if (isSubCategory()) {

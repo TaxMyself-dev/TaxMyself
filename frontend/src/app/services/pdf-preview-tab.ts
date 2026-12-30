@@ -1,3 +1,4 @@
+import { externalTheme } from './external-theme';
 /** Static status page: no document/customer content or upstream error details. */
 export function writePdfPreviewStatus(tab: Window | null, failed = false): void {
   if (!tab || tab.closed) return;
@@ -11,6 +12,12 @@ export function writePdfPreviewStatus(tab: Window | null, failed = false): void 
       .spinner{width:48px;height:48px;border:4px solid #dbe7e1;border-top-color:#287c60;border-radius:50%;margin:auto;animation:spin 1s linear infinite}
       button{padding:10px 22px;border:1px solid #b9c7c0;border-radius:6px;background:white;color:#1c2230;font:inherit;cursor:pointer}
       @keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.spinner{animation:none}}
+      ${externalTheme(`
+      body { background: var(--page); color: var(--ink); }
+      p { color: var(--muted); }
+      .spinner { border-color: var(--line); border-top-color: var(--action); }
+      button { background: var(--panel); color: var(--ink); border-color: var(--field); }
+      `)}
       </style></head><body><main role="${failed ? 'alert' : 'status'}" aria-live="polite">
       ${failed ? '' : '<div class="spinner" aria-hidden="true"></div>'}
       <h1>${failed ? 'לא הצלחנו להכין את התצוגה המקדימה' : 'מכינים את התצוגה המקדימה'}</h1>

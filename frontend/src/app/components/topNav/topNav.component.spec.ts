@@ -55,6 +55,31 @@ describe('settings navigation entry', () => {
     ]});
   });
   for (const mobile of [true, false]) {
+    it('labels the next theme action in ' + (mobile ? 'the drawer' : 'the header'), fakeAsync(() => {
+      isMobile.set(mobile);
+      const fixture = TestBed.createComponent(TopNavComponent);
+      const theme = fixture.componentInstance.theme;
+      const previous = theme.preference();
+      spyOn(Storage.prototype, 'setItem').and.stub();
+      theme.select('light');
+      fixture.componentInstance.mobileNavigationOpen.set(mobile);
+      fixture.detectChanges();
+      tick();
+      fixture.detectChanges();
+      const button = document.querySelector<HTMLButtonElement>(
+        (mobile ? '.mobile-navigation-list' : '.top-nav-buttons') + ' .theme-action button')!;
+      const label = () => button.getAttribute('aria-label') || button.textContent;
+      expect(label()).toContain('מעבר למצב כהה');
+      expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+      button.click();
+      fixture.detectChanges();
+      expect(label()).toContain('מעבר למצב בהיר');
+      expect(theme.preference()).toBe('dark');
+      theme.select(previous);
+      fixture.destroy();
+      tick();
+    }));
+
     it('does not load the old agent inbox in ' + (mobile ? 'mobile' : 'desktop') + ' navigation', () => {
       isMobile.set(mobile);
       aiOwner.set('owner');

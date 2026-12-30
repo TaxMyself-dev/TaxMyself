@@ -204,7 +204,7 @@ export class ClientsDashboardComponent implements OnInit {
   });
 
   consentStatusColor(status: string): string {
-    return status === 'valid' ? '#16a34a' : '#dc2626';
+    return status === 'valid' ? 'var(--night-good, #16a34a)' : 'var(--night-red, #dc2626)';
   }
 
   columnsTitle: IColumnDataTable<any, any>[] = [
@@ -741,9 +741,9 @@ export class ClientsDashboardComponent implements OnInit {
   }
 
   driveStatusColor(status: string): string {
-    if (status === 'processed') return '#16a34a';
-    if (status === 'error') return '#dc2626';
-    return '#6b7280';
+    if (status === 'processed') return 'var(--night-good, #16a34a)';
+    if (status === 'error') return 'var(--night-red, #dc2626)';
+    return 'var(--night-muted, #6b7280)';
   }
 
   driveStatusLabel(status: string): string {

@@ -60,8 +60,8 @@ export class AdminDocumentationComponent {
       shortTitle: 'הנהלת חשבונות',
       description: 'מסמכים, הוצאות, פקודות יומן, כרטיסים ודוחות — מתנועת המקור ועד לתוצאה החשבונאית.',
       icon: 'calculator-outline',
-      accent: '#3157d5',
-      tint: '#eef2ff',
+      accent: 'var(--night-blue, #3157d5)',
+      tint: 'var(--night-sky, #eef2ff)',
       topics: [
         {
           id: 'accounting-overview',
@@ -191,8 +191,8 @@ export class AdminDocumentationComponent {
       shortTitle: 'בנקאות פתוחה',
       description: 'הסכמה מאובטחת, גילוי חשבונות וכרטיסים, סנכרון תנועות והעברה למסלול הבדיקה והסיווג.',
       icon: 'business-outline',
-      accent: '#0b8276',
-      tint: '#eafaf7',
+      accent: 'var(--night-good, #0b8276)',
+      tint: 'var(--night-mint, #eafaf7)',
       topics: [
         {
           id: 'banking-overview',
@@ -296,8 +296,8 @@ export class AdminDocumentationComponent {
       shortTitle: 'סליקה',
       description: 'תוכניות, תקופת ניסיון, תשלום מאובטח ב-CardCom, הפעלת מנוי, חידושים וקבלות.',
       icon: 'card-outline',
-      accent: '#c15318',
-      tint: '#fff4eb',
+      accent: 'var(--night-amber, #c15318)',
+      tint: 'var(--night-sand, #fff4eb)',
       topics: [
         {
           id: 'billing-overview',

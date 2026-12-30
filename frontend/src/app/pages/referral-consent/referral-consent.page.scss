@@ -22,7 +22,7 @@
   }
 
   .error {
-    color: var(--ion-color-danger, #eb445a);
+    color: var(--ion-color-danger, var(--night-red, #eb445a));
     margin-bottom: 16px;
   }
 }

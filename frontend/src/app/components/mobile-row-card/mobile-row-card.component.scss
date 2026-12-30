@@ -4,13 +4,13 @@
 }
 
 .mrc {
-  border: 1px solid #ebebeb;
+  border: 1px solid var(--night-line, #ebebeb);
   border-radius: 8px;
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: #fff;
+  background: var(--night-panel, #fff);
   box-sizing: border-box;
   position: relative;
 }
@@ -31,7 +31,7 @@
 
 .mrc__date {
   font-size: 16px;
-  color: #808080;
+  color: var(--night-muted, #808080);
   font-weight: 400;
 }
 
@@ -60,7 +60,7 @@
   width: 20px;
   height: 20px;
   cursor: pointer;
-  accent-color: #1a2641;
+  accent-color: var(--night-action, #1a2641);
   flex-shrink: 0;
 }
 
@@ -79,21 +79,21 @@
   overflow-wrap: anywhere;
   font-size: 18px;
   font-weight: 700;
-  color: #363636;
+  color: var(--night-ink, #363636);
 }
 
 .mrc__highlighted {
   font-size: 18px;
   font-weight: 700;
-  color: #363636;
+  color: var(--night-ink, #363636);
 }
 
 .mrc__highlighted--expense {
-  color: #c62828;
+  color: var(--night-red, #c62828);
 }
 
 .mrc__highlighted--income {
-  color: #2e7d32;
+  color: var(--night-action, #2e7d32);
 }
 
 .mrc__source-badge {
@@ -113,10 +113,10 @@
   line-height: 1;
 }
 
-.mrc__source-icon.pi-whatsapp { color: #25d366; }
-.mrc__source-icon.pi-envelope { color: #2563eb; }
-.mrc__source-icon.pi-arrow-right-arrow-left { color: #7c3aed; }
-.mrc__source-icon.pi-pencil { color: #f59e0b; }
+.mrc__source-icon.pi-whatsapp { color: var(--night-action, #25d366); }
+.mrc__source-icon.pi-envelope { color: var(--night-blue, #2563eb); }
+.mrc__source-icon.pi-arrow-right-arrow-left { color: var(--night-blue, #7c3aed); }
+.mrc__source-icon.pi-pencil { color: var(--night-amber, #f59e0b); }
 
 // ─── Detail rows (summary + expanded) ────────────────────────────────────────
 
@@ -126,7 +126,7 @@
   column-gap: 12px;
   row-gap: 6px;
   align-items: baseline;
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--night-field, #f0f0f0);
   padding-top: 8px;
 }
 
@@ -172,12 +172,12 @@
 .mrc__label {
   font-size: 16px;
   font-weight: 700;
-  color: #808080;
+  color: var(--night-muted, #808080);
   white-space: nowrap;
 }
 
 .mrc__value--bill-unassigned {
-  color: #c62828;
+  color: var(--night-red, #c62828);
   font-weight: 600;
 }
 
@@ -186,7 +186,7 @@
   overflow-wrap: anywhere;
   font-size: 16px;
   font-weight: 400;
-  color: #363636;
+  color: var(--night-ink, #363636);
   text-align: start;
 }
 
@@ -206,16 +206,16 @@
   white-space: nowrap;
   line-height: 1.6;
 
-  &--NO_INVOICE_FOUND { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
-  &--PASSWORD_REQUIRED { background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; }
-  &--PENDING  { background: #fef3c7; color: #b45309; }
-  &--APPROVED { background: #dcfce7; color: #15803d; }
-  &--REJECTED { background: #fee2e2; color: #b91c1c; }
-  &--DELETED  { background: #e5e7eb; color: #4b5563; }
+  &--NO_INVOICE_FOUND { background: var(--night-sky, #eff6ff); color: var(--night-blue, #1e40af); border: 1px solid var(--night-line, #bfdbfe); }
+  &--PASSWORD_REQUIRED { background: var(--night-sand, #ffedd5); color: var(--night-amber, #9a3412); border: 1px solid var(--night-field, #fdba74); }
+  &--PENDING  { background: var(--night-sand, #fef3c7); color: var(--night-amber, #b45309); }
+  &--APPROVED { background: var(--night-mint, #dcfce7); color: var(--night-good, #15803d); }
+  &--REJECTED { background: var(--night-rose, #fee2e2); color: var(--night-red, #b91c1c); }
+  &--DELETED  { background: var(--night-soft, #e5e7eb); color: var(--night-muted, #4b5563); }
 }
 
 .mrc__status-detail {
-  color: #64748b;
+  color: var(--night-muted, #64748b);
   font-size: 12px;
   font-weight: 400;
   line-height: 1.35;
@@ -236,14 +236,14 @@
   min-height: 44px;
   margin-top: 8px;
   padding: 8px 12px;
-  border: 1px solid var(--p-content-border-color, #ebebeb);
+  border: 1px solid var(--p-content-border-color, var(--night-line, #ebebeb));
   border-radius: 8px;
-  background: var(--p-content-hover-background, #f7f8fa);
-  color: var(--p-text-color, #363636);
+  background: var(--p-content-hover-background, var(--night-sky, #f7f8fa));
+  color: var(--p-text-color, var(--night-ink, #363636));
   font-weight: 600;
 
   &:focus-visible {
-    outline: 2px solid var(--p-primary-color, #28836b);
+    outline: 2px solid var(--p-primary-color, var(--night-focus, #28836b));
     outline-offset: 2px;
   }
 }

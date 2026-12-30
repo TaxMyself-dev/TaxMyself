@@ -4,7 +4,7 @@
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  border: 2px solid rgb(79, 171, 79);
+  border: 2px solid var(--night-action, rgb(79, 171, 79));
   border-radius: 15px;
   padding: 10px;
   margin: 10px;
@@ -19,8 +19,8 @@
 }
 
 .value-field-update{
-  border: 1px solid black;
-  color: gray;
+  border: 1px solid var(--night-field, black);
+  color: var(--night-muted, gray);
   border-radius: 5px;
   padding-bottom: 1px;
   padding-top: 1px;
@@ -32,7 +32,7 @@
 }
 
 .field-report{
-  color: gray;
+  color: var(--night-muted, gray);
 }
 
 .wrap-buttons{
@@ -61,8 +61,8 @@
   }
   
   button {
-    background-color: green;
-    color: white;
+    background-color: var(--night-income, green);
+    color: var(--night-page, white);
     border: none;
     padding: 5px 10px;
     cursor: pointer;
@@ -70,6 +70,6 @@
   }
   
   button:hover {
-    background-color: darkgreen;
+    background-color: var(--night-mint, darkgreen);
   }
   

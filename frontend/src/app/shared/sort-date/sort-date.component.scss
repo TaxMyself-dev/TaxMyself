@@ -43,7 +43,7 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    border: 2px solid rgb(79, 171, 79);;
+    border: 2px solid var(--night-action, rgb(79, 171, 79));;
     border-radius: 15px;
     margin: 10px;
     padding: 10px;
@@ -52,7 +52,7 @@
 .button-sort{
     --box-shadow: 0;
     --background: transparent;
-    --color: black;
+    --color: var(--night-ink, black);
     font-weight: bolder;
     margin: 10px;
     height: 50px;

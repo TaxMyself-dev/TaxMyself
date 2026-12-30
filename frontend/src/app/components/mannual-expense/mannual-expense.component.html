@@ -37,7 +37,7 @@
 <app-input-text [customStyle]="'rounded-border'" [controlName]="'documentVatAmount'" [labelText]="'סכום המע״מ במסמך'"
   [placeholder]="'לא זוהה'" [parentForm]="mannualExpenseForm" [size]="isMobile() ? inputSize.MOBILE : inputSize.BETWEEN" [type]="'number'"></app-input-text>
 <small>סכומי הפירוט במטבע המסמך, לפני אחוזי ההכרה.</small>
-@if (vatError) { <p role="alert" style="color: #b42318">{{ vatError }}</p> }
+@if (vatError) { <p role="alert" style="color: var(--night-red, #b42318)">{{ vatError }}</p> }
 }
 
 <app-input-autocomplete 
@@ -176,9 +176,9 @@
   }
 
   @if (previewFileUrl() && previewFileType()) {
-    <div class="file-preview-section" style="margin-top: 1rem; border: 1px solid #ddd; border-radius: 8px; padding: 1rem; background: #f9f9f9;">
+    <div class="file-preview-section" style="margin-top: 1rem; border: 1px solid var(--night-line, #ddd); border-radius: 8px; padding: 1rem; background: var(--night-soft, #f9f9f9);">
       @if (previewFileType() === 'pdf' && pdfUrlWithParams()) {
-        <div style="width: 100%; height: 600px; border: 1px solid #ccc; border-radius: 4px; overflow: hidden; background: #fff;">
+        <div style="width: 100%; height: 600px; border: 1px solid var(--night-field, #ccc); border-radius: 4px; overflow: hidden; background: var(--night-panel, #fff);">
           <object 
             [data]="pdfUrlWithParams()" 
             type="application/pdf"
@@ -190,14 +190,14 @@
               style="width: 100%; height: 100%;">
             <p style="padding: 20px; text-align: center;">
               הדפדפן שלך לא תומך בתצוגת PDF. 
-              <a [href]="previewFileUrl()" target="_blank" style="color: #007bff; text-decoration: underline;">לחץ כאן להוריד את הקובץ</a>
+              <a [href]="previewFileUrl()" target="_blank" style="color: var(--night-blue, #007bff); text-decoration: underline;">לחץ כאן להוריד את הקובץ</a>
             </p>
           </object>
         </div>
       }
       
       @if (previewFileType() === 'image') {
-        <div style="display: flex; justify-content: center; align-items: center; min-height: 400px; background: #fff; border: 1px solid #ccc; border-radius: 4px; padding: 1rem;">
+        <div style="display: flex; justify-content: center; align-items: center; min-height: 400px; background: var(--night-panel, #fff); border: 1px solid var(--night-field, #ccc); border-radius: 4px; padding: 1rem;">
           <img 
             [src]="previewFileUrl()" 
             alt="תצוגה מקדימה" 

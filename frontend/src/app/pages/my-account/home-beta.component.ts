@@ -225,7 +225,7 @@ export function filterPayments<T extends Payment>(rows: T[], filter: Filter) {
   standalone: true,
   imports: [OnboardingAiStackComponent, WorkActivityComponent, ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, InputSelectComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
-  styleUrls: ['./home-beta.component.scss', './home-beta-recommendations.scss'],
+  styleUrls: ['./home-beta.component.scss', './home-beta-responsive.scss', './home-beta-recommendations.scss'],
 })
 export class HomeBetaComponent {
   private http = inject(HttpClient);

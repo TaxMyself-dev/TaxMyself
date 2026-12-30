@@ -1,11 +1,11 @@
 // ─── Design tokens (local) ──────────────────────────────────────────────────
-$accent: #b8912f;
-$accent-soft-bg: #fdf5e0;
-$accent-soft-border: #f5e6bb;
-$ink: #1a1a1a;
-$ink-muted: #667085;
-$border: #e9eaee;
-$border-soft: #f2f2f2;
+$accent: var(--night-amber, #b8912f);
+$accent-soft-bg: var(--night-sand, #fdf5e0);
+$accent-soft-border: var(--night-line, #f5e6bb);
+$ink: var(--night-ink, #1a1a1a);
+$ink-muted: var(--night-muted, #667085);
+$border: var(--night-line, #e9eaee);
+$border-soft: var(--night-line, #f2f2f2);
 
 :host {
   display: block;
@@ -20,7 +20,7 @@ $border-soft: #f2f2f2;
 }
 
 .sub-card {
-  background: #fff;
+  background: var(--night-panel, #fff);
   border: 1px solid $border;
   border-radius: 16px;
   padding: 24px;
@@ -85,7 +85,7 @@ $border-soft: #f2f2f2;
   padding: 28px 16px;
   border: 1px dashed $border;
   border-radius: 14px;
-  background: #fafafb;
+  background: var(--night-soft, #fafafb);
   text-align: center;
 }
 
@@ -96,11 +96,11 @@ $border-soft: #f2f2f2;
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: #f2f3f5;
+  background: var(--night-soft, #f2f3f5);
 
   i {
     font-size: 19px;
-    color: #98a2b3;
+    color: var(--night-muted, #98a2b3);
   }
 }
 
@@ -148,11 +148,11 @@ $border-soft: #f2f2f2;
 }
 
 .discount-value {
-  color: #1a7f37;
+  color: var(--night-good, #1a7f37);
 }
 
 .discount-range {
-  color: #98a2b3;
+  color: var(--night-muted, #98a2b3);
   font-weight: 400;
   font-size: 13px;
   margin-inline-start: 6px;
@@ -166,8 +166,8 @@ $border-soft: #f2f2f2;
   border-radius: 999px;
   font-size: 13px;
   font-weight: 700;
-  background: #eee;
-  color: #444;
+  background: var(--night-soft, #eee);
+  color: var(--night-ink, #444);
 
   // Leading status dot.
   &::before {
@@ -179,24 +179,24 @@ $border-soft: #f2f2f2;
   }
 
   &.status-ACTIVE {
-    background: #e6f4ea;
-    color: #1a7f37;
+    background: var(--night-mint, #e6f4ea);
+    color: var(--night-good, #1a7f37);
   }
 
   &.status-TRIAL {
-    background: #e8f0fe;
-    color: #1a56db;
+    background: var(--night-sky, #e8f0fe);
+    color: var(--night-blue, #1a56db);
   }
 
   &.status-PAST_DUE {
-    background: #fdecea;
-    color: #c0392b;
+    background: var(--night-rose, #fdecea);
+    color: var(--night-red, #c0392b);
   }
 
   &.status-CANCELED,
   &.status-TRIAL_EXPIRED {
-    background: #f2f2f2;
-    color: #777;
+    background: var(--night-soft, #f2f2f2);
+    color: var(--night-muted, #777);
   }
 }
 
@@ -225,7 +225,7 @@ $border-soft: #f2f2f2;
     position: absolute;
     inset: 0;
     background:
-      radial-gradient(120% 90% at 85% -10%, rgba(255, 255, 255, 0.14) 0%, transparent 55%);
+      radial-gradient(120% 90% at 85% -10%, var(--night-panel, rgba(255, 255, 255, 0.14)) 0%, transparent 55%);
     pointer-events: none;
   }
 }
@@ -241,15 +241,15 @@ $border-soft: #f2f2f2;
   width: 42px;
   height: 30px;
   border-radius: 6px;
-  background: linear-gradient(135deg, #e8cd7f, #b8912f);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  background: linear-gradient(135deg, var(--night-sand, #e8cd7f), var(--night-sand, #b8912f));
+  box-shadow: inset 0 0 0 1px var(--night-shade, rgba(255, 255, 255, 0.25));
 
   // Chip contact lines.
   &::after {
     content: '';
     position: absolute;
     inset: 6px 8px;
-    border: 1px solid rgba(90, 66, 12, 0.45);
+    border: 1px solid var(--night-action, rgba(90, 66, 12, 0.45));
     border-radius: 3px;
   }
 }
@@ -311,7 +311,7 @@ $border-soft: #f2f2f2;
 }
 
 .payer-profile-note {
-  color: #667085;
+  color: var(--night-muted, #667085);
   margin: 0 0 18px;
 }
 
@@ -324,25 +324,25 @@ $border-soft: #f2f2f2;
     display: flex;
     flex-direction: column;
     gap: 6px;
-    color: #344054;
+    color: var(--night-ink, #344054);
     font-size: 14px;
     font-weight: 600;
   }
 
   input {
     min-height: 42px;
-    border: 1px solid #d0d5dd;
+    border: 1px solid var(--night-field, #d0d5dd);
     border-radius: 8px;
     padding: 8px 11px;
     font: inherit;
     font-weight: 400;
-    color: #101828;
-    background: #fff;
+    color: var(--night-ink, #101828);
+    background: var(--night-panel, #fff);
   }
 
   input:focus {
     outline: 2px solid rgba(52, 106, 255, 0.2);
-    border-color: #346aff;
+    border-color: var(--night-blue, #346aff);
   }
 }
 

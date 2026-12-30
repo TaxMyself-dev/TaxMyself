@@ -14,7 +14,7 @@ export class HighlightPipe implements PipeTransform {
     // Escape special characters in search term
     const escapedSearch = search.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
     const re = new RegExp(escapedSearch, 'gi');
-    const replacedText = text.replace(re, match => `<span style="background-color: yellow;">${match}</span>`);
+    const replacedText = text.replace(re, match => `<span style="background-color: var(--night-sand, yellow); color: var(--night-amber, inherit);">${match}</span>`);
     return this.sanitizer.bypassSecurityTrustHtml(replacedText);
   }
 }

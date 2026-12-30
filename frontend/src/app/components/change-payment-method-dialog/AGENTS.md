@@ -26,3 +26,7 @@ subscription.
 - `backend/src/billing/AGENTS.md`
 - `frontend/src/app/pages/billing/AGENTS.md`
 - `docs/features/billing/cardcom-billing.md`
+
+The existing single CardCom init sends the current device palette as CSS
+alongside the field reset. Do not reinitialize a live payment form when the
+palette changes. Reopening the dialog applies the latest selection.

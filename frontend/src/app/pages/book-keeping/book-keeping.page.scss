@@ -16,12 +16,8 @@
     margin: 0;
     font-size: 20px;
     font-weight: 550;
-    color: #363636;
+    color: var(--night-ink, #363636);
   }
-}
-
-@media (prefers-color-scheme: dark) {
-  .bookkeeping-header h1 { color: #fff; }
 }
 
 @media (max-width: 768px) {
@@ -62,8 +58,8 @@
   }
 
   a.active {
-    color: #204f56;
-    background: #e3f4ed;
+    color: var(--night-good, #204f56);
+    background: var(--night-mint, #e3f4ed);
     font-weight: 600;
   }
 }

@@ -4,12 +4,12 @@
 }
 
 .content-shell {
-  --brand-ink: #1a2551;
-  --brand-deep: #204f56;
-  --brand-blue: #9eb8f9;
+  --brand-ink: var(--night-navy, #1a2551);
+  --brand-deep: var(--night-good, #204f56);
+  --brand-blue: var(--night-blue, #9eb8f9);
   width: min(1320px, calc(100vw - 40px));
   margin: 20px auto 56px;
-  color: #18212d;
+  color: var(--night-ink, #18212d);
   font-family: 'Simpler', sans-serif;
 }
 
@@ -17,12 +17,17 @@
   min-height: 190px;
   padding: 38px 44px;
   border-radius: 28px;
-  background: #ebfd71 url('/assets/login_bg.svg') left center / 43% auto no-repeat;
+  background: var(--night-lime, #ebfd71) url('/assets/login_bg.svg') left center / 43% auto no-repeat;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 30px;
   overflow: hidden;
+}
+
+:host-context(html[data-theme="dark"]) .content-header {
+  --brand-ink: var(--kit-onlime);
+  --brand-deep: var(--kit-onlime);
 }
 
 .content-header__eyebrow {
@@ -42,7 +47,7 @@
 
 .content-header p {
   margin: 0;
-  color: #26354d;
+  color: var(--night-onlime, #26354d);
   font-size: 17px;
 }
 
@@ -61,9 +66,9 @@
 .guide-card {
   width: min(720px, 100%);
   padding: 22px;
-  border: 1px solid #dfe5ea;
+  border: 1px solid var(--night-line, #dfe5ea);
   border-radius: 22px;
-  background: #fff;
+  background: var(--night-panel, #fff);
   box-shadow: 0 12px 32px rgba(24, 42, 57, .08);
   display: grid;
   grid-template-columns: 78px 1fr auto;
@@ -82,12 +87,12 @@
 }
 
 .guide-card.webinar-card {
-  background: var(--brand-ink);
+  background: var(--night-sky, var(--brand-ink));
   text-decoration: none;
-  .guide-card__visual { background: #ebfd71; font-weight: 900; }
-  .guide-card__copy strong, .guide-card__copy small { color: white; }
-  .guide-card__meta { color: #9cebd3; }
-  .guide-card__action { color: #ebfd71; }
+  .guide-card__visual { background: var(--night-lime, #ebfd71); font-weight: 900; }
+  .guide-card__copy strong, .guide-card__copy small { color: var(--night-ink, white); }
+  .guide-card__meta { color: var(--night-action, #9cebd3); }
+  .guide-card__action { color: var(--night-lime, #ebfd71); }
 }
 
 .guide-card__visual {
@@ -95,7 +100,7 @@
   height: 78px;
   border-radius: 20px;
   background: var(--brand-blue);
-  color: var(--brand-ink);
+  color: var(--night-onlime, var(--brand-ink));
   display: grid;
   place-items: center;
   font-size: 35px;
@@ -109,7 +114,7 @@
 
 .guide-card__meta {
   margin-bottom: 4px;
-  color: #738090;
+  color: var(--night-muted, #738090);
   font-size: 12px;
 }
 
@@ -120,7 +125,7 @@
 }
 
 .guide-card__copy small {
-  color: #536273;
+  color: var(--night-muted, #536273);
   font-size: 14px;
 }
 

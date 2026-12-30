@@ -2,22 +2,22 @@
 section { max-width: 35rem; margin: 1.5rem auto; text-align: right; overflow-wrap: anywhere; }
 header { width: fit-content; text-align: center; margin-bottom: 1.5rem; }
 h2 { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; margin: 0; font-size: 1.5rem; }
-h2 span { font-size: 1rem; background: #e5f6f2; color: #00796e; border-radius: 2rem; padding: .35rem .75rem; }
-header p { color: #555; margin: .5rem 0 0; }
-dl { border: 1px solid #fce2e2; padding-inline: .9rem; border-radius: 1rem; margin-bottom: .75rem; }
+h2 span { font-size: 1rem; background: var(--night-mint, #e5f6f2); color: var(--night-good, #00796e); border-radius: 2rem; padding: .35rem .75rem; }
+header p { color: var(--night-muted, #555); margin: .5rem 0 0; }
+dl { border: 1px solid var(--night-line, #fce2e2); padding-inline: .9rem; border-radius: 1rem; margin-bottom: .75rem; }
 dl div, article { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .75rem .6rem; }
-dl div + div { border-top: 1px solid #fce2e2; }
+dl div + div { border-top: 1px solid var(--night-line, #fce2e2); }
 dd { margin: 0; direction: ltr; font-variant-numeric: tabular-nums; }
 dl div:not(.turnover) dd { white-space: nowrap; text-align: left; }
 .turnover dd { width: 9.75rem; flex-shrink: 0; }
-.entry { display: flex; align-items: center; gap: .4rem; color: #555; }
+.entry { display: flex; align-items: center; gap: .4rem; color: var(--night-muted, #555); }
 app-input-text { min-width: 0; flex: 1; direction: rtl; }
 :host ::ng-deep .entry input { width: 100%; min-width: 0; }
 .turnover small { margin-top: .45rem; }
 .result { font-weight: 700; font-size: 1.125rem; }
-article { border-bottom: 1px solid #dde5e6; }
+article { border-bottom: 1px solid var(--night-line, #dde5e6); }
 article span:last-child { text-align: left; }
-small { display: block; color: #606060; }
+small { display: block; color: var(--night-muted, #606060); }
 app-p-button { display: block; width: fit-content; margin: 1rem 0; white-space: nowrap; }
 .print-only { display: none; }
 @container (max-width: 460px) {

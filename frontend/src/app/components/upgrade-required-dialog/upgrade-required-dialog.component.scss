@@ -6,7 +6,7 @@
   margin: 0 0 0.75rem;
   font-size: 1.15rem;
   font-weight: 600;
-  color: #111;
+  color: var(--night-ink, #111);
   text-align: right;
 }
 
@@ -14,7 +14,7 @@
   margin: 0 0 1.25rem;
   font-size: 0.95rem;
   line-height: 1.6;
-  color: #444;
+  color: var(--night-ink, #444);
   text-align: right;
 }
 
@@ -27,8 +27,8 @@
 
 .upgrade-cta-btn {
   padding: 0.6rem 1.5rem;
-  background: #2563eb;
-  color: #fff;
+  background: var(--night-expense, #2563eb);
+  color: var(--night-page, #fff);
   border: none;
   border-radius: 8px;
   font-size: 0.95rem;
@@ -37,22 +37,22 @@
   transition: background 0.15s;
 
   &:hover {
-    background: #1d4ed8;
+    background: var(--night-blue, #1d4ed8);
   }
 }
 
 .upgrade-close-btn {
   padding: 0.6rem 1.25rem;
   background: transparent;
-  color: #555;
-  border: 1px solid #d1d5db;
+  color: var(--night-muted, #555);
+  border: 1px solid var(--night-line, #d1d5db);
   border-radius: 8px;
   font-size: 0.95rem;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 
   &:hover {
-    background: #f3f4f6;
-    color: #111;
+    background: var(--night-hover, #f3f4f6);
+    color: var(--night-ink, #111);
   }
 }

@@ -9,7 +9,7 @@
   right: 0;
   width: 531px;
   height: 133px;
-  color: #363636;
+  color: var(--night-ink, #363636);
   font: 400 16px/19px Simpler, Arial, sans-serif;
 }
 
@@ -108,7 +108,7 @@
   border-radius: 30px;
   padding: 10px;
   font: 700 16px/19px Simpler, Arial, sans-serif;
-  color: #363636;
+  color: var(--night-ink, #363636);
 }
 
 :host ::ng-deep .reminder-continue .p-button-label {
@@ -137,7 +137,7 @@
     padding: 29px 16px 16px;
     border: 1px solid transparent;
     border-radius: 5px;
-    background: linear-gradient(#fff, #fff) padding-box, linear-gradient(to right, #ebfd71, #57bc97) border-box;
+    background: linear-gradient(var(--night-panel, #fff), var(--night-panel, #fff)) padding-box, linear-gradient(to right, var(--night-lime, #ebfd71), var(--night-mint, #57bc97)) border-box;
     box-shadow: 0 3px 5px #0002;
   }
 

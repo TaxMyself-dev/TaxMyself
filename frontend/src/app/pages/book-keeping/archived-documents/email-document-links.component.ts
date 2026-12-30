@@ -72,11 +72,11 @@ import {
   styles: [
     `
       .email-links {
-        border: 1px solid #d9dee7;
+        border: 1px solid var(--night-line, #d9dee7);
         border-radius: 12px;
         padding: 1rem;
         margin: 1rem 0;
-        background: #fff;
+        background: var(--night-panel, #fff);
       }
       .heading,
       .actions {
@@ -97,7 +97,7 @@ import {
         justify-content: space-between;
         gap: 1rem;
         flex-wrap: wrap;
-        border-top: 1px solid #e5e7eb;
+        border-top: 1px solid var(--night-line, #e5e7eb);
         padding: 0.85rem 0;
       }
       p {
@@ -105,13 +105,13 @@ import {
         overflow-wrap: anywhere;
       }
       .hint {
-        color: #526174;
+        color: var(--night-muted, #526174);
         font-size: 0.85rem;
       }
       button {
-        border: 1px solid #64748b;
+        border: 1px solid var(--night-field, #64748b);
         border-radius: 6px;
-        background: white;
+        background: var(--night-panel, white);
         padding: 0.45rem 0.7rem;
         cursor: pointer;
       }

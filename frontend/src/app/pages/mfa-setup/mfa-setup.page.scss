@@ -3,16 +3,16 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: linear-gradient(135deg, #6578e7, #7655b8);
+  background: linear-gradient(135deg, var(--night-sky, #6578e7), var(--night-sky, #7655b8));
 }
 
 .mfa-card {
   width: min(560px, 100%);
   padding: 32px;
   border-radius: 20px;
-  background: #fff;
+  background: var(--night-panel, #fff);
   box-shadow: 0 20px 60px rgb(23 31 56 / 24%);
-  color: #1a2641;
+  color: var(--night-navy, #1a2641);
 }
 
 h1 { margin-top: 0; }
@@ -22,7 +22,7 @@ input[type='tel'],
 .code-input {
   width: 100%;
   padding: 12px;
-  border: 1px solid #aab4c5;
+  border: 1px solid var(--night-field, #aab4c5);
   border-radius: 8px;
   font-size: 1.25rem;
   text-align: center;
@@ -47,12 +47,12 @@ button {
   padding: 12px 18px;
   border: 0;
   border-radius: 8px;
-  background: #1a2641;
-  color: #fff;
+  background: var(--night-expense, #1a2641);
+  color: var(--night-page, #fff);
   font-weight: 700;
   cursor: pointer;
 }
 
 button:disabled { opacity: 0.55; cursor: not-allowed; }
-.secondary { background: transparent; color: #1a2641; border: 1px solid #1a2641; }
-.error { color: #a51d24; margin-bottom: 0; }
+.secondary { background: transparent; color: var(--night-navy, #1a2641); border: 1px solid var(--night-blue, #1a2641); }
+.error { color: var(--night-red, #a51d24); margin-bottom: 0; }

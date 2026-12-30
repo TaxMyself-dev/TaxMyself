@@ -20,22 +20,22 @@
   flex: 0 0 45%;
   display: flex;
   flex-direction: column;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--night-line, #e5e7eb);
   border-radius: 6px;
-  background: #f9fafb;
+  background: var(--night-sky, #f9fafb);
   min-height: 70vh;
   max-height: 75vh;
 }
 .edit-dialog-preview__header {
   padding: 6px 10px;
-  border-bottom: 1px solid #e5e7eb;
-  background: white;
+  border-bottom: 1px solid var(--night-line, #e5e7eb);
+  background: var(--night-panel, white);
   border-radius: 6px 6px 0 0;
 }
 .edit-dialog-preview__title {
   display: block;
   font-size: 0.82rem;
-  color: #374151;
+  color: var(--night-ink, #374151);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -54,7 +54,7 @@
   grid-template-columns: minmax(0, 1fr) 3.5rem;
   gap: 4px;
 }
-.amount-conversion { color: #64748b; font-size: .75rem; }
+.amount-conversion { color: var(--night-muted, #64748b); font-size: .75rem; }
 
 .field {
   min-width: 0;
@@ -62,7 +62,7 @@
   flex-direction: column;
   gap: 4px;
   font-size: 0.85rem;
-  color: #374151;
+  color: var(--night-ink, #374151);
 
   &--wide {
     grid-column: 1 / -1;
@@ -82,24 +82,24 @@
 .field-label {
   font-size: 0.8rem;
   font-weight: 600;
-  color: #4b5563;
+  color: var(--night-muted, #4b5563);
 }
 .field-input {
   min-width: 0;
   padding: 6px 8px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--night-field, #d1d5db);
   border-radius: 6px;
   font-size: 0.88rem;
-  background: white;
+  background: var(--night-panel, white);
 
   &:disabled {
-    background: #f3f4f6;
-    color: #9ca3af;
+    background: var(--night-soft, #f3f4f6);
+    color: var(--night-muted, #9ca3af);
   }
   &:focus {
     outline: none;
-    border-color: #1d4ed8;
-    box-shadow: 0 0 0 3px #bfdbfe66;
+    border-color: var(--night-blue, #1d4ed8);
+    box-shadow: 0 0 0 3px var(--night-shade, #bfdbfe66);
   }
 }
 
@@ -116,4 +116,4 @@
   justify-content: flex-end;
 }
 
-.vat-error { color: #b42318; font-size: .875rem; }
+.vat-error { color: var(--night-red, #b42318); font-size: .875rem; }

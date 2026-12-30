@@ -4,7 +4,7 @@
 
   .success-icon {
     font-size: 60px;
-    color: #22c55e;
+    color: var(--night-action, #22c55e);
     margin-bottom: 20px;
     
     i {
@@ -13,13 +13,13 @@
   }
 
   h2 {
-    color: #1f2937;
+    color: var(--night-ink, #1f2937);
     margin-bottom: 10px;
     font-size: 24px;
   }
 
   .doc-number {
-    color: #6b7280;
+    color: var(--night-muted, #6b7280);
     margin-bottom: 30px;
     font-size: 16px;
   }
@@ -57,4 +57,4 @@
     transform: scale(1);
   }
 }
-.download-error { color: #a12626; }
+.download-error { color: var(--night-red, #a12626); }

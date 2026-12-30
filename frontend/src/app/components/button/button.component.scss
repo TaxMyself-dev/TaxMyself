@@ -11,25 +11,25 @@
   .p-button-label { flex: 0 1 auto; font: inherit; }
 
   &.yellow:enabled {
-    background-color: #ebfd71;
-    border-color: #ebfd71;
-    color: #000;
+    background-color: var(--night-lime, #ebfd71);
+    border-color: var(--night-lime, #ebfd71);
+    color: var(--night-onlime, #000);
   }
   &.yellow:enabled:hover {
-    background-color: #d9ef70;
-    border-color: #d9ef70;
+    background-color: var(--night-limehover, #d9ef70);
+    border-color: var(--night-limehover, #d9ef70);
   }
 }
 
 // Reusable destructive action: white fill, red label and border.
 :host ::ng-deep .p-button.red-outline {
-  background: white;
-  border-color: #b91c1c;
-  color: #b91c1c;
+  background: var(--night-panel, white);
+  border-color: var(--night-red, #b91c1c);
+  color: var(--night-red, #b91c1c);
 
   &:enabled:hover {
-    background: #fef2f2;
-    border-color: #991b1b;
-    color: #991b1b;
+    background: var(--night-hover, #fef2f2);
+    border-color: var(--night-red, #991b1b);
+    color: var(--night-red, #991b1b);
   }
 }

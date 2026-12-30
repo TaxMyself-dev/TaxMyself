@@ -1,4 +1,5 @@
-import { Component, computed, input } from '@angular/core';
+import { ThemeService } from '../../services/theme.service';
+import { Component, computed, inject, input } from '@angular/core';
 import { NgxEchartsModule } from 'ngx-echarts';
 import { EChartsOption } from 'echarts';
 
@@ -20,6 +21,8 @@ export class DonutChartComponent {
   data = input<DonutChartItem[]>([]);
   total = input<number>(0);
 
+  private readonly theme = inject(ThemeService);
+
   chartOption = computed<EChartsOption>(() => {
     const items = this.data();
 
@@ -27,6 +30,11 @@ export class DonutChartComponent {
       color: items.map(item => item.color),
 
       tooltip: {
+        ...(this.theme.effective() === 'dark' ? {
+          backgroundColor: this.theme.color('float'),
+          borderColor: this.theme.color('line'),
+          textStyle: { color: this.theme.color('ink') },
+        } : {}),
         trigger: 'item',
         formatter: (params: any) =>
           `${params.name}: ${params.percent}%`,

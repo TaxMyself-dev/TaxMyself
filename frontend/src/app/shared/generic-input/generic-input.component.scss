@@ -19,7 +19,7 @@
 .note {
     width: 100%;
     --border-style: none;
-    border-bottom: 1px solid gray;
+    border-bottom: 1px solid var(--night-field, gray);
     border-radius: 0px;
 }
 

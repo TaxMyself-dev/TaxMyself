@@ -79,16 +79,16 @@ import { BillingStateService } from '../../services/billing-state.service';
       </nav>
     </section>`,
   styles: [`
-    :host { display:block; height:100%; overflow-y:auto; } :host.compact { height:auto; overflow:visible; } .payments { max-width:860px; margin:20px auto; padding:16px; color:#1a2551; }
+    :host { display:block; height:100%; overflow-y:auto; } :host.compact { height:auto; overflow:visible; } .payments { max-width:860px; margin:20px auto; padding:16px; color:var(--night-navy, #1a2551); }
     h1 {font-size:28px;} h2 {font-size:18px;margin:0;} p {line-height:1.7;}
-    article {margin:16px 0;padding:22px;border:1px solid #dce3ec;border-radius:16px;background:#fff;}
+    article {margin:16px 0;padding:22px;border:1px solid var(--night-line, #dce3ec);border-radius:16px;background:var(--night-panel, #fff);}
     header,.actions,nav {display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
-    header {justify-content:space-between;} .badge {padding:6px 12px;background:#fff4d6;border-radius:16px;}
-    dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;} dt {font-size:13px;color:#667085;} dd {margin:5px 0;font-weight:600;}
-    a {color:#192451;text-decoration:underline;} .cancel-acknowledgement{display:flex;gap:10px;align-items:flex-start;margin-block:12px;}
-    .check-result {padding:16px;margin:16px 0;background:#fff4d6;border:1px solid #e9c56a;border-radius:10px;}
-    .check-result p {margin-bottom:0;} .check-result--success {background:#ecfdf3;border-color:#75c99a;}
-    .confirmation {padding:14px;background:#f4f6f9;border-radius:8px;margin-top:12px;}
+    header {justify-content:space-between;} .badge {padding:6px 12px;background:var(--night-sand, #fff4d6);border-radius:16px;}
+    dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;} dt {font-size:13px;color:var(--night-muted, #667085);} dd {margin:5px 0;font-weight:600;}
+    a {color:var(--night-ink, #192451);text-decoration:underline;} .cancel-acknowledgement{display:flex;gap:10px;align-items:flex-start;margin-block:12px;}
+    .check-result {padding:16px;margin:16px 0;background:var(--night-sand, #fff4d6);border:1px solid var(--night-action, #e9c56a);border-radius:10px;}
+    .check-result p {margin-bottom:0;} .check-result--success {background:var(--night-mint, #ecfdf3);border-color:var(--night-action, #75c99a);}
+    .confirmation {padding:14px;background:var(--night-sky, #f4f6f9);border-radius:8px;margin-top:12px;}
     @media(max-width:540px){dl{grid-template-columns:1fr;}article{padding:16px;}}
   `]
 })

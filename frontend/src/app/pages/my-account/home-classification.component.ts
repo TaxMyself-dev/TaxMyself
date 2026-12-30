@@ -56,7 +56,7 @@ function percent() {
         gap: 16px;
         margin-top: 18px;
         min-width: 0;
-        color: var(--text-color, #192654);
+        color: var(--text-color, var(--night-ink, #192654));
       }
       .fields,
       .rates,
@@ -73,8 +73,8 @@ function percent() {
       .rates {
         border-radius: 12px;
         padding: 14px;
-        background: #e6f7f1;
-        color: #126653;
+        background: var(--night-mint, #e6f7f1);
+        color: var(--night-good, #126653);
       }
       .rates span {
         display: grid;
@@ -93,7 +93,7 @@ function percent() {
       .scope {
         display: grid;
         gap: 8px;
-        border-top: 1px solid #dde1e9;
+        border-top: 1px solid var(--night-line, #dde1e9);
         padding-top: 14px;
       }
       small {

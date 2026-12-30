@@ -20,7 +20,7 @@
     </p-datepicker>
   </div>
   @if (ctrl.invalid && (ctrl.dirty || ctrl.touched)) {
-  <span class="error-text" style="color: red;">
+  <span class="error-text" style="color: var(--night-red, red);">
     @if (ctrl.hasError('required')) {
     שדה חובה
     } @else if (ctrl.hasError('pattern')) {

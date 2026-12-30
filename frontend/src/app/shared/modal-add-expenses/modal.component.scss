@@ -74,7 +74,7 @@
     &.isEquipment {
         width: 100%;
         --border-style: none;
-        border-bottom: 1px solid gray;
+        border-bottom: 1px solid var(--night-field, gray);
         border-radius: 0px;
     }
 
@@ -100,12 +100,12 @@
     top: 30%;
     right: 2%;
     cursor: pointer;
-    color: gray;
+    color: var(--night-muted, gray);
     font-size: small;
 }
 
 .supplier-span:hover {
-    text-shadow: 2px 2px 5px gray;
+    text-shadow: 2px 2px 5px var(--night-shade, gray);
 }
 
 .wrap-add-expense-supplier {
@@ -120,7 +120,7 @@
     flex: 2;
     justify-content: center;
     align-items: center;
-    border: 5px solid rgb(79, 171, 79);
+    border: 5px solid var(--night-action, rgb(79, 171, 79));
     border-radius: 15px;
     margin-right: 10px;
     margin-left: 10px;
@@ -250,11 +250,11 @@
     }
 
     .label-file-add-expense {
-        background-color: #f0f0f0;
+        background-color: var(--night-soft, #f0f0f0);
         display: flex;
         justify-content: center;
         align-items: center;
-        border: 5px solid rgb(79, 171, 79);
+        border: 5px solid var(--night-action, rgb(79, 171, 79));
         border-radius: 15px;
         margin-right: 10px;
         margin-left: 10px;

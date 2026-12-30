@@ -11,7 +11,7 @@ a {
 
 .main-container {
     border: 1px solid;
-    border-color: #f8e7e7;
+    border-color: var(--night-line, #f8e7e7);
     border-radius: 8px;
     width: 250px;
     height: 258px;
@@ -49,7 +49,7 @@ a {
 .title-card {
     margin-top: 9px;
     font-size: x-large;
-    color: #524e4e;
+    color: var(--night-muted, #524e4e);
     margin-bottom: 0;
 
     @media (max-width: 768px) {
@@ -69,5 +69,5 @@ a {
 }
 
 .text-card {
-    color: gray;
+    color: var(--night-muted, gray);
 }

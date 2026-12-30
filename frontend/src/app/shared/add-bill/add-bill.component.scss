@@ -23,7 +23,7 @@
     width: 45%;
     margin: auto;
     height: 100%;
-    border-left: 1px gray dashed ;
+    border-left: 1px var(--night-field, gray) dashed ;
 }
 
 .container-new-bill {
@@ -34,7 +34,7 @@
 }
 
 .title-exist {
-    border-bottom: 1px solid gray;
+    border-bottom: 1px solid var(--night-field, gray);
     width: 220px;
 }
 
@@ -44,8 +44,8 @@
 }
 
 ion-segment-button.md {
-    --color: #000;
-    --color-checked: #08a391;
+    --color: var(--night-ink, #000);
+    --color-checked: var(--night-action, #08a391);
     --indicator-height: 4px;
     --border-width: 0px;
 }

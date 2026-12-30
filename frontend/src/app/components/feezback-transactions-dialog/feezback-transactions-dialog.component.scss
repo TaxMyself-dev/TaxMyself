@@ -24,7 +24,7 @@
     position: relative;
     direction: ltr;
     text-align: left;
-    background: white;
+    background: var(--night-panel, white);
     border-radius: 12px;
     padding: 30px;
     min-width: 400px;
@@ -40,14 +40,14 @@
 
       h3 {
         margin: 0 0 10px 0;
-        color: #1a2551;
+        color: var(--night-navy, #1a2551);
         font-size: 24px;
         font-weight: bold;
       }
 
       .client-name {
         margin: 0;
-        color: #666;
+        color: var(--night-muted, #666);
         font-size: 16px;
       }
     }
@@ -62,9 +62,9 @@
     .source-selection {
       margin-bottom: 20px;
       padding: 14px;
-      border: 1px solid #dbe3ef;
+      border: 1px solid var(--night-field, #dbe3ef);
       border-radius: 8px;
-      background: #f8fafc;
+      background: var(--night-sky, #f8fafc);
 
       .source-selection-header,
       .source-option {
@@ -85,7 +85,7 @@
 
       .source-option {
         padding: 8px 4px;
-        border-top: 1px solid #e2e8f0;
+        border-top: 1px solid var(--night-line, #e2e8f0);
 
         &.disabled {
           cursor: not-allowed;
@@ -99,7 +99,7 @@
 
       .source-detail,
       .source-message {
-        color: #64748b;
+        color: var(--night-muted, #64748b);
         font-size: 13px;
       }
 
@@ -108,7 +108,7 @@
       }
 
       .source-error {
-        color: #b91c1c;
+        color: var(--night-red, #b91c1c);
       }
     }
 
@@ -121,10 +121,10 @@
     .debug-result {
       margin-bottom: 20px;
       padding: 14px;
-      border: 1px solid #dbe3ef;
+      border: 1px solid var(--night-line, #dbe3ef);
       border-radius: 8px;
-      background: #fff;
-      color: #111827;
+      background: var(--night-panel, #fff);
+      color: var(--night-ink, #111827);
 
       .debug-summary,
       .timestamps {
@@ -135,19 +135,19 @@
       }
 
       .debug-summary {
-        color: #166534;
+        color: var(--night-good, #166534);
 
         &.has-errors {
-          color: #b91c1c;
+          color: var(--night-red, #b91c1c);
         }
 
         &.has-warnings {
-          color: #b45309;
+          color: var(--night-amber, #b45309);
         }
       }
 
       .timestamps {
-        color: #475569;
+        color: var(--night-muted, #475569);
         font-size: 13px;
       }
 
@@ -173,10 +173,10 @@
 
       .source-result {
         padding: 10px;
-        border: 1px solid #cbd5e1;
+        border: 1px solid var(--night-line, #cbd5e1);
         border-radius: 7px;
-        background: #fff;
-        color: #111827;
+        background: var(--night-panel, #fff);
+        color: var(--night-ink, #111827);
 
         summary {
           flex-wrap: wrap;
@@ -192,9 +192,9 @@
       .source-status {
         margin-inline-start: auto;
 
-        &.success { color: #166534; }
-        &.failed { color: #b91c1c; }
-        &.skipped_direct { color: #64748b; }
+        &.success { color: var(--night-good, #166534); }
+        &.failed { color: var(--night-red, #b91c1c); }
+        &.skipped_direct { color: var(--night-muted, #64748b); }
       }
 
       .source-identifiers {
@@ -207,8 +207,8 @@
 
       .source-payload {
         margin-top: 10px;
-        background: #fff;
-        color: #111827;
+        background: var(--night-panel, #fff);
+        color: var(--night-ink, #111827);
       }
 
       .transactions-table {
@@ -220,7 +220,7 @@
         th,
         td {
           padding: 7px;
-          border: 1px solid #dbe3ef;
+          border: 1px solid var(--night-line, #dbe3ef);
         }
       }
 
@@ -253,10 +253,10 @@
       .copy-button {
         margin-inline-start: auto;
         padding: 3px 9px;
-        border: 1px solid #cbd5e1;
+        border: 1px solid var(--night-line, #cbd5e1);
         border-radius: 5px;
-        background: #fff;
-        color: #334155;
+        background: var(--night-panel, #fff);
+        color: var(--night-ink, #334155);
         cursor: pointer;
       }
 
@@ -269,7 +269,7 @@
         align-items: center;
         flex-wrap: wrap;
         gap: 8px 14px;
-        color: #475569;
+        color: var(--night-muted, #475569);
         font-size: 12px;
 
         .copy-button {
@@ -284,9 +284,9 @@
         margin: 8px 0 0;
         padding: 12px;
         border-radius: 6px;
-        border: 1px solid #cbd5e1;
-        background: #fff;
-        color: #111827;
+        border: 1px solid var(--night-line, #cbd5e1);
+        background: var(--night-panel, #fff);
+        color: var(--night-ink, #111827);
         text-align: left;
         white-space: pre-wrap;
         word-break: break-word;
@@ -322,7 +322,7 @@
   .feezback-dialog .dialog-content .debug-result .transactions-table.field-table {
     display: block;
     min-width: 0;
-    border: 1px solid #ebebeb;
+    border: 1px solid var(--night-field, #ebebeb);
     border-radius: 8px;
     padding: 12px;
 

@@ -11,13 +11,13 @@ import { AdminBillingService, AdminRefund, RefundContext, RefundPayment, RefundP
   styles: [`
     .refund-form { display: grid; gap: 16px; direction: rtl; }
     label { display: grid; gap: 6px; font-weight: 500; }
-    select,input,textarea { width:100%; border:1px solid #d1d5db; border-radius:8px; padding:10px; font:inherit; }
-    button { border:0; border-radius:8px; padding:10px 16px; background:#18181b; color:white; font:inherit; cursor:pointer; }
+    select,input,textarea { width:100%; border:1px solid var(--night-field, #d1d5db); border-radius:8px; padding:10px; font:inherit; }
+    button { border:0; border-radius:8px; padding:10px 16px; background:var(--night-ink, #18181b); color:var(--night-page, white); font:inherit; cursor:pointer; }
     button:disabled { opacity:.45; cursor:default; }
-    .refund-note { color:#52525b; margin:0; }
-    .refund-error { color:#b91c1c; }
-    .refund-history { border-top:1px solid #e4e4e7; margin-top:20px; padding-top:16px; }
-    article { border:1px solid #e4e4e7; border-radius:8px; padding:12px; margin:12px 0; }
+    .refund-note { color:var(--night-muted, #52525b); margin:0; }
+    .refund-error { color:var(--night-red, #b91c1c); }
+    .refund-history { border-top:1px solid var(--night-line, #e4e4e7); margin-top:20px; padding-top:16px; }
+    article { border:1px solid var(--night-line, #e4e4e7); border-radius:8px; padding:12px; margin:12px 0; }
     article label { margin-top:10px; }
     .refund-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
     .refund-confirm { display:flex; align-items:flex-start; gap:8px; }

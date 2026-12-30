@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": { "skipLibCheck": true, "types": ["jasmine", "node"] },
+  "include": [
+    "src/app/services/theme.service.spec.ts",
+    "src/app/services/files.service.spec.ts",
+    "src/app/widgets/*/*.component.spec.ts",
+    "src/app/components/topNav/topNav.component.spec.ts",
+    "src/app/pages/settings-new/appearance-settings.component.spec.ts",
+    "src/app/pages/settings-new/settings-new.page.spec.ts",
+    "src/app/pages/admin-panel/admin-layout.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

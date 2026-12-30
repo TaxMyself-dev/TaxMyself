@@ -16,13 +16,13 @@ import { InputTextComponent } from '../input-text/input-text.component';
   <app-p-button buttonText="עריכת שם השיחה" icon="pi pi-pencil" [iconOnly]="true" [buttonSize]="small" variant="text" [disabled]="disabled" (onButtonClicked)="edit()" />
  }
  `,styles:[`
- :host{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;color:#204f56}
+ :host{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:wrap;color:var(--night-good, #204f56)}
  .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1;font-weight:600}
  fieldset{border:0;padding:0;margin:0;display:flex;gap:4px;align-items:center;min-width:0;width:100%}
  label{min-width:50px;flex:1} app-input-text{display:block;min-width:0}
  :host ::ng-deep input{width:100%;box-sizing:border-box;min-width:0}
  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
- [role=alert]{font-size:12px;color:#a42727;width:100%}
+ [role=alert]{font-size:12px;color:var(--night-red, #a42727);width:100%}
  @media (max-width: 768px) {
    .name{white-space:normal;overflow-wrap:anywhere}
    fieldset{display:grid;grid-template-columns:auto auto 1fr;gap:8px}

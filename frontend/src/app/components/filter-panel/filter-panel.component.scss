@@ -1,7 +1,7 @@
 .filter-panel {
   width: 450px;
   height: 340px;
-  border: 1px solid #EBEBEB;
+  border: 1px solid var(--night-line, #EBEBEB);
   border-radius: 7px;
   display: flex;
   flex-direction: column;
@@ -11,7 +11,7 @@
   right: 0;
   left: auto;
   z-index: 9999;
-  background: white;
+  background: var(--night-panel, white);
 }
 
 .header {
@@ -23,7 +23,7 @@
 
 .title {
   width: 100px;
-  color: gray;
+  color: var(--night-muted, gray);
   font-size: x-large;
 }
 
@@ -48,10 +48,10 @@
 }
 
 .time-options-container.open {
-  border-color: #EBEBEB;
+  border-color: var(--night-line, #EBEBEB);
   overflow: visible;
   padding: 0.5rem;
-  background-color: white;
+  background-color: var(--night-panel, white);
 }
 
 .time-options-content {

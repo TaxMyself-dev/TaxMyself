@@ -14,7 +14,7 @@
 }
 
 .withholding-tax-link {
-  color: #007bff;
+  color: var(--night-blue, #007bff);
   cursor: pointer;
   text-decoration: none;
   font-size: 1rem;
@@ -22,7 +22,7 @@
   transition: color 0.2s ease;
 
   &:hover {
-    color: #0056b3;
+    color: var(--night-blue, #0056b3);
     text-decoration: underline;
   }
 
@@ -60,8 +60,8 @@
 .allocation-spinner {
   width: 50px;
   height: 50px;
-  border: 4px solid #f3f3f3;
-  border-top: 4px solid #007bff;
+  border: 4px solid var(--night-line, #f3f3f3);
+  border-top: 4px solid var(--night-blue, #007bff);
   border-radius: 50%;
   animation: spin 1s linear infinite;
   display: block;
@@ -86,8 +86,8 @@
   .allocation-spinner {
     width: 50px !important;
     height: 50px !important;
-    border: 4px solid #f3f3f3 !important;
-    border-top: 4px solid #007bff !important;
+    border: 4px solid var(--night-line, #f3f3f3) !important;
+    border-top: 4px solid var(--night-blue, #007bff) !important;
     border-radius: 50% !important;
     animation: spin 1s linear infinite !important;
     display: block !important;
@@ -103,13 +103,13 @@
 
   .allocation-loading-title {
     font-size: 1.1rem;
-    color: #333;
+    color: var(--night-ink, #333);
     margin: 0;
   }
 
   .allocation-loading-subtitle {
     font-size: 0.9rem;
-    color: #666;
+    color: var(--night-muted, #666);
     margin: 0;
   }
 }
@@ -122,13 +122,13 @@
 
 .allocation-loading-title {
   font-size: 1.1rem;
-  color: #333;
+  color: var(--night-ink, #333);
   margin: 0;
 }
 
 .allocation-loading-subtitle {
   font-size: 0.9rem;
-  color: #666;
+  color: var(--night-muted, #666);
   margin: 0;
 }
 
@@ -175,7 +175,7 @@
 .text p {
   margin: 0;
   // color: var(--text-color-secondary);
-  color: #898585;
+  color: var(--night-muted, #898585);
 }
 
 
@@ -233,7 +233,7 @@
 .header-payment-table {
   font-size: 16px;
   font-weight: 600;
-  color: gray;
+  color: var(--night-muted, gray);
   margin-bottom: 0;
   margin-top: 3px;
 }
@@ -245,16 +245,16 @@
 
 .fields-divider {
   border: none;
-  border-top: 1px solid #ccc;
+  border-top: 1px solid var(--night-field, #ccc);
   margin-bottom: 1rem;
 }
 
 .plus-minus {
-  border: solid 1px #ccc;
+  border: solid 1px var(--night-field, #ccc);
 }
 
 .sum-input {
-  border: solid 1px #ccc;
+  border: solid 1px var(--night-field, #ccc);
 }
 
 // ::ng-deep .p-inputtext {
@@ -278,7 +278,7 @@
   border-radius: 0 !important;
   width: 18px;
   height: 18px;
-  border: 2px solid #007bff;
+  border: 2px solid var(--night-blue, #007bff);
 }
 
 ::ng-deep .p-radiobutton .p-radiobutton-icon {
@@ -291,7 +291,7 @@
   // background-color: #007bff !important; /* Bootstrap blue or pick your own */
   // color: white !important;
   border-radius: 0 !important;
-  color: #007bff !important;
+  color: var(--night-blue, #007bff) !important;
 }
 
 
@@ -311,24 +311,24 @@
 }
 
 .line-row.header {
-  background-color: #eee;
+  background-color: var(--night-soft, #eee);
   font-weight: bold;
 }
 
 .line-row.content {
-  border-bottom: 1px solid #ccc;
+  border-bottom: 1px solid var(--night-field, #ccc);
 }
 
 .fields-divider {
   border: none;
-  border-top: 1px solid #ccc;
+  border-top: 1px solid var(--night-field, #ccc);
   margin: 0;
 }
 
 .actions i {
   margin: 0 4px;
   cursor: pointer;
-  color: #007bff;
+  color: var(--night-blue, #007bff);
   font-size: 1rem;
 }
 
@@ -360,7 +360,7 @@
 
 .sub-title {
   font-size: 18px;
-  color: #666;
+  color: var(--night-muted, #666);
   margin-top: 3px;
   font-weight: 400;
 }
@@ -371,7 +371,7 @@
   display: flex;
   flex-direction: row;
   //   align-items: left;
-  border: solid 1px green;
+  border: solid 1px var(--night-action, green);
   justify-content: space-around;
 }
 
@@ -385,7 +385,7 @@
 }
 
 .required {
-  color: red;
+  color: var(--night-red, red);
 }
 
 .inputs-container {
@@ -410,7 +410,7 @@
   }
 
   .email-warning {
-    color: #f44336;
+    color: var(--night-red, #f44336);
     font-size: 12px;
     margin-right: 8px;
   }
@@ -439,12 +439,12 @@
 }
 
 .error-text {
-  color: red;
+  color: var(--night-red, red);
 }
 
 .error-difference,
 .error-difference * {
-  color: red;
+  color: var(--night-red, red);
 }
 
 // Fix minus sign position in line items table
@@ -474,58 +474,6 @@
   }
 }
 
-
-@media (prefers-color-scheme: dark) {
-  :host {
-    background-color: #0d0d0d;
-    color: #f4f4f5;
-  }
-
-  .page-wrapper,
-  .section {
-    background-color: transparent;
-    color: #f4f4f5;
-  }
-
-  .fields-header,
-  .sub-title {
-    color: #d1d5db;
-  }
-
-  .fields-divider,
-  .line-row.content {
-    border-color: #2f2f2f;
-  }
-
-  .line-row.header {
-    background-color: #1b1b1b;
-    color: #f4f4f5;
-  }
-
-  ::ng-deep .p-tabs {
-    background: #0d0d0d;
-    border-color: #1f1f1f;
-
-    .p-tablist-tab-list {
-      background: #0d0d0d;
-      border-color: #1f1f1f;
-    }
-
-    .p-tab {
-      background: transparent;
-      color: #e5e7eb;
-
-      &:hover {
-        background: #1f1f1f;
-      }
-
-      &[data-p-active="true"] {
-        background: #1f1f1f;
-        color: #57bc97;
-      }
-    }
-  }
-}
 
 // Better approach: add a class to numeric cells in the template
 // Or use this CSS to target cells with currency pipe output
@@ -562,8 +510,8 @@
   /* תתאים לפי העמודות אצלך */
   gap: 0.75rem;
   align-items: center;
-  color: gray;
-  border-bottom: 1px solid #EBEBEB;
+  color: var(--night-muted, gray);
+  border-bottom: 1px solid var(--night-line, #EBEBEB);
   padding-bottom: 5px;
   margin-bottom: 10px;
 }
@@ -574,7 +522,7 @@
   /* חייב להיות זהה ל-header */
   gap: 0.75rem;
   align-items: center;
-  border-bottom: 1px solid #EBEBEB;
+  border-bottom: 1px solid var(--night-line, #EBEBEB);
   padding-bottom: 10px;
 }
 
@@ -588,7 +536,7 @@
 }
 
 .req {
-  color: red;
+  color: var(--night-red, red);
   margin-right: 4px;
 }
 
@@ -634,7 +582,7 @@
   }
 
   .section {
-    border: solid 1px #EBEBEB;
+    border: solid 1px var(--night-line, #EBEBEB);
     padding-right: 16px;
     padding-top: 16px;
     border-radius: 4px;
@@ -696,17 +644,17 @@
 
 .transfer-details-section p { margin: 1rem 0; }
 
-.transfer-details-section [role="alert"] { color: red; }
+.transfer-details-section [role="alert"] { color: var(--night-red, red); }
 
 // Saved drafts use the application's shared input and button components.
-.saved-drafts { direction: rtl; color: #363636; }
-.saved-drafts__intro { margin: 0 0 24px; color: #808080; }
+.saved-drafts { direction: rtl; color: var(--night-ink, #363636); }
+.saved-drafts__intro { margin: 0 0 24px; color: var(--night-muted, #808080); }
 .saved-drafts__filters {
   display: flex;
   align-items: flex-end;
   gap: 12px;
   padding-bottom: 24px;
-  border-bottom: 1px solid #ebebeb;
+  border-bottom: 1px solid var(--night-line, #ebebeb);
 }
 .saved-drafts__filters app-input-select { flex: 1; min-width: 0; }
 .saved-drafts__state {
@@ -716,10 +664,10 @@
   gap: 12px;
   min-height: 120px;
   margin: 0;
-  color: #808080;
+  color: var(--night-muted, #808080);
   text-align: center;
 }
-.saved-drafts__state--error { color: #b91c1c; }
+.saved-drafts__state--error { color: var(--night-red, #b91c1c); }
 .saved-draft {
   display: flex;
   align-items: center;
@@ -727,15 +675,15 @@
   flex-wrap: wrap;
   gap: 20px;
   padding: 24px 0;
-  border-bottom: 1px solid #ebebeb;
+  border-bottom: 1px solid var(--night-line, #ebebeb);
 }
 .saved-draft:last-child { border-bottom: 0; padding-bottom: 8px; }
 .saved-draft__details { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 10px; }
 .saved-draft__heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .saved-draft__heading strong { font-size: 18px; overflow-wrap: anywhere; }
-.saved-draft__type { background: #f5f5f5; border-radius: 30px; padding: 4px 12px; font-size: 14px; }
+.saved-draft__type { background: var(--night-soft, #f5f5f5); border-radius: 30px; padding: 4px 12px; font-size: 14px; }
 .saved-draft__amount { font-size: 16px; }
-.saved-draft__meta { display: flex; flex-wrap: wrap; gap: 6px; color: #808080; font-size: 13px; }
+.saved-draft__meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--night-muted, #808080); font-size: 13px; }
 .saved-draft__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 :host ::ng-deep .saved-drafts-dialog .p-dialog-content { padding-top: 0; }
 :host ::ng-deep .saved-drafts__filters .p-select.auto { width: 100%; min-width: 0; }
@@ -767,8 +715,8 @@
     inset: auto 0 0;
     z-index: 15;
     width: auto;
-    background: white;
-    border-top: 1px solid #ebebeb;
+    background: var(--night-panel, white);
+    border-top: 1px solid var(--night-line, #ebebeb);
     box-shadow: 0 -3px 7px rgba(0, 0, 0, 0.08);
     flex-direction: row;
     align-items: center;
@@ -791,18 +739,18 @@
 
 .transfer-decision { min-width:0; line-height:1.6; }
 .transfer-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
-.transfer-comparison section { min-width:0; padding:12px; border:1px solid #ddd; border-radius:8px; }
+.transfer-comparison section { min-width:0; padding:12px; border:1px solid var(--night-line, #ddd); border-radius:8px; }
 .transfer-comparison h3 { font-size:18px; margin:0 0 8px; }
 .transfer-comparison dl { margin:0; }
 .transfer-comparison dl div { padding:6px; border-radius:4px; }
-.transfer-comparison .changed { background:#fff3d6; }
+.transfer-comparison .changed { background:var(--night-sand, #fff3d6); }
 .transfer-comparison dt { font-weight:600; }
 .transfer-comparison dd { margin:0; overflow-wrap:anywhere; }
 .transfer-decision-actions { display:flex; flex-wrap:wrap; gap:10px; padding-block:12px; }
-.transfer-decision-actions button { font:inherit; min-height:44px; padding:10px 16px; border:1px solid #222; border-radius:8px; background:white; color:#222; white-space:normal; }
-.transfer-decision-actions .primary { background:#222; color:white; }
+.transfer-decision-actions button { font:inherit; min-height:44px; padding:10px 16px; border:1px solid var(--night-field, #222); border-radius:8px; background:var(--night-panel, white); color:var(--night-ink, #222); white-space:normal; }
+.transfer-decision-actions .primary { background:var(--night-ink, #222); color:var(--night-page, white); }
 .transfer-decision-actions button:disabled { opacity:.6; }
-.transfer-decision [role=alert] { color:#a12626; }
+.transfer-decision [role=alert] { color:var(--night-red, #a12626); }
 @media(max-width:700px) {
   .transfer-comparison { grid-template-columns:1fr; }
   .transfer-decision-actions { flex-direction:column; }

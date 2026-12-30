@@ -13,7 +13,7 @@
 }
 
 .required {
-    color: red;
+    color: var(--night-red, red);
 }
 
 .multiselect-footer {

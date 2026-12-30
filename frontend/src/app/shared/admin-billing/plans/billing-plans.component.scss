@@ -15,7 +15,7 @@
   font-size: 18px;
   font-weight: 600;
   margin: 0;
-  color: #1f2937;
+  color: var(--night-ink, #1f2937);
 }
 
 // ── Dialog form ─────────────────────────────────────────────────────────────
@@ -35,7 +35,7 @@
   label {
     font-size: 14px;
     font-weight: 500;
-    color: #374151;
+    color: var(--night-ink, #374151);
   }
 
   input[pInputText],
@@ -72,16 +72,16 @@
 
   label {
     font-size: 14px;
-    color: #374151;
+    color: var(--night-ink, #374151);
     cursor: pointer;
   }
 }
 
 .required {
-  color: #dc2626;
+  color: var(--night-red, #dc2626);
 }
 
 .field-error {
-  color: #dc2626;
+  color: var(--night-red, #dc2626);
   font-size: 12px;
 }

@@ -1,6 +1,7 @@
 // Custom Theming for Angular Material
 // For more information: https://material.angular.io/guide/theming
 @use '@angular/material' as mat;
+@use 'theme/appearance';
 
 // Custom Fonts
 @font-face {
@@ -69,6 +70,11 @@ $app-theme: mat.m2-define-light-theme((color: (primary: $app-primary,
 // Alternatively, you can import and @include the theme mixins for each component
 // that you are using.
 @include mat.all-component-themes($app-theme);
+:where(html[data-theme="dark"]) {
+  @include mat.all-component-colors(mat.m2-define-dark-theme((color: (
+    primary: $app-primary, accent: $app-accent, warn: $app-warn
+  ))));
+}
 
 /*
  * App Global CSS
@@ -122,7 +128,7 @@ app-root {
 .expense-modal {
   --width: 80%;
   --height: 70%;
-  --border-color: rgb(79, 171, 79);
+  --border-color: var(--night-action, rgb(79, 171, 79));
   --border-width: 2px;
   --border-style: solid;
   --border-radius: 15px;
@@ -134,7 +140,7 @@ app-root {
 }
 
 .edit-row-modal {
-  --border-color: rgb(79, 171, 79);
+  --border-color: var(--night-action, rgb(79, 171, 79));
   --border-width: 2px;
   --border-style: solid;
   --border-radius: 15px;
@@ -143,7 +149,7 @@ app-root {
 }
 
 .edit-supplier {
-  --border-color: rgb(79, 171, 79);
+  --border-color: var(--night-action, rgb(79, 171, 79));
   --border-width: 2px;
   --border-style: solid;
   --border-radius: 15px;
@@ -153,7 +159,7 @@ app-root {
 }
 
 .vatReport-modal {
-  --border-color: red;
+  --border-color: var(--night-red, red);
   --border-width: 2px;
   --border-style: solid;
   --border-radius: 15px;
@@ -162,7 +168,7 @@ app-root {
 }
 
 .popup-select {
-  --border-color: rgb(79, 171, 79);
+  --border-color: var(--night-action, rgb(79, 171, 79));
   --border-width: 2px;
   --border-style: solid;
   --border-radius: 15px;
@@ -173,17 +179,17 @@ app-root {
 .ion-toast {
   --border-width: 2px;
   --box-shadow: 3px 3px 10px 0 rgba(0, 0, 0, 0.2);
-  --color: black;
+  --color: var(--night-ink, black);
   --border-style: solid;
-  --border-color: rgb(1, 1, 1);
+  --border-color: var(--night-field, rgb(1, 1, 1));
   font-style: italic;
 
   &.success {
-    --background: green;
+    --background: var(--night-mint, green);
   }
 
   &.error {
-    --background: red;
+    --background: var(--night-rose, red);
 
   }
 }
@@ -219,7 +225,7 @@ app-root {
     height: 44px !important;
 
     &.clicked {
-      background-color: #E5E5E5 !important;
+      background-color: var(--night-soft, #E5E5E5) !important;
     }
 
   }
@@ -235,63 +241,63 @@ app-root {
   }
 
   &.yellow {
-    background-color: #EBFD71;
-    border-color: #EBFD71;
-    color: gray;
+    background-color: var(--night-lime, #EBFD71);
+    border-color: var(--night-lime, #EBFD71);
+    color: var(--night-onlime, gray);
 
     &.yellow:hover {
-      background-color: #EBFD71;
-      border-color: #EBFD71;
-      color: gray
+      background-color: var(--night-limehover, #EBFD71);
+      border-color: var(--night-limehover, #EBFD71);
+      color: var(--night-onlime, gray)
     }
   }
 
   &.black {
-    background-color: black;
-    border-color: black;
-    color: white;
+    background-color: var(--night-ink, black);
+    border-color: var(--night-field, black);
+    color: var(--night-page, white);
 
     &.black:hover {
-      background-color: #333;
-      border-color: #333;
-      color: white;
+      background-color: var(--night-ink, #333);
+      border-color: var(--night-field, #333);
+      color: var(--night-page, white);
     }
   }
 
   &.white {
-    background-color: white;
+    background-color: var(--night-panel, white);
     // border-color: black;
-    border-color: white;
-    color: black;
+    border-color: var(--night-line, white);
+    color: var(--night-ink, black);
 
     &.white:hover {
-      background-color: white;
-      border-color: white;
-      color: black;
+      background-color: var(--night-hover, white);
+      border-color: var(--night-line, white);
+      color: var(--night-ink, black);
     }
   }
 
   &.white-border {
-    background-color: white;
-    border-color: black;
-    color: black;
+    background-color: var(--night-panel, white);
+    border-color: var(--night-field, black);
+    color: var(--night-ink, black);
 
     &.white-border:hover {
-      background-color: white;
-      border-color: black;
-      color: black;
+      background-color: var(--night-hover, white);
+      border-color: var(--night-field, black);
+      color: var(--night-ink, black);
     }
   }
 
   &.white-border-light {
-    background-color: white;
-    border-color: #ebebeb;
-    color: black;
+    background-color: var(--night-panel, white);
+    border-color: var(--night-line, #ebebeb);
+    color: var(--night-ink, black);
 
     &.white-border-light:hover {
-      background-color: white;
-      border-color: #ebebeb;
-      color: black;
+      background-color: var(--night-hover, white);
+      border-color: var(--night-line, #ebebeb);
+      color: var(--night-ink, black);
     }
   }
 
@@ -299,66 +305,66 @@ app-root {
   &.transparent {
     background-color: transparent !important;
     border-color: transparent !important;
-    color: rgb(42, 38, 38);
+    color: var(--night-ink, rgb(42, 38, 38));
 
     &:hover,
     &:focus {
       background-color: transparent !important;
       border-color: transparent !important;
-      color: rgb(42, 38, 38);
+      color: var(--night-ink, rgb(42, 38, 38));
     }
 
     &.gray {
-      color: #808080;
+      color: var(--night-muted, #808080);
     }
   }
 
   &.outlined {
-    background-color: white;
-    border-color: rgb(186, 183, 183);
-    color: black;
+    background-color: var(--night-panel, white);
+    border-color: var(--night-field, rgb(186, 183, 183));
+    color: var(--night-ink, black);
 
     &.outlined:hover {
       background-color: transparent;
-      border-color: rgb(186, 183, 183);
-      color: black;
+      border-color: var(--night-field, rgb(186, 183, 183));
+      color: var(--night-ink, black);
     }
   }
 
   &.disabled {
-    background-color: #e0e0e0 !important;
-    border-color: #e0e0e0 !important;
-    color: white !important;
+    background-color: var(--night-soft, #e0e0e0) !important;
+    border-color: var(--night-line, #e0e0e0) !important;
+    color: var(--night-muted, white) !important;
     cursor: default !important;
 
     &.yellow {
-      background-color: #EBFD71 !important;
-      color: gray !important;
+      background-color: var(--night-lime, #EBFD71) !important;
+      color: var(--night-onlime, gray) !important;
     }
 
     &.text {
-      background-color: white !important;
-      border-color: white !important;
-      color: rgb(150, 150, 225) !important;
+      background-color: var(--night-panel, white) !important;
+      border-color: var(--night-line, white) !important;
+      color: var(--night-blue, rgb(150, 150, 225)) !important;
     }
 
     &.disabled:hover {
-      background-color: #e0e0e0 !important;
-      border-color: #e0e0e0 !important;
-      color: 'white' !important;
+      background-color: var(--night-soft, #e0e0e0) !important;
+      border-color: var(--night-line, #e0e0e0) !important;
+      color: var(--night-muted, 'white') !important;
 
       &.yellow:hover {
-        background-color: #EBFD71 !important;
-        border-color: #EBFD71 !important;
-        color: gray !important;
+        background-color: var(--night-limehover, #EBFD71) !important;
+        border-color: var(--night-limehover, #EBFD71) !important;
+        color: var(--night-onlime, gray) !important;
         font-weight: bolder !important;
       }
     }
 
     &.disabled.text:hover {
-      background-color: white !important;
-      border-color: white !important;
-      color: rgb(150, 150, 225) !important;
+      background-color: var(--night-soft, white) !important;
+      border-color: var(--night-line, white) !important;
+      color: var(--night-muted, rgb(150, 150, 225)) !important;
     }
   }
 
@@ -381,7 +387,7 @@ app-root {
     padding-block: 0 !important;
 
     &.login:hover {
-      border-bottom: 2px solid lightblue;
+      border-bottom: 2px solid var(--night-blue, lightblue);
       border-radius: 0 !important;
     }
   }
@@ -417,7 +423,7 @@ app-root {
     }
 
     .p-drawer-footer {
-      border-top: 1px solid var(--p-content-border-color, #ebebeb);
+      border-top: 1px solid var(--p-content-border-color, var(--night-line, #ebebeb));
       padding-block: 16px max(16px, env(safe-area-inset-bottom, 0px));
       box-shadow: none;
     }
@@ -434,7 +440,7 @@ app-root {
     }
 
     p.sub-header-text {
-      color: var(--p-text-muted-color, #767676);
+      color: var(--p-text-muted-color, var(--night-muted, #767676));
       font-size: 14px;
       line-height: 1.6;
       margin: 0;
@@ -460,7 +466,7 @@ app-root {
 
     :is(.p-select, .p-multiselect, .p-inputtext) {
       min-height: 46px;
-      border: 1px solid var(--p-content-border-color, #ebebeb) !important;
+      border: 1px solid var(--p-content-border-color, var(--night-field, #ebebeb)) !important;
       border-radius: 8px !important;
       box-shadow: none;
     }
@@ -500,11 +506,11 @@ app-root {
     gap: 12px;
     font-size: 14px;
     padding-bottom: 16px;
-    border-bottom: 1px solid var(--p-content-border-color, #ebebeb);
+    border-bottom: 1px solid var(--p-content-border-color, var(--night-line, #ebebeb));
 
     p {
       margin: 4px 0 0;
-      color: var(--p-text-muted-color, #767676);
+      color: var(--p-text-muted-color, var(--night-muted, #767676));
     }
   }
 
@@ -519,7 +525,7 @@ app-root {
       justify-content: flex-start;
       width: 100%;
       min-height: 58px;
-      color: var(--p-text-color, #363636);
+      color: var(--p-text-color, var(--night-ink, #363636));
       padding: 0 4px;
       text-decoration: none;
       font-size: 15px;
@@ -531,7 +537,7 @@ app-root {
     }
 
     a:focus-visible {
-      outline: 2px solid var(--p-primary-color, #28836b);
+      outline: 2px solid var(--p-primary-color, var(--night-focus, #28836b));
       outline-offset: 2px;
     }
   }
@@ -550,7 +556,7 @@ app-root {
 .p-multiselect {
   //For select input
   border-radius: 20px !important;
-  border-color: rgb(186, 183, 183) !important;
+  border-color: var(--night-field, rgb(186, 183, 183)) !important;
 
   &.wide {
     width: 420px !important;
@@ -577,14 +583,14 @@ app-root {
   }
 
   &.register {
-    border: 1px solid #ebe8e8 !important;
+    border: 1px solid var(--night-line, #ebe8e8) !important;
     padding-inline: var(--p-inputtext-padding-x) !important;
     border-radius: 26px !important;
-    background-color: #e0e0e054;
+    background-color: var(--night-soft, #e0e0e054);
 
     &.dirty {
-      border: 1px solid #204F56 !important;
-      background-color: white !important;
+      border: 1px solid var(--night-blue, #204F56) !important;
+      background-color: var(--night-panel, white) !important;
     }
   }
 }
@@ -647,23 +653,23 @@ app-root {
 }
 
 .p-multiselect-label.p-placeholder {
-  color: black !important;
+  color: var(--night-ink, black) !important;
 }
 
 .p-multiselect-dropdown {
-  color: black !important;
+  color: var(--night-ink, black) !important;
 }
 
 .p-inputtext {
   //For text input
-  border-color: rgb(245 242 242) !important;
+  border-color: var(--night-field, rgb(245 242 242)) !important;
   border: none !important;
   padding-inline: 0 !important;
-  border-bottom: 1px solid #ebe8e8 !important;
+  border-bottom: 1px solid var(--night-field, #ebe8e8) !important;
   border-radius: 0px !important;
 
   &.square-border {
-    border: 1px solid #ebe8e8 !important;
+    border: 1px solid var(--night-line, #ebe8e8) !important;
     padding-inline: var(--p-inputtext-padding-x) !important;
     border-radius: 5px !important;
     // background-color: #e0e0e054;
@@ -694,30 +700,30 @@ app-root {
   }
 
   &.rounded-border {
-    border: 1px solid #ebe8e8 !important;
+    border: 1px solid var(--night-line, #ebe8e8) !important;
     padding-inline: var(--p-inputtext-padding-x) !important;
     border-radius: 26px !important;
-    background-color: #e0e0e054;
+    background-color: var(--night-soft, #e0e0e054);
 
     &.transparent {
       background-color: transparent !important;
     }
 
     &.dirty {
-      border: 1px solid #204F56 !important;
-      background-color: white !important;
+      border: 1px solid var(--night-blue, #204F56) !important;
+      background-color: var(--night-panel, white) !important;
     }
   }
 
   &.white-style {
-    border: 1px solid #ebe8e8 !important;
+    border: 1px solid var(--night-line, #ebe8e8) !important;
     padding-inline: var(--p-inputtext-padding-x) !important;
     border-radius: 26px !important;
-    background-color: white !important;
+    background-color: var(--night-panel, white) !important;
 
     &.dirty {
-      border: 1px solid #204F56 !important;
-      background-color: white !important;
+      border: 1px solid var(--night-blue, #204F56) !important;
+      background-color: var(--night-panel, white) !important;
     }
   }
 
@@ -725,17 +731,17 @@ app-root {
     font-size: large;
     border: 1px solid !important;
     border-radius: 20px !important;
-    border-color: rgb(186, 183, 183) !important;
+    border-color: var(--night-field, rgb(186, 183, 183)) !important;
     padding-inline: var(--p-inputtext-padding-x) !important;
 
     &.register {
       border-radius: 26px !important;
-      background-color: #e0e0e054 !important;
-      border: 1px solid #ebe8e8 !important;
+      background-color: var(--night-soft, #e0e0e054) !important;
+      border: 1px solid var(--night-line, #ebe8e8) !important;
 
       &.dirty {
-        border: 1px solid #204F56 !important;
-        background-color: white !important;
+        border: 1px solid var(--night-blue, #204F56) !important;
+        background-color: var(--night-panel, white) !important;
       }
     }
   }
@@ -744,15 +750,15 @@ app-root {
 }
 
 input.p-inputtext::placeholder {
-  color: gray !important;
+  color: var(--night-muted, gray) !important;
   opacity: 1;
 }
 
 .p-autocomplete-input {
-  border-color: rgb(245 242 242) !important;
+  border-color: var(--night-field, rgb(245 242 242)) !important;
   border: none !important;
   padding-inline: 0 !important;
-  border-bottom: 1px solid #ebe8e8 !important;
+  border-bottom: 1px solid var(--night-field, #ebe8e8) !important;
   border-radius: 0px !important;
 
   // &.dirty {
@@ -766,17 +772,17 @@ input.p-inputtext::placeholder {
 }
 
 .p-datatable-tbody>tr.p-datatable-row-selected {
-  background: white !important;
-  color: black !important;
+  background: var(--night-panel, white) !important;
+  color: var(--night-ink, black) !important;
 }
 
 .p-checkbox-checked .p-checkbox-icon {
-  color: green !important;
+  color: var(--night-good, green) !important;
 }
 
 .p-checkbox-checked .p-checkbox-box {
-  border-color: gray !important;
-  background: white !important;
+  border-color: var(--night-field, gray) !important;
+  background: var(--night-panel, white) !important;
 }
 
 .p-datatable .p-overlay-mask {
@@ -786,7 +792,7 @@ input.p-inputtext::placeholder {
 }
 
 .p-datatable-loading-icon {
-  color: black !important;
+  color: var(--night-ink, black) !important;
 }
 
 .table .p-datatable-table-container {
@@ -809,27 +815,27 @@ input.p-inputtext::placeholder {
   }
 
   &::-webkit-scrollbar-thumb:horizontal {
-    background-color: #888;
+    background-color: var(--night-line, #888);
     border-radius: 6px;
-    border: 2px solid #f1f1f1;
+    border: 2px solid var(--night-line, #f1f1f1);
   }
 
   &::-webkit-scrollbar-thumb:horizontal:hover {
-    background-color: #555;
+    background-color: var(--night-soft, #555);
   }
 
   &::-webkit-scrollbar-track:horizontal {
-    background: #f1f1f1;
+    background: var(--night-soft, #f1f1f1);
   }
 
   /* Hide vertical scrollbar but keep scroll functional */
   &::-webkit-scrollbar:vertical {
     width: 8px !important;
-    background: #f1f1f1 !important;
+    background: var(--night-soft, #f1f1f1) !important;
   }
 
   &::-webkit-scrollbar-thumb {
-    background-color: #888;
+    background-color: var(--night-line, #888);
     border-radius: 6px;
   }
 }
@@ -848,216 +854,6 @@ ion-content,
   font-family: var(--ion-font-family) !important;
 }
 
-
-@media (prefers-color-scheme: dark) {
-  body {
-    background-color: #111;
-    color: #f4f4f5;
-  }
-
-  ion-app,
-  ion-content,
-  .mat-typography {
-    background-color: #111;
-    color: #f4f4f5;
-  }
-
-  .ion-toast {
-    --color: #f4f4f5;
-    --border-color: #2f2f2f;
-    --background: rgba(45, 45, 45, 0.95);
-  }
-
-  .p-button {
-    color: #f4f4f5;
-
-    &.icon {
-      &.clicked {
-        background-color: #3a3a3a !important;
-      }
-    }
-
-    &.yellow {
-      background-color: #7c8f2f;
-      border-color: #7c8f2f;
-      color: #1b1b1b;
-
-      &.yellow:hover {
-        background-color: #7c8f2f;
-        border-color: #7c8f2f;
-        color: #1b1b1b;
-      }
-    }
-
-    &.black {
-      background-color: #f4f4f5;
-      border-color: #f4f4f5;
-      color: #111;
-
-      &.black:hover {
-        background-color: #dcdce0;
-        border-color: #dcdce0;
-        color: #111;
-      }
-    }
-
-    &.white,
-    &.white:hover {
-      background-color: #1f1f1f;
-      border-color: #1f1f1f;
-      color: #f4f4f5;
-    }
-
-    &.white-border,
-    &.white-border:hover {
-      background-color: transparent;
-      border-color: #4a4a4a;
-      color: #f4f4f5;
-    }
-
-    &.transparent {
-      background-color: transparent !important;
-      border-color: transparent !important;
-      color: #d5d5d6;
-
-      &:hover {
-        background-color: transparent !important;
-        border-color: transparent !important;
-        color: #d5d5d6;
-      }
-
-      &.gray {
-        color: #a0a0a0;
-      }
-    }
-
-    &.outlined,
-    &.outlined:hover {
-      background-color: transparent;
-      border-color: #4a4a4a;
-      color: #f4f4f5;
-    }
-
-    &.disabled {
-      background-color: #343434 !important;
-      border-color: #343434 !important;
-      color: #7a7a7a !important;
-
-      &.yellow {
-        background-color: #5d6624 !important;
-        color: #cfd0c2 !important;
-      }
-
-      &.text {
-        background-color: transparent !important;
-        border-color: transparent !important;
-        color: #8aa2ff !important;
-      }
-
-      &.disabled {
-        &.yellow:hover {
-          background-color: #5d6624 !important;
-          border-color: #5d6624 !important;
-          color: #cfd0c2 !important;
-        }
-      }
-
-      &.disabled.text:hover {
-        background-color: transparent !important;
-        border-color: transparent !important;
-        color: #8aa2ff !important;
-      }
-    }
-  }
-
-  .p-select,
-  .p-multiselect {
-    background-color: #111 !important;
-    border-color: #3d3d3d !important;
-    color: #f4f4f5 !important;
-
-    &.register {
-      background-color: #111 !important;
-      border-color: #3d3d3d !important;
-
-      &.dirty {
-        border-color: #57bc97 !important;
-        background-color: #111 !important;
-      }
-    }
-  }
-
-  .p-select-label,
-  .p-multiselect-label {
-    color: #f4f4f5;
-  }
-
-  .p-multiselect-label.p-placeholder {
-    color: #9ca3af !important;
-  }
-
-  .p-multiselect-dropdown {
-    color: #f4f4f5 !important;
-  }
-
-  .p-inputtext,
-  .p-autocomplete-input {
-    background-color: #111 !important;
-    border-color: #3d3d3d !important;
-    color: #f4f4f5 !important;
-
-    &.rounded-border,
-    &.white-style,
-    &.p-datepicker-input {
-      background-color: #111 !important;
-      border-color: #3d3d3d !important;
-
-      &.dirty {
-        border-color: #57bc97 !important;
-        background-color: #111 !important;
-      }
-    }
-  }
-
-  .p-inputtext.p-datepicker-input {
-    &.register {
-      background-color: #111 !important;
-      border-color: #3d3d3d !important;
-
-      &.dirty {
-        border-color: #57bc97 !important;
-        background-color: #111 !important;
-      }
-    }
-  }
-
-  input.p-inputtext::placeholder {
-    color: #9ca3af !important;
-  }
-
-  .p-datatable-tbody>tr.p-datatable-row-selected {
-    background: #1f2933 !important;
-    color: #f4f4f5 !important;
-  }
-
-  .p-datatable-tbody>tr:hover {
-    background: #1f1f1f !important;
-    color: #f4f4f5 !important;
-  }
-
-  .p-checkbox-checked .p-checkbox-icon {
-    color: #57bc97 !important;
-  }
-
-  .p-checkbox-checked .p-checkbox-box {
-    border-color: #57bc97 !important;
-    background: #1b1b1b !important;
-  }
-
-  .p-datatable-loading-icon {
-    color: #f4f4f5 !important;
-  }
-}
 
 @media (max-width: 768px) {
   .p-toast {
@@ -1098,7 +894,7 @@ ion-content,
 // ── doc-create-items-mobile: quantity stepper ─────────────────
 .qty-stepper {
   direction: ltr;
-  border: 1px solid #cccccc;
+  border: 1px solid var(--night-field, #cccccc);
   border-radius: 4px;
   overflow: hidden;
   display: flex;
@@ -1107,7 +903,7 @@ ion-content,
   .p-inputnumber-button {
     border: none !important;
     background: transparent !important;
-    color: #0075ff !important;
+    color: var(--night-blue, #0075ff) !important;
     border-radius: 0 !important;
     flex-shrink: 0;
     display: flex !important;
@@ -1130,7 +926,7 @@ ion-content,
   width: 130px !important;
 
   .p-inputnumber-input {
-    border: 1px solid #cccccc !important;
+    border: 1px solid var(--night-field, #cccccc) !important;
     border-radius: 4px !important;
     width: 100% !important;
   }
@@ -1138,13 +934,7 @@ ion-content,
 
 // Keep the drawer back action readable without changing other button variants.
 .p-button.transparent.left-panel-back {
-  --p-button-primary-hover-color: #2a2626;
-}
-
-@media (prefers-color-scheme: dark) {
-  .p-button.transparent.left-panel-back {
-    --p-button-primary-hover-color: #d5d5d6;
-  }
+  --p-button-primary-hover-color: var(--night-ink, #2a2626);
 }
 
 /* The dialog is appended to body so it can cover the app shell. */
@@ -1153,8 +943,8 @@ ion-content,
   max-height:calc(100dvh - max(16px, env(safe-area-inset-top)));
   margin:0;
   border-radius:16px 16px 0 0;
-  background:#f9f9f9;
-  color:#363636;
+  background:var(--night-soft, #f9f9f9);
+  color:var(--night-ink, #363636);
   font-family:'Simpler',Arial,sans-serif;
   direction:rtl;
 
@@ -1163,7 +953,7 @@ ion-content,
   .p-dialog-content { padding:0 16px; overscroll-behavior:contain; }
   .p-dialog-footer {
     padding:4px 16px calc(8px + env(safe-area-inset-bottom));
-    border-top:1px solid #ebebeb;
+    border-top:1px solid var(--night-line, #ebebeb);
   }
 }
 

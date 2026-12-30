@@ -75,31 +75,31 @@ import { Router } from '@angular/router';
       </section>
     </main>`,
   styles: [`
-    :host { display: block; min-height: 100%; background: #f7f8fa; }
+    :host { display: block; min-height: 100%; background: var(--night-sky, #f7f8fa); }
     .recovery-shell { min-height: calc(100vh - 72px); padding: 48px 20px; display: grid; place-items: start center; }
-    .recovery-card { width: min(100%, 620px); padding: 36px; background: #fff; border: 1px solid #e4e7ec;
-      border-radius: 24px; box-shadow: 0 14px 40px rgba(16, 24, 40, .08); color: #182230; }
+    .recovery-card { width: min(100%, 620px); padding: 36px; background: var(--night-panel, #fff); border: 1px solid var(--night-line, #e4e7ec);
+      border-radius: 24px; box-shadow: 0 14px 40px rgba(16, 24, 40, .08); color: var(--night-ink, #182230); }
     .recovery-header { text-align: center; }
     .recovery-icon { width: 52px; height: 52px; margin: 0 auto 16px; display: grid; place-items: center;
-      border-radius: 16px; background: #fff7df; color: #9a6700; font-size: 25px; font-weight: 700; }
+      border-radius: 16px; background: var(--night-sand, #fff7df); color: var(--night-amber, #9a6700); font-size: 25px; font-weight: 700; }
     h1 { margin: 0; font-size: clamp(26px, 4vw, 34px); line-height: 1.2; }
-    .recovery-header p { margin: 10px 0 0; color: #667085; font-size: 16px; }
-    .recovery-state { min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #667085; }
-    .recovery-error { margin-top: 28px; padding: 16px; border-radius: 12px; background: #fef3f2; color: #b42318; text-align: center; }
+    .recovery-header p { margin: 10px 0 0; color: var(--night-muted, #667085); font-size: 16px; }
+    .recovery-state { min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--night-muted, #667085); }
+    .recovery-error { margin-top: 28px; padding: 16px; border-radius: 12px; background: var(--night-rose, #fef3f2); color: var(--night-red, #b42318); text-align: center; }
     .pending-payment { margin-top: 28px; padding: 18px; display: flex; align-items: flex-start; justify-content: center; gap: 10px;
-      border-radius: 14px; background: #f2f4f7; color: #344054; text-align: right; }
+      border-radius: 14px; background: var(--night-sky, #f2f4f7); color: var(--night-ink, #344054); text-align: right; }
     .pending-payment p { margin: 0; }
-    .debt-summary { margin-top: 30px; padding: 22px; border: 1px solid #e4e7ec; border-radius: 16px; background: #fcfcfd; }
+    .debt-summary { margin-top: 30px; padding: 22px; border: 1px solid var(--night-line, #e4e7ec); border-radius: 16px; background: var(--night-panel, #fcfcfd); }
     .summary-row, .period-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-    .plan-row { padding-bottom: 18px; border-bottom: 1px solid #eaecf0; color: #475467; }
-    .plan-row strong { color: #182230; }
-    .periods { display: grid; gap: 12px; padding: 18px 0; color: #475467; }
-    .period-row strong { color: #344054; white-space: nowrap; }
-    .total-row { padding-top: 18px; border-top: 1px solid #d0d5dd; font-size: 18px; }
-    .total-row strong { font-size: 24px; color: #101828; }
-    .vat-note { margin-top: 5px; color: #667085; font-size: 13px; }
-    .canceled-note { margin: 18px 0 0; padding: 12px 14px; border-radius: 10px; background: #fffaeb; color: #7a2e0e; }
-    .secure-note { margin-top: 24px; display: flex; align-items: center; justify-content: center; gap: 8px; color: #667085; font-size: 14px; }
+    .plan-row { padding-bottom: 18px; border-bottom: 1px solid var(--night-line, #eaecf0); color: var(--night-muted, #475467); }
+    .plan-row strong { color: var(--night-ink, #182230); }
+    .periods { display: grid; gap: 12px; padding: 18px 0; color: var(--night-muted, #475467); }
+    .period-row strong { color: var(--night-ink, #344054); white-space: nowrap; }
+    .total-row { padding-top: 18px; border-top: 1px solid var(--night-line, #d0d5dd); font-size: 18px; }
+    .total-row strong { font-size: 24px; color: var(--night-ink, #101828); }
+    .vat-note { margin-top: 5px; color: var(--night-muted, #667085); font-size: 13px; }
+    .canceled-note { margin: 18px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--night-sand, #fffaeb); color: var(--night-amber, #7a2e0e); }
+    .secure-note { margin-top: 24px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--night-muted, #667085); font-size: 14px; }
     .recovery-action { margin-top: 22px; display: flex; justify-content: center; }
     @media (max-width: 600px) {
       .recovery-shell { padding: 20px 12px; }

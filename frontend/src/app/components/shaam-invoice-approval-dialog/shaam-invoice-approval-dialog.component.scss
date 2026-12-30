@@ -22,7 +22,7 @@
 
   .dialog-content {
     position: relative;
-    background: white;
+    background: var(--night-panel, white);
     border-radius: 12px;
     padding: 30px;
     min-width: 500px;
@@ -37,7 +37,7 @@
 
       h3 {
         margin: 0 0 10px 0;
-        color: #1a2551;
+        color: var(--night-navy, #1a2551);
         font-size: 24px;
         font-weight: bold;
       }
@@ -45,24 +45,24 @@
 
     .success-message {
       padding: 20px;
-      background-color: #f0f9ff;
+      background-color: var(--night-sky, #f0f9ff);
       border-radius: 8px;
       margin-bottom: 20px;
       text-align: center;
 
       h4 {
         margin: 0 0 15px 0;
-        color: #059669;
+        color: var(--night-good, #059669);
         font-size: 20px;
       }
 
       .confirmation-number {
         font-size: 18px;
-        color: #1a2551;
+        color: var(--night-navy, #1a2551);
 
         .number {
           font-weight: bold;
-          color: #059669;
+          color: var(--night-good, #059669);
           font-size: 24px;
           display: block;
           margin-top: 10px;
@@ -87,10 +87,10 @@
       }
 
       .error-message {
-        color: #dc2626;
+        color: var(--night-red, #dc2626);
         font-size: 14px;
         padding: 10px;
-        background-color: #fef2f2;
+        background-color: var(--night-rose, #fef2f2);
         border-radius: 6px;
         margin-top: 10px;
       }

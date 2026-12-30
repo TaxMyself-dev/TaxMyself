@@ -327,7 +327,7 @@
               [class.red-text]="col.name === 'category' && row[col.name] === 'טרם סווג'">
               <!-- category column -->
               @if(col.name === 'category' && row[col.name] === 'טרם סווג') {
-              <i class="pi pi-clock" style="color: red"></i> {{ row[col.name] }}
+              <i class="pi pi-clock" style="color: var(--night-red, red)"></i> {{ row[col.name] }}
               }
               <!-- For mark the search result in yellow -->
               @else if (col.name === columnSearch()) {
@@ -441,9 +441,9 @@
               }
               @else if (col.cellRenderer === ICellRenderer.CHECKBOX) {
                 @if (row[col.name]) {
-                  <i class="pi pi-check-circle" style="color: #16a34a; font-size: 1.1rem;"></i>
+                  <i class="pi pi-check-circle" style="color: var(--night-action, #16a34a); font-size: 1.1rem;"></i>
                 } @else {
-                  <i class="pi pi-times-circle" style="color: #dc2626; font-size: 1.1rem;"></i>
+                  <i class="pi pi-times-circle" style="color: var(--night-red, #dc2626); font-size: 1.1rem;"></i>
                 }
               }
               @else {

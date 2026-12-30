@@ -17,6 +17,21 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#FFFFFF" />
 
+  <!-- Resolve the palette before style loading and Angular bootstrap. Keep
+       the storage key and two startup colors in sync with ThemeService/tokens. -->
+  <script>
+    (() => {
+      let mode;
+      try { mode = localStorage.getItem('keepintax.theme'); } catch {}
+      if (mode !== 'light' && mode !== 'dark') {
+        mode = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      document.documentElement.dataset.theme = mode;
+      if (mode === 'dark') document.querySelector('meta[name="theme-color"]').content = '#0D1D21';
+    })();
+  </script>
+  <style>html[data-theme="dark"] { color-scheme: dark; background: #0D1D21; } html[data-theme="light"] { color-scheme: light; }</style>
+
   <!-- Favicons: high-quality SVG mark with PNG fallbacks -->
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="assets/pwa-icons/favicon-32x32.png" />

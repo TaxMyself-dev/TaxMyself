@@ -8,7 +8,7 @@ ion-icon{
 }
 
 .wrap-multi-input {
-  border: 1px solid #bbb8b8;
+  border: 1px solid var(--night-field, #bbb8b8);
   border-radius: 15px;
   width: 100%;
   // width: 172px;
@@ -20,7 +20,7 @@ ion-icon{
 }
 
 .wrap-multi-input:hover {
-  border: 1px solid black;
+  border: 1px solid var(--night-field, black);
 }
 
 .no-scroll {
@@ -32,8 +32,8 @@ ion-icon{
 .example-viewport {
   height: 200px;
   width: 200px;
-  border: 1px solid gray;
-  background-color: var(--ion-background-color, white);
+  border: 1px solid var(--night-field, gray);
+  background-color: var(--ion-background-color, var(--night-panel, white));
   border-radius: var(--ion-border-radius, 8px);
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
   z-index: 100;

@@ -289,7 +289,7 @@ interface DemoBankSource {
     }
 `,
   styleUrls: ['./onboarding-webinar-flow.scss', './onboarding-mail-demo.scss'],
-  styles: [`section{max-width:52rem;margin:1.5rem auto;padding:1.5rem;border:1px solid #ddd;border-radius:1rem}.actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-block:1rem}`],
+  styles: [`section{max-width:52rem;margin:1.5rem auto;padding:1.5rem;border:1px solid var(--night-line, #ddd);border-radius:1rem}.actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-block:1rem}`],
 })
 export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
   readonly C = ButtonColor;

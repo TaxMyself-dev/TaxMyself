@@ -35,7 +35,7 @@
 
 .calendar-label {
   font-size: 12px;
-  color: #777;
+  color: var(--night-muted, #777);
 }
 
 .day-cell {
@@ -49,5 +49,7 @@
 
 .day-cell-in-range {
   border-radius: 0;
-  background: #ffe36e;
+  background: var(--night-lime, #ffe36e);
 }
+
+:host-context(html[data-theme="dark"]) .day-cell-in-range { color: var(--kit-onlime); }

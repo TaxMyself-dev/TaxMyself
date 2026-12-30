@@ -35,7 +35,7 @@
     &.note {
         width: 100%;
         --border-style: none;
-        border-bottom: 1px solid gray;
+        border-bottom: 1px solid var(--night-field, gray);
         border-radius: 0px;
     }
 }
@@ -45,14 +45,14 @@
 }
 
 .generic-ionic-selectable-wrapper {
-    border: 1px solid rgb(179 179 179);
+    border: 1px solid var(--night-field, rgb(179 179 179));
     height: 56px;
     border-radius: 13px;
     width: 172px;
     --border-style: none; // ionic-bottom-border
 
     &:hover {
-        border-color: rgb(0, 0, 0);
+        border-color: var(--night-field, rgb(0, 0, 0));
     }
 
     &.wide {
@@ -60,21 +60,21 @@
     }
 
     &.focused {
-        border-color: #3880ff;
+        border-color: var(--night-blue, #3880ff);
         border-width: 2px;
     }
 
     &.valid {
-        border-color: #2dd36f;
+        border-color: var(--night-action, #2dd36f);
     }
 
     &.invalid {
-        border-color: rgb(235, 68, 90);
+        border-color: var(--night-red, rgb(235, 68, 90));
     }
 }
 
 .errorText {
-    color: rgb(235, 68, 90);
+    color: var(--night-red, rgb(235, 68, 90));
     margin-right: 16px;
     font-size: 12px;
 }

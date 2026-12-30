@@ -15,7 +15,7 @@
 .stepper-bar {
   flex: 1;
   height: 4px;
-  background-color: #57BC97;
+  background-color: var(--night-mint, #57BC97);
   border-radius: 2px;
   transition: background-color 0.3s ease;
   opacity: 30%;
@@ -28,7 +28,7 @@
 .stepper-label {
   font-size: 14px;
   font-weight: 500;
-  color: #333;
+  color: var(--night-ink, #333);
   white-space: nowrap;
   min-width: fit-content;
 }

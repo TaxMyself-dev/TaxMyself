@@ -219,7 +219,7 @@ interface EditableReviewRow {
 @Component({
   selector: 'app-report-review',
   templateUrl: './report-review.page.html',
-  styleUrls: ['./report-review.page.scss'],
+  styleUrls: ['./report-review.page.scss', './report-review-dialogs.scss'],
   standalone: false,
 })
 export class ReportReviewPage implements OnInit {

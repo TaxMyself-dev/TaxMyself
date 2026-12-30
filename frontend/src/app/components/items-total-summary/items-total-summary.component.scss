@@ -24,9 +24,9 @@
 
 // ── Expanded breakdown panel ───────────────────────────────
 .breakdown-panel {
-  background: #f5f5f5;
-  border: 1px solid #e0e0e0;
-  border-bottom: 1px solid #b0b0b0; // divider line above the total bar
+  background: var(--night-soft, #f5f5f5);
+  border: 1px solid var(--night-line, #e0e0e0);
+  border-bottom: 1px solid var(--night-field, #b0b0b0); // divider line above the total bar
   border-radius: 0;
   width: 88%;
   display: flex;
@@ -60,18 +60,18 @@
 
 .breakdown-label {
   font-size: 14px;
-  color: #666666;
+  color: var(--night-muted, #666666);
 }
 
 .breakdown-value {
   font-size: 14px;
   font-weight: 600;
-  color: #363636;
+  color: var(--night-ink, #363636);
 }
 
 // ── Total bar ──────────────────────────────────────────────
 .total-bar {
-  background: #363636;
+  background: var(--night-soft, #363636);
   border-radius: 4px;
   width: 88%;
   padding: 14px 20px;
@@ -84,12 +84,12 @@
 
 .total-label {
   font-size: 14px;
-  color: #ffffff;
+  color: var(--night-ink, #ffffff);
   font-weight: 600;
 }
 
 .handle-icon {
-  color: #aaaaaa;
+  color: var(--night-muted, #aaaaaa);
   font-size: 13px;
   transition: transform 0.35s ease, color 0.15s;
 
@@ -98,13 +98,13 @@
   }
 
   .total-bar:hover & {
-    color: #ffffff;
+    color: var(--night-ink, #ffffff);
   }
 }
 
 .total-amount {
   font-size: 18px;
-  color: #ffffff;
+  color: var(--night-ink, #ffffff);
   font-weight: 700;
   letter-spacing: 0.01em;
 }

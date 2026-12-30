@@ -25,7 +25,7 @@ import { BillingStateService } from '../services/billing-state.service';
     }`,
   styles: [`
     aside { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem; padding:.85rem 1rem;
-      background:#f5f8ff; color:#1a2551; border:1px solid #dce3ec; border-radius:18px; margin:0; font-size:.95rem; line-height:1.5 }
+      background:var(--night-sky, #f5f8ff); color:var(--night-navy, #1a2551); border:1px solid var(--night-line, #dce3ec); border-radius:18px; margin:0; font-size:.95rem; line-height:1.5 }
     :host{width:100%;font-family:inherit;}
     span { flex:1 1 15rem } a { color:inherit; font-weight:600; text-underline-offset:3px }
   `],

@@ -133,3 +133,9 @@ then explicitly collect. Never mount real mail or provider management widgets
 for these owners. Review only server-returned candidates, using the current
 generation and external transaction ID. Reload links after saving. The PDF
 is fetched with authenticated HTTP and opened in a separate tab.
+
+### Device appearance
+
+The account section hosts AppearanceSettingsComponent outside account editing
+and represented-client fieldsets. Its shared select only updates ThemeService
+on the current device. The automatic option resumes device theme changes.

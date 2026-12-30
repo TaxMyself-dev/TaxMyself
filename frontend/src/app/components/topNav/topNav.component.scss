@@ -18,11 +18,11 @@
 }
 // Keep the settings icon neutral, including the shared text-button hover state.
 :host ::ng-deep .top-nav-buttons app-menu-button .p-button {
-    width:44px; height:44px; color:#363636 !important;
+    width:44px; height:44px; color:var(--night-ink, #363636) !important;
 }
 :host ::ng-deep .top-nav-buttons app-menu-button .p-button:hover,
 :host ::ng-deep .top-nav-buttons app-menu-button .p-button:focus {
-    color:#363636 !important;
+    color:var(--night-ink, #363636) !important;
 }
 :host ::ng-deep .top-nav-buttons app-menu-button .p-button .pi {
     font-size:24px; color:inherit !important;
@@ -33,7 +33,7 @@
 :host ::ng-deep .p-menubar:not(.p-menubar-mobile) .onboarding-resume-item {
     margin-inline-start: 6px;
     padding-inline-start: 10px;
-    border-inline-start: 1px solid #dce7e4;
+    border-inline-start: 1px solid var(--night-line, #dce7e4);
 }
 
 :host ::ng-deep .onboarding-resume-item > .p-menubar-item-content {
@@ -48,8 +48,8 @@
     min-height: 40px;
     padding: 6px 14px;
     border-radius: 999px;
-    background: #eaff79;
-    color: #192b23;
+    background: var(--night-lime, #eaff79);
+    color: var(--night-onlime, #192b23);
     font-weight: 700;
     white-space: nowrap;
 }
@@ -73,16 +73,16 @@
 
 :host ::ng-deep .onboarding-resume-item .p-menubar-item-link:hover,
 .setup-resume-mobile > a:hover {
-    background: #def267;
+    background: var(--night-limehover, #def267);
 }
 
 :host ::ng-deep .onboarding-resume-item .p-menubar-item-link:focus-visible,
 .setup-resume-mobile > a:focus-visible {
-    outline: 2px solid #25483d;
+    outline: 2px solid var(--night-focus, #25483d);
     outline-offset: 2px;
 }
 .top-nav-brand .top-nav-logo { margin-left: 0; }
-:host ::ng-deep .ai-chat-trigger .p-button { width: 110px; min-width: 110px; height: 28px; padding: 4px 6px 4px 16px; gap: 3px; font-family: 'Simpler', Arial, sans-serif; white-space: nowrap; border: 1px solid #ebebeb; background: #fff; color: #1a2641; font-size: 16px; font-weight: 400; }
+:host ::ng-deep .ai-chat-trigger .p-button { width: 110px; min-width: 110px; height: 28px; padding: 4px 6px 4px 16px; gap: 3px; font-family: 'Simpler', Arial, sans-serif; white-space: nowrap; border: 1px solid var(--night-line, #ebebeb); background: var(--night-panel, #fff); color: var(--night-navy, #1a2641); font-size: 16px; font-weight: 400; }
 :host ::ng-deep .ai-chat-spark { width: 18px; height: 18px; background: url('/assets/ai-chat/trigger.svg') center no-repeat; flex-shrink: 0; }
 
 :host ::ng-deep .ai-chat-trigger .p-button-label { white-space: nowrap; font-weight: 400; }
@@ -93,8 +93,8 @@
     justify-content: space-between;
     min-height: 67px;
     padding-inline: 12px 20px;
-    border-bottom: 1px solid var(--p-content-border-color, #ebebeb);
-    background: var(--p-content-background, #fff);
+    border-bottom: 1px solid var(--p-content-border-color, var(--night-line, #ebebeb));
+    background: var(--p-content-background, var(--night-panel, #fff));
 }
 
 .mobile-top-nav-actions {
@@ -111,7 +111,7 @@
 
 .mobile-nav-divider {
     height: 20px;
-    border-inline-start: 1px solid var(--p-content-border-color, #ebebeb);
+    border-inline-start: 1px solid var(--p-content-border-color, var(--night-line, #ebebeb));
 }
 
 :host ::ng-deep .mobile-top-nav .ai-chat-trigger .p-button {
@@ -148,9 +148,9 @@
     top: 100%;
     width: 13px;
     height: 13px;
-    background: white;
-    border-top: 1px solid #91d58c;
-    border-left: 1px solid #91d58c;
+    background: var(--night-panel, white);
+    border-top: 1px solid var(--night-field, #91d58c);
+    border-left: 1px solid var(--night-field, #91d58c);
     border-radius: 2px 0 0;
     transform: rotate(45deg);
     pointer-events: none;
