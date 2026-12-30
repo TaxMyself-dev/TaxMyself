@@ -15,6 +15,10 @@ it('lists only documents from requested owner runs in the selected business', as
   });
   expect(query.mock.calls[0][1]).toEqual(['owner', ownedId, otherId]);
   expect(query.mock.calls[1][0]).toContain('d.user_id=?');
+  expect(query.mock.calls[1][0]).toContain("d.status='attached' AND d.matched_transaction_id=s.id");
+  expect(query.mock.calls[1][0]).toContain('partner.user_id=d.user_id AND partner.business_number=d.business_number');
+  expect(query.mock.calls[1][0]).toContain('partner.paired_with_document_id=d.id');
+  expect(query.mock.calls[1][0]).toContain('s.matched_document_id=partner.id AND partner.matched_transaction_id=s.id');
   expect(query.mock.calls[1][1]).toEqual([12, 'owner', 'biz', ownedId, ownedId]);
 });
 
@@ -39,4 +43,21 @@ it('returns the file and actual stage before any extracted document exists', asy
 it('rejects an invalid run identifier', () => {
   expect(parseHomeMailRunIds(ownedId + ',' + ownedId)).toEqual([ownedId]);
   expect(() => parseHomeMailRunIds(ownedId + ',foreign')).toThrow();
+});
+
+it('distinguishes unresolved analysis from a valid unlinked document and respects later decisions', async () => {
+  const pending = { workState: 'AWAITING_APPROVAL', decision: 'UNCERTAIN', documentStatus: 'pending_review' };
+  const query = jest.fn().mockResolvedValueOnce([{ id: ownedId, pull: 'COMPLETE', processing: 'COMPLETE' }])
+    .mockResolvedValueOnce([
+      { ...pending, documentId: 1 },
+      { ...pending, documentId: 2, decision: 'ACCOUNTING' },
+      { ...pending, documentId: 3, documentStatus: 'approved' },
+      { ...pending, documentId: 4, matched: 1 },
+    ]);
+  const run = await readHomeMailRun({ query } as any, 'owner', 12, 'biz', [ownedId]);
+  expect(query.mock.calls[1][0]).toContain('i.email_decision AS decision');
+  expect(run).toMatchObject({ attention: false, active: false, documents: [
+    { id: 1, state: 'attention' }, { id: 2, state: 'unmatched' },
+    { id: 3, state: 'unmatched' }, { id: 4, state: 'matched' },
+  ] });
 });

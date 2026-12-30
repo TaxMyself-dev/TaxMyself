@@ -39,7 +39,7 @@ describe('OnboardingAiStackComponent', () => {
     const docs = Array.from({length: 100}, (_, i) => i < 83 ? doc(String(i), 'matched') :
       i < 88 ? doc(String(i), 'attention') : doc(String(i), 'processing', i < 96 ? 'analyzing' : 'matching'));
     render({documents: [...docs, docs[0]]});
-    expect(Array.from(root.querySelectorAll('footer b'), el => el.textContent)).toEqual(['100', '12', '83', '5']);
+    expect(Array.from(root.querySelectorAll('footer b'), el => el.textContent)).toEqual(['100', '12', '83', '0', '0', '5']);
     expect(root.querySelectorAll('.active').length).toBe(3);
     expect(root.querySelector('.track').textContent).toMatch(/AI\s*· 8/);
     expect(root.querySelector('.track').textContent).toMatch(/התאמה\s*· 4/);
@@ -73,21 +73,34 @@ describe('OnboardingAiStackComponent', () => {
 
   it('interrupts animation on terminal status and waits for persisted classifications before success', fakeAsync(() => {
     render({documents: [], saving: true});
-    render({documents: [doc('a', 'matched'), doc('b', 'attention'), doc('c', 'unmatched')]});
+    render({documents: [doc('a', 'matched'), doc('b', 'attention'), doc('c', 'unmatched'), doc('d', 'suggested')]});
     render({state: 'complete', scanning: false});
     expect(component.celebration()).toBeNull();
     expect(root.textContent).not.toContain('בהצלחה');
     expect(root.textContent).toContain('סיווגי התנועות');
+    expect(root.querySelector('button')).toBeNull();
     render({saving: false});
     expect(root.textContent).toContain('הסריקה הסתיימה בהצלחה');
-    const actions: string[] = [];
-    for (const name of ['matches', 'review', 'minimize', 'expand', 'dismiss'] as const)
-      component[name].subscribe(() => actions.push(name));
-    root.querySelectorAll('button').forEach(b => b.click());
-    render({minimized: true});
-    expect(root.querySelector('section')).toBeNull();
-    root.querySelectorAll('button').forEach(b => b.click());
-    expect(actions).toEqual(['matches', 'review', 'minimize', 'expand', 'dismiss']);
+    expect(Array.from(root.querySelectorAll('footer b'), el => el.textContent)).toEqual(['4', '0', '1', '1', '1', '1']);
+    expect(root.textContent).not.toContain('מסמכים לבדיקה');
+    const dismiss = jasmine.createSpy();
+    component.dismiss.subscribe(dismiss);
+    const buttons = root.querySelectorAll('button');
+    expect(buttons.length).toBe(1);
+    expect(buttons[0].getAttribute('aria-label')).toBe('סגירת פאנל הסריקה');
+    expect(buttons[0].querySelector('.pi-times')).not.toBeNull();
+    for (const width of [288, 1100]) {
+      root.style.width = width + 'px';
+      const footer = root.querySelector('footer');
+      expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth + 1);
+      const close = buttons[0].getBoundingClientRect();
+      const panel = root.querySelector('section').getBoundingClientRect();
+      expect(close.left).toBeGreaterThanOrEqual(panel.left);
+      expect(close.right).toBeLessThanOrEqual(panel.right);
+      expect(close.top).toBeGreaterThanOrEqual(panel.top);
+    }
+    buttons[0].click();
+    expect(dismiss).toHaveBeenCalledTimes(1);
   }));
 
   it('does not imply continued work on pause or failure and offers permitted recovery only', () => {
@@ -100,7 +113,7 @@ describe('OnboardingAiStackComponent', () => {
     const dismiss = jasmine.createSpy();
     component.dismiss.subscribe(dismiss);
     const buttons = Array.from(root.querySelectorAll('button'));
-    buttons.find(b => b.textContent.includes('סגירה'))!.click();
+    buttons.find(b => b.getAttribute('aria-label') === 'סגירת פאנל הסריקה')!.click();
     expect(dismiss).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
     buttons.find(b => b.textContent.includes('ניסיון נוסף'))!.click();

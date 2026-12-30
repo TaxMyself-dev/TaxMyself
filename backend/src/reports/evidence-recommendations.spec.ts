@@ -145,4 +145,53 @@ describe('Home recommendations',()=>{
     expect(scope).not.toHaveBeenCalled();
     await expect(call(req,body)).rejects.toThrow(ForbiddenException);
   });
+
+  it.each(['annual','routed','private','unclassified'])('recommends and accepts %s evidence without recognition',async kind=>{
+    const {doc,p,slim,run,manager}=sample();
+    slim.isRecognized=false;
+    if (kind==='annual') slim.reportScope='annual';
+    if (kind==='routed') slim.reviewDisposition='annual';
+    if (kind==='private') p.sub={isPrivate:true};
+    if (kind==='unclassified') p.category=null;
+    const summary=summarizeHome([p],[]);
+    expect(summary.businessCount).toBe(0);
+    const b:any={getMany:async()=>[doc]};
+    for(const method of ['select','where','andWhere','leftJoin']) b[method]=()=>b;
+    manager.getRepository=()=>({createQueryBuilder:()=>b});
+    const [row]:any=await withRecommendations(manager,'u',4,'biz',summary.rows,[p]);
+    expect(row.recommendations[0].documentId).toBe(11);
+    await expect(run()).resolves.toEqual({ok:true});
+    expect(manager.update).toHaveBeenCalledWith(Slim,expect.anything(),{matchedDocumentId:11});
+  });
+
+  it.each(['accept','dismiss'])('creates an identity only on %s for a cache-only charge',async decision=>{
+    const {doc,p,manager,body,run}=sample();
+    Object.assign(p,{category:null,slim:null,businessNumber:'biz'});
+    const fit=recommendation(doc,p,'biz',(_,a,b)=>merchantScore(a,b));
+    Object.assign(body,{decision,reason:'date',transactionId:null,externalTransactionId:'p',token:fit.item.token});
+    manager.findOne.mockResolvedValueOnce(null);
+    manager.save=jest.fn().mockResolvedValue({id:71});
+    await expect(run()).resolves.toEqual({ok:true});
+    expect(manager.save).toHaveBeenCalledWith(Slim,expect.objectContaining({
+      externalTransactionId:'p',businessNumber:'biz',category:'',classificationType:null,
+    }));
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO evidence_decisions'),
+      ['u','biz',71,11,decision,expect.any(String)]);
+    expect(manager.update).toHaveBeenCalledTimes(decision==='accept'?2:0);
+  });
+
+  it.each(['owner','business','changed','approved','physical','deferred'])('blocks stale %s cache-only decisions',async kind=>{
+    const {doc,p,manager,body,run,slim}=sample();
+    Object.assign(p,{category:null,slim:null,businessNumber:'biz'});
+    const fit=recommendation(doc,p,'biz',(_,a,b)=>merchantScore(a,b));
+    Object.assign(body,{transactionId:null,externalTransactionId:'p',token:fit.item.token});
+    if(kind==='owner') p.userId='foreign';
+    if(kind==='business') p.businessNumber='foreign';
+    if(kind==='approved') p.confirmed=true;
+    if(kind==='physical') slim.hasPhysicalDocument=true;
+    if(kind==='deferred') slim.reviewDisposition='deferred';
+    if(!['changed','physical','deferred'].includes(kind)) manager.findOne.mockResolvedValueOnce(null);
+    await expect(run()).rejects.toThrow(ConflictException);
+    expect(manager.update).not.toHaveBeenCalled();
+  });
 });

@@ -1,5 +1,6 @@
 :host { display: block; container-type: inline-size; min-width: 0; color: var(--night-good, #103f3c); }
 section {
+  position: relative;
   display: grid;
   grid-template-columns: 52% minmax(0, 1fr);
   align-items: center;
@@ -14,15 +15,15 @@ section {
   text-align: center;
 }
 .copy { display: grid; gap: 10px; padding: 10px 12px; }
-.brand, .track, .actions, .compact, footer, .stub, .merchant, .mail {
+.brand, .track, .actions, footer, .stub, .merchant, .mail {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
 }
-.actions, .compact, .track { flex-wrap: wrap; }
+.actions, .track { flex-wrap: wrap; }
 .actions { margin-top: 12px; }
-.compact { padding: 14px; background: var(--night-mint, #e8f8f1); border-radius: 18px; }
+.close-panel { position: absolute; top: 6px; inset-inline-end: 6px; z-index: 1; }
 .brand { font: bold 16px Arial, sans-serif; letter-spacing: -.45px; }
 .brand img { border-radius: 50%; box-shadow: 0 0 0 1px #15634c12, 0 4px 14px var(--night-shade, #57bc9730); }
 h2 { font: 700 26px/1.2 Simpler, Arial, sans-serif; margin: 0 0 5px; color: inherit; }
@@ -141,7 +142,10 @@ footer {
   .copy [role=status] { padding: 12px; }
   .note { grid-row: 5; margin-bottom: 10px; }
   .stage { grid-row: 4; }
-  footer { grid-row: 6; }
+  footer {
+    grid-row: 6; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 10px;
+    div:nth-child(4) { border-inline-start: 0; }
+  }
 }
 @container (max-width: 430px) {
   .ticket { width: 84%; padding: 12px 10px; }

@@ -24,7 +24,7 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
   const ownedArgs = ownedIds.map(() => '?').join(',');
   const rows: {
     importId: number; documentId: number | null; name: string; amount: string | number | null;
-    currency: string; workState: string; documentStatus: string | null; matched: string | number;
+    currency: string; workState: string; decision: string | null; documentStatus: string | null; matched: string | number;
     subIndex: number | null; hasFile: number | string; analysisState: string | null;
   }[] = await db.query(
     `SELECT i.id AS importId, d.id AS documentId, d.sub_index AS subIndex,
@@ -36,15 +36,22 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
                ORDER BY j.sequence DESC LIMIT 1
             ) ELSE NULL END AS analysisState,
             COALESCE(NULLIF(d.supplier,''), i.filename) AS name, d.amount, COALESCE(d.currency,'ILS') AS currency,
-            i.email_work_state AS workState, d.status AS documentStatus, (s.id IS NOT NULL) AS matched
+            i.email_work_state AS workState, i.email_decision AS decision, d.status AS documentStatus, (s.id IS NOT NULL) AS matched
        FROM imported_documents i
        LEFT JOIN extracted_document d
          -- These imported columns can use a different collation from extracted_document.
          ON d.drive_file_id=i.drive_file_id COLLATE utf8mb4_unicode_ci
          AND d.user_id=? AND d.business_number=i.business_number COLLATE utf8mb4_unicode_ci
          AND d.deleted_at IS NULL AND d.source='EMAIL'
+       LEFT JOIN extracted_document partner
+         ON partner.id=d.paired_with_document_id AND partner.paired_with_document_id=d.id
+         AND partner.user_id=d.user_id AND partner.business_number=d.business_number
+         AND partner.deleted_at IS NULL AND partner.status <> 'rejected'
        LEFT JOIN slim_transactions s
-         ON s.id=d.matched_transaction_id AND s.matched_document_id=d.id
+         ON s.id=COALESCE(d.matched_transaction_id,partner.matched_transaction_id)
+         AND d.status <> 'rejected'
+         AND (s.matched_document_id=d.id OR (d.status='attached' AND d.matched_transaction_id=s.id)
+              OR (s.matched_document_id=partner.id AND partner.matched_transaction_id=s.id))
          AND s.userId=i.firebase_id AND s.businessNumber=i.business_number
        WHERE i.firebase_id=? AND i.business_number=?
          AND i.email_work_state NOT IN ('STAGING','REPLACED','DELETED')
@@ -72,7 +79,9 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
       amount: row.amount == null ? null : Number(row.amount),
       currency: row.currency,
       state: Number(row.matched) === 1 ? 'matched' as const
-        : row.workState === 'AWAITING_APPROVAL' || row.documentStatus === 'approved' ? 'unmatched' as const
+        : row.documentStatus === 'approved' ? 'unmatched' as const
+        : row.workState === 'AWAITING_APPROVAL'
+          ? row.decision === 'UNCERTAIN' ? 'attention' as const : 'unmatched' as const
         : ['PASSWORD_REQUIRED','WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED','LEGACY'].includes(row.workState)
           || ['BLOCKED','FAILED','UNKNOWN','PASSWORD_REQUIRED'].includes(row.analysisState)
           ? 'attention' as const : 'processing' as const,

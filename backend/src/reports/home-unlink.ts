@@ -1,8 +1,9 @@
+import { openForEvidence } from './evidence-payment';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { EntityManager, IsNull, Not } from 'typeorm';
 import { ExtractedDocument as Doc, ExtractedDocStatus as Status } from '../documents/extracted-document.entity';
-import { DocumentKind, ExpenseApprovalStatus, ExpenseReportScope } from '../enum';
+import { DocumentKind, ExpenseApprovalStatus } from '../enum';
 import { Expense } from '../expenses/expenses.entity';
 import { FullTransactionCache as Cache } from '../transactions/full-transaction-cache.entity';
 import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity';
@@ -38,15 +39,14 @@ export async function changeLink(manager: EntityManager, owner: string, userId: 
   const identity = {userId,businessNumber:business,deletedAt:IsNull()};
   const slim = await manager.findOne(Slim,{where:tx,lock});
   if (!slim || slim.userId!==owner || slim.businessNumber!==business || slim.isLocked || slim.confirmed ||
-      slim.isRejected || slim.reviewDisposition || slim.matchedDocumentId !== (undo ? null : documentId)) stale();
+      !openForEvidence(slim) || slim.matchedDocumentId !== (undo ? null : documentId)) stale();
   const doc = await manager.findOne(Doc,{where:{...identity,id:documentId},lock});
   if (!doc || doc.userId!==userId || doc.businessNumber!==business || doc.deletedAt || doc.confirmedExpenseId ||
       doc.status!==Status.PENDING_REVIEW || doc.documentKind!==DocumentKind.EXPENSE_INVOICE ||
       doc.matchedTransactionId !== (undo ? null : transactionId) || (undo && doc.matchStatus)) stale();
   const key={userId:owner,externalTransactionId:slim.externalTransactionId};
   const charge = await manager.findOne(Cache,{where:key,lock});
-  if (!charge || charge.userId!==owner || charge.isLocked || charge.confirmed || !(Number(charge.amount)<0) ||
-      [ExpenseReportScope.ANNUAL,ExpenseReportScope.TECHNICAL].includes(slim.reportScope ?? charge.reportScope)) stale();
+  if (!charge || charge.userId!==owner || charge.isLocked || charge.confirmed || !(Number(charge.amount)<0)) stale();
   const partner = doc.pairedWithDocumentId ? await manager.findOne(Doc,{where:{...identity,id:doc.pairedWithDocumentId},lock}) : null;
   if (doc.pairedWithDocumentId && (!partner || partner.status!==Status.PAIRED || partner.confirmedExpenseId ||
       partner.pairedWithDocumentId!==documentId || (partner.matchedTransactionId!=null &&

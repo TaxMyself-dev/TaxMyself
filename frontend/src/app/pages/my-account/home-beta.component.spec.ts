@@ -607,6 +607,40 @@ describe('Home beta', () => {
   });
 
   for (const mobile of [false, true]) {
+    it('offers a shared receipt on annual, private and unclassified payments without changing business totals, mobile=' + mobile, () => {
+      const {f, http, overview, view} = setup(true);
+      const home = f.componentInstance;
+      f.componentRef.setInput('mobile', mobile);
+      const rows = ['other','private','unclassified'].map((kind, i) => ({
+        ...view.rows[0], id:kind, kind, transactionId:i ? null : 42, annual:!i, evidence:'not-required',
+        canAttachDocument:true, recommendations:[suggestion],
+      }));
+      const receipt = {key:'1:0',id:suggestion.documentId,state:'unmatched'};
+      overview.flush({...view, rows:[...rows, view.rows[0]], mailRun:{ids:['run'],documents:[
+        receipt,{...receipt,key:'2:0'},{key:'3:0',id:5,state:'unmatched'},{key:'4:0',id:null,state:'attention'}]}});
+      f.detectChanges();
+      const root:HTMLElement = f.nativeElement;
+      const badges = root.querySelectorAll<HTMLButtonElement>('.recommendation-badge button');
+      expect(badges.length).toBe(3);
+      expect(home.missingCount()).toBe(1);
+      expect(home.evidenceSegments().map(s=>s.key)).toEqual(['missing']);
+      expect(home.introDocs().map(d=>d.state)).toEqual(['suggested','unmatched','attention']);
+      badges[2].click(); f.detectChanges();
+      expect(home.reviewing().row.id).toBe('unclassified');
+      const decision = mobile ? 'dismiss' : 'accept';
+      if (mobile) {
+        home.decide('dismiss');
+        home.dismissForm.setValue({reason:'date',note:''});
+      }
+      home.decide(decision);
+      const post = http.expectOne(r=>r.url.endsWith('/recommendation'));
+      expect(post.request.body).toEqual({businessNumber:'123',externalTransactionId:'unclassified',
+        documentId:suggestion.documentId,token:suggestion.token,decision,...(mobile?{reason:'date'}:{})});
+      post.flush({ok:true});
+      http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+      f.destroy(); http.verify();
+    });
+
     it('keeps suggestions separate from ongoing onboarding searches, mobile=' + mobile, () => {
       const {f,http,overview,view} = setup(true);
       f.componentRef.setInput('mobile',mobile);
@@ -679,7 +713,7 @@ describe('Home beta', () => {
       for (const group of ['.progress','.legend']) {
         for (const [key,ids] of Object.entries(targets)) {
           home.tab.set('docs'); home.search('no results'); home.chooseAccount(999);
-          home.resultFilter.set('review'); home.limit.set(80); f.detectChanges();
+          home.limit.set(80); f.detectChanges();
           const selector=group+' [data-evidence="'+key+'"] button';
           const button=root.querySelector<HTMLButtonElement>(selector);
           expect(button.getBoundingClientRect().width).toBeGreaterThan(0);
@@ -688,7 +722,6 @@ describe('Home beta', () => {
           expect(home.visible().map(row=>row.transactionId)).withContext(key).toEqual(ids);
           expect(home.tab()).toBe('tx');
           expect(home.limit()).toBe(20);
-          expect(home.resultFilter()).toBeNull();
           expect(home.query()).toBe('');
           expect(home.accountId()).toBeNull();
         }
@@ -818,6 +851,32 @@ describe('Home beta', () => {
       http.verify();
     });
   }
+
+  it('uses server capability for private linking and upload without a transaction record', () => {
+    const {f,http,overview,view} = setup(true);
+    const home=f.componentInstance;
+    const row={...view.rows[0],kind:'private',transactionId:null,canAttachDocument:true,evidence:'not-required'};
+    const doc={id:53,amount:118,currency:'ILS',date:row.date,linkable:true,type:'receipt',name:'קבלה'};
+    const snapshot={...view,rows:[row],documents:[doc]};
+    overview.flush(snapshot);f.detectChanges();
+    const payment=home.data().rows[0];
+    home.openPayment(payment); f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('שיוך מסמך קיים');
+    home.startComparison();home.linkDocuments(payment);
+    const link=http.expectOne(r=>r.url.endsWith('/link'));
+    expect(link.request.body).toEqual(jasmine.objectContaining({id:row.id,documentIds:[53]}));
+    link.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(snapshot);
+    const input = {files:[new File(['test'],'receipt.pdf')]} as unknown as HTMLInputElement;
+    home.attach(input,{...payment,canAttachDocument:false});
+    http.expectNone(r=>r.url.endsWith('/evidence/0'));
+    home.attach(input,payment);
+    const post=http.expectOne(r=>r.url.endsWith('/evidence/0'));
+    expect(post.request.body.get('externalTransactionId')).toBe(row.id);
+    post.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    f.destroy();http.verify();
+  });
 
   it('requires dismissal feedback, cancels and clears it when selecting another document',()=>{
     const {home,root,click,http,f,view}=suggestions();
@@ -1086,7 +1145,7 @@ describe('Home beta', () => {
   });
 
   for (const profile of ['exempt','licensed']) {
-    it('uses the shared receipt stack, save hold and result links for ' + profile + ' demo', fakeAsync(() => {
+    it('uses the shared receipt stack, save hold and close icon for ' + profile + ' demo', fakeAsync(() => {
       const {f, http, overview, view, collection} = setup(false,profile.toUpperCase(),true);
       overview.flush(view);
       const uid = 'onboarding-demo-' + profile + '-v1';
@@ -1127,8 +1186,11 @@ describe('Home beta', () => {
       f.detectChanges();
       expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('הסתיימה בהצלחה');
       expect(home.holdSummary()).toBeFalse();
-      home.openResults('matches');
-      expect(home.visible().map(r=>r.id)).toEqual(['a']);
+      expect(root.querySelectorAll('app-onboarding-ai-stack button').length).toBe(1);
+      root.querySelector<HTMLButtonElement>('.close-panel button').click();
+      f.detectChanges();
+      expect(root.querySelector('app-onboarding-ai-stack')).toBeNull();
+      expect(root.textContent).not.toContain('סיכום תקופת ההיכרות');
       const ack = http.expectOne(r=>r.url.endsWith('/onboarding/acknowledge'));
       expect(ack.request.body).toEqual({business:'123',key:'mail'});
       ack.flush({ok:true});
@@ -1214,23 +1276,38 @@ describe('Home beta', () => {
     expect(root.querySelector('.hero')).not.toBeNull();
     expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('הסתיימה בהצלחה');
     expect(root.querySelector('.new-match')).not.toBeNull();
-    home.openResults('matches');
-    expect(home.visible().map(r=>r.id)).toEqual([view.rows[0].id]);
-    http.expectOne(r=>r.url.endsWith('/onboarding/acknowledge')).flush({ok:true});
+    expect(root.querySelectorAll('app-onboarding-ai-stack button').length).toBe(1);
     (home as any).readIntro({...terminal,onboarding:{...terminal.onboarding,acknowledged:true}});
     f.detectChanges();
-    expect(home.presentation()).toBe('mini');
-    home.openResults('review');
-    f.detectChanges();
-    expect(root.textContent).toContain('קובץ לבדיקה');
-    home.showSummary('closed');
+    expect(root.querySelector('app-onboarding-ai-stack')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('.close-panel button').click();
     f.detectChanges();
     expect(root.querySelector('app-onboarding-ai-stack')).toBeNull();
-    expect(root.textContent).toContain('סיכום תקופת ההיכרות');
+    expect(root.textContent).not.toContain('סיכום תקופת ההיכרות');
     f.destroy();
   }));
 
-  it('keeps a dismissed introduction available without taking over a later visit', () => {
+  for (const state of ['running', 'completed']) {
+    it('leaving Home only acknowledges a finished scan, state ' + state, () => {
+      const {f,http,overview,view} = setup();
+      const onboarding = {key:'leaving',business:'123',state,saving:false,acknowledged:false,
+        startDate:'2026-10-01',endDate:'2026-12-27'};
+      overview.flush({...view,onboarding});
+      f.detectChanges();
+      http.expectOne(r => r.params.get('period') === 'intro').flush({...view,onboarding,
+        mailRun:{ids:['r'],active:state==='running',documents:[]}});
+      f.detectChanges();
+      expect(f.nativeElement.querySelector('app-onboarding-ai-stack')).not.toBeNull();
+      f.destroy();
+      if (state === 'completed') {
+        const ack=http.expectOne(r=>r.url.endsWith('/onboarding/acknowledge'));
+        expect(ack.request.body).toEqual({business:'123',key:'leaving'});
+        ack.flush({ok:true});
+      } else http.expectNone(r=>r.url.endsWith('/onboarding/acknowledge'));
+    });
+  }
+
+  it('keeps the period available without reopening a dismissed panel on a later visit', () => {
     const {f,overview,view}=setup();
     overview.flush({...view,onboarding:{key:'done',business:'123',state:'completed',saving:false,
       startDate:'2026-10-01',endDate:'2026-12-27',acknowledged:true}});
@@ -1263,7 +1340,7 @@ describe('Home beta', () => {
       ]}});
     f.detectChanges();
     const card=root.querySelector<HTMLElement>('.onboarding-progress')!;
-    expect(Array.from(card.querySelectorAll('dd'),x=>x.textContent)).toEqual(['2','1','1','1']);
+    expect(Array.from(card.querySelectorAll('dd'),x=>x.textContent)).toEqual(['1','1','1','1']);
     expect(root.querySelector('app-work-activity')).toBeNull();
     expect(root.querySelector('.mail-import')).toBeNull();
     for(const width of [320,390,1024]) {
