@@ -35,7 +35,7 @@ export class EmailIntakeStorage {
     readonly pdf: PdfInspectionService,
     @Optional() readonly routing?: EmailRoutingService,
   ) {}
-  async accept(run: EmailRun, item: EmailItem, bytes: Buffer, options: { hold?: boolean; inspection?: { hash: string; result: PdfInspection } } = {}) {
+  async accept(run: EmailRun, item: EmailItem, bytes: Buffer, options: { staging?: Map<string, Promise<string>>; hold?: boolean; inspection?: { hash: string; result: PdfInspection } } = {}) {
     if (!this.store.enabled()) throw new Error('Durable intake disabled');
     const metadata = typeof item.source_metadata_json==='string'?JSON.parse(item.source_metadata_json):item.source_metadata_json||{};
     const decision = this.routing ? await this.routing.initial(run.firebase_id,run.integration_id,metadata.gmailFrom) : null;
@@ -150,8 +150,15 @@ export class EmailIntakeStorage {
       return { id: work.id, duplicate: !(options.hold && work.email_run_id === run.id && work.email_work_state === 'PIPELINE_HELD') };
     const token = await this.store.claimWork(work);
     if (!token) throw new Error('Content intake busy');
+    const key = JSON.stringify([run.firebase_id, run.business_number, business.driveFolderId]);
+    const cache = existing || item.attempts ? undefined : options.staging;
     try {
-      const folder = await pipelineTimed('FILE_DRIVE_STAGING_LOOKUP', () => this.drive.ensureIntakeStaging(business.driveFolderId));
+      let lookup = cache?.get(key);
+      if (!lookup) {
+        lookup = pipelineTimed('FILE_DRIVE_STAGING_LOOKUP', () => this.drive.ensureIntakeStaging(business.driveFolderId));
+        cache?.set(key, lookup);
+      }
+      const folder = await lookup;
       const candidates = await pipelineTimed('FILE_DRIVE_UPLOAD_RECOVERY', () => this.drive.findProtectedUploads(folder, work.email_upload_tag));
       let id: string;
       for (const candidate of candidates) {
@@ -189,6 +196,7 @@ export class EmailIntakeStorage {
       });
       return { id: work.id, duplicate: false };
     } catch (error) {
+      options.staging?.delete(key);
       await this.store.query(
         "UPDATE imported_documents SET email_lease_token=NULL,email_lease_expires_at=NULL,email_error_code='STORAGE_RETRY' WHERE id=? AND email_lease_token=?",
         [work.id, token],

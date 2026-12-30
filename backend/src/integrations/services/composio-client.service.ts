@@ -1,3 +1,4 @@
+import { gmailScan } from '../providers/gmail-initial-scan';
 import { onboardingDemoKey } from '../../demo-data/onboarding/access';
 import { gmailBatchBody, parseGmailMessageBatch } from '../providers/gmail-message-batch';
 import { pipelineTimed, pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
@@ -212,14 +213,19 @@ export class ComposioClientService {
         const safe = this.safeError(error);
         this.logFailure('tool_execute', toolkit, safe, tool, attempt + 1, layer);
         if (!['RATE_LIMIT', 'TRANSIENT'].includes(safe.category) || attempt >= 2) throw safe;
+        const scan = toolkit === 'gmail' && gmailScan.getStore();
+        if (scan && safe.category === 'RATE_LIMIT') throw safe;
         await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt));
+        if (scan) await scan.reads.budget.take(tool === 'GMAIL_FETCH_EMAILS' ? 5 : tool === 'GMAIL_GET_ATTACHMENT' ? 20 : 60);
       }
     }
   }
 
-  async fetchGmailMessageBatch(account: EmailAccountContext, ids: readonly string[], download: (url: string) => Promise<Buffer>) {
-    if (this.environment() !== 'dev' || (account.toolkit && account.toolkit !== 'gmail')) throw new EmailProviderError('ACCESS');
-    const binaryBody = gmailBatchBody(ids);
+  async fetchGmailMessageBatch(account: EmailAccountContext, ids: readonly string[], download: (url: string) => Promise<Buffer>, metadata = false) {
+    const scope = gmailScan.getStore();
+    if (account.environment !== this.environment() || (!scope && (account.environment !== 'dev' || metadata)) ||
+        (scope && ids.length > 5) || (account.toolkit && account.toolkit !== 'gmail')) throw new EmailProviderError('ACCESS');
+    const binaryBody = gmailBatchBody(ids, metadata);
     await pipelineTimed('GMAIL_BATCH_ACCOUNT_CHECK', () => this.assertAccount(account));
     const apiKey = process.env.COMPOSIO_API_KEY;
     if (!apiKey) throw new EmailProviderError('CONFIG');
@@ -230,6 +236,11 @@ export class ComposioClientService {
         body: JSON.stringify({ endpoint: 'https://gmail.googleapis.com/batch/gmail/v1', method: 'POST',
           user_id: this.userId(account.firebaseId), connected_account_id: account.connectedAccountId, binary_body: binaryBody }),
       }));
+      if (response.status === 429) {
+        const seconds = Number(response.headers.get('retry-after'));
+        throw new EmailProviderError('RATE_LIMIT', { httpStatus: 429,
+          ...(Number.isFinite(seconds) && seconds > 0 ? { retryMs: seconds * 1000 } : {}) });
+      }
       if (!response.ok) throw this.safeError({status: response.status});
       const result = objectValue(await response.json());
       if (result.status !== 200) throw this.safeError({status: result.status});
@@ -239,7 +250,7 @@ export class ComposioClientService {
       const body = typeof result.data === 'string' ? result.data
         : typeof result.binary_data?.url === 'string' ? (await pipelineTimed('GMAIL_BATCH_RESPONSE_DOWNLOAD', () => download(result.binary_data.url))).toString('utf8') : null;
       if (body === null) throw new EmailProviderError('CONTRACT');
-      return parseGmailMessageBatch(ids, type, body);
+      return parseGmailMessageBatch(ids, type, body, metadata);
     }).catch(error => { const safe = this.safeError(error); this.logFailure('batch_proxy_execute', 'gmail', safe); throw safe; });
   }
 

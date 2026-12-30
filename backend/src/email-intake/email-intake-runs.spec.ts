@@ -315,3 +315,55 @@ it('serializes pagination with two metadata slots and retains each source once a
  expect(t.run.pull_state).toBe('COMPLETE');expect(t.reader.durablePage).toHaveBeenCalledTimes(3);expect(maxListing).toBe(1);expect(maxMetadata).toBe(2);expect(t.rows.filter(r=>r.part_path.startsWith('root'))).toHaveLength(300);expect(t.hashes.size).toBe(250);
  }finally{if(previous===undefined)delete process.env.EMAIL_SCAN_CONCURRENCY;else process.env.EMAIL_SCAN_CONCURRENCY=previous;}
 });
+
+it('shares each Gmail batch but authorizes two messages concurrently, including partial responses', async () => {
+  const t = simulation();
+  t.run.sync_type = 'INITIAL';
+  t.integrations.findOwnedByIdOrThrow = async () => ({ status: 'ACTIVE', provider: 'GOOGLE' });
+  const ids = Array.from({ length: 12 }, (_, i) => String(i));
+  t.reader.durablePage.mockResolvedValue({ ids });
+  const batches: string[] = [], reads: string[] = [];
+  let active = 0, peak = 0;
+  t.reader.durableMessageBatch = async (_: unknown, group: string[]) => {
+    batches.push(...group);
+    await new Promise(resolve => setImmediate(resolve));
+    return new Map(group.slice(batches.length === group.length ? 1 : 0).map(id => [id, {}]));
+  };
+  t.reader.durableParts = async (_: unknown, id: string) => {
+    reads.push(id);
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    return [];
+  };
+  await t.create().step(t.run, 4);
+  expect(peak).toBe(2);
+  expect(batches.sort()).toEqual([...ids].sort());
+  expect(reads.sort()).toEqual([...ids].sort());
+  expect(t.run.pull_state).toBe('COMPLETE');
+});
+
+it('wakes a busy initial Gmail scan only after releasing its lease and capacity', async () => {
+  const t = simulation();
+  t.run.sync_type = 'INITIAL';
+  t.integrations.findOwnedByIdOrThrow = async () => ({ status: 'ACTIVE', provider: 'GOOGLE' });
+  const release = jest.fn();
+  t.store.db = { createQueryRunner: () => ({
+    connect: async () => ({}), query: async () => [{ acquired: 1 }], release,
+  }) };
+  const scanner = t.create();
+  const wake = jest.spyOn(scanner, 'requestWake').mockImplementation(() => {
+    expect(t.run.lease_token).toBeNull();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+  const start = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(start);
+  try {
+    t.reader.durablePage.mockImplementation(async () => {
+      clock.mockReturnValue(start + 31000);
+      return { ids: ['a', 'b'], nextPageToken: 'next' };
+    });
+    await scanner.tick();
+    expect(wake).toHaveBeenCalledTimes(1);
+  } finally { clock.mockRestore(); }
+});

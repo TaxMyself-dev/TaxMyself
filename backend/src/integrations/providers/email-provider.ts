@@ -18,6 +18,8 @@ export type EmailToolkit = 'gmail' | 'outlook';
 
 export interface EmailAccountContext {
   toolkit?: EmailToolkit;
+  /** Only the scanner's attachment discovery can use a verified text-only result. */
+  attachmentDiscovery?: boolean;
   /** Known sender for rule checks at each attachment-provider boundary. */
   senderEmail?: string | null;
   firebaseId: string;

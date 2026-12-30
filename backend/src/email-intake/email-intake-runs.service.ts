@@ -1,3 +1,4 @@
+import { gmailScan, InitialGmailReads } from '../integrations/providers/gmail-initial-scan';
 import { LinkDownloader } from './links/link-downloader.service';
 import { EmailRunLifecycleService } from './email-run-lifecycle.service';
 import { emailWorkerLock } from './email-worker-scope';
@@ -29,6 +30,7 @@ import { emailAccessErrorFields, emailAccessScope, recordEmailAccess, traceEmail
 import { EmailProviderError } from '../integrations/providers/email-provider.error';
 @Injectable()
 export class EmailIntakeRunsService implements OnModuleDestroy {
+  private readonly gmailReads = new Map<string, InitialGmailReads>();
   private running = false;
   private wakePending = false;
   private stopping = false;
@@ -247,7 +249,16 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     this.stopping = true;
   }
   async step(run: EmailRun, maxConcurrency = emailScanConcurrency()): Promise<boolean> {
-    return emailAccessScope.run({ runId: run.id, integrationId: run.integration_id }, () => this.runStep(run, maxConcurrency));
+    const execute = () => emailAccessScope.run({ runId: run.id, integrationId: run.integration_id }, () => this.runStep(run, maxConcurrency));
+    if (run.sync_type !== 'INITIAL') return execute();
+    for (const [id, prior] of this.gmailReads) {
+      if (!prior.budget.paused && Date.now() - prior.lastUsed > 600000) this.gmailReads.delete(id);
+    }
+    const reads = this.gmailReads.get(run.id) ?? new InitialGmailReads(run.id);
+    if (reads.budget.paused) return false;
+    this.gmailReads.set(run.id, reads);
+    reads.lastUsed = Date.now();
+    return gmailScan.run({ reads, textOnly: new Map() }, execute);
   }
 
   private async runStep(run: EmailRun, maxConcurrency: number): Promise<boolean> {
@@ -305,12 +316,19 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         emailAccessScope.run({ ...emailAccessScope.getStore(), itemId: item.id }, runItem);
       const scanStage = <T>(name: string, action: () => Promise<T>) =>
         traceEmailStage(this.logger, 'email.scan.item', name, action);
+      const initialGmail = run.sync_type === 'INITIAL' && integration.provider === IntegrationProvider.GOOGLE;
+      // One lease only. A retry must rediscover the folder for upload recovery.
+      const staging = initialGmail ? new Map<string, Promise<string>>() : undefined;
+      const reads = initialGmail ? gmailScan.getStore()?.reads : undefined;
+      const useBatch = reads?.batch && concurrency >= 3;
       const processMessage = (item: EmailItem) => inItem(item, async () => {
         metadataFailureStage = 'load_message';
         if (!hasEmailMemoryHeadroom()) return;
+        reads?.prefetched.delete(item.message_id);
         progressed = true;
         try {
           const parts = await metrics.measure('read_message', () => scanStage('read_message', () => this.reader.durableParts(integration, item.message_id, undefined, 'attachments')));
+          if (reads && (!reads.batch || !useBatch)) reads.budget.recordRead(true);
           await metrics.measure('persist_parts', () => scanStage('persist_parts', () => this.store.recordParts(run, token, item, parts)));
         } catch (error) {
           if (error instanceof EmailRuleBlockedError) {
@@ -337,11 +355,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               integration, item.message_id, item.part_path,
             )));
             itemStage = 'store_attachment';
-            const result = await metrics.measure('store_attachment', () => scanStage('store_attachment', () => this.storage.accept(run, item, bytes)));
+            const result = await metrics.measure('store_attachment', () => scanStage('store_attachment', () => this.storage.accept(run, item, bytes, { staging })));
             itemStage = 'finish_attachment';
-            await this.store.finishItem(
-              run, token, item, result.duplicate ? 'DUPLICATE' : 'IMPORTED', result.id,
-            );
+            await metrics.measure('finish_attachment', () => this.store.finishItem(
+              run, token, item, result.duplicate ? 'DUPLICATE' : 'IMPORTED', result.id, undefined, initialGmail,
+            ));
           } catch (error) {
             if (error instanceof EmailRuleBlockedError) {
               await this.store.finishItem(run,token,item,'FILTERED');
@@ -373,13 +391,49 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         stage = 'scan_lanes';
         const initialMessages = await this.store.items(run.id, 'message', 1);
         const needsMetadata = initialMessages.length > 0 || run.scan_state !== 'DONE';
-        const metadataSlots = needsMetadata ? (concurrency >= 5 ? 2 : 1) : 0;
+        const backlog = initialGmail && needsMetadata && concurrency >= 4
+          ? await this.store.items(run.id, 'part', 4, 'attachment') : [];
+        const parallelReads = (concurrency >= 5 ||
+          (initialGmail && concurrency >= 4 && backlog.length < 4));
+        const metadataSlots = needsMetadata ? (parallelReads ? 2 : 1) : 0;
+        // IDs only, across the lease boundary. Cache misses still take the
+        // authorized single path, including entries absent from a partial batch.
+        const attempted = reads?.prefetched ?? new Set<string>();
+        let batchEnabled = useBatch;
+        // Both metadata slots may select the same durable row. Share the fetch,
+        // then let each slot independently authorize its own unclaimed message.
+        let recoveringBatch = false;
+        let batchInFlight: Promise<void> | undefined;
         const fileSlots = concurrency - metadataSlots;
         let pageInFlight: Promise<void> | undefined;
         const nextMessage = async (started: ReadonlySet<string>): Promise<EmailItem | undefined> => {
           while (canAdmit()) {
             const items = await this.store.items(run.id, 'message', 20);
-            const item = items.find(item => !started.has(item.id));
+            // A partial reply requires individual fetches. Avoid competing with
+            // recovery for quota until the next complete group.
+            if (recoveringBatch && items.some(row => started.has(row.id))) return;
+            const available = items.filter(item => !started.has(item.id));
+            const item = available[0];
+            if (item && batchEnabled && !attempted.has(item.message_id)) {
+              if (batchInFlight) {
+                await batchInFlight;
+                continue;
+              }
+              const ids = available.map(row => row.message_id)
+                .filter(id => !attempted.has(id)).slice(0, reads?.budget.readyGroupSize ?? 5);
+              if (ids.length > 1) {
+                if (!canAdmit()) return;
+                batchInFlight = (async () => {
+                  const fetched = await metrics.measure('batch_messages', () => this.reader.durableMessageBatch(integration, ids));
+                  recoveringBatch = !ids.every(id => fetched.has(id));
+                  reads?.budget.recordRead(!recoveringBatch);
+                  ids.forEach(id => attempted.add(id));
+                  if (!fetched.size && reads) reads.batch = batchEnabled = false;
+                })();
+                try { await batchInFlight; }
+                finally { batchInFlight = undefined; }
+              }
+            }
             if (item) return item;
             if (items.length) return;
             if (!pageInFlight) { const pendingPage = (async () => {
@@ -435,6 +489,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       stage = 'refresh_run';
       const status = await metrics.measure('refresh_run', () => this.store.refreshRun(run, token));
       recordEmailAccess(this.logger, { event: 'email.scan.step', stage, outcome: 'completed', pull: status.pull, progressed });
+      if (status.pull === 'COMPLETE' || status.pull === 'PARTIAL') this.gmailReads.delete(run.id);
       stage = 'finalize_sync';
       if (status.pull === 'COMPLETE' && run.sync_type !== 'MANUAL') {
         let cursor = new Date(run.started_at);
@@ -470,6 +525,15 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           run.integration_id,
           'Documents retained for manual handling; the mail cursor was not advanced.',
         );
+      // A normal time slice may end just after a cron tick. Schedule a fresh
+      // fair selection after lease and capacity release, never bypass backoff.
+      if (this.running && initialGmail && progressed && status.pull === 'RUNNING' &&
+          Date.now() >= admissionDeadline && Date.now() >= this.providerLimitedUntil &&
+          !reads?.budget.paused && hasEmailMemoryHeadroom() &&
+          (current.scan_state !== 'DONE' || summary.messages.DISCOVERED ||
+            summary.pendingSources?.attachments)) {
+        this.wakePending = true;
+      }
       return progressed || status.pull === 'COMPLETE' || status.pull === 'PARTIAL';
     } catch (error) {
       if (error instanceof EmailRulesChangedError) {
