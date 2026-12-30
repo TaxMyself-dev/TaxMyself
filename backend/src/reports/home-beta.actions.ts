@@ -1,3 +1,4 @@
+import { evidenceIdentity, protectedExpense } from './evidence-payment';
 import { recordManualLink } from './evidence-decisions';
 import { sharedInvoices } from '../transactions/installment-evidence';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
@@ -58,11 +59,9 @@ async function focus(manager: EntityManager, uid: string, bn: string, row: Row, 
   const annual = scope === ExpenseReportScope.ANNUAL || s?.reviewDisposition === 'annual';
   const technical = !annual && scope === ExpenseReportScope.TECHNICAL;
   if (classify && (annual !== !!row.annual || technical !== !!row.technical)) stale();
-  const allowAnnualEvidence = evidenceOnly && (s?.confirmed || s?.isLocked) &&
-    (scope === ExpenseReportScope.ANNUAL || s?.reviewDisposition === 'annual');
   if (
     !c ||
-    !c.billId ||
+    (!evidenceOnly && !c.billId) ||
     c.billId !== row.billId ||
     c.merchantName !== row.name ||
     !(row.kind === 'income' && !evidenceOnly ? Number(c.amount) > 0 : Number(c.amount) < 0) ||
@@ -71,16 +70,16 @@ async function focus(manager: EntityManager, uid: string, bn: string, row: Row, 
     (s?.id ?? null) !== row.transactionId ||
     (!evidenceOnly && (s?.confirmed || s?.isLocked)) ||
     s?.isRejected ||
-    (s?.reviewDisposition && !allowAnnualEvidence && !(classify && s.reviewDisposition === 'annual')) ||
+    (s?.reviewDisposition && !((evidenceOnly || classify) && s.reviewDisposition === 'annual')) ||
     (!evidenceOnly && (s?.matchedDocumentId ?? null) !== row.documentId) ||
     (s?.category ?? c.category) !== row.category ||
     (s?.subCategory ?? c.subCategory) !== row.subCategory ||
-    (scope === ExpenseReportScope.ANNUAL && !allowAnnualEvidence && !classify) ||
-    (scope === ExpenseReportScope.TECHNICAL && !classify)
+    (scope === ExpenseReportScope.ANNUAL && !evidenceOnly && !classify) ||
+    (scope === ExpenseReportScope.TECHNICAL && !evidenceOnly && !classify)
   )
     stale();
-  const bill = await manager.findOne(Bill, { where: { userId: uid, id: c.billId }, lock });
-  if (!bill || (s?.businessNumber ?? c.businessNumber ?? bill.businessNumber) !== bn) stale();
+  const bill = c.billId ? await manager.findOne(Bill, { where: { userId: uid, id: c.billId }, lock }) : null;
+  if ((c.billId && !bill) || (s?.businessNumber ?? c.businessNumber ?? bill?.businessNumber) !== bn) stale();
   if (
     !evidenceOnly && await manager.findOne(Expense, {
       where: [
@@ -166,6 +165,18 @@ async function pendingDocument(
   return doc;
 }
 
+export async function homeEvidencePayment(manager: EntityManager, uid: string, bn: string, row: Row) {
+  const { c, s: existing } = await focus(manager, uid, bn, row, 'evidence');
+  if (!existing && (c.confirmed || c.isLocked || await protectedExpense(manager,uid,row.id,bn))) stale();
+  const s = existing ?? await manager.save(Slim,evidenceIdentity(c,bn));
+  if (s.matchedDocumentId != null && s.matchedDocumentId !== row.documentId) stale();
+  if (!s.businessNumber) {
+    await manager.update(Slim,{id:s.id,userId:uid},{businessNumber:bn});
+  }
+  if (c.installmentNumber > 1 && (await sharedInvoices(manager, uid, bn, [s.id])).has(s.id)) stale();
+  return {c,s};
+}
+
 export async function linkHomeDocuments(
   manager: EntityManager,
   uid: string,
@@ -174,23 +185,16 @@ export async function linkHomeDocuments(
   row: Row,
   ids: number[],
 ) {
-  const { c, s } = await focus(manager, uid, bn, row, 'evidence');
-  if (!s || s.privateOverride || !ids.length) stale();
-  if (c.installmentNumber > 1 && (await sharedInvoices(manager, uid, bn, [s.id])).has(s.id)) stale();
-  const where = { userId: uid, externalTransactionId: row.id };
+  if (!ids.length) stale();
+  const { c, s } = await homeEvidencePayment(manager, uid, bn, row);
   const closed = c.confirmed || c.isLocked || s.confirmed || s.isLocked ||
-    !!await manager.findOne(Expense, {
-      where: [
-        { ...where, approvalStatus: ExpenseApprovalStatus.APPROVED },
-        { ...where, isReported: true },
-      ],
-      lock,
-    });
+    !!await protectedExpense(manager,uid,row.id,bn);
   const currentPrimary = s.matchedDocumentId && await manager.findOne(Doc, {
     where: { id: s.matchedDocumentId, userId: owner, businessNumber: bn,
       matchedTransactionId: s.id, deletedAt: IsNull() },
     lock,
   });
+  if (s.matchedDocumentId && !currentPrimary) stale();
   const canPair = !closed && currentPrimary && row.documentId === currentPrimary.id &&
     currentPrimary.status === Status.PENDING_REVIEW && !currentPrimary.confirmedExpenseId &&
     !currentPrimary.pairedWithDocumentId && [Type.INVOICE, Type.RECEIPT].includes(currentPrimary.documentType);

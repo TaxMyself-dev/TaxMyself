@@ -558,9 +558,9 @@ describe('home beta', () => {
   });
 
   it.each(['2026-11','2026M11'])('scopes matching to the displayed unresolved documents and payments in %s', async period => {
-    const matchDocumentsForBusiness = jest.fn();
+    const matchPendingDocuments = jest.fn();
     const self: any = {
-      matching: { matchDocumentsForBusiness },
+      matching: { matchPendingDocuments },
       read: async () => ({
         ctx: { banking: true, expenses: true, uid: 'demo', owner: { index: 2 } },
         range: homePeriod(period,period.includes('M')),
@@ -570,20 +570,35 @@ describe('home beta', () => {
         ],
         result: {
           rows: [
-            { transactionId: 3, kind: 'business', editable: true, evidence: 'missing', ils: 1 },
-            { transactionId: 2, kind: 'business', editable: false, evidence: 'missing', ils: 1 },
-            { transactionId: 9, kind: 'private', editable: true, evidence: 'missing', ils: 1 },
+            { id: 'business', canAttachDocument:true, transactionId: 3, kind: 'business', editable: true, evidence: 'missing', ils: 1 },
+            { id: 'locked', canAttachDocument:true, transactionId: 2, kind: 'business', editable: false, evidence: 'missing', ils: 1 },
+             { id:'cache', canAttachDocument:true, transactionId:null, kind:'unclassified', editable:true, evidence:'missing' },
+            { id:'donation', canAttachDocument:true, transactionId:7, kind:'other', annual:true, editable:true, evidence:'missing' },
+            { id:'private', canAttachDocument:true, transactionId: 9, kind: 'private', editable: true, evidence: 'missing', ils: 1 },
           ],
         },
       }),
     };
     await HomeBetaController.prototype.match.call(self, req, { business: 'a', period });
-    expect(matchDocumentsForBusiness).toHaveBeenCalledWith('demo', 2, 'a', {
-      from:new Date('2026-11-01'), to:new Date(period === '2026M11' ? '2026-11-30' : '2026-12-31'),
-    }, {
-      documents: [4],
-      transactions: [3],
+    expect(matchPendingDocuments).toHaveBeenCalledWith('demo', {
+      businessNumber:'a',
+      home:{documents:new Set([4]),payments:new Set(['business','private','donation','cache'])},
     });
+  });
+
+  it('resolves a cache-only upload strictly within the Home selection before queuing it',async()=>{
+    const cache={externalTransactionId:'cache',userId:'owner',billId:null,amount:-40,businessNumber:'a'};
+    const row=summarizeHome([cache as any],[]).rows[0];
+    const manager={findOne:jest.fn().mockResolvedValueOnce(cache).mockResolvedValue(null),
+      save:jest.fn().mockResolvedValue({id:51,businessNumber:'a'})};
+    const self:any={read:async()=>({ctx:{uid:'owner',banking:true,expenses:true},result:{rows:[row]}}),
+      db:{transaction:fn=>fn(manager)},review:{uploadDocAndLinkToTx:jest.fn()}};
+    const file={originalname:'receipt.pdf',buffer:Buffer.from('PDF'),mimetype:'application/pdf'};
+    const upload=(key:string)=>HomeBetaController.prototype.upload.call(self,{user:{firebaseId:'owner'}},'a','2026M11',0,file,key);
+    await expect(upload('other')).rejects.toMatchObject({status:403});
+    expect(manager.save).not.toHaveBeenCalled();
+    await upload('cache');
+    expect(self.review.uploadDocAndLinkToTx).toHaveBeenCalledWith('owner','a',51,file,'owner',true);
   });
   it('never treats an unknown FX conversion as shekels', () => {
     expect(

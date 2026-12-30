@@ -300,4 +300,22 @@ describe('home beta writes', () => {
     }
     expect(service.classifyForHome).not.toHaveBeenCalled();
   });
+
+  it.each([{reviewDisposition:'annual'},{reportScope:'annual'},{privateOverride:true},{isRecognized:false}])(
+    'explicit evidence links preserve classification %j',async fields=>{
+      const m=fixture();
+      m.findOne.mockResolvedValueOnce(cache).mockResolvedValueOnce({...slim,...fields});
+      await linkHomeDocuments(m,'owner',1,'A',row,[10]);
+      expect(m.update).toHaveBeenCalledWith(SlimTransaction,{id:1,userId:'owner'},{matchedDocumentId:10});
+    });
+  it('attaches to a cache-only charge without inventing a business category',async()=>{
+    const m=fixture();
+    m.findOne.mockResolvedValueOnce({...cache,userId:'owner',category:null,subCategory:null}).mockResolvedValueOnce(null);
+    m.save=jest.fn().mockResolvedValue({id:44,businessNumber:'A'});
+    await linkHomeDocuments(m,'owner',1,'A',{...row,transactionId:null,category:null,subCategory:null},[10]);
+    expect(m.save).toHaveBeenCalledWith(SlimTransaction,expect.objectContaining({
+      externalTransactionId:'tx',businessNumber:'A',category:'',classificationType:null,
+    }));
+    expect(m.update).toHaveBeenCalledWith(SlimTransaction,{id:44,userId:'owner'},{matchedDocumentId:10});
+  });
 });

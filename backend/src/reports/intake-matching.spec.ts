@@ -209,4 +209,25 @@ describe('automatic intake matching', () => {
     expect(slims.update).toHaveBeenCalledTimes(expected);
   });
 
+
+  it.each([[{reviewDisposition:'annual'},1],[{reportScope:'annual'},1],[{privateOverride:true},0],
+    [{reviewDisposition:'deferred'},0],[{hasPhysicalDocument:true},0],[{isLocked:true},0]] as const)(
+    'matches evidence independently of recognition while respecting %j',async(flags,expected)=>{
+      const {matcher,slims,cache,docs}=fixture();
+      const [,preferred]=await cache.find();
+      cache.find.mockResolvedValue([preferred]);
+      const [slim]=await slims.find();
+      Object.assign(slim,{isRecognized:false},flags);
+      expect(await matcher.matchPendingDocuments('owner')).toBe(expected);
+      expect(docs.update).toHaveBeenCalledTimes(expected);
+      if(expected) expect(slims.update).toHaveBeenCalledWith(20,{matchedDocumentId:10});
+    });
+  it('never writes outside a scoped Home rematch or over an approved expense',async()=>{
+    const {matcher,manager,docs}=fixture();
+    const home={documents:new Set([10]),payments:new Set(['not-visible'])};
+    expect(await matcher.matchPendingDocuments('owner',{businessNumber:'business-a',home})).toBe(0);
+    manager.findOne.mockResolvedValue({isReported:true} as any);
+    expect(await matcher.matchPendingDocuments('owner')).toBe(0);
+    expect(docs.update).not.toHaveBeenCalled();
+  });
 });

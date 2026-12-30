@@ -1550,9 +1550,8 @@ export class ReportReviewService {
     const slim = await this.slimRepo.findOne({ where: { id: slimTransactionId } });
     if (!slim) throw new NotFoundException(`Transaction ${slimTransactionId} not found`);
     if (slim.userId !== firebaseId) throw new ForbiddenException('Transaction does not belong to caller');
-    const closedAnnualEvidence = homeEvidenceOnly && slim.reviewDisposition === 'annual' &&
-      (slim.isLocked || slim.confirmed);
-    if (slim.reviewDisposition && !closedAnnualEvidence)
+    const annualEvidence = homeEvidenceOnly && slim.reviewDisposition === 'annual';
+    if (slim.reviewDisposition && !annualEvidence)
       throw new BadRequestException('התנועה סווגה לטיפול אחר; יש לשנות את הסיווג לפני אישור או קישור');
     if (slim.isRejected) throw new BadRequestException('התנועה נדחתה; יש לבטל את הדחייה לפני אישור או קישור');
     if (slim.businessNumber !== businessNumber) {
