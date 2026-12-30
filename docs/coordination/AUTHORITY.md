@@ -59,8 +59,9 @@ standard operation does not repeatedly interrupt Elazar.
 
 ## Production access
 
-The binding production-access rules are in `PRODUCTION_POLICY.md`. Production
-access is currently disabled, including read-only connectivity checks.
+The binding rules in `PRODUCTION_POLICY.md` deny production access including
+connectivity checks except for the isolated, incident-specific read of
+sanitized log summaries by Elazar's designated diagnostics worker Omer.
 
 ## Approval inheritance
 
