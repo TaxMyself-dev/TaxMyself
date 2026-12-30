@@ -142,3 +142,13 @@ together with a bounded evidence reference.
   scrolling on mobile; other tab-bar consumers retain their default. The dev
   chat uses the available route height, a separately scrolling message area,
   wrapping actions and safe-area padding.
+
+## Shared videos
+
+Under Content, AdminVideosModule loads the campaign list and playback counts from
+the guarded admin/videos endpoint. To publish, choose a title, a unique lowercase
+slug, an H.264 MP4 up to 24 MiB and a raster flyer up to 5 MiB. Only share material
+approved for public access. Copy the resulting /watch/<slug> address. Published
+addresses are permanent. The original /watch link remains reserved and tracked
+as expenses. The counter starts at rollout and counts playback starts per page load,
+not unique viewers or completed views. Refresh the list to see later plays.

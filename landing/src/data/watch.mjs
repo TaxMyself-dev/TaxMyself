@@ -1,4 +1,4 @@
-// The empty slug permanently owns /watch. Give each new campaign its own slug.
+// The original static page owns /watch. Publish new slugs through Admin → Content.
 export const campaigns = [
   {
     slug: '',

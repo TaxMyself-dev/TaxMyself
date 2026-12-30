@@ -1,0 +1,38 @@
+<section aria-labelledby="videos-title">
+  <header>
+    <h2 id="videos-title">סרטונים לשיתוף</h2>
+    <app-p-button buttonText="רענון צפיות" variant="text" [disabled]="loading || publishing" (onButtonClicked)="refresh()" />
+    <app-p-button [buttonText]="expanded ? 'סגירה' : 'סרטון חדש'" [disabled]="publishing" (onButtonClicked)="expanded = !expanded" />
+  </header>
+  <div [hidden]="!expanded">
+    <fieldset [disabled]="publishing">
+      <legend>פרסום סרטון בכותרת ובכתובת לבחירתכם</legend>
+      <div class="fields">
+        <app-input-text [parentForm]="form" controlName="title" labelText="כותרת הסרטון" placeholder="עד 100 תווים" errorText="נדרשת כותרת עד 100 תווים" />
+        <div>
+          <app-input-text [parentForm]="form" controlName="slug" labelText="סיומת הקישור" placeholder="לדוגמה pension" errorText="אותיות אנגליות קטנות, ספרות ומקפים עד 64 תווים" />
+          <small dir="ltr">{{domain}}/watch/{{slug}}</small>
+          @if (taken) { <p role="alert">כתובת זו כבר בשימוש</p> }
+        </div>
+        <label>סרטון MP4 בקידוד H.264 עד 24 מ״ב
+          <app-generic-input [parentForm]="form" controlName="video" [inputType]="fileType" title="בחירת סרטון" fileTypes="video/mp4" (onInputChange)="select('video',$event)" />
+        </label>
+        <label>פלייר לוואטסאפ · JPG, PNG או WebP עד 5 מ״ב
+          <app-generic-input [parentForm]="form" controlName="flyer" [inputType]="fileType" title="בחירת פלייר" fileTypes="image/jpeg,image/png,image/webp" (onInputChange)="select('flyer',$event)" />
+        </label>
+      </div>
+      <p>לאחר הפרסום כל מי שיקבל את הקישור יוכל לצפות בסרטון. הכתובת קבועה.</p>
+      <app-p-button [buttonText]="publishing ? 'מעלה ומפרסם…' : 'פרסום הסרטון'" [disabled]="!ready" (onButtonClicked)="publish()" />
+    </fieldset>
+  </div>
+  @if (error) { <p role="alert">{{error}}</p> }
+  <div role="status">{{ loading ? 'טוען סרטונים…' : message }}</div>
+  <p>צפייה נספרת בתחילת הניגון, פעם אחת בכל טעינת עמוד. המספר אינו מייצג צופים ייחודיים.</p>
+  @for (row of rows; track row.path) {
+    <article>
+      <div><strong>{{row.title}}</strong><a [href]="domain + row.path" target="_blank" rel="noopener" dir="ltr">{{domain + row.path}}</a></div>
+      <span><b>{{row.views}}</b> צפיות</span>
+      <app-p-button buttonText="העתקת קישור" variant="outlined" (onButtonClicked)="copy(row)" />
+    </article>
+  }
+</section>

@@ -1,0 +1,13 @@
+section { margin-block: 24px; background: var(--night-panel); border: 1px solid var(--night-line); border-radius: 22px; padding: clamp(14px, 3vw, 30px); }
+header, article { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+h2, article > div { flex:1 1 220px; margin:0; overflow-wrap:anywhere; }
+article { padding-block:16px; border-top:1px solid var(--night-line); gap:24px; }
+article b { font-size:1.4rem; }
+a, small { display:block; width:fit-content; max-width:100%; overflow-wrap:anywhere; margin-top:6px; color:var(--night-good); }
+fieldset { min-width:0; margin:22px 0; padding:18px; border:1px solid var(--night-line); border-radius:16px; }
+legend, label { font-weight:700; }
+.fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+app-generic-input { display:block; margin-top:8px; max-width:100%; overflow:auto; }
+[role=alert] { color:var(--night-red); }
+[role=status] { color:var(--night-good); }
+@media(max-width:680px) { .fields { grid-template-columns:1fr; } article {gap:12px} article>div {flex-basis:100%} }

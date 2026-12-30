@@ -1,0 +1,163 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { Test } from '@nestjs/testing';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import request = require('supertest');
+import {
+  AdminVideosController,
+  PublicVideosController,
+} from './campaigns.controller';
+import { CampaignsService } from './campaigns.service';
+import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
+import { AdminGuard } from '../guards/admin.guard';
+
+function storage() {
+  const files = new Map<string, any>();
+  const missing = () => {
+    throw { code: 404 };
+  };
+  const file = (name: string) => ({
+    name,
+    get metadata() {
+      return files.get(name)?.meta;
+    },
+    async save(data, opts) {
+      if (opts.preconditionOpts?.ifGenerationMatch === 0 && files.has(name))
+        throw { code: 412 };
+      files.set(name, { data, meta: { ...opts.metadata, metageneration: 1 } });
+    },
+    async download() {
+      return [files.get(name)?.data ?? missing()];
+    },
+    async getMetadata() {
+      return [files.get(name)?.meta ?? missing()];
+    },
+    async setMetadata(update, opts) {
+      const row = files.get(name);
+      if (row.meta.metageneration !== opts.ifMetagenerationMatch)
+        throw { code: 412 };
+      row.meta = { ...update, metageneration: row.meta.metageneration + 1 };
+    },
+    async delete() {
+      files.delete(name);
+    },
+    async getSignedUrl() {
+      return ['https://storage.invalid/' + name];
+    },
+  });
+  return {
+    file,
+    files,
+    async getFiles({ prefix }) {
+      return [[...files.keys()].filter((k) => k.startsWith(prefix)).map(file)];
+    },
+  };
+}
+
+describe('video publishing', () => {
+  let app: INestApplication;
+  const bucket = storage();
+  const media = (name: string) =>
+    readFileSync(
+      resolve(__dirname, '../../../landing/public/media/watch', name),
+    );
+  const video = media('expenses-v13.mp4'),
+    flyer = media('expenses-v5.png');
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [AdminVideosController, PublicVideosController],
+      providers: [CampaignsService],
+    })
+      .overrideGuard(FirebaseAuthGuard)
+      .useValue({
+        canActivate: (ctx) =>
+          !!ctx.switchToHttp().getRequest().headers.authorization,
+      })
+      .overrideGuard(AdminGuard)
+      .useValue({
+        canActivate: (ctx) =>
+          ctx.switchToHttp().getRequest().headers.authorization === 'admin',
+      })
+      .compile();
+    Object.defineProperty(module.get(CampaignsService), 'bucket', {
+      get: () => bucket,
+    });
+    app = module.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, transform: true }),
+    );
+    // Keep a single listener open across concurrent Supertest requests.
+    await app.listen(0, '127.0.0.1');
+  });
+  afterAll(() => app.close());
+  beforeEach(() => bucket.files.clear());
+  const api = () => request(app.getHttpServer());
+  const publish = (slug = 'summer', mp4 = video, image = flyer) =>
+    api()
+      .post('/admin/videos')
+      .set('Authorization', 'admin')
+      .field('slug', slug)
+      .field('title', '<קיץ> & "וידאו"')
+      .attach('video', mp4, 'test.mp4')
+      .attach('flyer', image, 'test.png');
+  const list = () => api().get('/admin/videos').set('Authorization', 'admin');
+  it('requires authentication and persisted admin role for reading and publishing', async () => {
+    expect(Reflect.getMetadata(GUARDS_METADATA, AdminVideosController)).toEqual(
+      [FirebaseAuthGuard, AdminGuard],
+    );
+    await api().get('/admin/videos').expect(403);
+    await api()
+      .post('/admin/videos')
+      .set('Authorization', 'client')
+      .expect(403);
+  });
+  it('publishes real media, renders safe metadata and returns only published assets', async () => {
+    await publish().expect(201);
+    const { text } = await api().get('/watch/summer').expect(200);
+    expect(text).toContain('https://keepintax.co.il/watch/summer/flyer.jpg');
+    expect(text).toContain('&lt;קיץ&gt; &amp; &quot;וידאו&quot;');
+    expect(text).toContain('data-campaign="summer"');
+    expect(text).toContain('tel:+972545401296');
+    expect(text).toContain('https://wa.me/972552610838');
+    expect(text).not.toContain('tinyurl');
+    await api()
+      .get('/watch/summer/flyer.jpg')
+      .expect('Content-Type', /image\/jpeg/)
+      .expect(200);
+    await api()
+      .get('/watch/summer/video.mp4')
+      .expect(302)
+      .expect('Location', /storage.invalid.*video.mp4/);
+    expect((await list()).body[1].views).toBe(0);
+    await api().get('/watch/nope/video.mp4').expect(404);
+  });
+  it('rejects unsafe slugs, reserved routes, missing and invalid files', async () => {
+    for (const slug of ['expenses', 'a/b', '..', '-start', 'a'.repeat(65)])
+      await publish(slug).expect(400);
+    await publish('x', Buffer.from('not a movie')).expect(400);
+    await publish('x', video, Buffer.from('not a flyer')).expect(400);
+    await api().post('/admin/videos').set('Authorization', 'admin').expect(400);
+    expect(bucket.files.size).toBe(0);
+  });
+  it('isolates competing uploads to the same slug', async () => {
+    const results = await Promise.all([publish(), publish()]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(bucket.files.size).toBe(3);
+  });
+  it('counts distinct playback events and not previews, retries or missing campaigns', async () => {
+    await publish().expect(201);
+    const start = (id: string, slug = 'summer') =>
+      api()
+        .post('/watch/' + slug + '/plays')
+        .send({ play: id.padStart(32, '0') });
+    await start('1', 'unknown').expect(404);
+    await start('not-hex').expect(400);
+    await Promise.all(['1', '1', '2', '3'].map((x) => start(x).expect(204)));
+    await start('1', 'expenses').expect(204);
+    expect((await list()).body.map((c) => [c.path, c.views])).toEqual([
+      ['/watch', 1],
+      ['/watch/summer', 3],
+    ]);
+  });
+});

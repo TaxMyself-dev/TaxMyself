@@ -1,0 +1,19 @@
+@font-face {font-family:Simpler;src:url(/assets/Simpler-Regular.otf);font-display:swap}
+@font-face {font-family:Simpler;font-weight:700;src:url(/assets/Simpler-Bold.otf);font-display:swap}
+* {box-sizing:border-box}
+body {margin:0;font:18px Simpler,Arial,sans-serif;background:#070a30;color:white}
+main {display:flex;align-items:center;justify-content:center;gap:6vw;min-height:100svh;padding:24px}
+video {width:min(46vw,52svh,510px);max-height:89svh;background:black;border-radius:18px;aspect-ratio:9/16}
+section {width:min(100%,400px)}
+h1 {font-size:clamp(34px,4.2vw,58px);line-height:1.12;overflow-wrap:anywhere}
+a {color:#76e8c6;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+a:hover {text-decoration:underline}
+.register {font-size:20px;font-weight:bold;background:#e5ff35;color:#070a30;padding:14px;border-radius:40px;width:100%}
+nav {display:flex;justify-content:space-evenly;flex-wrap:wrap;margin-top:8px}
+@media(max-width:760px) {
+  main {flex-direction:column;padding:12px;gap:12px}
+  section {text-align:center}
+  section>a:first-child {display:none}
+  h1 {font-size:22px;margin:0 0 12px}
+  video {width:min(100%,max(248px,calc((100svh - 200px)*.5625)))}
+}

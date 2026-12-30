@@ -1,3 +1,5 @@
+import { AdminVideosController, PublicVideosController } from '../campaigns/campaigns.controller';
+import { CampaignsService } from '../campaigns/campaigns.service';
 import { IdentityImagesModule } from '../identity-images/identity-images.module';
 import { ProfileImageController } from '../identity-images/profile-image.controller';
 import { forwardRef, Module, MiddlewareConsumer } from '@nestjs/common';
@@ -28,8 +30,9 @@ import { BillingModule } from '../billing/billing.module';
     GoogleDriveModule,
     forwardRef(() => BillingModule),
   ],
-  controllers: [UsersController, ProfileImageController, WebinarController],
+  controllers: [UsersController, ProfileImageController, WebinarController, AdminVideosController, PublicVideosController],
   providers: [
+    CampaignsService,
     UsersService,
     AuthService,
     FirebaseAuthGuard,

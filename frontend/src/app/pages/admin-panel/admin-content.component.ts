@@ -1,3 +1,4 @@
+import { AdminVideosModule } from './admin-videos.component';
 import { CommonModule } from '@angular/common';
 import { Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -9,7 +10,7 @@ import { SelfEmployedGuideComponent } from './self-employed-guide.component';
   templateUrl: './admin-content.component.html',
   styleUrls: ['./admin-content.component.scss'],
   standalone: true,
-  imports: [CommonModule, IonicModule, RouterLink, SelfEmployedGuideComponent],
+  imports: [CommonModule, IonicModule, RouterLink, SelfEmployedGuideComponent, AdminVideosModule],
 })
 export class AdminContentComponent {
   guideOpen = false;
