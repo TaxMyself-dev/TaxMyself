@@ -6,20 +6,35 @@ By default Codex managers and workers must not obtain, test, or use production a
 They must not query the live production database, inspect live services, deploy,
 restart services, invoke live webhooks, or request production credentials.
 
-### Sole exception in Elazar's environment for his isolated diagnostics worker
+### Standing supervised log access for Omer in Elazar's Codex team
 
-Only Omer in Elazar's dedicated Debug environment may read sanitized
-production log summaries for a specific incident explicitly authorized by
-Elazar. Scope each read to that incident and time window, with expiry,
-revocation and an audit trail. Return only redacted findings to the manager.
-No other worker or manager may read logs or use Omer as a proxy for raw data.
+This workflow applies only to Elazar's Codex team. Shmuel independently
+chooses how to read logs and connect to production within his existing
+authorizations. He does not need to go through Omer or Elazar's browser
+handoff. This workflow neither grants nor limits Shmuel's access and
+does not change the default restrictions on Codex agents.
 
-This requires verified technical isolation and enforcement by the diagnostics
-service. A chat name, thread ID, shared connector or written policy alone
-does not grant access. If isolation or scope cannot be verified, stop before
-any live call. Never unlock a shared identity. No database access (including
-reads), raw logs, cloud console, credentials, writes, retries of business
-operations or changes to infrastructure are authorized by this exception.
+For each incident Elazar asks Omer to investigate, Omer may search Google
+Cloud Logs Explorer directly, read-only, under Elazar's supervision. No
+per-incident policy amendment, separate Windows user or pre-redacted view
+is required. Elazar's managers and other workers have no production access.
+
+1. Omer opens a fresh dedicated browser window and transfers control to
+   Elazar before authentication. Elazar signs in personally and hands
+   control back. Never observe, enter, store or reuse credentials or MFA.
+2. Keep the session with Omer and Elazar only. No shared connector or session
+   sharing. Use the minimum relevant fields and time range. Respect explicit
+   limits. Never attribute a failure by time alone. Report redacted findings
+   only. No database access, other console resources, exports, screenshots,
+   writes, permission changes or business retries.
+3. Stop on withdrawal, loss of supervision or unexpected exposure. Return
+   control for sign-out and close the dedicated window at completion.
+   Record only the task, time scope and sanitized outcome. No standing
+   authenticated session. Platform access controls always apply.
+
+Automated access remains separate. Only Omer may read sanitized summaries
+via a verified isolated diagnostics service with scoped expiring authorization,
+revocation and audit. A chat name or thread ID alone never proves isolation.
 
 ### Shmuel's personal support workflow
 

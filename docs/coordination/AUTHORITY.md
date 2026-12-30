@@ -59,9 +59,10 @@ standard operation does not repeatedly interrupt Elazar.
 
 ## Production access
 
-[Production policy](PRODUCTION_POLICY.md) denies production access, including
-connectivity checks, by default. Elazar's isolated diagnostics exception
-remains restricted to Omer and sanitized incident log summaries.
+Production access is denied except for Omer's supervised read-only log
+searches and isolated diagnostics as defined in `PRODUCTION_POLICY.md`.
+This exception is specific to Elazar's Codex team. It does not govern
+Shmuel's own authorized log access or production connections.
 
 Only in Shmuel's personal local profile, any Keepintax chat may request
 support under that policy. Shmuel's scoped read consent
