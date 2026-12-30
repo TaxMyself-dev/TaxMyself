@@ -24,7 +24,7 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
   const ownedArgs = ownedIds.map(() => '?').join(',');
   const rows: {
     importId: number; documentId: number | null; name: string; amount: string | number | null;
-    currency: string; workState: string; documentStatus: string | null; matched: string | number;
+    currency: string; workState: string; decision: string | null; documentStatus: string | null; matched: string | number;
     subIndex: number | null; hasFile: number | string; analysisState: string | null;
   }[] = await db.query(
     `SELECT i.id AS importId, d.id AS documentId, d.sub_index AS subIndex,
@@ -36,7 +36,7 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
                ORDER BY j.sequence DESC LIMIT 1
             ) ELSE NULL END AS analysisState,
             COALESCE(NULLIF(d.supplier,''), i.filename) AS name, d.amount, COALESCE(d.currency,'ILS') AS currency,
-            i.email_work_state AS workState, d.status AS documentStatus, (s.id IS NOT NULL) AS matched
+            i.email_work_state AS workState, i.email_decision AS decision, d.status AS documentStatus, (s.id IS NOT NULL) AS matched
        FROM imported_documents i
        LEFT JOIN extracted_document d
          -- These imported columns can use a different collation from extracted_document.
@@ -72,7 +72,9 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
       amount: row.amount == null ? null : Number(row.amount),
       currency: row.currency,
       state: Number(row.matched) === 1 ? 'matched' as const
-        : row.workState === 'AWAITING_APPROVAL' || row.documentStatus === 'approved' ? 'unmatched' as const
+        : row.documentStatus === 'approved' ? 'unmatched' as const
+        : row.workState === 'AWAITING_APPROVAL'
+          ? row.decision === 'UNCERTAIN' ? 'attention' as const : 'unmatched' as const
         : ['PASSWORD_REQUIRED','WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED','LEGACY'].includes(row.workState)
           || ['BLOCKED','FAILED','UNKNOWN','PASSWORD_REQUIRED'].includes(row.analysisState)
           ? 'attention' as const : 'processing' as const,
