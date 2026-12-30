@@ -43,12 +43,19 @@ export const unrelatedAction = (text: string) =>
   /catalog|newsletter|privacy|terms of use|download (?:our )?app|קטלוג|אפליקציה|מדיניות|תנאי שימוש|sign in|log in/i.test(
     text,
   );
+// Apply to decoded paths, including redirects, without interpreting opaque tokens.
+function unsubscribeDestination(url: URL) {
+  return /unsubscribe/i.test(decodeURIComponent(url.pathname)) ||
+    [...url.searchParams].some(([key, value]) =>
+      /^unsubscribe$/i.test(key) || (/^(action|command|mode)$/i.test(key) && /^unsubscribe$/i.test(value)));
+}
 export function publicLink(value: string): URL {
   try {
     const u = new URL(value);
     if (
       value.length > 4096 ||
       u.protocol !== 'https:' ||
+      unsubscribeDestination(u) ||
       u.username ||
       u.password ||
       (u.port && u.port !== '443') ||
@@ -88,6 +95,10 @@ export function classifyDiscoveredLink(value: string, label: string, context = '
   if (known) return { skip: known };
   let url: URL;
   try { url = new URL(value); } catch { return {}; }
+  const host = url.hostname.toLowerCase();
+  if ((host === 'www.google.com' && /^\/maps(?:\/|$)/i.test(url.pathname)) ||
+      (host === 'www.adobe.com' && /^\/products\/acrobat\/readstep2\.html$/i.test(url.pathname)))
+    return {skip:'LINK_GENERIC_NAVIGATION'};
   const name = label.trim().replace(/\s+/g, ' ');
   const path = url.pathname;
   const genericContext = !/\/(?:redirect|download|files?|documents?)(?:\/|$)/i.test(path);
@@ -104,6 +115,25 @@ export function classifyDiscoveredLink(value: string, label: string, context = '
   return {};
 }
 
+// Generic buttons require local evidence. A sender name or a query token alone
+// should never turn an unrelated marketing link into a download.
+function contextualAction(value: string, label: string, subject: string, before: string) {
+  const name = label.trim();
+  if (/^בלחיצה כאן[.!]?$/i.test(name)) {
+    try {
+      const url = new URL(value);
+      if (url.hostname === 'files.ezcount.co.il' && /^\/front\/documents\/get\/[^/]+\/?$/i.test(url.pathname))
+        return 'document';
+    } catch { return; }
+  }
+  if (/^לצפי[י]?ה$/.test(name) && /ממתין עבורך מסמך חדש לקריאה/.test(subject))
+    return 'document';
+  if (!/^(?:לחצו? כאן|כאן|בלחיצה כאן)[.!]?$/.test(name)) return;
+  if (/להוריד את קבלת המקור[?]?(?: לחצו)?$/.test(before)) return 'original';
+  if (/לא מצליחים להוריד את המסמך[?]?(?: לחצו)?$/.test(before)) return 'backup';
+  if (/לצפות ב(?:חשבונית|קבלה|מסמך)$/.test(before)) return 'document';
+}
+
 export function extractDocumentLinks(message: EmailMessage) {
   type DiscoveredLink = { path: string; url: string; label: string; skip?: string; deferred?: string };
   const found = new Map<string, DiscoveredLink>();
@@ -111,11 +141,16 @@ export function extractDocumentLinks(message: EmailMessage) {
   const subject =
     message.payload.headers?.find((h) => h.name?.toLowerCase() === 'subject')
       ?.value || '';
-  const add = (value: string, label: string, context: string, nearby = '') => {
+  const add = (value: string, label: string, context: string, nearby = '', before = '') => {
     if (unsafeAction(label) || unrelatedAction(label)) return;
     const decision = classifyDiscoveredLink(value, label, nearby);
+    const intent = contextualAction(value, label, context, before);
+    if (intent && !decision.skip) {
+      if (intent === 'backup') decision.deferred = 'LINK_BACKUP_ACTION';
+      else delete decision.deferred;
+    }
     if (
-      !decision.skip && !decision.deferred && !explicitDocumentAction(label) &&
+      !intent && !decision.skip && !decision.deferred && !explicitDocumentAction(label) &&
       !isDocumentCandidate({id:'',text:'',url:value,tag:'A'}) &&
       !(
         /click|view|open|לחצ|לחץ|כאן|צפייה|צפה|פתח/i.test(label) &&
@@ -127,7 +162,9 @@ export function extractDocumentLinks(message: EmailMessage) {
       const { skip, deferred } = decision;
       const url = publicLink(value).href;
       const destination = skip ? filtered : found;
-      if (!destination.has(url) && destination.size < 10)
+      // A repeated URL may have appeared first with a weaker label in plain text.
+      const previous = destination.get(url);
+      if ((previous?.deferred && !deferred) || (!previous && destination.size < 10))
         destination.set(url, {
           path: 'link:' + createHash('sha256').update(url).digest('hex'),
           url,
@@ -152,9 +189,13 @@ export function extractDocumentLinks(message: EmailMessage) {
       remaining -= bytes.length;
       if (part.mimeType.toLowerCase() === 'text/html') {
         const root = parse(body);
+        let preceding = '';
         const visit = (n: any, depth = 0) => {
           if (depth > 100) return;
           if (['script', 'style', 'noscript'].includes(n.tagName)) return;
+          if (n.nodeName === '#text') {
+            preceding = (preceding + ' ' + n.value.slice(-160)).slice(-160);
+          }
           if (n.tagName === 'a') {
             const href = n.attrs?.find((a) => a.name === 'href')?.value;
             if (href) {
@@ -162,17 +203,19 @@ export function extractDocumentLinks(message: EmailMessage) {
               const siblings = ['p', 'span', 'strong', 'td', 'li'].includes(parent?.tagName)
                 ? (parent.childNodes || []).filter((node: any) => node !== n && node.nodeName === '#text').map((node: any) => node.value).join(' ')
                 : '';
-              add(href, text(n), subject, siblings);
+              const before = preceding.replace(/[\u200b-\u200f\u202a-\u202e]/g, '').replace(/\s+/g, ' ').trim();
+              add(href, text(n), subject, siblings, before);
             }
           }
           for (const child of n.childNodes || []) visit(child, depth + 1);
+          if (n.tagName === 'a') preceding = '';
         };
         visit(root);
       } else
         for (const match of body.matchAll(/https:\/\/[^\s<>"']+/g)) {
           const index = match.index || 0;
           add(
-            match[0].replace(/[).,;]+$/, ''),
+            match[0].replace(/[\]).,;]+$/, ''),
             body.slice(Math.max(0, index - 80), index).trim(),
             subject,
           );
@@ -201,6 +244,11 @@ export function chooseDeterministically(
 
 export function isDocumentCandidate(candidate: LinkCandidate): boolean {
   if (classifyDiscoveredLink(candidate.url || '', candidate.text).skip || /^(?:(?:קישור ל)?דף הבית(?:\s|$)|(?:link to )?(?:the )?home ?page\b)/i.test(candidate.text.trim())) return false;
+  if (candidate.url) {
+    try {
+      if (unsubscribeDestination(new URL(candidate.url, 'https://relative.example'))) return false;
+    } catch { return false; }
+  }
   if (documentAction(candidate.text)) return true;
   // Hostnames and signed query tokens are not evidence that a link is a document.
   // In particular a "back to all scenarios" link on an invoice-named host must

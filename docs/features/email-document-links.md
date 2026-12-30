@@ -1,13 +1,37 @@
 # Linked documents from email
 
-Connected Gmail and Outlook scans now discover PDF document links in email bodies,
-including messages without file attachments. A successful download enters the existing
-durable email storage/inspection/dedup/processing pipeline. This feature does not
-grant access to private Drive files or supplier accounts and adds no OAuth scopes.
+Ordinary Gmail and Outlook mailbox pulls process attachments only. The
+opt-in staged pipeline can also discover public PDF links in message bodies,
+including messages without attachments. It adds no OAuth scopes and cannot
+log in to personal portals. This document describes that linked path.
+
+## Link discovery and browser admission
+
+- Exact document routes, nearby Hebrew receipt/download wording and explicit
+  new-document notices can identify otherwise generic buttons. A stronger
+  label can promote the same normalized URL. Distinct fallback URLs remain
+  eligible at lower priority. An attachment by itself does not prove that a
+  separate receipt or invoice link is redundant.
+- Skip Google Maps, Adobe reader installation help and bracketed image URLs.
+  Reject unsubscribe actions at discovery and destination validation,
+  including redirects. Keep query tokens opaque.
+- Recognize expired notices and access screens before launching Chrome.
+  A login title or a verification challenge with input controls can avoid
+  browser admission when no actionable document is present. A bare script
+  shell or an explanatory footer alone still permits rendering.
+- For an empty rendered action set, check for a late download or control once
+  after 500 ms, without repeating a click. If no eligible action emerges,
+  return manual handling without a paid selector request. The original
+  reservation, authorization and network checks apply to eligible actions.
+- During a progressive combined run, eight workers share four direct permits
+  and four admissions to the limited Chrome lane. A worker can refill from
+  the next database page while a previous page still has slow browser work.
+  Every admitted item must settle before stage completion. Deferred work is
+  admitted after message discovery has finished.
 
 ## Processing
 
-- New initial/manual/nightly date-window queries no longer require `has:attachment`.
+- The staged diagnostic date-window query does not require `has:attachment`.
   Existing frozen runs and explicit caller queries retain their original meaning.
   This increases mailbox metadata reads; Composio/provider costs have not been measured.
 - Parse MIME text/HTML without executing email HTML. Recognize document/download

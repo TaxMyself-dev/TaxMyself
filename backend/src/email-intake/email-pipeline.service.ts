@@ -416,37 +416,68 @@ export class EmailPipelineService implements OnModuleDestroy {
         scanComplete = await this.scanMessages(run, integration, 'LINKS', signal);
       }
     };
+    // Keep the same four direct permits and four browser admissions across
+    // SELECT pages. A slow Chromium job must not block the next page of PDFs.
+    const direct = permits(4), browser = permits(4);
+    const busy = new Set<string>();
+    let queue: {id: string; message_id: string; part_path: string}[] = [];
+    let refill: Promise<void> | undefined;
+    let exhausted = false;
+    const readPage = async () => {
+      // A row can still be SELECTED while its preflight event is being written.
+      // Snapshot before the query, even if that worker finishes during the read.
+      const exclude = new Set(busy);
+      const scanWasComplete = scanComplete;
+      const page = await this.rows(run, 'SELECTED', 'link', 20, scanWasComplete);
+      queue = page.filter(row => !exclude.has(row.id));
+      if (queue.length) return;
+      // Fewer active workers than the page size, so no eligible row can be hidden.
+      if (scanWasComplete) exhausted = true;
+      else await wait(250, undefined, { signal }).catch(error => {
+        if (!signal.aborted || error.name !== 'AbortError') throw error;
+      });
+    };
     const download = async () => {
-      while (!signal.aborted) {
-        // An empty result only proves completion if the scanner had finished before the query.
-        const scanWasComplete = scanComplete;
-        const found = await this.downloadBatch(run, integration, 'LINKS', 4, scanWasComplete);
-        if (found) continue;
-        if (scanWasComplete) return;
-        await wait(250, undefined, { signal }).catch(error => {
-          if (!signal.aborted || error.name !== 'AbortError') throw error;
-        });
+      while (!signal.aborted && !exhausted) {
+        const row = queue.shift();
+        if (!row) {
+          refill ??= readPage().finally(() => { refill = undefined; });
+          await refill;
+          continue;
+        }
+        busy.add(row.id);
+        try {
+          await this.downloadRows(run, integration, 'LINKS', [row], 1, direct, browser);
+        } finally {
+          busy.delete(row.id);
+        }
       }
     };
     const stopOnError = async (work: () => Promise<void>) => {
       try { await work(); }
       catch (error) { stop.abort(); throw error; }
     };
-    const tasks = await Promise.allSettled([stopOnError(scan), stopOnError(download)]);
+    const tasks = await Promise.allSettled([stopOnError(scan), ...Array.from({ length: 8 }, () => stopOnError(download))]);
     for (const result of tasks) if (result.status === 'rejected') throw result.reason;
     if (!signal.aborted) return this.advance(run);
   }
 
-  private async downloadBatch(run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS', slots?: number, includeDeferred = true) {
-    const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment', 20, includeDeferred);
+  private async downloadBatch(run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS') {
+    const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment');
     if (!rows.length) return false;
     if (stage === 'ATTACHMENTS' && run.options_json.progressive) {
       await this.downloadAttachments(run, integration, rows);
       return true;
     }
-    // Allow a bounded second group to wait for Chrome without holding the direct-fetch permits.
-    const directSlot = stage === 'LINKS' && slots ? permits(slots) : undefined;
-    const browserAdmission = directSlot ? permits(slots!) : undefined;
+    await this.downloadRows(run, integration, stage, rows);
+    return true;
+  }
+
+  private async downloadRows(
+    run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS',
+    rows: {id: string; message_id: string; part_path: string}[], slots?: number,
+    directSlot?: ReturnType<typeof permits>, browserAdmission?: ReturnType<typeof permits>,
+  ) {
     await this.itemOperations(run, rows, async row => {
       let bytes: Buffer;
       let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
@@ -501,8 +532,7 @@ export class EmailPipelineService implements OnModuleDestroy {
         await this.store.event(run, stage, 'WARNING', { itemId: row.id, linkDiagnostic: cleanupDiagnostic });
       }
       await this.store.event(run, stage, 'BYTES', { itemId: row.id, bytes: bytes.length });
-    }, stage, directSlot ? slots! * 2 : slots);
-    return true;
+    }, stage, slots);
   }
 
   private async writeDownloaded(run: PipelineRun, id: string, bytes: Buffer, manager: EntityManager) {
@@ -573,7 +603,7 @@ export class EmailPipelineService implements OnModuleDestroy {
         if (skip) { await this.change(run, row.id, 'SKIPPED'); await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: /^[A-Z_]{1,80}$/.test(skip) ? skip : 'SOURCE_FILTER' }); }
         else {
           await this.change(run, row.id, 'SELECTED');
-          if (metadata.linkDeferred === 'LINK_AMBIGUOUS_ACTION') await this.store.event(run, stage, 'DEFERRED', { itemId: row.id, reason: metadata.linkDeferred });
+          if (metadata.linkDeferred === 'LINK_AMBIGUOUS_ACTION' || metadata.linkDeferred === 'LINK_BACKUP_ACTION') await this.store.event(run, stage, 'DEFERRED', { itemId: row.id, reason: metadata.linkDeferred });
         }
       }, stage); return;
     }
