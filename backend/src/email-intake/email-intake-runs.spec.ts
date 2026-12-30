@@ -367,3 +367,35 @@ it('wakes a busy initial Gmail scan only after releasing its lease and capacity'
     expect(wake).toHaveBeenCalledTimes(1);
   } finally { clock.mockRestore(); }
 });
+
+it('fetches the next Gmail group while its sibling still authorizes cached messages', async () => {
+  const t = simulation();
+  t.run.sync_type = 'INITIAL';
+  t.integrations.findOwnedByIdOrThrow = async () => ({ status: 'ACTIVE', provider: 'GOOGLE' });
+  const ids = Array.from({ length: 8 }, (_, i) => String(i));
+  t.reader.durablePage.mockResolvedValue({ ids });
+  const batches: string[][] = [], reads: string[] = [];
+  let readsAtSecond = -1;
+  const start = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(start);
+  try {
+    t.reader.durableMessageBatch = async (_: unknown, group: string[]) => {
+      batches.push(group);
+      if (batches.length === 2) readsAtSecond = reads.length;
+      clock.mockReturnValue(start + 3000 * batches.length);
+      await new Promise(resolve => setImmediate(resolve));
+      return new Map(group.map(id => [id, {}]));
+    };
+    t.reader.durableParts = async (_: unknown, id: string) => {
+      reads.push(id);
+      await new Promise(resolve => setImmediate(resolve));
+      return [];
+    };
+    await t.create().step(t.run, 4);
+    expect(batches).toHaveLength(2);
+    expect(readsAtSecond).toBeLessThan(batches[0].length);
+    expect(batches.flat()).toEqual(ids);
+    expect(reads.sort()).toEqual(ids);
+    expect(t.run.pull_state).toBe('COMPLETE');
+  } finally { clock.mockRestore(); }
+});

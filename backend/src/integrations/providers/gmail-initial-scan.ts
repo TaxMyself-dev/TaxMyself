@@ -80,15 +80,23 @@ export class GmailReadBudget {
     return Math.min(5, Math.max(2, Math.floor((this.rate * 2) / 60)));
   }
 
+  private availableCredit() {
+    const now = Date.now();
+    this.refill(now);
+    this.expire(now);
+    return Math.min(this.units, this.limit - this.spent);
+  }
+
+  get canPrefetch() {
+    return !this.paused && this.rate >= 100 && this.availableCredit() >= this.groupSize * 60;
+  }
+
   // Slow provider calls may have already refilled the bucket. Use spare
   // credit without delaying a normal group. take() still charges all reads
   // and enforces the rolling window, including concurrent attachment calls.
   get readyGroupSize() {
     if (this.paused || this.rate < 100) return this.groupSize;
-    const now = Date.now();
-    this.refill(now);
-    this.expire(now);
-    const available = Math.min(this.units, this.limit - this.spent);
+    const available = this.availableCredit();
     return Math.max(this.groupSize, Math.floor(available / 60));
   }
 

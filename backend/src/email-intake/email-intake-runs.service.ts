@@ -414,7 +414,14 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             if (recoveringBatch && items.some(row => started.has(row.id))) return;
             const available = items.filter(item => !started.has(item.id));
             const item = available[0];
-            if (item && batchEnabled && !attempted.has(item.message_id)) {
+            // Spend one of the existing metadata slots on the next group while
+            // its sibling verifies the last cached messages. Never start a
+            // detached promise or reserve a second group during recovery.
+            const warm = item && attempted.has(item.message_id);
+            const overlap = warm && metadataSlots > 1 && !recoveringBatch && !batchInFlight &&
+              available.filter(row => attempted.has(row.message_id)).length <= 2 &&
+              reads?.budget.canPrefetch && admissionDeadline - Date.now() > 2000;
+            if (item && batchEnabled && (!warm || overlap)) {
               if (batchInFlight) {
                 await batchInFlight;
                 continue;
@@ -432,6 +439,8 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
                 })();
                 try { await batchInFlight; }
                 finally { batchInFlight = undefined; }
+                // The sibling may have completed or claimed the selected row.
+                if (overlap) continue;
               }
             }
             if (item) return item;

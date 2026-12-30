@@ -354,3 +354,23 @@ it('uses only available credit for larger groups and respects throttle recovery'
     expect(budget.readyGroupSize).toBe(2);
   } finally { jest.useRealTimers(); }
 });
+
+it('declines speculative reads when the rolling window is full or throttled', async () => {
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const budget = new GmailReadBudget('6000');
+    expect(budget.canPrefetch).toBe(true);
+    await budget.take(180);
+    expect(budget.canPrefetch).toBe(false);
+    for (let i = 0; i < 19; i++) {
+      await jest.advanceTimersByTimeAsync(3000);
+      await budget.take(300);
+    }
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(budget.canPrefetch).toBe(false);
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(budget.canPrefetch).toBe(true);
+    budget.throttle();
+    expect(budget.canPrefetch).toBe(false);
+  } finally { jest.useRealTimers(); }
+});
