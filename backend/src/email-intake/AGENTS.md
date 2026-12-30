@@ -74,3 +74,14 @@ The ordinary mail lifecycle now persists one-minute delay/five-minute inactivity
 ## Trial-history UI integration
 
 The merged regular-mail path is attachment-only. Lifecycle and completion checks exclude legacy @link-scan/link:* placeholders; preserve independent administrator diagnostics. See docs/tasks/active/trial-history-ui-refresh.md for source merge and combined verification.
+
+## Decorative email images
+
+Ordinary durable scans inspect newly discovered PNG/JPEG attachments before
+storage. The legacy reader shares the same bounded image check. A generated
+name plus fully decoded icon or divider geometry is required. Accounting keywords
+in filename, subject or snippet and missing context restrict skips to tiny icons
+and dividers. Persist only the boolean context with existing MIME metadata.
+FILTERED with IMAGE_ICON or IMAGE_DIVIDER leaves the mailbox intact, creates
+no Drive copy and schedules no AI job. Recovery retries and retained imports
+continue on the existing path. Diagnostic staged runs are independent.

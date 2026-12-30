@@ -1,4 +1,5 @@
 import { gmailScan, InitialGmailReads } from '../integrations/providers/gmail-initial-scan';
+import { emailImageAssetReason } from '../integrations/utils/email-image-asset';
 import { LinkDownloader } from './links/link-downloader.service';
 import { EmailRunLifecycleService } from './email-run-lifecycle.service';
 import { emailWorkerLock } from './email-worker-scope';
@@ -354,6 +355,20 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             const bytes = await metrics.measure('download_attachment', () => scanStage('download_attachment', () => this.reader.durableDownload(
               integration, item.message_id, item.part_path,
             )));
+            // A retry may already own a Drive file. Never interrupt recovery.
+            if (item.state === 'DISCOVERED' && !item.imported_document_id && item.mime_type?.startsWith('image/')) {
+              itemStage = 'inspect_image';
+              const metadata = typeof item.source_metadata_json === 'string'
+                ? JSON.parse(item.source_metadata_json) : item.source_metadata_json;
+              const reason = await emailImageAssetReason(
+                bytes, item.filename, item.mime_type, metadata?.accountingContext !== false,
+              );
+              if (reason) {
+                itemStage = 'finish_attachment';
+                await this.store.finishItem(run, token, item, 'FILTERED', undefined, reason);
+                return;
+              }
+            }
             itemStage = 'store_attachment';
             const result = await metrics.measure('store_attachment', () => scanStage('store_attachment', () => this.storage.accept(run, item, bytes, { staging })));
             itemStage = 'finish_attachment';

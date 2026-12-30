@@ -15,6 +15,7 @@ import {
 import { extractPdfText, PdfTextExtractionOutcome } from '../utils/pdf-text-extraction.util';
 
 import { UserIntegrationsService } from './user-integrations.service';
+import { emailImageAssetReason } from '../utils/email-image-asset';
 import { decideEmailIntake } from '../utils/email-intake-decision';
 import { extractDocumentLinks } from '../../email-intake/links/link-policy';
 
@@ -198,7 +199,7 @@ export class GmailReaderService {
       if (!format) { if(part.filename) parts.push({path,filename:part.filename.slice(0,500),mimeType:mime,skip:'UNSUPPORTED_TYPE'}); return; }
       const metadataSignal = !!findKeywordMatchSource(part.filename ?? '', subject, snippet);
       const verdict = this.isLikelyReceiptAttachment(part, metadataSignal, format);
-      parts.push({...(verdict.reason ? { skip: verdict.reason } : {}),metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date')},path,filename:(part.filename||('attachment-'+path+'.'+format)).replace(/[\\/\x00-\x1f]/g,'-').slice(0,500),mimeType:format==='pdf'?'application/pdf':format==='png'?'image/png':'image/jpeg'});
+      parts.push({...(verdict.reason ? { skip: verdict.reason } : {}),metadata:{...(format !== 'pdf' ? { accountingContext: metadataSignal } : {}),gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date')},path,filename:(part.filename||('attachment-'+path+'.'+format)).replace(/[\\/\x00-\x1f]/g,'-').slice(0,500),mimeType:format==='pdf'?'application/pdf':format==='png'?'image/png':'image/jpeg'});
     };
     if (source !== 'links') walk(message.payload,'root',0);
     for(const link of source === 'attachments' ? [] : extractDocumentLinks(message))parts.push({
@@ -460,6 +461,12 @@ export class GmailReaderService {
       if (ext === 'pdf' && !this.looksLikePdf(content)) { skip(filename, GmailSkipReason.PDF_INVALID); continue; }
       // Tiny images without any accounting signal remain obvious technical noise.
       if (ext !== 'pdf' && content.length < MIN_TECHNICAL_IMAGE_BYTES && !metadataMatch) { skip(filename, GmailSkipReason.IMAGE_TOO_SMALL); continue; }
+      if (ext !== 'pdf' && await emailImageAssetReason(
+        content, filename, ext === 'png' ? 'image/png' : 'image/jpeg', !!metadataMatch,
+      )) {
+        skip(filename, GmailSkipReason.DECORATIVE_IMAGE);
+        continue;
+      }
       const extraction = ext === 'pdf' ? await extractPdfText(content, this.logger) : undefined;
       let matchedBy = metadataMatch;
       if (extraction && !metadataMatch) {

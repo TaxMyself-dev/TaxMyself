@@ -401,3 +401,14 @@ before the answer (agent-chat-message-preparation.server.ts). Editing a card
 sends a new user message, so the old payload closes and any revised action
 requires a new explicit approval. Backend ownership, idempotency, expiry and
 classification mode-token validation are unchanged. No migration is required.
+
+### Document analysis v2
+
+A single structured generation now returns a bounded reason for the decision.
+The host result includes decisionReason, while validated successful rawResponse
+retains exactly decision and invoices for the strict mail parser. Unreadable
+and ambiguous results retain the original reason with DOCUMENT_ANALYSIS_UNCERTAIN.
+Only a standalone JPEG or PNG can be a decorative_image. Contradictions,
+including a PDF called a decorative image, are retained for review. The existing
+Gmail six-type policy version, protected deletion checks and saved jobs remain
+unchanged. Test fixtures use a mock model and cannot measure visual accuracy.
