@@ -59,7 +59,7 @@ describe('disconnected open banking keeps durable classifications', () => {
       ...(confirmed ? { originalAmount: 25, originalCurrency: 'USD' } : {}),
       transactionDate: new Date('2026-10-01'),
       paymentDate: new Date('2026-10-01'), billId: null, billName: null, businessNumber: null } as any]);
-    expect(matchPendingDocuments).toHaveBeenCalledWith(uid);
+    expect(matchPendingDocuments).toHaveBeenCalledWith(uid,{payments:expect.arrayContaining([expect.objectContaining({externalTransactionId:expect.any(String)})])});
     expect(query.execute.mock.invocationCallOrder[0]).toBeLessThan(matchPendingDocuments.mock.invocationCallOrder[0]);
     const cacheRows = query.values.mock.calls[0][0];
     expect(query.orUpdate.mock.calls[0][0]).toContain('sub_category_id');

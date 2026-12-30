@@ -723,7 +723,7 @@ export class TransactionProcessingService {
     if (cacheUpserts.length) await recordImport(this.dataSource, userId, cacheUpserts, slimMap);
     if (cacheUpserts.length && this.documentMatching) {
       try {
-        await this.documentMatching.matchPendingDocuments(userId);
+        await this.documentMatching.matchPendingDocuments(userId,{ payments: cacheUpserts });
       } catch (error) {
         this.logger.warn('Could not match pending documents after saving transactions', error);
       }

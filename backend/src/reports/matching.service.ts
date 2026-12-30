@@ -17,6 +17,8 @@ import { DocumentKind, ExpenseReportScope } from '../enum';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 
 import { assessEvidence, decideEvidence, evidenceRank, EvidenceCharge, maxEvidenceDays, NameScore } from './evidence-rank';
+import { documentChange, paymentChange, processChanges } from './evidence-delta';
+import { correctEvidence } from './evidence-correction';
 import { loadMerchantScorer } from './merchant-score';
 
 interface HomeMatchScope { documents: Set<number>; payments: Set<string> }
@@ -32,17 +34,17 @@ export class MatchingService {
    * Automatic intake/sync matching. Existing report and explicit-link callers
    * keep their own business and accounting rules.
    */
-  async matchPendingDocuments(owner: string, scope?: { businessNumber: string; driveFileId?: string; home?: HomeMatchScope }): Promise<number> {
+  async matchPendingDocuments(owner: string, scope?: { businessNumber?: string; driveFileId?: string; home?: HomeMatchScope; payments?: Partial<FullTransactionCache>[] }): Promise<number> {
     const user = await this.dataSource.getRepository(User).findOne({
       where: { firebaseId: owner }, select: ['index', 'hasOpenBanking'],
     });
     if (!user?.hasOpenBanking) return 0;
     const { primaryIds } = await this.pairing.pairInvoicesAndReceiptsForBusiness(
       user.index, scope?.businessNumber, scope?.home ? { documents: [...scope.home.documents], driveFileId: scope.driveFileId } : scope);
-    const documents = await this.docRepo.find({
+    const readOpen = () => this.docRepo.find({
       where: {
         userId: user.index,
-        ...(scope ? {businessNumber:scope.businessNumber} : {}),
+        ...(scope?.businessNumber ? {businessNumber:scope.businessNumber} : {}),
         status: ExtractedDocStatus.PENDING_REVIEW,
         documentKind: DocumentKind.EXPENSE_INVOICE,
         deletedAt: IsNull(),
@@ -54,6 +56,27 @@ export class MatchingService {
       order: { date: 'ASC', id: 'ASC' },
     });
 
+    let documents = await readOpen();
+    let corrected = 0;
+    if (scope && !scope.home) {
+      const inputs = [
+        ...(scope.payments ?? []).filter(c => c.externalTransactionId).map(c => paymentChange(owner,c)),
+        ...documents.filter(d => !scope.driveFileId || d.driveFileId === scope.driveFileId)
+          .map(d => documentChange(owner,d)),
+      ];
+      let scorer: NameScore;
+      try {
+        corrected = await processChanges(this.dataSource,owner,user.index,inputs,async proposal => {
+          scorer ??= await loadMerchantScorer(this.dataSource,owner);
+          return this.dataSource.transaction(manager => correctEvidence(manager,owner,user.index,proposal,scorer));
+        });
+      } catch (error) {
+        // The delta batch is retryable. Preserve normal open matching even during a rolling migration.
+        this.logger.warn('Automatic correction deferred: ' + (error?.code || 'database error'));
+        documents = await readOpen();
+      }
+      if (corrected) documents = await readOpen();
+    }
     const selected = documents.filter(d => (!scope?.driveFileId || d.driveFileId === scope.driveFileId || primaryIds.includes(d.id)) &&
       (!scope?.home || scope.home.documents.has(d.id)));
     const totals = new Map<string, number>();
@@ -66,7 +89,7 @@ export class MatchingService {
     try {
       await this.matchActivityGroup(owner, selected, documents, business => runs.get(business).count++, scope?.home);
       failed = false;
-      return [...runs.values()].reduce((sum, run) => sum + run.count, 0);
+      return corrected + [...runs.values()].reduce((sum, run) => sum + run.count, 0);
     } finally {
       for (const run of runs.values()) await run.finish(run.count, failed);
     }

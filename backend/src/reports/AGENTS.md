@@ -196,3 +196,9 @@ dismissed pairs during matching. Never turn an attachment into recognition.
 Open primary links can be removed with the usual direct-owner controls.
 Closed payments accept supporting evidence only. See
 [Home evidence handoff](../../../docs/tasks/active/evidence-independent.md).
+
+### Incremental evidence correction
+Use evidence-rank.ts for the symmetric 60-day eligibility boundary and graded confidence.
+Only intake events can reconsider existing automatic links. Preserve explicit decisions,
+unknown history and paired documents. Apply docs/features/evidence-delta.sql before rollout.
+See docs/tasks/active/evidence-delta.md for replay and locking invariants.

@@ -1,6 +1,6 @@
 import { normalizeSupplierName } from '../shared/supplier-identity.util';
 import { isCardFxFee } from '../transactions/utils/card-fx-fee';
-import { merchantScore } from './merchant-score';
+import { conflictingMerchants, merchantScore } from './merchant-score';
 
 type Amount = number | string;
 type Day = Date | string;
@@ -18,21 +18,8 @@ export const maxEvidenceDays = 60;
 const cents = (n: Amount) => Math.round(Math.abs(Number(n)) * 100);
 const day = (date: Day) => new Date(date).getTime() / 86_400_000;
 
-// Positive delay = document issued before payment. The receipt is the
-// primary record of a paired invoice/receipt and carries the payment date.
-function withinWindow(type: string | undefined, delay: number): boolean {
-  switch (type) {
-    case 'invoice': return delay >= -14 && delay <= maxEvidenceDays;
-    case 'receipt':
-    case 'invoice_receipt_pair': return delay >= -30 && delay <= 7;
-    case 'tax_invoice_receipt': return delay >= -30 && delay <= 14;
-    case 'insurance_policy':
-    case 'license_fee':
-    case undefined:
-    case null: return Math.abs(delay) <= toleranceDays;
-    default: return false;
-  }
-}
+export const evidenceTypes = new Set(['invoice','receipt','invoice_receipt_pair',
+  'tax_invoice_receipt','insurance_policy','license_fee']);
 
 // Only the first installment can own the full invoice. Other payments
 // expose it as evidence through the same series, never as new expenses.
@@ -45,7 +32,8 @@ export function evidenceFit(doc: EvidenceDocument, tx: EvidenceCharge) {
   const date = installment ? tx.purchaseDate : tx.transactionDate ?? tx.date;
   if (!date) return null;
   const delay = Math.round(day(date) - day(doc.date));
-  if (!withinWindow(doc.documentType, delay)) return null;
+  if (!Number.isFinite(delay) || Math.abs(delay) > maxEvidenceDays ||
+      (doc.documentType != null && !evidenceTypes.has(doc.documentType))) return null;
   const days = Math.abs(delay);
   if (installment || currency !== 'ILS') {
     const original = tx.originalCurrency === currency && tx.originalAmount != null
@@ -67,6 +55,7 @@ export function evidenceFit(doc: EvidenceDocument, tx: EvidenceCharge) {
 
 export type NameScore = {
   (business: string, supplier: string, merchant: string, ids?: { supplierId?: string }): number;
+  conflicts?(business:string,supplier:string,merchant:string):boolean;
   needsReview?(business:string,supplier:string,merchant:string,details:{days:number;gap:number;installment:boolean}):boolean;
 };
 export interface EvidenceAssessment {
@@ -88,9 +77,11 @@ export function assessEvidence(doc: EvidenceDocument, tx: EvidenceCharge,
   if (fit.days > toleranceDays && name < 1) return null;
   const held = scorer.needsReview?.(business, doc.supplier, tx.merchantName,
     {days:fit.days,gap:fit.gap,installment:tx.installmentCount>1});
-  const auto = !held && (fit.days <= toleranceDays || name >= (fit.days > 30 ? 3 : 2));
+  const conflict = !name && (conflictingMerchants(doc.supplier,tx.merchantName) ||
+    scorer.conflicts?.(business,doc.supplier,tx.merchantName));
+  const auto = !conflict && !held && (fit.days <= toleranceDays || name >= (fit.days > 30 ? 3 : 2));
   const amount = fit.converted ? 'הסכום לאחר המרה קרוב' : fit.gap ? 'הסכום קרוב' : 'הסכום תואם';
-  const supplier = name >= 2 ? 'הספק תואם' : name === 1 ? 'שם הספק דומה' : 'זהות הספק לא אומתה';
+  const supplier = conflict ? 'סתירה בין שמות הספקים' : name >= 2 ? 'הספק תואם' : name === 1 ? 'שם הספק דומה' : 'זהות הספק לא אומתה';
   // Preserve the order of evidence across the whole 60-day window. One
   // cent beats any date difference. Phonetics only break amount/date ties.
   const score = fit.strength * 1_000_000 + (name >= 2 ? name * 100_000 : 0)
