@@ -1,5 +1,10 @@
 # Primary manager state
 
+## Watch campaign — local integration
+
+Shmuel approved local main integration of 0e1f041d0 on 013920fe0. [Checks](../tasks/active/watch-campaign.md) passed. Manual main verification and push approval pending.
+
+
 ## Deployment terminal and Feezback fixture — 2026-12-30
 
 Shmuel approved local main integration of c8f9f16a7 on 7dd4a06a6.

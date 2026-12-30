@@ -10,3 +10,6 @@
 - Verified in landing with Node 20.20.2: npm run build (7 pages), node tests/watch.mjs, node tests/search-meta.mjs (6 existing pages), node tests/webinar-boundary.mjs (4 calculators, 18 slides). Local Astro preview /watch opened at 390x844 and video playback advanced. Registration, phone and WhatsApp visible.
 - Only the public contact href on watch pages is excluded from the private webinar number check. Presenter markup and other copies remain prohibited.
 - Browser closed and preview stopped. No production or WhatsApp checks. Feature integration, push and release pending separate gates.
+
+## Local integration
+Shmuel approved fast-forward to 0e1f041d0c1dc2df1cdd69a1c11ac5cf027cfb14 from 013920fe0. Confirmed main 4200/3000, http://localhost:3000/, no PORT override. On local main, Node 20.20.2 in landing: npm run build (7 pages), node tests/watch.mjs, node tests/search-meta.mjs and node tests/webinar-boundary.mjs all passed. No new Ionic usage. W1 released. Manual local verification and push approval pending. No production access.
