@@ -6,12 +6,18 @@ By default Codex managers and workers must not obtain, test, or use production a
 They must not query the live production database, inspect live services, deploy,
 restart services, invoke live webhooks, or request production credentials.
 
-### Standing supervised log access for Omer only
+### Standing supervised log access for Omer in Elazar's Codex team
+
+This workflow applies only to Elazar's Codex team. Shmuel independently
+chooses how to read logs and connect to production within his existing
+authorizations. He does not need to go through Omer or Elazar's browser
+handoff. This workflow neither grants nor limits Shmuel's access and
+does not change the default restrictions on Codex agents.
 
 For each incident Elazar asks Omer to investigate, Omer may search Google
 Cloud Logs Explorer directly, read-only, under Elazar's supervision. No
 per-incident policy amendment, separate Windows user or pre-redacted view
-is required. Managers and other workers have no production access.
+is required. Elazar's managers and other workers have no production access.
 
 1. Omer opens a fresh dedicated browser window and transfers control to
    Elazar before authentication. Elazar signs in personally and hands

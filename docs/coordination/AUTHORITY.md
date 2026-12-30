@@ -61,6 +61,8 @@ standard operation does not repeatedly interrupt Elazar.
 
 Production access is denied except for Omer's supervised read-only log
 searches and isolated diagnostics as defined in `PRODUCTION_POLICY.md`.
+This exception is specific to Elazar's Codex team. It does not govern
+Shmuel's own authorized log access or production connections.
 
 ## Approval inheritance
 
