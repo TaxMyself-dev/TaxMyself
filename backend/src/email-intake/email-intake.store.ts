@@ -269,6 +269,28 @@ export class EmailIntakeStore implements OnModuleInit {
       throw new ServiceUnavailableException('Gmail run lease changed');
     return row;
   }
+  // Priority rows never advance the authoritative cursor. The existing
+  // run/message/path unique key also handles replay after a worker restart.
+  async seedMessages(run: EmailRun, token: string, ids: string[]) {
+    await this.transaction(async m => {
+      const current = await this.fencedRun(run, token, m);
+      if (current.scan_state !== 'READY' || current.page_token) return;
+      await this.insertMessages(run, m, ids);
+    });
+  }
+
+  private async insertMessages(run: EmailRun, m: EntityManager, ids: string[]) {
+    const distinct = [...new Set(ids)];
+    for (let offset = 0; offset < distinct.length; offset += 100) {
+      const chunk = distinct.slice(offset, offset + 100);
+      await this.query(
+        'INSERT IGNORE INTO email_import_items (id,run_id,message_id,part_path) VALUES ' +
+          chunk.map(() => "(?,?,?,'@message')").join(','),
+        chunk.flatMap(id => [randomUUID(), run.id, id]), m,
+      );
+    }
+  }
+
   async savePage(run: EmailRun, token: string, ids: string[], next?: string) {
     await this.transaction(async (m) => {
       const current = await this.fencedRun(run, token, m);
@@ -278,12 +300,7 @@ export class EmailIntakeStore implements OnModuleInit {
           : current.page_history_json || [];
       if (next && seen.includes(next)) throw new EmailProviderError('CONTRACT');
       if (next) seen.push(next);
-      for (const id of new Set(ids))
-        await this.query(
-          "INSERT IGNORE INTO email_import_items (id,run_id,message_id,part_path) VALUES (?,?,?,'@message')",
-          [randomUUID(), run.id, id],
-          m,
-        );
+      await this.insertMessages(run, m, ids);
       await this.query(
         'UPDATE email_import_runs SET page_token=?,scan_state=?,page_history_json=? WHERE id=? AND lease_token=?',
         [

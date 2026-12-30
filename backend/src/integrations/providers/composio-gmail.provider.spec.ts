@@ -1,3 +1,4 @@
+import { gmailScan, InitialGmailReads } from './gmail-initial-scan';
 import { ComposioGmailProvider } from './composio-gmail.provider';
 import { IntegrationStatus } from '../enums/integrations.enums';
 
@@ -12,6 +13,46 @@ describe('Composio Gmail response normalization', () => {
     integrations = { findByConnectedAccountId: jest.fn().mockResolvedValue({ status: IntegrationStatus.ACTIVE, connectionBackend: 'COMPOSIO' }) };
     downloads = { download: jest.fn().mockResolvedValue(Buffer.from('bytes')) };
     provider = new ComposioGmailProvider({ execute } as any, integrations, downloads);
+  });
+  it('shares only concurrent same-mailbox lookups in one step, including denial, and reloads on revocation', async () => {
+    const lookup = integrations.findByConnectedAccountId;
+    const context = () => ({reads:new InitialGmailReads('run'), textOnly:new Map()});
+    const read = (a=account) => provider.listMessages(a, 'after:1 before:2', 50);
+    execute.mockResolvedValue({messages: []});
+    await gmailScan.run(context(), async () => {
+      // Exercise the guard directly to isolate it from budget scheduling.
+      const local = (a=account) => (provider as any).assertLocalAccount(a);
+      await Promise.all([local(), local(), local({...account, firebaseId:'other'}),
+        local({...account, connectedAccountId:'other'}), gmailScan.run(context(), () => local())]);
+      expect(lookup).toHaveBeenCalledTimes(4);
+      lookup.mockRejectedValueOnce(new Error('offline'));
+      const denied = await Promise.allSettled([local(), local()]);
+      expect(denied.map(x => x.status)).toEqual(['rejected','rejected']);
+      expect(lookup).toHaveBeenCalledTimes(5);
+      await read();
+      lookup.mockResolvedValueOnce({status:IntegrationStatus.REVOKED,connectionBackend:'COMPOSIO'});
+      await expect(read()).rejects.toMatchObject({category:'AUTH'});
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+  });
+  it('checks a fetched group together but rejects blocked senders, mismatched IDs and revoked accounts', async () => {
+    const active = {status:'ACTIVE', connectionBackend:'COMPOSIO', emailRouting:{rules:[
+      {sender:'deny@example.com',action:'BLOCK'},
+    ]}};
+    const lookup = integrations.findByConnectedAccountId.mockResolvedValue(active);
+    const msg = (id:string, value:string) => ({id,payload:{headers:[{name:'From',value}]}});
+    const batch = jest.fn().mockResolvedValue(new Map([
+      ['ok',msg('ok','allow@example.com')],['blocked',msg('blocked','deny@example.com')],
+      ['wrong',msg('unexpected','allow@example.com')],['foreign',msg('foreign','allow@example.com')],
+    ]));
+    const gmail = new ComposioGmailProvider({fetchGmailMessageBatch:batch} as any,integrations,downloads);
+    const run = () => gmailScan.run({reads:new InitialGmailReads('run'), textOnly:new Map()},
+      () => gmail.getMessageBatch(account,['ok','blocked','wrong']));
+    expect([...(await run()).keys()]).toEqual(['ok']);
+    expect(lookup).toHaveBeenCalledTimes(2);
+    lookup.mockResolvedValueOnce(active).mockResolvedValueOnce(null);
+    await expect(run()).rejects.toMatchObject({category:'AUTH'});
+    expect(lookup).toHaveBeenCalledTimes(4);
   });
   it('lists IDs only and preserves opaque pagination', async () => {
     execute.mockResolvedValue({ messages: [{ messageId: '123' }], nextPageToken: 'opaque' });

@@ -193,7 +193,9 @@ export class GmailReaderService {
   /** Durable scanner: metadata and MIME paths, never a buffered mailbox scan. */
   async durablePage(integration: UserIntegration, query: string, cursor?: string) {
     this.assertUsableIntegration(integration);
-    return this.emailProvider.listMessages(this.accountContext(integration), query, 50, cursor);
+    const initial = integration.provider === IntegrationProvider.GOOGLE && gmailScan.getStore() &&
+      /^after:\d+ before:\d+(?: filename:pdf| has:attachment)?$/.test(query);
+    return this.emailProvider.listMessages(this.accountContext(integration), query, initial ? 500 : 50, cursor);
   }
   async durableMessageBatch(integration: UserIntegration, ids: readonly string[]) {
     this.assertUsableIntegration(integration);
