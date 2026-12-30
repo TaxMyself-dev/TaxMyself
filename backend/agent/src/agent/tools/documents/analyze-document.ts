@@ -7,7 +7,7 @@ import { Schema } from "effect";
 
 import { modelId } from "../../../../../src/ai-quota/ai-config";
 import { createQuotaFetch } from "../../../../../src/ai-quota/openai-fetch";
-import { GMAIL_POLICY_PROMPT } from "../../../../../src/documents/gmail-document-policy";
+import { GMAIL_POLICY_RULES } from "../../../../../src/documents/gmail-document-policy";
 import { toStandardSchema } from "../../../../backend/shared/schema/standard-schema";
 import {
   documentAnalysisInstructions,
@@ -84,7 +84,7 @@ export const analyzeDocument = async (
     providerOptions: { openai: { store: false, reasoningEffort: "low" } },
     instructions:
       documentAnalysisInstructions +
-      (input.gmailPolicy ? GMAIL_POLICY_PROMPT : ""),
+      (input.gmailPolicy ? GMAIL_POLICY_RULES : ""),
     output: Output.object({ schema: toStandardSchema(documentAnalysisSchema) }),
     messages: [
       {
@@ -122,6 +122,13 @@ export const analyzeDocument = async (
 
   try {
     validateDocumentAnalysis(result, catalog.length);
+
+    if (
+      result.reason === "decorative_image" &&
+      !["image/png", "image/jpeg"].includes(input.mimeType)
+    ) {
+      throw new Error("DOCUMENT_ANALYSIS_CONFLICTING_MEDIA");
+    }
   } catch (error) {
     return {
       invoices: null,
@@ -142,6 +149,7 @@ export const analyzeDocument = async (
       rawResponse: JSON.stringify(result),
       usage,
       providerRequestId,
+      decisionReason: result.reason,
       technicalCode: "DOCUMENT_ANALYSIS_UNCERTAIN",
       analysisVersion: documentAnalysisVersion,
     };
@@ -162,6 +170,8 @@ export const analyzeDocument = async (
 
   return {
     invoices,
+    // Keep the strict two-key host envelope for downstream deletion checks.
+    decisionReason: result.reason,
     rawResponse: JSON.stringify({ decision: result.decision, invoices }),
     intakeDecision: result.decision,
     usage,
