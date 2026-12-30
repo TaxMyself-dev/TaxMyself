@@ -163,7 +163,7 @@ describe('home beta', () => {
       uid: 'demo', owner: { index: 1, hasOpenBanking: true }, business, keys: ['demo', 1], banking: true, expenses: true,
     });
     await expect(controller.overview(req, '123', '2026-11')).resolves.toMatchObject({ linked: 1, missing: 0 });
-    expect(docs.andWhere).toHaveBeenCalledWith(expect.stringContaining('OR d.id IN'), expect.objectContaining({ linkedIds: [7] }));
+    expect(docs.andWhere).toHaveBeenCalledWith(expect.stringContaining('OR d.id IN (:...linkedIds) OR d.pairedWithDocumentId IN'), expect.objectContaining({ linkedIds: [7] }));
     await expect(controller.overview(req, '123', '2026M11')).rejects.toMatchObject({status:400});
     business.businessType = 'EXEMPT';
     await expect(controller.overview(req, '123', '2026-11')).rejects.toMatchObject({status:400});

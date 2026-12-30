@@ -1,3 +1,4 @@
+import { DocumentPairingService } from '../documents/document-pairing.service';
 import { GoogleDriveModule } from '../google-drive/google-drive.module';
 import { forwardRef, Module } from '@nestjs/common';
 import { MatchingService } from '../reports/matching.service';
@@ -55,6 +56,7 @@ import { BookkeepingModule } from '../bookkeeping/bookkeeping.module';
   ],
   controllers: [TransactionsController],
   providers: [
+    DocumentPairingService,
     MatchingService,
     TransactionsService,
     TransactionProcessingService,

@@ -26,7 +26,7 @@ describe('automatic matching of analyzed email', () => {
       originalAmount: original, originalCurrency: 'USD',
       merchantName: index === feeIndex ? 'עמלת עסקאות מט"ח בחו"ל' : 'Merchant',
     })));
-    const docs = { createQueryBuilder: () => docsQuery, findOne: jest.fn().mockResolvedValue(doc), update: jest.fn() };
+    const docs = { find: jest.fn().mockResolvedValue([]), createQueryBuilder: () => docsQuery, findOne: jest.fn().mockResolvedValue(doc), update: jest.fn() };
     const transactions = { createQueryBuilder: () => transactionsQuery,
       findOne: jest.fn().mockResolvedValue(slim), update: jest.fn() };
     const cache = { findOne: jest.fn().mockResolvedValue(freshCache) };

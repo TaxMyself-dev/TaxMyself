@@ -295,7 +295,7 @@
       <ng-template #recommendationBadge let-row>
         @let first = row.recommendations[0];
         <span class="recommendation-badge" (click)="$event.stopPropagation()">
-          <app-p-button [buttonText]="row.recommendations.length === 1 ? 'נמצאה התאמה' : 'נמצאו '+row.recommendations.length+' התאמות'"
+          <app-p-button [buttonText]="row.recommendations.length === 1 ? (first.invoiceId ? 'חשבונית + קבלה' : 'נמצאה התאמה') : 'נמצאו '+row.recommendations.length+' התאמות'"
             variant="text" severity="help" [buttonSize]="size.AUTO" [disabled]="recommendationBusy()"
             (onButtonClicked)="openRecommendation(row)" />
           @if (!mobile()) {
@@ -674,14 +674,14 @@
       @if (row.recommendations.length > 1) {
         <div class="evidence-actions">
           @for (option of row.recommendations; track option.documentId; let i = $index) {
-            <app-p-button [buttonText]="(i+1)+'. '+option.supplier+' · '+(option.date|date:'dd.MM.yyyy')"
+            <app-p-button [buttonText]="(i+1)+'. '+(option.invoiceId ? 'חשבונית + קבלה · ' : '')+option.supplier+' · '+(option.date|date:'dd.MM.yyyy')"
               [buttonColor]="option===doc ? color.BLACK : color.WHITE_BORDER_LIGHT"
               [disabled]="recommendationBusy()" [buttonSize]="size.AUTO" (onButtonClicked)="openRecommendation(row, option)" />
           }
         </div>
       }
       <table>
-        <thead><tr><th></th><th>התנועה</th><th>המסמך</th></tr></thead>
+        <thead><tr><th></th><th>התנועה</th><th>{{doc.invoiceId ? 'חשבונית + קבלה' : 'המסמך'}}</th></tr></thead>
         <tbody>
           <tr><th>ספק</th><td>{{row.name}}</td><td>{{doc.supplier}}</td></tr>
           <tr><th>סכום</th><td><bdi>{{paymentAmount(row) | currency:paymentCurrency(row)}}</bdi></td>
@@ -693,7 +693,14 @@
         <div>העסקה המקורית · {{row.purchaseDate | date:'dd.MM.yyyy'}} · <bdi>{{row.originalAmount | currency:row.originalCurrency}}</bdi></div>
       }
       <div class="recommendation-reason">{{doc.reason}}</div>
-      @if (doc.hasFile !== false) {
+      @if (doc.invoiceId) {
+        <div class="evidence-actions">
+          <app-p-button buttonText="צפייה בחשבונית" variant="text" [buttonSize]="size.AUTO"
+            (onButtonClicked)="preview.set(doc.invoiceId)" />
+          <app-p-button buttonText="צפייה בקבלה" variant="text" [buttonSize]="size.AUTO"
+            (onButtonClicked)="preview.set(doc.documentId)" />
+        </div>
+      } @else if (doc.hasFile !== false) {
         <app-p-button buttonText="צפייה במסמך" icon="pi pi-eye" variant="text" [buttonSize]="size.AUTO"
           (onButtonClicked)="preview.set(doc.documentId)" />
       }
@@ -715,7 +722,7 @@
         </div>
       } @else {
       <div class="evidence-actions">
-        <app-p-button buttonText="אישור שיוך" icon="pi pi-check" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO"
+        <app-p-button [buttonText]="doc.invoiceId ? 'אישור שיוך שני המסמכים' : 'אישור שיוך'" icon="pi pi-check" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO"
           [disabled]="recommendationBusy()" (onButtonClicked)="decide('accept')" />
         <app-p-button buttonText="זה לא המסמך" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO"
           [disabled]="recommendationBusy()" (onButtonClicked)="decide('dismiss')" />

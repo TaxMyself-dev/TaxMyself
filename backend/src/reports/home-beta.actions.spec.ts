@@ -78,6 +78,17 @@ describe('home beta writes', () => {
       expect.objectContaining({ businessNumber: 'B', subCategoryId: 7, selectionType: 'INCOME' }), undefined, 'A');
   });
 
+  it('refuses conflicting invoice references even on a manual selection', async () => {
+    const m=fixture();
+    const find=m.findOne.getMockImplementation();
+    m.findOne.mockImplementation(async (entity,opts)=>{
+      const value=await find(entity,opts);
+      return entity===ExtractedDocument && value ? {...value,invoiceNumber:String(value.id)} : value;
+    });
+    await expect(linkHomeDocuments(m,'owner',1,'A',row,[11,10])).rejects.toThrow('חשבונית וקבלה');
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
   it('links the receipt as primary and keeps the original invoice and VAT', async () => {
     const m = fixture();
     await linkHomeDocuments(m, 'owner', 1, 'A', row, [11, 10]);

@@ -1,3 +1,4 @@
+import { DocumentPairingService } from '../documents/document-pairing.service';
 import { appendLinkEvent, hasUnresolvedUnlink } from './link-history';
 import { dismissedPairs, pairKey, recordDecision, recordManualLink } from './evidence-decisions';
 import { sharedInvoices } from '../transactions/installment-evidence';
@@ -34,6 +35,8 @@ export class MatchingService {
       where: { firebaseId: owner }, select: ['index', 'hasOpenBanking'],
     });
     if (!user?.hasOpenBanking) return 0;
+    const { primaryIds } = await this.pairing.pairInvoicesAndReceiptsForBusiness(
+      user.index, scope?.businessNumber, scope);
     const documents = await this.docRepo.find({
       where: {
         userId: user.index,
@@ -49,7 +52,7 @@ export class MatchingService {
       order: { date: 'ASC', id: 'ASC' },
     });
 
-    const selected = scope?.driveFileId ? documents.filter(d => d.driveFileId === scope.driveFileId) : documents;
+    const selected = scope?.driveFileId ? documents.filter(d => d.driveFileId === scope.driveFileId || primaryIds.includes(d.id)) : documents;
     const totals = new Map<string, number>();
     for (const doc of selected) totals.set(doc.businessNumber, (totals.get(doc.businessNumber) ?? 0) + 1);
     const runs = new Map<string, { count: number; finish: Awaited<ReturnType<typeof beginActivity>> }>();
@@ -70,7 +73,7 @@ export class MatchingService {
     const window = maxEvidenceDays * 86_400_000;
     if (!documents.length) return;
     const scorer = await loadMerchantScorer(this.dataSource, owner);
-    const dismissed = await dismissedPairs(this.dataSource, owner, peers.map(d => d.id));
+    const dismissed = await dismissedPairs(this.dataSource, owner, peers.map(d => d.id), peers);
     for (const document of documents) {
       const date = new Date(document.date).getTime();
       if (!Number.isFinite(date)) continue;
@@ -175,7 +178,8 @@ export class MatchingService {
         });
         if (!cache || cache.privateOverride || cache.isLocked || cache.confirmed || Number(cache.amount) >= 0 ||
             this.intakeStrength(current, cache, scorer, business) !== expected) return null;
-        if (await hasUnresolvedUnlink(manager,owner,slim?.id ?? 0,current.id)) return null;
+        if (await hasUnresolvedUnlink(manager,owner,slim?.id ?? 0,current.id) ||
+            (current.pairedWithDocumentId && await hasUnresolvedUnlink(manager,owner,slim?.id ?? 0,current.pairedWithDocumentId))) return null;
         const target = await paymentBusiness(manager, owner, slim, cache);
         const moving = !!target && target !== current.businessNumber;
         if (moving && (!move || slim?.privateOverride || cache.privateOverride)) return null;
@@ -259,6 +263,7 @@ export class MatchingService {
     private readonly cacheRepo: Repository<FullTransactionCache>,
     private readonly dataSource: DataSource,
     @Optional() private readonly drive?: GoogleDriveService,
+    private readonly pairing: DocumentPairingService = new DocumentPairingService(docRepo),
   ) {}
 
   /**
@@ -294,6 +299,8 @@ export class MatchingService {
     const padding = maxEvidenceDays * 86400000;
     const bounds = { beyond: new Date(range.to.getTime()+padding), before: new Date(range.from.getTime()-padding) };
     const inPeriod = (date: Date, lower: boolean) => date <= range.to && (!lower || date >= range.from);
+    // Report preview already pairs before building the unscoped pool.
+    if (scope) await this.pairing.pairInvoicesAndReceiptsForBusiness(userIndex, businessNumber, scope);
     const requestedDocs = scope && new Set(scope.documents);
     const requestedTxs = scope?.transactions && new Set(scope.transactions);
     const documentQuery = this.docRepo
@@ -453,7 +460,7 @@ export class MatchingService {
     const scorer = await loadMerchantScorer(this.dataSource, firebaseId);
     const score = (doc: ExtractedDocument, candidate: TxForMatching) =>
       evidenceRank(doc, candidate, scorer, businessNumber);
-    const dismissed = await dismissedPairs(this.dataSource, firebaseId, docs.map(d => d.id));
+    const dismissed = await dismissedPairs(this.dataSource, firebaseId, docs.map(d => d.id), docs);
     const byPayment = new Map<number, Array<{docId:number; fit:ReturnType<typeof assessEvidence>}>>();
     const ranked = docs.map(doc => {
       const possible = candidates.flatMap(candidate => {
@@ -521,7 +528,8 @@ export class MatchingService {
             !inPeriod(new Date(cached.transactionDate),!!scope) || !inPeriod(new Date(doc.date),!!scope) ||
             score(doc, { ...cached, slimId: slim.id, date: new Date(cached.transactionDate) }) !== strength) continue;
         const fit = assessEvidence(doc,cached,scorer,businessNumber);
-        if (!fit?.auto || await hasUnresolvedUnlink(manager,firebaseId,txId,docId)) continue;
+        if (!fit?.auto || await hasUnresolvedUnlink(manager,firebaseId,txId,docId) ||
+            (doc.pairedWithDocumentId && await hasUnresolvedUnlink(manager,firebaseId,txId,doc.pairedWithDocumentId))) continue;
         await appendLinkEvent(manager,{owner:firebaseId,business:businessNumber,transactionId:txId,documentId:docId,
           action:'auto',reason:fit.reason + ' · פער ימים ' + fit.days,score:fit.score,doc,charge:cached});
         await recordDecision(manager,firebaseId,businessNumber,txId,docId,'auto',fit.reason + ' · פער ימים ' + fit.days);

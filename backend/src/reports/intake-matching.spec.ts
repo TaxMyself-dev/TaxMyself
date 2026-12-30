@@ -51,6 +51,25 @@ function fixture(recognized = true, crossBusiness = false) {
 }
 
 describe('automatic intake matching', () => {
+  it('matches the receipt once when the new file is the invoice and both describe one charge', async () => {
+    const {matcher,docs,slims}=fixture();
+    const receipt=await docs.findOne();
+    Object.assign(receipt,{supplier:'Anthropic',invoiceNumber:'X-13',documentType:'receipt',date:'2026-12-20'});
+    const invoice={...receipt,id:11,documentType:'invoice',driveFileId:'late-invoice'};
+    const rows=[invoice,receipt];
+    const manager={
+      findOne:async()=>({firebaseId:'owner'}),find:async()=>rows,query:async()=>[],
+      update:async (_,id,patch)=>Object.assign(rows.find(d=>d.id===id),patch),
+    };
+    Object.assign(docs,{manager:{transaction:fn=>fn(manager)}});
+    docs.find.mockImplementation(async()=>rows.filter(d=>d.status===ExtractedDocStatus.PENDING_REVIEW));
+    expect(await matcher.matchPendingDocuments('owner',{businessNumber:'business-a',driveFileId:'late-invoice'})).toBe(1);
+    expect(invoice.status).toBe(ExtractedDocStatus.PAIRED);
+    expect(receipt.pairedWithDocumentId).toBe(11);
+    expect(slims.update).toHaveBeenCalledTimes(1);
+    expect(slims.update).toHaveBeenCalledWith(20,expect.objectContaining({matchedDocumentId:10}));
+  });
+
   it('stops at the first fitting same-business recognized expense', async () => {
     const { matcher, docs, slims } = fixture();
     const score = jest.spyOn(matcher as any, 'intakeStrength');

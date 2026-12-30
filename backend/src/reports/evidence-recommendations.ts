@@ -34,6 +34,7 @@ export function recommendation(doc: Doc, payment: HomePayment, business: string,
       doc.businessNumber !== business || doc.documentKind !== DocumentKind.EXPENSE_INVOICE ||
       !types.includes(doc.documentType) || doc.status !== Status.PENDING_REVIEW || !doc.driveFileId ||
       doc.deletedAt || doc.matchedTransactionId || doc.confirmedExpenseId || doc.matchStatus) return null;
+  if ((doc.documentType === Type.INVOICE_RECEIPT_PAIR) !== !!doc.pairedWithDocumentId) return null;
   const fit = assessEvidence(doc, payment, scorer, business);
   if (!fit) return null;
   const token = createHash('sha256').update(JSON.stringify([
@@ -43,7 +44,8 @@ export function recommendation(doc: Doc, payment: HomePayment, business: string,
     doc.id, doc.driveFileId, doc.pairedWithDocumentId, doc.documentType, doc.supplier, doc.supplierId,
     doc.date, doc.amount, doc.currency, doc.updatedAt, fit.score,
   ])).digest('hex');
-  return { score: fit.score, item: { documentId: doc.id, supplier: doc.supplier || 'מסמך ללא שם ספק',
+  return { score: fit.score, item: { documentId: doc.id,
+    ...(doc.pairedWithDocumentId ? {invoiceId: doc.pairedWithDocumentId} : {}), supplier: doc.supplier || 'מסמך ללא שם ספק',
     amount: Number(doc.amount), currency: doc.currency || 'ILS', date: day(doc.date), days: fit.days,
     reason: fit.reason + (fit.days === 0 ? ' · באותו יום' : fit.days === 1 ? ' · פער של יום אחד' : ' · פער של ' + fit.days + ' ימים'), hasFile: true, token } };
 }
@@ -58,16 +60,21 @@ export async function withRecommendations(db: DataSource, uid: string, owner: nu
   const times = missing.map(p => new Date(p.installmentNumber === 1 && p.purchaseDate || p.transactionDate).getTime());
   const window = maxEvidenceDays * 86400000;
   const documents = await db.getRepository(Doc).createQueryBuilder('d')
+    .leftJoin(Doc, 'invoice', 'invoice.id=d.pairedWithDocumentId AND invoice.userId=d.userId AND invoice.businessNumber=d.businessNumber')
     .leftJoin(SubCategory, 'sub', 'sub.id=d.subCategoryId')
     .select(['d.id','d.businessNumber','d.documentKind','d.documentType','d.status','d.driveFileId','d.pairedWithDocumentId',
       'd.supplier','d.supplierId','d.date','d.amount','d.currency','d.ilsAmount','d.updatedAt'])
     .where({userId: owner, businessNumber: business, status: Status.PENDING_REVIEW, documentKind: DocumentKind.EXPENSE_INVOICE,
       deletedAt: IsNull(), matchedTransactionId: IsNull(), confirmedExpenseId: IsNull(), matchStatus: IsNull()})
+    .andWhere(`(d.pairedWithDocumentId IS NULL OR (invoice.pairedWithDocumentId=d.id AND invoice.status=:paired
+      AND invoice.documentType=:invoiceType AND invoice.documentKind=d.documentKind AND invoice.deletedAt IS NULL
+      AND invoice.driveFileId <> '' AND invoice.confirmedExpenseId IS NULL AND invoice.matchedTransactionId IS NULL))`,
+      {paired:Status.PAIRED, invoiceType:Type.INVOICE})
     .andWhere('(sub.isPrivate IS NULL OR sub.isPrivate=false)')
     .andWhere('d.date BETWEEN :start AND :end', {start:day(new Date(Math.min(...times)-window)),end:day(new Date(Math.max(...times)+window))})
     .getMany();
   if (!documents.length) return rows;
-  const [scorer, dismissed] = await Promise.all([loadMerchantScorer(db,uid), dismissedPairs(db,uid,documents.map(d=>d.id))]);
+  const [scorer, dismissed] = await Promise.all([loadMerchantScorer(db,uid), dismissedPairs(db,uid,documents.map(d=>d.id), documents)]);
   const suggestions = new Map(missing.map(p => [p.externalTransactionId, documents
     .filter(d => !dismissed.has(pairKey(p.slim.id,d.id)))
     .map(d => recommendation(d,p,business,scorer)).filter(Boolean)
@@ -96,7 +103,7 @@ export async function decideRecommendation(manager: EntityManager, uid: string, 
     [{...source,isReported:true},{...source,approvalStatus:ExpenseApprovalStatus.APPROVED}]),lock})) stale();
   if (await manager.findOne(Doc,{where:{userId:owner,businessNumber,matchedTransactionId:transactionId,deletedAt:IsNull()},lock})) stale();
   if (doc.pairedWithDocumentId && !await manager.findOne(Doc,{where:{id:doc.pairedWithDocumentId,userId:owner,businessNumber,
-    pairedWithDocumentId:doc.id,status:Status.PAIRED,deletedAt:IsNull(),confirmedExpenseId:IsNull()},lock})) stale();
+    pairedWithDocumentId:doc.id,status:Status.PAIRED,documentType:Type.INVOICE,documentKind:DocumentKind.EXPENSE_INVOICE,matchedTransactionId:IsNull(),deletedAt:IsNull(),confirmedExpenseId:IsNull()},lock})) stale();
   const jobs = await manager.query("SELECT 1 FROM document_processing_jobs WHERE owner=? AND business=? AND drive_file_id=? AND purpose='TRANSACTION_LINK' AND state IN ('RESULT_SAVED','COMPLETING') LIMIT 1",[uid,businessNumber,doc.driveFileId]);
   if (jobs.length) stale();
   await recordDecision(manager,uid,businessNumber,transactionId,documentId,decision,suggestion.item.reason);

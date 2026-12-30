@@ -571,10 +571,10 @@ describe('Home beta', () => {
 
   const suggestion = { documentId: 1234, supplier: 'Ituran', amount: 118, currency: 'ILS',
     date: '2026-10-28', days: 13, token: 'first', reason: 'סכום תואם, פער של 13 ימים' };
-  function suggestions(mobile = false) {
+  function suggestions(mobile = false, pair = false) {
     const result = setup(true);
     const {f, overview, view} = result;
-    const row = {...view.rows[0], name:'איתוראן', transactionId:41, recommendations:[
+    const row = {...view.rows[0], name:'איתוראן', transactionId:41, recommendations:pair ? [{...suggestion, invoiceId:1233}] : [
       suggestion, {...suggestion, supplier:'ספק שני', documentId:1235, token:'second'}]};
     f.componentRef.setInput('mobile', mobile);
     overview.flush({...view, businessCount:4, missing:2, linked:2, rows:[row,
@@ -586,6 +586,25 @@ describe('Home beta', () => {
     const click = (selector: string) => { root.querySelector<HTMLButtonElement>(selector)!.click(); f.detectChanges(); };
     return {...result, home:f.componentInstance, root, click};
   }
+
+  it('shows both source files and confirms the pair in one decision', () => {
+    const {home,click,http,f,root,view} = suggestions(false,true);
+    expect(root.querySelector('.recommendation-badge button').textContent).toContain('חשבונית + קבלה');
+    click('.recommendation-badge button');
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>('.recommendation-review button'));
+    for (const [label,id] of [['צפייה בחשבונית',1233],['צפייה בקבלה',1234]] as const) {
+      buttons.find(button => button.textContent.includes(label)).click();
+      expect(home.preview()).toBe(id);
+      home.preview.set(null);
+    }
+    buttons.find(button => button.textContent.includes('אישור שיוך שני המסמכים')).click();
+    const request = http.expectOne(r=>r.url.endsWith('/recommendation'));
+    expect(request.request.body).toEqual({businessNumber:'123',transactionId:41,documentId:1234,token:'first',decision:'accept'});
+    request.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    f.destroy();
+    http.verify();
+  });
 
   for (const mobile of [false, true]) {
     it('keeps suggestions separate from ongoing onboarding searches, mobile=' + mobile, () => {
