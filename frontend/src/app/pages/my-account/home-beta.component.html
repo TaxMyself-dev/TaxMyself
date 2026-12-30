@@ -167,37 +167,36 @@
               @if (d.total !== null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
               @else { <small>חסר שער המרה</small> }
             </div>
-            @if (d.expenses && missingCount() && !introActive()) {
-              <div class="missing-line">
-                <span>{{missingCount() === 1 ? 'הוצאה אחת ללא מסמך' : missingCount() + ' הוצאות ללא מסמך'}}</span>
-                <app-p-button buttonText="להשלמה" icon="pi pi-arrow-left" variant="text" [buttonSize]="size.AUTO"
-                  (onButtonClicked)="showMissing()" />
-              </div>
-            }
-            @if (d.expenses && d.notRequired; as count) { <small>{{count}} לא נדרש מסמך</small> }
-            @if (d.rejected) { <small>{{d.rejected}} נדחו</small> }
-            @if (d.expenses && d.businessCount - d.linked - (d.rejected || 0) - d.missing - (d.notRequired || 0); as rest) {
-              <small>{{rest}} לבדיקה</small>
-            }
           } @else {
             <h2>הוצאות העסק</h2>
             <i class="pi pi-receipt" aria-hidden="true"></i>
             @if (d.expenses && d.businessCount) {
               <div><strong>{{d.linked}} מתוך {{d.businessCount}}</strong> הוצאות עם מסמך תואם</div>
-              <div class="progress" aria-hidden="true">
-                <span [style.width.%]="100*d.linked/d.businessCount"></span>
-                <span [style.width.%]="100*(d.rejected || 0)/d.businessCount"></span>
-                <span [style.width.%]="100*missingCount()/d.businessCount"></span>
-                @if (pendingCount()) { <span class="recommended" [style.width.%]="100*pendingCount()/d.businessCount"></span> }
-                <span class="no-document" [style.width.%]="100*(d.notRequired || 0)/d.businessCount"></span>
-              </div>
-              <div class="legend">
-                <span>{{d.linked}} עם מסמך</span><span [hidden]="!d.rejected">{{d.rejected}} נדחו</span><span>{{missingCount()}} {{introActive() ? 'עדיין בחיפוש' : 'חסר מסמך'}}</span>
-                @if (pendingCount()) { <span class="recommended">{{pendingCount()}} לאישור שיוך</span> }
-                @if (d.notRequired; as count) { <span class="no-document">{{count}} לא נדרש מסמך</span> }
-                @if (d.businessCount-d.linked-(d.rejected || 0)-d.missing-(d.notRequired || 0); as rest) { <span>{{rest}} לבדיקה</span> }
-              </div>
             } @else { <p>{{d.businessCount ? 'הצגת המסמכים אינה זמינה במינוי הנוכחי' : 'עדיין לא זוהו הוצאות עסקיות בתקופה הזו'}}</p> }
+          }
+          @if (evidenceSegments().length) {
+            <div class="progress" role="group" aria-label="התפלגות הוצאות לפי מצב המסמך">
+              @for (part of evidenceSegments(); track part.key) {
+                <app-p-button variant="text" [buttonSize]="size.AUTO" [iconOnly]="true"
+                  [attr.data-evidence]="part.key" [style.width.%]="part.percent" [title]="part.text"
+                  [buttonText]="part.text" (onButtonClicked)="showEvidence(part.key)" />
+              }
+            </div>
+            <div class="legend">
+              @for (part of evidenceSegments(); track part.key) {
+                <app-p-button variant="text" [buttonSize]="size.AUTO" [attr.data-evidence]="part.key"
+                  [class.selected]="tab()==='tx' && filter()===part.key" [buttonText]="part.text"
+                  (onButtonClicked)="showEvidence(part.key)" />
+              }
+            </div>
+          }
+          @if (mobile() && d.expenses && missingCount() && !introActive()) {
+            <div class="missing-line">
+              <app-p-button buttonText="להשלמת המסמכים" icon="pi pi-arrow-left" variant="text" [buttonSize]="size.AUTO"
+                (onButtonClicked)="showMissing()" />
+            </div>
+          }
+          @if (!mobile()) {
             <div class="gross"><span>סך ההוצאות העסקיות</span>
               @if (d.total!==null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
               @else { <small>חסר שער המרה</small> }
@@ -273,7 +272,7 @@
             [buttonSize]="size.AUTO" icon="pi pi-chevron-down" />
         } @else {
           <app-segmented-control [options]="filters()" [compact]="true" [allowEmpty]="false"
-            ariaLabel="סינון תנועות" [ngModel]="filter()" (valueChange)="select($event)" />
+            ariaLabel="סינון תנועות" [ngModel]="standardFilter()" (valueChange)="select($event)" />
         }
         @if (accounts().length === 1) {
           <span class="account-name">{{ accounts()[0].name }}</span>
@@ -293,15 +292,11 @@
           <ng-container *ngTemplateOutlet="expenseMenu" />
         </div>
       }
-      @if (d.expenses && d.businessCount) {
-        <app-segmented-control class="evidence-summary" [options]="evidenceFilters()" [compact]="true"
-          ariaLabel="סינון לפי מצב שיוך המסמך" [ngModel]="filter()" (valueChange)="select($event || 'all')" />
-      }
       <ng-template #recommendationBadge let-row>
         @let first = row.recommendations[0];
         <span class="recommendation-badge" (click)="$event.stopPropagation()">
           <app-p-button [buttonText]="row.recommendations.length === 1 ? 'נמצאה התאמה' : 'נמצאו '+row.recommendations.length+' התאמות'"
-            variant="text" severity="help" [buttonSize]="size.AUTO" [disabled]="busy() || loading()"
+            variant="text" severity="help" [buttonSize]="size.AUTO" [disabled]="recommendationBusy()"
             (onButtonClicked)="openRecommendation(row)" />
           @if (!mobile()) {
             <span class="recommendation-tip" role="tooltip">
@@ -681,7 +676,7 @@
           @for (option of row.recommendations; track option.documentId; let i = $index) {
             <app-p-button [buttonText]="(i+1)+'. '+option.supplier+' · '+(option.date|date:'dd.MM.yyyy')"
               [buttonColor]="option===doc ? color.BLACK : color.WHITE_BORDER_LIGHT"
-              [disabled]="busy() || loading()" [buttonSize]="size.AUTO" (onButtonClicked)="openRecommendation(row, option)" />
+              [disabled]="recommendationBusy()" [buttonSize]="size.AUTO" (onButtonClicked)="openRecommendation(row, option)" />
           }
         </div>
       }
@@ -714,18 +709,18 @@
           [disabled]="busy()" errorText="ניתן להזין עד 500 תווים." />
         <div class="evidence-actions">
           <app-p-button class="confirm-dismiss" buttonText="דחיית ההמלצה" [buttonColor]="color.BLACK"
-            [buttonSize]="size.AUTO" [disabled]="busy() || loading()" (onButtonClicked)="decide('dismiss')" />
+            [buttonSize]="size.AUTO" [disabled]="recommendationBusy()" (onButtonClicked)="decide('dismiss')" />
           <app-p-button class="cancel-dismiss" buttonText="ביטול" variant="text" [buttonSize]="size.AUTO"
             [disabled]="busy()" (onButtonClicked)="cancelDismiss()" />
         </div>
       } @else {
       <div class="evidence-actions">
         <app-p-button buttonText="אישור שיוך" icon="pi pi-check" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO"
-          [disabled]="busy() || loading()" (onButtonClicked)="decide('accept')" />
+          [disabled]="recommendationBusy()" (onButtonClicked)="decide('accept')" />
         <app-p-button buttonText="זה לא המסמך" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO"
-          [disabled]="busy() || loading()" (onButtonClicked)="decide('dismiss')" />
+          [disabled]="recommendationBusy()" (onButtonClicked)="decide('dismiss')" />
         <app-p-button buttonText="חיפוש מסמך אחר" variant="text" [buttonSize]="size.AUTO"
-          [disabled]="busy() || loading()" (onButtonClicked)="searchInstead()" />
+          [disabled]="recommendationBusy()" (onButtonClicked)="searchInstead()" />
       </div>
       }
     </div>

@@ -611,20 +611,165 @@ describe('Home beta', () => {
     });
   }
 
-  it('splits the three evidence filters, preserves manual links and narrows counters by search', () => {
-    const {home,root,click,http,f} = suggestions();
-    expect(home.evidenceFilters().map(x=>x.count)).toEqual([1,1,1]);
-    expect(home.missingRows().map(row=>row.transactionId)).toEqual([42]);
-    expect(root.querySelector('.recommendation-badge').textContent).toContain('נמצאו 2 התאמות');
-    expect(root.querySelector('[role=tooltip]').textContent).toContain('13 ימים');
-    click('.evidence-summary .segmented-option-wrapper:nth-child(2) button');
-    expect(home.visible().map(row=>row.transactionId)).toEqual([41]);
-    click('.evidence-summary .segmented-option-wrapper:first-child button');
-    expect(home.visible().map(row=>row.transactionId)).toEqual([43]);
-    home.search('איתוראן');
-    expect(home.evidenceFilters().map(x=>x.count)).toEqual([0,1,0]);
-    f.destroy();
-    http.verify();
+  for (const mobile of [false,true]) {
+    it('allows choosing and accepting during a real four-second poll, mobile='+mobile, fakeAsync(()=>{
+      const {home,root,click,http,f,view,collection}=suggestions(mobile);
+      collection.mailActive.set(true);
+      f.detectChanges();
+      tick(4000);
+      const poll=http.expectOne(r=>r.url.endsWith('/overview'));
+      f.detectChanges();
+      expect(root.querySelector<HTMLButtonElement>('.recommendation-badge button').disabled).toBeFalse();
+      click('.recommendation-badge button');
+      expect(home.reviewing()?.doc.documentId).toBe(1234);
+      expect(Array.from(root.querySelectorAll<HTMLButtonElement>('.recommendation-review button')).every(b=>!b.disabled)).toBeTrue();
+      click('.recommendation-review .evidence-actions:first-child app-p-button:nth-child(2) button');
+      expect(home.reviewing()?.doc.documentId).toBe(1235);
+      click('.recommendation-review .evidence-actions:last-child app-p-button:first-child button');
+      expect(poll.cancelled).toBeTrue();
+      home.decide('accept');
+      const write=http.expectOne(r=>r.url.endsWith('/recommendation'));
+      expect(write.request.body).toEqual({businessNumber:'123',transactionId:41,documentId:1235,token:'second',decision:'accept'});
+      expect(root.querySelector<HTMLButtonElement>('.recommendation-badge button').disabled).toBeTrue();
+      tick(4000);
+      http.expectNone(r=>r.url.endsWith('/overview'));
+      write.flush({ok:true});
+      http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+      expect(home.reviewing()).toBeNull();
+      f.destroy();
+      http.verify();
+    }));
+  }
+
+  for (const mobile of [false,true]) {
+    it('filters the period from both the bar and the legend, mobile='+mobile,()=>{
+      const {home,root,click,http,f}=suggestions(mobile);
+      const first=home.data().rows[0];
+      home.data.update(d=>({...d,businessCount:6,rejected:1,notRequired:1,
+        rows:[...d.rows,{...first,id:'f',transactionId:45,evidence:'rejected',recommendations:[]},
+          {...first,id:'g',transactionId:46,evidence:'not-required',recommendations:[]}],
+        documents:[{id:77,name:'standalone',standaloneExpense:true,date:'2026-11-11'} as any]}));
+      f.detectChanges();
+      expect(root.querySelector('.evidence-summary')).toBeNull();
+      expect(home.filters().length).toBe(7);
+      expect(home.missingRows().map(row=>row.transactionId)).toEqual([42]);
+      expect(root.querySelector('.recommendation-badge').textContent).toContain('נמצאו 2 התאמות');
+      if (mobile) expect(root.querySelector('[role=tooltip]')).toBeNull();
+      else expect(root.querySelector('[role=tooltip]').textContent).toContain('13 ימים');
+      const targets={linked:[43,44],recommended:[41],missing:[42],rejected:[45],'not-required':[46]};
+      for (const group of ['.progress','.legend']) {
+        for (const [key,ids] of Object.entries(targets)) {
+          home.tab.set('docs'); home.search('no results'); home.chooseAccount(999);
+          home.resultFilter.set('review'); home.limit.set(80); f.detectChanges();
+          const selector=group+' [data-evidence="'+key+'"] button';
+          const button=root.querySelector<HTMLButtonElement>(selector);
+          expect(button.getBoundingClientRect().width).toBeGreaterThan(0);
+          if(group==='.progress') expect(button.getAttribute('aria-label')).toContain(String(ids.length));
+          click(selector);
+          expect(home.visible().map(row=>row.transactionId)).withContext(key).toEqual(ids);
+          expect(home.tab()).toBe('tx');
+          expect(home.limit()).toBe(20);
+          expect(home.resultFilter()).toBeNull();
+          expect(home.query()).toBe('');
+          expect(home.accountId()).toBeNull();
+        }
+      }
+      if (mobile) {
+        click('.transaction-filters app-menu-button button');
+        document.querySelector<HTMLButtonElement>('.menu-popup [role=menuitem]').click();
+        f.detectChanges();
+      } else {
+        click('.transaction-filters .segmented-option-wrapper:nth-child(2) button');
+        expect(home.filter()).toBe('business');
+        click('.transaction-filters .segmented-option-wrapper:first-child button');
+      }
+      expect(home.filter()).toBe('all');
+      expect(home.visible().length).toBe(7);
+      f.destroy();http.verify();
+    });
+  }
+
+  it('keeps the chosen candidate and rejection reason on a failed poll and rejects a stale submit',fakeAsync(()=>{
+    const {home,click,http,f,collection,view,root}=suggestions();
+    collection.mailActive.set(true);
+    click('.recommendation-badge button');
+    tick(4000);
+    const failed=http.expectOne(r=>r.url.endsWith('/overview'));
+    click('.recommendation-review .evidence-actions:last-child app-p-button:nth-child(2) button');
+    home.dismissForm.setValue({reason:'supplier',note:'ספק אחר'});
+    failed.flush({}, {status:503,statusText:'Unavailable'});
+    tick(4000);
+    const poll=http.expectOne(r=>r.url.endsWith('/overview'));
+    f.detectChanges();
+    expect(root.querySelector<HTMLButtonElement>('.confirm-dismiss button').disabled).toBeFalse();
+    click('.confirm-dismiss button');
+    expect(poll.cancelled).toBeTrue();
+    const post=http.expectOne(r=>r.url.endsWith('/recommendation'));
+    expect(post.request.body).toEqual({businessNumber:'123',transactionId:41,documentId:1234,
+      token:'first',decision:'dismiss',reason:'supplier',note:'ספק אחר'});
+    post.flush({}, {status:409,statusText:'Conflict'});
+    expect(home.reviewing()).toBeNull();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    expect(home.error()).toContain('ההתאמה השתנתה');
+    f.destroy();http.verify();
+  }));
+
+  it('replaces a stale open recommendation with no selection when the transaction is linked elsewhere',fakeAsync(()=>{
+    const {home,click,http,f,collection}=suggestions();
+    collection.mailActive.set(true);
+    click('.recommendation-badge button');
+    tick(4000);
+    const snapshot=home.data();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush({...snapshot,rows:[
+      {...snapshot.rows[0],evidence:'linked',documentId:777, recommendations:[]}]});
+    f.detectChanges();
+    expect(home.reviewing()).toBeNull();
+    home.decide('accept');
+    http.expectNone(r=>r.method==='POST');
+    f.destroy();http.verify();
+  }));
+
+  it('keeps the exact selected token through a reorder and closes on replacement',fakeAsync(()=>{
+    const {home,click,http,f,collection}=suggestions();
+    const snapshot=home.data();
+    const row=snapshot.rows[0];
+    collection.mailActive.set(true); f.detectChanges();
+    click('.recommendation-badge button');
+    click('.recommendation-review .evidence-actions:first-child app-p-button:nth-child(2) button');
+    tick(4000);
+    http.expectOne(r=>r.url.endsWith('/overview')).flush({...snapshot,
+      rows:[{...row,recommendations:[...row.recommendations].reverse()}]});
+    f.detectChanges();
+    expect(home.reviewing()?.doc.token).toBe('second');
+    tick(4000);
+    home.decide('dismiss');
+    home.dismissForm.patchValue({reason:'date'});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush({...snapshot,
+      rows:[{...row,recommendations:[suggestion,{...row.recommendations[1],token:'changed'}]}]});
+    f.detectChanges();
+    expect(home.reviewing()).toBeNull();
+    expect(home.dismissing()).toBeFalse();
+    expect(home.error()).toContain('ההתאמה השתנתה');
+    home.decide('accept'); home.decide('dismiss');
+    http.expectNone(r=>r.method==='POST');
+    f.destroy();http.verify();
+  }));
+
+  it('blocks decisions on foreground loads and after conflict until refreshed',()=>{
+    const {home,click,http,f,root,view}=suggestions();
+    click('.recommendation-badge button');
+    home.reload();f.detectChanges();
+    expect(root.querySelector<HTMLButtonElement>('.recommendation-badge button').disabled).toBeTrue();
+    home.decide('accept');http.expectNone(r=>r.method==='POST');
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(home.data());
+    home.decide('accept');
+    http.expectOne(r=>r.url.endsWith('/recommendation')).flush({}, {status:409,statusText:'Conflict'});
+    f.detectChanges();
+    expect(root.querySelector<HTMLButtonElement>('.recommendation-badge button').disabled).toBeTrue();
+    home.openRecommendation(home.data().rows[0]);home.decide('accept');
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    expect(home.reviewing()).toBeNull();
+    f.destroy();http.verify();
   });
 
   for (const mobile of [false, true]) {

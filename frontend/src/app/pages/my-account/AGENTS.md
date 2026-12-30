@@ -141,9 +141,11 @@ and my-account-profile-refresh.spec.ts. Use synthetic data only.
 
 Show seven compact, non-deselectable transaction filters with counts. The
 missing filter selects business rows with evidence=missing and no pending recommendation.
-The separate document summary filters automatic matches, transactions awaiting a
-recommendation decision, and missing evidence. Its counts follow the account and
-search selection. Pending recommendations are unlinked until explicit acceptance.
+The business expense card's bar segments and legend filter the full period
+on desktop and mobile. Keep one row of standard filters. The linked segment
+includes automatic and manual payments, excluding standalone documents.
+While polling, keep the current recommendation usable. Preserve the exact
+selection token, cancel pre-write reads and handle stale decisions without retry.
 Use purple for recommendations and blue for no document required. Dismissal requires a reason, with an optional note. It suppresses the pair and repeated feedback may require review. See docs/tasks/active/evidence-ui.md.
 For an existing primary link, show unlink only on an editable pending document
 authorized by canUnlink. Require a reason on submit, never a note. Keep the

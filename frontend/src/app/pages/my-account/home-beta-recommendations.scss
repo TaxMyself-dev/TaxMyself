@@ -7,7 +7,30 @@
   app-p-button { min-width: 0; max-width: 100%; }
   ::ng-deep button.auto { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 }
-.progress .recommended, .legend .recommended::before { background: var(--night-pending, #7c3aed); }
+[data-evidence=linked] { --marker: var(--night-matched, #204f56); }
+[data-evidence=rejected] { --marker: var(--night-red, #5485f1); }
+[data-evidence=missing] { --marker: var(--night-missing, #ff985d); }
+[data-evidence=recommended] { --marker: var(--kit-recommended); }
+[data-evidence=not-required] { --marker: var(--night-blue, #175cd3); }
+.progress app-p-button {
+  min-width: 0;
+  background: var(--marker);
+  &:hover, &:focus-within { box-shadow: inset 0 0 0 2px var(--night-page, #172648); }
+  ::ng-deep p-button { display: block; height: 100%; }
+  ::ng-deep button.p-button.auto {
+    width: 100%; height: 100%; min-height: 0; min-width: 0;
+    padding: 0; border: none; border-radius: 0; background: transparent;
+  }
+}
+.legend app-p-button {
+  min-width: 0;
+  &.selected, &:hover { text-decoration: underline; text-underline-offset: 3px; }
+  ::ng-deep button.p-button.auto {
+    text-align: start; font: inherit; color: inherit; white-space: normal;
+    padding: 3px 0; min-height: 28px; min-width: 0; max-width: 100%; gap: 6px;
+    &::before { content: ''; flex: 0 0 10px; height: 10px; border-radius: 50%; background: var(--marker); }
+  }
+}
 .recommendation-badge {
   // Keep the recommendation above the transparent mobile row-details hit target.
   position: relative;
@@ -28,7 +51,7 @@
     height: 7px;
     flex: none;
     border-radius: 50%;
-    background: var(--night-pending, #7c3aed);
+    background: var(--kit-recommended);
   }
   &:hover, &:focus-within { z-index: 2; }
   &:hover .recommendation-tip, &:focus-within .recommendation-tip { display: block; }
