@@ -1,5 +1,12 @@
 # Primary manager state
 
+## Deployment terminal and Feezback fixture — 2026-12-30
+
+Shmuel approved local main integration of c8f9f16a7 on 7dd4a06a6.
+[Task and commands](../tasks/active/deploy-tty-feezback.md). Integration
+passed all 7 focused Jest tests, the PowerShell progress tests and the Linux
+pseudo-terminal test. Manual main verification and push approval pending.
+
 ## Home evidence and Gmail graphics — 2026-12-30
 
 Shmuel approved local main only for 39ba9baf1 and 1546b99fd. Candidate

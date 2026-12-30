@@ -1,6 +1,6 @@
 # Deployment terminal and Feezback fixture
 
-Ready for authorized integration. Branch codex/deploy-tty-feezback, base
+Approved for local main only. Branch codex/deploy-tty-feezback, base
 7dd4a06a6631c31461630450f1820caa38d5ce35. No live actions.
 
 The duplicate notification fixture lacked the transaction manager query for
@@ -21,3 +21,9 @@ Focused checks on the committed code, after kit-pool sync:
 - bash scripts/tests/deploy-progress-tty.sh passed, including child exits 0 and 1.
 
 No native Windows run, full release suite, build or cloud deployment.
+
+Integration repeated all three checks above on c8f9f16a7 successfully.
+Main port verification: node frontend/scripts/start-local.js --print-config
+reported 4200, 3000 and http://localhost:3000/. Angular development has no
+port or environment replacement override. Backend dotenv resolved PORT to 3000.
+No active listener on either port or conflicting shell override.
