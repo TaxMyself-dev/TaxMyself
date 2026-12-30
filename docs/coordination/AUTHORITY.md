@@ -59,9 +59,8 @@ standard operation does not repeatedly interrupt Elazar.
 
 ## Production access
 
-The binding rules in `PRODUCTION_POLICY.md` deny production access including
-connectivity checks except for the isolated, incident-specific read of
-sanitized log summaries by Elazar's designated diagnostics worker Omer.
+Production access is denied except for Omer's supervised read-only log
+searches and isolated diagnostics as defined in `PRODUCTION_POLICY.md`.
 
 ## Approval inheritance
 
