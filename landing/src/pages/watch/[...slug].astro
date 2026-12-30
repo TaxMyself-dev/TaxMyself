@@ -13,7 +13,7 @@ const { campaign } = Astro.props;
 ---
 <BaseLayout title={campaign.title + ' | KeepInTax'} description={campaign.description} shareImage={campaign.flyer}>
   <main>
-    <video controls playsinline preload="metadata" aria-label={campaign.title} src={campaign.video}>
+    <video data-campaign={campaign.slug || 'expenses'} controls playsinline preload="metadata" aria-label={campaign.title} src={campaign.video}>
       <a href={campaign.video}>לצפייה בסרטון</a>
     </video>
     <section aria-labelledby="headline">
@@ -32,6 +32,7 @@ const { campaign } = Astro.props;
       </nav>
     </section>
   </main>
+  <script is:inline defer src="/media/watch/plays.js"></script>
 </BaseLayout>
 <style>
   main {

@@ -38,6 +38,12 @@
     {
       "target": "landing",
       "public": "landing/dist",
+      "rewrites": [
+        {
+          "source": "/watch/**",
+          "run": { "serviceId": "taxmys16elf-prod", "region": "me-west1" }
+        }
+      ],
       "ignore": [
         "firebase.json",
         "**/.*",
