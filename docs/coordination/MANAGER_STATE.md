@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Classification research DEV — 2026-12-30
+
+Shmuel approved local integration of 452d9ebbf on 352d6c2e2. Tested 86a701a3b after merging and aligning with the current Home answer path. 345 Jest tests, offline comparison, backend build and synthetic performance gates passed. [Evidence](../tasks/active/classification-research-dev.md). Local only. No push or deployment.
+
 ## Home clarification-only — 2026-12-30
 
 Shmuel approved local integration of 19d09d870 on 4f41ced09. Merge 62f6591da passed 166 backend and 202 browser tests plus both builds. See [verification](../tasks/active/clarification-only.md). No push.
