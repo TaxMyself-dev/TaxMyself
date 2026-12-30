@@ -389,29 +389,45 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         const needsMetadata = initialMessages.length > 0 || run.scan_state !== 'DONE';
         const backlog = initialGmail && needsMetadata && concurrency >= 4
           ? await this.store.items(run.id, 'part', 4, 'attachment') : [];
-        const parallelReads = !useBatch && (concurrency >= 5 ||
+        const parallelReads = (concurrency >= 5 ||
           (initialGmail && concurrency >= 4 && backlog.length < 4));
         const metadataSlots = needsMetadata ? (parallelReads ? 2 : 1) : 0;
         // IDs only, across the lease boundary. Cache misses still take the
         // authorized single path, including entries absent from a partial batch.
         const attempted = reads?.prefetched ?? new Set<string>();
         let batchEnabled = useBatch;
+        // Both metadata slots may select the same durable row. Share the fetch,
+        // then let each slot independently authorize its own unclaimed message.
+        let recoveringBatch = false;
+        let batchInFlight: Promise<void> | undefined;
         const fileSlots = concurrency - metadataSlots;
         let pageInFlight: Promise<void> | undefined;
         const nextMessage = async (started: ReadonlySet<string>): Promise<EmailItem | undefined> => {
           while (canAdmit()) {
             const items = await this.store.items(run.id, 'message', 20);
-            const item = items.find(item => !started.has(item.id));
+            // A partial reply requires individual fetches. Avoid competing with
+            // recovery for quota until the next complete group.
+            if (recoveringBatch && items.some(row => started.has(row.id))) return;
+            const available = items.filter(item => !started.has(item.id));
+            const item = available[0];
             if (item && batchEnabled && !attempted.has(item.message_id)) {
-              // Warm the bounded provider cache. Individual reads still reauthorize
-              // every sender and recover missing, malformed or evicted entries.
-              const ids = items.map(row => row.message_id).filter(id => !attempted.has(id)).slice(0, reads?.budget.groupSize ?? 5);
+              if (batchInFlight) {
+                await batchInFlight;
+                continue;
+              }
+              const ids = available.map(row => row.message_id)
+                .filter(id => !attempted.has(id)).slice(0, reads?.budget.readyGroupSize ?? 5);
               if (ids.length > 1) {
                 if (!canAdmit()) return;
-                const fetched = await metrics.measure('batch_messages', () => this.reader.durableMessageBatch(integration, ids));
-                reads?.budget.recordRead(ids.every(id => fetched.has(id)));
-                ids.forEach(id => attempted.add(id));
-                if (!fetched.size && reads) reads.batch = batchEnabled = false;
+                batchInFlight = (async () => {
+                  const fetched = await metrics.measure('batch_messages', () => this.reader.durableMessageBatch(integration, ids));
+                  recoveringBatch = !ids.every(id => fetched.has(id));
+                  reads?.budget.recordRead(!recoveringBatch);
+                  ids.forEach(id => attempted.add(id));
+                  if (!fetched.size && reads) reads.batch = batchEnabled = false;
+                })();
+                try { await batchInFlight; }
+                finally { batchInFlight = undefined; }
               }
             }
             if (item) return item;
@@ -505,6 +521,15 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           run.integration_id,
           'Documents retained for manual handling; the mail cursor was not advanced.',
         );
+      // A normal time slice may end just after a cron tick. Schedule a fresh
+      // fair selection after lease and capacity release, never bypass backoff.
+      if (this.running && initialGmail && progressed && status.pull === 'RUNNING' &&
+          Date.now() >= admissionDeadline && Date.now() >= this.providerLimitedUntil &&
+          !reads?.budget.paused && hasEmailMemoryHeadroom() &&
+          (current.scan_state !== 'DONE' || summary.messages.DISCOVERED ||
+            summary.pendingSources?.attachments)) {
+        this.wakePending = true;
+      }
       return progressed || status.pull === 'COMPLETE' || status.pull === 'PARTIAL';
     } catch (error) {
       if (error instanceof EmailRulesChangedError) {

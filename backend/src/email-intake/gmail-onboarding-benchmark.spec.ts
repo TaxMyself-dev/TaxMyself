@@ -298,7 +298,11 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
           state: part.skip ? 'FILTERED' : 'DISCOVERED',
         });
     },
-    summary: async () => ({ messages: {}, attachments: {} }),
+    summary: async () => ({
+      messages: { DISCOVERED: rows.filter(r => r.kind === 'message' && r.state === 'DISCOVERED').length },
+      attachments: {},
+      pendingSources: { attachments: rows.filter(r => r.kind === 'part' && r.state === 'DISCOVERED').length },
+    }),
     refreshRun: async () => ({
       pull:
         run.scan_state === 'DONE' && !rows.some((r) => r.state === 'DISCOVERED')
@@ -357,6 +361,10 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
     {} as any,
     storage,
   );
+  // Drive one isolated step at a time, honoring the same post-lease wake
+  // signal as tick() without starting unrelated database workers.
+  const scheduler = scanner as unknown as { running: boolean; wakePending: boolean };
+  scheduler.running = true;
   let idle = 0, steps = 0, paused = false;
   if (timing.startup) await sleep(timing.startup);
   for (let step = 0; step < 100; step++) {
@@ -365,12 +373,13 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
       await sleep(timing.pause);
       paused = true;
     }
-    if (step && timing.cron) {
+    if (step && timing.cron && !scheduler.wakePending) {
       const wait = (10000 - Date.now() % 10000) % 10000;
       idle += wait;
       if (wait) await sleep(wait);
     }
     if (retryAt > Date.now()) await sleep(retryAt - Date.now());
+    scheduler.wakePending = false;
     await scanner.step(run, Number(process.env.EMAIL_SCAN_CONCURRENCY));
     if ((await store.refreshRun()).pull === 'COMPLETE') break;
   }
@@ -577,7 +586,7 @@ it.each(Object.keys(profiles))('timing replay %s', async name => {
     expect(m.units).toBe(41345 + 60 * m.rereads);
     if (!profiles[name].pause) expect(m.rereads).toBe(0);
     if (m.batches) expect(m.peakMinute).toBeLessThanOrEqual(6000);
-    if (name === 'control') expect(m.pull).toBe(m.batches ? 417898 : 668820);
+    if (name === 'control') expect(m.pull).toBe(m.batches ? 417303 : 668820);
     console.info('replay-ms', JSON.stringify({ name, ...m }));
   } finally {
     jest.restoreAllMocks();

@@ -338,3 +338,19 @@ it('learns within a single run, ignores partial streaks and backs off again on l
     jest.useRealTimers();
   }
 });
+
+it('uses only available credit for larger groups and respects throttle recovery', async () => {
+  jest.useFakeTimers({ now: 0 });
+  try {
+    const budget = new GmailReadBudget('6000');
+    expect(budget.readyGroupSize).toBe(3);
+    await budget.take(180);
+    await jest.advanceTimersByTimeAsync(2400);
+    expect(budget.readyGroupSize).toBe(4);
+    await jest.advanceTimersByTimeAsync(600);
+    expect(budget.readyGroupSize).toBe(5);
+    budget.throttle();
+    await jest.advanceTimersByTimeAsync(70000);
+    expect(budget.readyGroupSize).toBe(2);
+  } finally { jest.useRealTimers(); }
+});
