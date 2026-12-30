@@ -502,3 +502,32 @@ it('falls back individually only for missing replies from an initial attachment 
   expect(t.reader.durableParts.mock.calls.map(call=>call[1]).sort()).toEqual(['b','c']);
   expect(t.rows.filter(row=>row.state==='SCANNED')).toHaveLength(3);
 });
+
+it('uses the full page behind priority hits when downloads are busy, then finishes both ends once',async()=>{
+  const t=prioritySimulation();
+  const worker=t.create();
+  const {InitialGmailReads}=await import('../integrations/providers/gmail-initial-scan');
+  const reads=new InitialGmailReads(t.run.id);
+  reads.priorityPages=1;
+  (worker as any).gmailReads.set(t.run.id,reads);
+  await t.store.seedMessages(t.run,'lease',['early']);
+  for(let i=0;i<15;i++) t.rows.push({
+    id:'p'+i,message_id:String(i),state:'DISCOVERED',part_path:'root.0',mime_type:'application/pdf',
+  });
+  t.reader.durablePage.mockResolvedValueOnce({ids:['early','file'],nextPageToken:'ignore'})
+    .mockResolvedValueOnce({ids:['early','file','ordinary'],nextPageToken:'next'})
+    .mockResolvedValueOnce({ids:['ordinary','rest']});
+  const get=t.store.items;
+  t.store.items=async (...args:any[])=>{
+    const found=await get(...args);
+    return args[4] ? found.reverse() : found;
+  };
+  t.reader.initialAttachmentBatch.mockImplementation(async (_:unknown,ids:string[])=>new Map(ids.map(id=>[id,[]])));
+  t.reader.durableParts=async()=>[];
+  await worker.step(t.run,4);
+  expect(t.reader.initialAttachmentBatch.mock.calls[0][1][0]).toBe('ordinary');
+  expect(t.reader.durablePage.mock.calls.map(args=>args[2])).toEqual([undefined,undefined,'next']);
+  expect(t.rows.filter(r=>r.state==='SCANNED')).toHaveLength(4);
+  expect(t.hashes.size).toBe(15);
+  expect(t.run.pull_state).toBe('COMPLETE');
+});

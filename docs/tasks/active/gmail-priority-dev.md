@@ -33,3 +33,11 @@ TypeScript/Jest verification over development checkpoints. The first run passed 
     node_modules/.bin/jest --silent --runInBand --runTestsByPath src/email-intake/email-intake-runs.spec.ts src/integrations/services/gmail-reader-refresh.spec.ts src/integrations/services/composio-client.service.spec.ts src/integrations/providers/composio-gmail.provider.spec.ts src/integrations/providers/connected-email.provider.spec.ts src/integrations/providers/gmail-initial-scan.spec.ts src/email-intake/email-pull-lanes.spec.ts src/integrations/providers/email-message-cache.spec.ts
     node_modules/.bin/jest --silent --runInBand --runTestsByPath src/email-intake/email-intake-runs.spec.ts src/integrations/services/gmail-reader-refresh.spec.ts src/email-intake/gmail-onboarding-benchmark.spec.ts src/email-intake/email-pipeline.spec.ts src/integrations/providers/gmail-initial-scan.spec.ts
     node_modules/.bin/jest --silent --runInBand --runTestsByPath src/email-intake/email-intake-runs.spec.ts src/integrations/services/gmail-reader-refresh.spec.ts src/email-intake/gmail-onboarding-benchmark.spec.ts src/integrations/providers/gmail-initial-scan.spec.ts src/email-intake/email-routing.policy.spec.ts
+
+## Balance discovery and downloads
+
+The first follow-up completed with matching sources and hashes, but the dense prefix underused reader capacity. A separate observer also recorded 6,060 units over one minute, so that revision failed the quota acceptance check. Retain the same cap and add 100 ms of rolling-window dispatch margin on initial date scans. When one reader remains and 12 or more files are queued, allow that reader to start from the other end of the same eligible message queue after listing the normal page. Keep file order, existing sender fences, authoritative pagination and the same completion checks. At 20 waiting files, let that reader help with downloads too.
+
+Affected TypeScript/Jest checks passed 100/100 including unchanged synthetic throughput bounds, mixed order, source coverage and full-window quota admission.
+
+    node_modules/.bin/jest --silent --runInBand --runTestsByPath src/email-intake/email-intake-runs.spec.ts src/email-intake/email-intake.store.spec.ts src/integrations/providers/gmail-initial-scan.spec.ts src/email-intake/gmail-onboarding-benchmark.spec.ts src/email-intake/email-pull-lanes.spec.ts

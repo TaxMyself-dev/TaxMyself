@@ -354,3 +354,13 @@ it('fences and chunks priority IDs without marking the scan complete or changing
   await expect(store.seedMessages(run,'stale',['extra'])).rejects.toThrow();
   expect(query).toHaveBeenCalledTimes(4);
 });
+
+it('can take the other end only for eligible messages and keeps file order unchanged',async()=>{
+  const query=jest.fn().mockResolvedValue([]);
+  const store=new EmailIntakeStore({query} as any);
+  await store.items('r','message',20,undefined,true);
+  await store.items('r','part',20,'attachment',true);
+  expect(query.mock.calls[0][0]).toContain('ORDER BY created_at DESC,id DESC LIMIT ?');
+  expect(query.mock.calls[1][0]).toContain('ORDER BY created_at,id LIMIT ?');
+  expect(query.mock.calls[0][1]).toEqual(['r',20]);
+});

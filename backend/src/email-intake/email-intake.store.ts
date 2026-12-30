@@ -323,12 +323,13 @@ export class EmailIntakeStore implements OnModuleInit {
     );
     return Number(row?.ready) === 1;
   }
-  async items(runId: string, kind: 'message' | 'link-scan' | 'part', limit = 2, lane?: 'attachment' | 'link'): Promise<EmailItem[]> {
+  async items(runId: string, kind: 'message' | 'link-scan' | 'part', limit = 2, lane?: 'attachment' | 'link', newestMessages = false): Promise<EmailItem[]> {
     const path = kind === 'message' ? "part_path='@message'"
       : kind === 'link-scan' ? "part_path='@link-scan'"
       : lane === 'link' ? "part_path LIKE 'link:%'"
       : lane === 'attachment' ? "part_path NOT IN ('@message','@link-scan') AND part_path NOT LIKE 'link:%'"
       : "part_path NOT IN ('@message','@link-scan')";
+    const order = kind === 'message' && newestMessages ? 'created_at DESC,id DESC' : 'created_at,id';
     const linkOrder = kind === 'part' && lane !== 'attachment'
       ? "(JSON_EXTRACT(source_metadata_json,'$.linkDeferred') IS NOT NULL)," : '';
     const deferLinks = kind === 'part' && lane === 'link'
@@ -336,7 +337,7 @@ export class EmailIntakeStore implements OnModuleInit {
     return this.query(
       `SELECT * FROM email_import_items WHERE run_id=? AND ${path}
         AND state IN ('DISCOVERED','RETRY') AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) ${deferLinks}
-        ORDER BY ${linkOrder}created_at,id LIMIT ?`,
+        ORDER BY ${linkOrder}${order} LIMIT ?`,
       [runId, Math.min(20, Math.max(1, limit))],
     );
   }

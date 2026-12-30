@@ -419,6 +419,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         // join the in-flight account check. Keep one dedicated file slot and
         // return capacity to downloads at the next lease if work accumulated.
         const priorities = ['filename:pdf', 'has:attachment'];
+        if (reads && /^after:\d+ before:\d+$/.test(run.query_text)) reads.budget.reserveDispatchMargin();
         const spareReader = useBatch && run.scan_state !== 'READY' && reads?.priorityPages === priorities.length &&
           concurrency >= 4 && backlog.length === 0;
         const metadataSlots = !needsMetadata ? 0 : spareReader ? 3 : parallelReads ? 2 : 1;
@@ -432,20 +433,68 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         let batchInFlight: Promise<void> | undefined;
         const fileSlots = concurrency - metadataSlots;
         let pageInFlight: Promise<void> | undefined;
+        let listed = run.scan_state !== 'READY';
+        let newest = false;
+        const fillPage = async () => {
+          if (pageInFlight) return pageInFlight;
+          const pending = (async () => {
+            const [current] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
+            if (!current) throw new Error('Run lease changed');
+            if (current.scan_state === 'DONE') { listed = true; return; }
+            metadataFailureStage = 'list_messages';
+            // Only narrow a simple frozen date window. Never use a hint
+            // cursor for coverage, or treat an empty hint as completion.
+            if (reads && current.scan_state === 'READY' && !current.page_token &&
+                /^after:\d+ before:\d+$/.test(run.query_text) &&
+                reads.priorityPages < priorities.length) {
+              const filter = priorities[reads.priorityPages++];
+              let hint: { ids: string[] } | undefined;
+              try {
+                hint = await readPage(undefined, run.query_text + ' ' + filter);
+              } catch (error) {
+                if (!(error instanceof EmailProviderError) ||
+                    !['CONTRACT', 'TRANSIENT'].includes(error.category)) throw error;
+                // An unsupported hint cannot prevent a complete ordinary scan.
+                reads.priorityPages = priorities.length;
+                if (!canAdmit()) return;
+              }
+              if (hint) {
+                await this.store.seedMessages(run, token, hint.ids.slice(0, 500));
+                progressed = true;
+                return;
+              }
+            }
+            const page = await readPage(current.page_token || undefined);
+            if (page.nextPageToken && page.nextPageToken === current.page_token) throw new EmailProviderError('CONTRACT');
+            await this.store.savePage(run,token,page.ids,page.nextPageToken);progressed = true;
+            listed = true;
+          })();
+          pageInFlight = pending;
+          try { await pending; } finally { pageInFlight = undefined; }
+        };
         const nextMessage = async (started: ReadonlySet<string>): Promise<EmailItem | undefined> => {
           while (canAdmit()) {
             // During the dense priority phase let readers help drain the
             // oldest files before short-lived attachment locators expire.
             if (reads?.priorityPages && !batchInFlight && !discovered.size) {
               const files = await this.store.items(run.id, 'part', 20, 'attachment');
-              if (files.length >= 16) {
+              // With one reader and three or more file slots, use the other
+              // end of the same durable queue during bursts. The ordinary
+              // page comes after the seeds and is less attachment-heavy.
+              // Complete a selected group before switching ends.
+              if (!attempted.size) newest = metadataSlots === 1 && files.length >= 12;
+              if (newest && !listed) {
+                await fillPage();
+                continue;
+              }
+              if (files.length >= 16 && (!newest || files.length >= 20)) {
                 const oldest = files.find(row => !started.has(row.id));
                 // Only lend a slot to valid MIME paths. Other rows stay
                 // with the normal download lane and its validation.
                 if (oldest && /^root(?:\.\d+)*$/.test(oldest.part_path)) return oldest;
               }
             }
-            const items = await this.store.items(run.id, 'message', 20);
+            const items = await this.store.items(run.id, 'message', 20, undefined, newest);
             // A partial reply requires individual fetches. Avoid competing with
             // recovery for quota until the next complete group.
             if (recoveringBatch && items.some(row => started.has(row.id))) return;
@@ -490,39 +539,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             }
             if (item) return item;
             if (items.length) return;
-            if (!pageInFlight) { const pendingPage = (async () => {
-            const [current] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
-            if (!current) throw new Error('Run lease changed');
-            if (current.scan_state === 'DONE') return;
-            metadataFailureStage = 'list_messages';
-            // Only narrow a simple frozen date window. Never use a hint
-            // cursor for coverage, or treat an empty hint as completion.
-            if (reads && current.scan_state === 'READY' && !current.page_token &&
-                /^after:\d+ before:\d+$/.test(run.query_text) &&
-                reads.priorityPages < priorities.length) {
-              const filter = priorities[reads.priorityPages++];
-              let hint: { ids: string[] } | undefined;
-              try {
-                hint = await readPage(undefined, run.query_text + ' ' + filter);
-              } catch (error) {
-                if (!(error instanceof EmailProviderError) ||
-                    !['CONTRACT', 'TRANSIENT'].includes(error.category)) throw error;
-                // An unsupported hint cannot prevent a complete ordinary scan.
-                reads.priorityPages = priorities.length;
-                if (!canAdmit()) return;
-              }
-              if (hint) {
-                await this.store.seedMessages(run, token, hint.ids.slice(0, 500));
-                progressed = true;
-                return;
-              }
-            }
-            const page = await readPage(current.page_token || undefined);
-            if (page.nextPageToken && page.nextPageToken === current.page_token) throw new EmailProviderError('CONTRACT');
-            await this.store.savePage(run,token,page.ids,page.nextPageToken);progressed = true;
-            })(); pageInFlight = pendingPage;
-              try { await pendingPage; } finally { if (pageInFlight === pendingPage) pageInFlight = undefined; }
-            } else await pageInFlight;
+            await fillPage();
             const [fresh] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
             if (fresh?.scan_state === 'DONE' && !(await this.store.items(run.id,'message',1)).length) return;
           }

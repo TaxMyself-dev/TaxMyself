@@ -34,6 +34,11 @@ export class GmailReadBudget {
   private readonly maxRefillRate: number;
   private rate: number;
   private spent = 0;
+  private windowMs = 60000;
+
+  // Leave a small dispatch margin between asynchronous admission and use
+  // of a full batch. The allowed unit count itself never increases.
+  reserveDispatchMargin() { this.windowMs = 60100; }
   private readonly history: { at: number; cost: number }[] = [];
   private recoveryAt = 0;
   private blockedUntil = 0;
@@ -148,7 +153,7 @@ export class GmailReadBudget {
   }
 
   private expire(now: number) {
-    while (this.history.length && this.history[0].at <= now - 60000) {
+    while (this.history.length && this.history[0].at <= now - this.windowMs) {
       this.spent -= this.history.shift()!.cost;
     }
   }
@@ -169,7 +174,7 @@ export class GmailReadBudget {
       let excess = this.spent + cost - this.limit;
       for (const charge of this.history) {
         if (excess <= 0) break;
-        waitForExpiry = charge.at + 60000 - now;
+        waitForExpiry = charge.at + this.windowMs - now;
         excess -= charge.cost;
       }
       const delay = Math.max(waitForExpiry, waitForRefill);

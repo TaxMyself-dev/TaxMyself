@@ -374,3 +374,25 @@ it('declines speculative reads when the rolling window is full or throttled', as
     expect(budget.canPrefetch).toBe(false);
   } finally { jest.useRealTimers(); }
 });
+
+it('retains the admission margin even if a full batch wakes at exactly one minute',async()=>{
+  jest.useFakeTimers({now:0});
+  try {
+    const b=new GmailReadBudget('6000');
+    b.reserveDispatchMargin();
+    await b.take(180);
+    for(let i=0;i<19;i++){
+      await jest.advanceTimersByTimeAsync(3000);
+      await b.take(300);
+    }
+    await jest.advanceTimersByTimeAsync(1200);
+    await b.take(120);
+    let ready=false;
+    const next=b.take(120).then(()=>ready=true);
+    await jest.advanceTimersByTimeAsync(1899);
+    expect(ready).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await next;
+    expect(ready).toBe(true);
+  } finally {jest.useRealTimers();}
+});
