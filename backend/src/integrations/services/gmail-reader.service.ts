@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { EmailAccountContext, EmailMessage, EmailPart, EmailProvider } from '../providers/email-provider';
+import { EmailRuleBlockedError } from '../../email-intake/email-routing.policy';
 import { EmailProviderError } from '../providers/email-provider.error';
 import { UserIntegration } from '../entities/user-integration.entity';
 import { IntegrationProvider, IntegrationStatus } from '../enums/integrations.enums';
@@ -200,6 +201,43 @@ export class GmailReaderService {
   async durableMessageBatch(integration: UserIntegration, ids: readonly string[]) {
     this.assertUsableIntegration(integration);
     return this.emailProvider.getMessageBatch(this.accountContext(integration), ids);
+  }
+
+  // Consume a fresh group as one operation. Only the derived part descriptors
+  // leave this method. Recheck consent, live membership and each sender after
+  // fetching, even when the response was too large for the MIME cache.
+  async initialAttachmentBatch(integration: UserIntegration, ids: readonly string[]) {
+    const result = new Map<string, Awaited<ReturnType<GmailReaderService['durableParts']>>>();
+    if (!gmailScan.getStore() || integration.provider !== IntegrationProvider.GOOGLE ||
+        ids.length < 2 || ids.length > 5 || !this.emailProvider.assertCachedAccess)
+      throw new EmailProviderError('ACCESS');
+    const messages = await this.durableMessageBatch(integration, ids);
+    const checks = await Promise.allSettled(ids.map(async id => {
+      const message = messages.get(id);
+      if (!message || message.id !== id) return;
+      const senderEmail = message.payload.headers?.find(h => h.name?.toLowerCase() === 'from')?.value;
+      try {
+        await this.emailProvider.assertCachedAccess!({ ...this.accountContext(integration), senderEmail });
+      } catch (error) {
+        // A sender rule can change during a read. Re-evaluate that message
+        // on the single path, where a blocked item is durably filtered.
+        if (error instanceof EmailRuleBlockedError) return;
+        throw error;
+      }
+      return message;
+    }));
+    for (const check of checks) if (check.status === 'rejected') throw check.reason;
+    for (const check of checks) {
+      if (check.status !== 'fulfilled' || !check.value) continue;
+      const message = check.value;
+      try {
+        result.set(message.id, await this.durableParts(integration, message.id, message, 'attachments'));
+      } catch (error) {
+        // Let the ordinary single-message path handle malformed MIME in isolation.
+        if (!(error instanceof EmailProviderError) || error.category !== 'CONTRACT') throw error;
+      }
+    }
+    return result;
   }
 
   async durableParts(integration: UserIntegration, messageId: string, prefetched?: EmailMessage, source: 'attachments' | 'links' | 'both' = 'both', retryLinks?: () => void) {

@@ -1,3 +1,5 @@
+import { EmailRuleBlockedError } from '../../email-intake/email-routing.policy';
+import { gmailScan, InitialGmailReads } from '../providers/gmail-initial-scan';
 import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { GmailReaderService } from './gmail-reader.service';
 import { EmailProviderError } from '../providers/email-provider.error';
@@ -42,5 +44,31 @@ describe('stale attachment reference recovery',()=>{
     const t=setup(new EmailProviderError(category));
     await expect(t.reader.durableDownload(integration,'m','root.0')).rejects.toMatchObject({category});
     expect(t.getMessage).toHaveBeenCalledTimes(1);expect(t.downloadAttachment).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('checks each matching fresh sender and fails closed on post-fetch revocation without another body request',async()=>{
+  const integration:any={firebaseId:'owner',connectedAccountId:'ca',status:'ACTIVE',connectionBackend:'COMPOSIO',provider:'GOOGLE'};
+  const message=(id:string)=>({id,payload:{headers:[{name:'From',value:id+'@example.com'}],
+    parts:[{filename:id+'.pdf',mimeType:'application/pdf',body:{attachmentId:id}}]}});
+  const provider:any={
+    getMessageBatch:jest.fn(async()=>new Map([['a',message('a')],['b',message('b')],['wrong',message('other')]])),
+    assertCachedAccess:jest.fn().mockResolvedValue(undefined),
+    getMessage:jest.fn(),
+  };
+  const reader=new GmailReaderService({} as any,provider);
+  const read=()=>reader.initialAttachmentBatch(integration,['a','b','wrong','absent']);
+  await expect(read()).rejects.toMatchObject({category:'ACCESS'});
+  await gmailScan.run({reads:new InitialGmailReads('batch'),textOnly:new Map()},async()=>{
+    const parts=await read();
+    expect([...parts.keys()]).toEqual(['a','b']);
+    expect(parts.get('a')?.[0].filename).toBe('a.pdf');
+    expect(provider.assertCachedAccess.mock.calls.map(([a])=>a.senderEmail)).toEqual(['a@example.com','b@example.com']);
+    provider.assertCachedAccess.mockRejectedValueOnce(new EmailProviderError('AUTH'));
+    await expect(read()).rejects.toMatchObject({category:'AUTH'});
+    expect(provider.assertCachedAccess).toHaveBeenCalledTimes(4);
+    provider.assertCachedAccess.mockRejectedValueOnce(new EmailRuleBlockedError());
+    expect([...(await read()).keys()]).toEqual(['b']);
+    expect(provider.getMessage).not.toHaveBeenCalled();
   });
 });

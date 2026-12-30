@@ -415,6 +415,8 @@ function prioritySimulation() {
   t.run.sync_type = 'INITIAL';
   t.run.query_text = 'after:1 before:2';
   t.integrations.findOwnedByIdOrThrow = async () => ({status:'ACTIVE',provider:'GOOGLE'});
+  t.reader.initialAttachmentBatch = jest.fn(async (_:unknown, group:string[]) =>
+    new Map([[group[0],[]]]));
   t.reader.durableMessageBatch = async (_: unknown, group: string[]) => new Map(group.map(id => [id, {}]));
   return t;
 }
@@ -423,6 +425,8 @@ it('prioritizes PDF and attachment IDs without advancing or replacing the full c
   const t = prioritySimulation();
   // Cross the 100-item lease admission cap so the next lease can
   // redistribute slots based on the absence of an attachment backlog.
+  t.reader.initialAttachmentBatch.mockImplementation(async (_:unknown, group:string[]) =>
+    new Map(group.map(id=>[id,[]])));
   const normal = Array.from({length:118},(_,i)=>String(i));
   t.reader.durablePage.mockResolvedValueOnce({ids:['pdf'],nextPageToken:'ignore1'})
     .mockResolvedValueOnce({ids:['file','pdf'],nextPageToken:'ignore2'})
@@ -430,12 +434,15 @@ it('prioritizes PDF and attachment IDs without advancing or replacing the full c
     .mockResolvedValueOnce({ids:['file','inline']});
   const seen:string[] = [];
   let peak=0, active=0;
-  t.reader.durableParts = async (_:unknown,id:string) => {
-    seen.push(id);
+  // Count the common operation for both fresh groups and individual reads.
+  t.reader.durableParts = jest.fn(async () => []);
+  const record=t.store.recordParts;
+  t.store.recordParts=async (...args:any[])=>{
+    seen.push(args[2].message_id);
     peak=Math.max(peak,++active);
     await new Promise(resolve=>setImmediate(resolve));
     active--;
-    return [];
+    return record(...args);
   };
   const worker=t.create();
   for(let i=0;i<5 && t.run.pull_state!=='COMPLETE';i++) await worker.step(t.run,4);
@@ -444,6 +451,7 @@ it('prioritizes PDF and attachment IDs without advancing or replacing the full c
     ['after:1 before:2 filename:pdf',undefined], ['after:1 before:2 has:attachment',undefined],
     ['after:1 before:2',undefined], ['after:1 before:2','normal'],
   ]);
+  expect(t.reader.initialAttachmentBatch).toHaveBeenCalled();
   expect(seen.slice(0,2)).toEqual(['pdf','file']);
   expect(seen.sort()).toEqual([...normal,'pdf','file','inline'].sort());
   expect(peak).toBe(3);
@@ -458,4 +466,39 @@ it('keeps full coverage on unsupported priority search, and never falls through 
     expect(t.rows.some(r=>r.message_id==='1')).toBe(category==='CONTRACT');
     expect(t.run.pull_state).toBe(category==='CONTRACT'?'COMPLETE':category==='RATE_LIMIT'?'RETRY':'PARTIAL');
   }
+});
+
+it('lends a reader to an old file backlog without duplicate work or exceeding the slot cap', async () => {
+  const t=prioritySimulation();
+  t.reader.durablePage.mockResolvedValueOnce({ids:['first','second']}).mockResolvedValue({ids:[]});
+  t.reader.initialAttachmentBatch.mockImplementation(async (_:unknown, group:string[]) =>
+    new Map(group.map(id=>[id,Array.from({length:24},(_,i)=>({
+      path:'root.'+i,filename:'test.pdf',mimeType:'application/pdf',
+    }))])));
+  t.reader.durableParts=jest.fn();
+  let active=0,peak=0;
+  t.reader.durableDownload=jest.fn(async (_:unknown,id:string,path:string)=>{
+    peak=Math.max(peak,++active);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    return Buffer.from(id+path);
+  });
+  const worker=t.create();
+  await worker.step(t.run,4);
+  expect(t.run.pull_state).toBe('COMPLETE');
+  expect(t.reader.durableDownload).toHaveBeenCalledTimes(48);
+  expect(t.reader.durableParts).not.toHaveBeenCalled();
+  expect(t.hashes.size).toBe(48);
+  expect(peak).toBeGreaterThan(2);
+  expect(peak).toBeLessThanOrEqual(4);
+});
+
+it('falls back individually only for missing replies from an initial attachment group',async()=>{
+  const t=prioritySimulation();
+  t.reader.durablePage.mockResolvedValueOnce({ids:['a','b','c']}).mockResolvedValue({ids:[]});
+  t.reader.durableParts=jest.fn(async()=>[]);
+  await t.create().step(t.run,4);
+  expect(t.run.pull_state).toBe('COMPLETE');
+  expect(t.reader.durableParts.mock.calls.map(call=>call[1]).sort()).toEqual(['b','c']);
+  expect(t.rows.filter(row=>row.state==='SCANNED')).toHaveLength(3);
 });
