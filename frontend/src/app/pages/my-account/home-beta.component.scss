@@ -138,8 +138,8 @@ article i + h2 {
   font-size: clamp(16px, 1.7cqi, 20px);
   strong { font-size: clamp(33px, 4cqi, 52px); }
   i { font-size: 21px; top: 22px; left: 22px; }
-  .progress { height: 10px; }
-  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
   .gross {
     display: flex;
     justify-content: space-between;
@@ -218,29 +218,6 @@ article i + h2 {
   overflow: hidden;
   border-radius: 20px;
   background: #c0cde4;
-}
-.progress span:first-child,
-.legend span:first-child:before {
-  background: #204f56;
-}
-.progress span:nth-child(2),
-.legend span:nth-child(2):before {
-  background: #5485f1;
-}
-.progress span:nth-child(3),
-.legend span:nth-child(3):before {
-  background: #ff985d;
-}
-.progress .no-document,
-.legend .no-document:before { background: #175cd3; }
-.legend span:before {
-  content: '';
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  background: #a4b6d7;
-  border-radius: 50%;
-  margin-inline-end: 6px;
 }
 .notice {
   border: 1px solid #dde1e9;

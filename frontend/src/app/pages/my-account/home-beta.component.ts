@@ -17,7 +17,7 @@ import { isExemptBusinessType } from '../../shared/enums';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
-import { catchError, EMPTY, finalize, map, Subject, switchMap } from 'rxjs';
+import { catchError, EMPTY, finalize, map, Subject, switchMap, takeUntil } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
@@ -50,7 +50,8 @@ interface Recommendation {
   token: string;
   hasFile?: boolean;
 }
-type Filter = 'automatic' | 'recommended' | 'all' | 'business' | 'private' | 'unclassified' | 'missing' | 'linked' | 'other' | 'income' | 'annual';
+type EvidenceFilter = Payment['evidence'] | 'recommended';
+type Filter = EvidenceFilter | 'all' | 'business' | 'private' | 'unclassified' | 'other' | 'income' | 'annual';
 export interface Payment {
   id: string;
   transactionId: number | null;
@@ -210,8 +211,8 @@ function hasRecommendation(row: Payment): boolean {
 
 export function filterPayments<T extends Payment>(rows: T[], filter: Filter) {
   if (filter === 'recommended') return rows.filter(hasRecommendation);
-  if (filter === 'automatic') return rows.filter(row => row.kind === 'business' &&
-    row.evidence === 'linked' && row.matchStatus === 'matched');
+  if (filter === 'linked') return rows.filter(row => row.kind === 'business' &&
+    row.evidence === 'linked' && row.sourceType !== 'DOCUMENT');
   if (filter === 'missing') return rows.filter(row => row.kind === 'business' &&
     row.evidence === 'missing' && !hasRecommendation(row));
   if (filter === 'annual') return rows.filter(r => r.annual);
@@ -570,9 +571,30 @@ export class HomeBetaComponent {
   readonly hasRecommendation = hasRecommendation;
   readonly pendingCount = computed(() => filterPayments(this.data()?.rows ?? [], 'recommended').length);
   readonly missingCount = computed(() => Math.max(0, (this.data()?.missing ?? 0) - this.pendingCount()));
-  readonly evidenceFilters = computed(() => (['automatic', 'recommended', 'missing'] as const).map(value => ({
-    value, label: this.filterLabels[value], count: filterPayments(this.searched(), value).length,
-  })));
+  readonly evidenceSegments = computed(() => {
+    const d = this.data();
+    if (!d?.expenses || !d.businessCount) return [];
+    const counts: Record<EvidenceFilter, number> = {
+      linked: d.linked, rejected: d.rejected || 0, missing: this.missingCount(),
+      recommended: this.pendingCount(), 'not-required': d.notRequired || 0,
+    };
+    const labels = { ...this.filterLabels, recommended: 'לאישור שיוך',
+      missing: this.introActive() ? 'עדיין בחיפוש' : 'חסר מסמך' };
+    return (Object.keys(counts) as EvidenceFilter[]).filter(key => counts[key] > 0)
+      .map(key => ({key, text: counts[key] + ' ' + labels[key], percent: 100 * counts[key] / d.businessCount}));
+  });
+  readonly standardFilter = computed(() => this.filters().some(o => o.value === this.filter()) ? this.filter() : null);
+  showEvidence(key: EvidenceFilter) {
+    // The card covers the full period, independent of search and account selection.
+    this.tab.set('tx');
+    this.resultFilter.set(null);
+    this.accountId.set(null);
+    this.search('');
+    this.select(key);
+    afterNextRender(() => this.transactionFilters()?.nativeElement.scrollIntoView({block:'start'}), {injector:this.injector});
+  }
+  private readonly backgroundRead = signal(false);
+  readonly recommendationBusy = computed(() => this.busy() || (this.loading() && !this.backgroundRead()));
   private readonly review = signal<{ transactionId: number; token: string; period: string; business: string; owner: string } | null>(null);
   readonly reviewing = computed(() => {
     const selection = this.review();
@@ -584,7 +606,7 @@ export class HomeBetaComponent {
     return doc && hasRecommendation(row) ? { row, doc } : null;
   });
   openRecommendation(row: Payment, doc = row.recommendations?.[0]) {
-    if (!hasRecommendation(row) || !doc || this.busy() || this.loading()) return;
+    if (!hasRecommendation(row) || !doc || this.recommendationBusy()) return;
     this.error.set('');
     this.cancelDismiss();
     this.review.set({ transactionId: row.transactionId, token: doc.token,
@@ -596,7 +618,7 @@ export class HomeBetaComponent {
   }
   searchInstead() {
     const current = this.reviewing();
-    if (!current || this.busy() || this.loading()) return;
+    if (!current || this.recommendationBusy()) return;
     this.closeRecommendation();
     this.openPayment(current.row);
     this.startComparison();
@@ -614,7 +636,7 @@ export class HomeBetaComponent {
   }
   decide(decision: 'accept' | 'dismiss') {
     const current = this.reviewing();
-    if (!current || this.busy() || this.loading()) return;
+    if (!current || this.recommendationBusy()) return;
     const { row, doc } = current;
     const {reason, note} = this.dismissForm.getRawValue();
     if (decision === 'dismiss') {
@@ -875,7 +897,8 @@ export class HomeBetaComponent {
     private: 'הוצאות פרטיות',
     unclassified: 'טרם סווגו',
     missing: 'ללא מסמך',
-    automatic: 'שויכו אוטומטית',
+    rejected: 'נדחו',
+    'not-required': 'לא נדרש מסמך',
     recommended: 'ממתינות לאישור שיוך',
     linked: 'עם מסמך',
     income: 'הכנסות',
@@ -1077,7 +1100,7 @@ export class HomeBetaComponent {
       action: () => this.selected.set(b.businessNumber),
     }))
   );
-  private reads = new Subject<boolean>();
+  private reads = new Subject<'refresh' | 'load' | 'conflict'>();
   private writes = new Subject<{
     path: string;
     body: object;
@@ -1099,8 +1122,10 @@ export class HomeBetaComponent {
     });
     this.reads
       .pipe(
-        switchMap((background) => {
+        switchMap((mode) => {
+          const background = mode !== 'load';
           if (!this.canReadOverview() || !this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
+          this.backgroundRead.set(mode === 'refresh' && !!this.data());
           this.loading.set(true);
           if (!background) this.error.set('');
           const mailRuns = this.mailRunIds().join(',');
@@ -1112,7 +1137,12 @@ export class HomeBetaComponent {
                 this.error.set('לא ניתן לטעון את נתוני התקופה. אפשר לנסות שוב.');
               return EMPTY;
             }),
-            finalize(() => this.loading.set(false))
+            // A pre-write snapshot must never overwrite a decision or its conflict refresh.
+            takeUntil(this.writes),
+            finalize(() => {
+              this.loading.set(false);
+              this.backgroundRead.set(false);
+            })
           );
         }),
         takeUntilDestroyed()
@@ -1140,7 +1170,10 @@ export class HomeBetaComponent {
           const added = value.mailRun.documents.flatMap(d => d.state==='matched' && d.id && !old.has(d.id) ? [d.id] : []);
           if (added.length) this.freshMatches.set(new Set(added));
         }
-        if (!this.reviewing()) this.closeRecommendation();
+        if (this.review() && !this.reviewing()) {
+          this.closeRecommendation();
+          this.error.set('ההתאמה השתנתה. יש לבדוק את ההצעות המעודכנות.');
+        }
       });
     this.writes
       .pipe(
@@ -1170,7 +1203,7 @@ export class HomeBetaComponent {
                   this.closeRecommendation();
                   this.error.set('ההתאמה השתנתה. רשימת התנועות מתעדכנת.');
                 }
-                this.reads.next(true);
+                this.reads.next('conflict');
               }
               return EMPTY;
             }),
@@ -1283,7 +1316,7 @@ export class HomeBetaComponent {
         e.state === 'done').map(e => e.id).join(',');
       if (key && key !== previousResult && this.data() && !this.busy() && !this.loading()) {
         previousResult = key;
-        untracked(() => this.reads.next(true));
+        untracked(() => this.reads.next('refresh'));
       }
     });
     // Synthetic mail is committed in small batches. Refresh on the batch boundary
@@ -1312,8 +1345,8 @@ export class HomeBetaComponent {
 
   private refreshMailOverview(settled = false) {
     if (this.agent.onboardingContext() === this.owner() && !this.busy() &&
-        (!this.loading() || (settled && this.data()))) {
-      this.reads.next(true);
+        (!this.loading() || (settled && this.backgroundRead()))) {
+      this.reads.next('refresh');
     }
   }
 
@@ -1335,7 +1368,7 @@ export class HomeBetaComponent {
   }
 
   reload() {
-    this.reads.next(false);
+    this.reads.next('load');
   }
   toggleSearch() {
     if (this.searchOpen()) {
