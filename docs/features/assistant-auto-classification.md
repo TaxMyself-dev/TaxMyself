@@ -248,8 +248,7 @@ business in explicit onboarding and background classification runs. This require
 `NODE_ENV=development`, `DB_DATABASE=keepintax-dev`, and no `K_SERVICE`.
 The old `CLASSIFICATION_DIAGNOSTIC_OWNER` and `CLASSIFICATION_DIAGNOSTIC_BUSINESS`
 settings no longer filter output. Only the executing worker writes its local file.
-Use the normal authorized classification flow. Existing technical waiting
-items need the normal re-approval or retry path to yield new diagnostic events.
+Use the normal authorized classification flow for new diagnostic events.
 Historical technical outcomes remain excluded from the clarification queue.
 
 See [classification research](classification-research.md) for v2 private files,

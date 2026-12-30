@@ -437,7 +437,7 @@ export async function queueAnswers(
       [JSON.stringify(next), answer, owner, business, row.id],
     );
     if (Number(result.affectedRows) !== 1) throw new ConflictException('Question changed');
-    recordClassificationWrite(db, owner, business, retry ? 'feedback.retry' : 'feedback.answer',
+    recordClassificationWrite(db, owner, business, 'feedback.answer',
       undefined, () => ({ parentId: row.id, continuationRun: run, answer, question }));
     queued++;
   }
