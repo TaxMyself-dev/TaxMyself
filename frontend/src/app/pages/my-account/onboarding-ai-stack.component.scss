@@ -142,7 +142,10 @@ footer {
   .copy [role=status] { padding: 12px; }
   .note { grid-row: 5; margin-bottom: 10px; }
   .stage { grid-row: 4; }
-  footer { grid-row: 6; }
+  footer {
+    grid-row: 6; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 10px;
+    div:nth-child(4) { border-inline-start: 0; }
+  }
 }
 @container (max-width: 430px) {
   .ticket { width: 84%; padding: 12px 10px; }

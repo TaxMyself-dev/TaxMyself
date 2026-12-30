@@ -29,7 +29,7 @@
       @else if (running()) {
         @if (counts.queued) { {{ counts.queued }} בתור · }
         אפשר להמשיך לעבוד. התוצאות מתעדכנות כאן.
-      } @else if (finished() && counts.review) { המסמכים שמחכים לבדיקה נמצאים בארכיון }
+      } @else if (finished() && counts.attention) { המסמכים שדורשים טיפול נמצאים בארכיון }
     </div>
   </div>
   <div class="stage">
@@ -42,7 +42,7 @@
       } @else if (!running()) {
         <div class="symbol">✓</div>
         <strong>{{ counts.matched.length }} מסמכים הותאמו לתנועות</strong>
-        @if (counts.review) { <span>{{ counts.review }} מסמכים לבדיקה</span> }
+        @if (counts.suggested) { <span>{{ counts.suggested }} לאישור שיוך בתנועות</span> }
       } @else if (hit && hit.count > 1) {
         <div class="group"><bdi dir="ltr">+{{ hit.count }}</bdi></div>
         <div class="stub linked">✓ מסמכים צורפו לתנועות</div>
@@ -89,7 +89,9 @@
     <div><b>{{ documents() ? counts.total : '—' }}</b>נמצאו</div>
     <div><b>{{ documents() ? counts.pending.length : '—' }}</b>{{ stopped ? 'ממתינים' : 'בתהליך' }}</div>
     <div><b>{{ documents() ? counts.matched.length : '—' }}</b>הותאמו</div>
-    <div><b>{{ documents() ? counts.review : '—' }}</b>לבדיקה</div>
+    <div><b>{{ documents() ? counts.suggested : '—' }}</b>לאישור שיוך</div>
+    <div><b>{{ documents() ? counts.unmatched : '—' }}</b>ללא התאמה</div>
+    <div><b>{{ documents() ? counts.attention : '—' }}</b>דורשים טיפול</div>
   </footer>
 </section>
 @if (stopped && canRetry()) {

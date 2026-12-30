@@ -51,7 +51,7 @@ interface Recommendation {
   hasFile?: boolean;
 }
 type EvidenceFilter = Payment['evidence'] | 'recommended';
-type Filter = EvidenceFilter | 'all' | 'business' | 'private' | 'unclassified' | 'other' | 'income' | 'annual';
+type Filter = EvidenceFilter | 'all-recommendations' | 'all' | 'business' | 'private' | 'unclassified' | 'other' | 'income' | 'annual';
 export interface Payment {
   id: string;
   transactionId: number | null;
@@ -123,7 +123,7 @@ interface HomeMailDocument {
   name: string;
   amount: number | null;
   currency: string;
-  state: 'processing' | 'matched' | 'unmatched' | 'attention';
+  state: 'processing' | 'matched' | 'unmatched' | 'attention' | 'suggested';
   hasFile: boolean;
 }
 interface HomeIntroduction {
@@ -205,12 +205,15 @@ export function webinarPeriod(runMonth: string, monthly: boolean) {
   return periodFor(new Date(year, month - 2, 1), 0, monthly);
 }
 function hasRecommendation(row: Payment): boolean {
-  return row.kind === 'business' && row.evidence === 'missing' && !!row.transactionId &&
+  return !!row.id && row.sourceType !== 'DOCUMENT' && row.evidence !== 'linked' && row.evidence !== 'rejected' &&
     !row.documentId && !row.documentIds?.length && !!row.recommendations?.length;
 }
 
 export function filterPayments<T extends Payment>(rows: T[], filter: Filter) {
-  if (filter === 'recommended') return rows.filter(hasRecommendation);
+  if (filter === 'all-recommendations') return rows.filter(hasRecommendation);
+  // Only the business expense card partitions the required business evidence.
+  if (filter === 'recommended') return rows.filter(row => row.kind === 'business' &&
+    row.evidence === 'missing' && hasRecommendation(row));
   if (filter === 'linked') return rows.filter(row => row.kind === 'business' &&
     row.evidence === 'linked' && row.sourceType !== 'DOCUMENT');
   if (filter === 'missing') return rows.filter(row => row.kind === 'business' &&
@@ -330,7 +333,19 @@ export class HomeBetaComponent {
     this.onboardingBusiness() === this.business()?.businessNumber && this.collection.mailActive());
   readonly introVisible = computed(() => this.demoLaunching() || (this.intro() && this.intro()?.state !== 'setup' &&
     this.period().key === 'intro' && (this.introActive() || !this.panelClosed())));
-  readonly introDocs = computed(() => this.data()?.mailRun?.documents ?? null);
+  readonly introDocs = computed(() => {
+    const docs = this.data()?.mailRun?.documents;
+    if (!docs) return null;
+    // One receipt can be suggested for several payments. Count only this run's
+    // documents, independently of the current transaction filter or pagination.
+    const suggested = new Set(this.pendingRows().flatMap(row => row.recommendations.map(doc => doc.documentId)));
+    const unique = new Map<string, HomeMailDocument>();
+    for (const doc of docs) {
+      const key = doc.id != null ? 'doc:' + doc.id : doc.key ?? 'file:' + unique.size;
+      unique.set(key, doc.state === 'unmatched' && suggested.has(doc.id) ? {...doc, state: 'suggested'} : doc);
+    }
+    return Array.from(unique.values());
+  });
   readonly stackState = computed<OnboardingStackState>(() => {
     const session = this.intro();
     if (session?.state === 'failed' || this.demoInterrupted()) return 'failed';
@@ -522,9 +537,11 @@ export class HomeBetaComponent {
       j.mailActivity?.phase === 'CANCELLED');
     const incomplete = jobs.some(j => j.state === 'partial' && !j.reviewOnly);
     const run = this.mailRun();
-    const docs = run?.documents ?? [];
+    const docs = run ? this.introDocs() ?? [] : [];
     const matched = docs.filter(d => d.state === 'matched').length;
-    const ready = matched + docs.filter(d => d.state === 'unmatched').length;
+    const suggested = docs.filter(d => d.state === 'suggested').length;
+    const unmatched = docs.filter(d => d.state === 'unmatched').length;
+    const ready = matched + suggested + unmatched;
     const review = docs.filter(d => d.state === 'attention').length;
     const processing = docs.filter(d => d.state === 'processing').length;
     const busy = !!status?.busy;
@@ -545,14 +562,15 @@ export class HomeBetaComponent {
         ? 'יש מסמכים שדורשים טיפול. אפשר לבדוק אותם בארכיון.'
         : ready ? 'אפשר לצפות במסמכים בארכיון.' : '';
     }
-    return {title, note, busy, ready, matched, processing, review, stopped: stopped || incomplete};
+    return {title, note, busy, ready, matched, suggested, unmatched, processing, review, stopped: stopped || incomplete};
   });
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
   readonly hasRecommendation = hasRecommendation;
-  readonly pendingCount = computed(() => filterPayments(this.data()?.rows ?? [], 'recommended').length);
+  readonly pendingRows = computed(() => filterPayments(this.data()?.rows ?? [], 'all-recommendations'));
+  readonly pendingCount = computed(() => filterPayments(this.pendingRows(), 'recommended').length);
   readonly missingCount = computed(() => Math.max(0, (this.data()?.missing ?? 0) - this.pendingCount()));
   readonly evidenceSegments = computed(() => {
     const d = this.data();
@@ -567,10 +585,9 @@ export class HomeBetaComponent {
       .map(key => ({key, text: counts[key] + ' ' + labels[key], percent: 100 * counts[key] / d.businessCount}));
   });
   readonly standardFilter = computed(() => this.filters().some(o => o.value === this.filter()) ? this.filter() : null);
-  showEvidence(key: EvidenceFilter) {
+  showEvidence(key: EvidenceFilter | 'all-recommendations') {
     // The card covers the full period, independent of search and account selection.
     this.tab.set('tx');
-    this.resultFilter.set(null);
     this.accountId.set(null);
     this.search('');
     this.select(key);
@@ -578,13 +595,13 @@ export class HomeBetaComponent {
   }
   private readonly backgroundRead = signal(false);
   readonly recommendationBusy = computed(() => this.busy() || (this.loading() && !this.backgroundRead()));
-  private readonly review = signal<{ transactionId: number; token: string; period: string; business: string; owner: string } | null>(null);
+  private readonly review = signal<{ id: string; transactionId: number | null; token: string; period: string; business: string; owner: string } | null>(null);
   readonly reviewing = computed(() => {
     const selection = this.review();
     const view = this.data();
     if (!selection || !view?.expenses || selection.period !== this.period().key ||
         selection.business !== this.business()?.businessNumber || selection.owner !== this.owner()) return null;
-    const row = view.rows.find(item => item.transactionId === selection.transactionId);
+    const row = view.rows.find(item => item.id === selection.id && item.transactionId === selection.transactionId);
     const doc = row?.recommendations?.find(candidate => candidate.token === selection.token);
     return doc && hasRecommendation(row) ? { row, doc } : null;
   });
@@ -592,7 +609,7 @@ export class HomeBetaComponent {
     if (!hasRecommendation(row) || !doc || this.recommendationBusy()) return;
     this.error.set('');
     this.cancelDismiss();
-    this.review.set({ transactionId: row.transactionId, token: doc.token,
+    this.review.set({ id: row.id, transactionId: row.transactionId, token: doc.token,
       period: this.period().key, business: this.business().businessNumber, owner: this.owner() });
   }
   closeRecommendation() {
@@ -633,7 +650,8 @@ export class HomeBetaComponent {
     } else if (this.dismissing()) return;
     this.writes.next({
       path: 'recommendation',
-      body: { businessNumber: this.business().businessNumber, transactionId: row.transactionId,
+      body: { businessNumber: this.business().businessNumber,
+        ...(row.transactionId ? {transactionId: row.transactionId} : {externalTransactionId: row.id}),
         documentId: doc.documentId, token: doc.token, decision,
         ...(decision === 'dismiss' ? {reason, ...(note.trim() ? {note:note.trim()} : {})} : {}) },
       done: () => {
@@ -827,7 +845,7 @@ export class HomeBetaComponent {
     this.documentDetail.set(null);
     this.picked.set([]);
     this.movingDraft.set(false);
-    this.privateDraft.set(row.kind === 'private');
+    this.privateDraft.set(false);
     this.detail.set(row);
     this.selecting.set(!!doc);
     this.comparing.set(doc??null);
@@ -881,7 +899,8 @@ export class HomeBetaComponent {
     missing: 'ללא מסמך',
     rejected: 'נדחו',
     'not-required': 'לא נדרש מסמך',
-    recommended: 'ממתינות לאישור שיוך',
+    recommended: 'הוצאות עסקיות לאישור שיוך',
+    'all-recommendations': 'ממתינות לאישור שיוך',
     linked: 'עם מסמך',
     income: 'הכנסות',
     annual: 'דוח שנתי',
@@ -1401,7 +1420,7 @@ export class HomeBetaComponent {
   attach(input: HTMLInputElement, row: Payment) {
     const file = input.files?.[0];
     input.value = '';
-    if (this.webinarOwner() || !file || this.busy() || !row.transactionId) return;
+    if (this.webinarOwner() || !file || this.busy() || !row.id || !this.canLinkEvidence(row)) return;
     if (file.size > 10 * 1024 * 1024) {
       this.error.set('אפשר להעלות קובץ עד 10MB');
       return;
@@ -1409,9 +1428,10 @@ export class HomeBetaComponent {
     const form = new FormData();
     form.append('business', this.params().business);
     form.append('period', this.params().period);
+    if (!row.transactionId) form.append('externalTransactionId', row.id);
     form.append('file', file);
     this.writes.next({
-      path: 'evidence/' + row.transactionId,
+      path: 'evidence/' + (row.transactionId ?? 0),
       body: form,
       done: () => {
         this.closeDetail();

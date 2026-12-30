@@ -39,7 +39,7 @@ describe('OnboardingAiStackComponent', () => {
     const docs = Array.from({length: 100}, (_, i) => i < 83 ? doc(String(i), 'matched') :
       i < 88 ? doc(String(i), 'attention') : doc(String(i), 'processing', i < 96 ? 'analyzing' : 'matching'));
     render({documents: [...docs, docs[0]]});
-    expect(Array.from(root.querySelectorAll('footer b'), el => el.textContent)).toEqual(['100', '12', '83', '5']);
+    expect(Array.from(root.querySelectorAll('footer b'), el => el.textContent)).toEqual(['100', '12', '83', '0', '0', '5']);
     expect(root.querySelectorAll('.active').length).toBe(3);
     expect(root.querySelector('.track').textContent).toMatch(/AI\s*· 8/);
     expect(root.querySelector('.track').textContent).toMatch(/התאמה\s*· 4/);
@@ -73,7 +73,7 @@ describe('OnboardingAiStackComponent', () => {
 
   it('interrupts animation on terminal status and waits for persisted classifications before success', fakeAsync(() => {
     render({documents: [], saving: true});
-    render({documents: [doc('a', 'matched'), doc('b', 'attention'), doc('c', 'unmatched')]});
+    render({documents: [doc('a', 'matched'), doc('b', 'attention'), doc('c', 'unmatched'), doc('d', 'suggested')]});
     render({state: 'complete', scanning: false});
     expect(component.celebration()).toBeNull();
     expect(root.textContent).not.toContain('בהצלחה');
@@ -81,6 +81,8 @@ describe('OnboardingAiStackComponent', () => {
     expect(root.querySelector('button')).toBeNull();
     render({saving: false});
     expect(root.textContent).toContain('הסריקה הסתיימה בהצלחה');
+    expect(Array.from(root.querySelectorAll('footer b'), el => el.textContent)).toEqual(['4', '0', '1', '1', '1', '1']);
+    expect(root.textContent).not.toContain('מסמכים לבדיקה');
     const dismiss = jasmine.createSpy();
     component.dismiss.subscribe(dismiss);
     const buttons = root.querySelectorAll('button');
@@ -89,6 +91,8 @@ describe('OnboardingAiStackComponent', () => {
     expect(buttons[0].querySelector('.pi-times')).not.toBeNull();
     for (const width of [288, 1100]) {
       root.style.width = width + 'px';
+      const footer = root.querySelector('footer');
+      expect(footer.scrollWidth).toBeLessThanOrEqual(footer.clientWidth + 1);
       const close = buttons[0].getBoundingClientRect();
       const panel = root.querySelector('section').getBoundingClientRect();
       expect(close.left).toBeGreaterThanOrEqual(panel.left);

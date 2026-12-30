@@ -32,9 +32,10 @@
       @if (card.ready || card.processing || card.review) {
         <dl>
           @if (card.ready) {
-            <div><dt>מסמכים שזוהו</dt><dd>{{card.ready}}</dd></div>
             <div class="matches"><dt>הותאמו לתנועות</dt><dd>{{card.matched}}</dd></div>
           }
+          @if (card.suggested) { <div><dt>לאישור שיוך</dt><dd>{{card.suggested}}</dd></div> }
+          @if (card.unmatched) { <div><dt>ללא התאמה</dt><dd>{{card.unmatched}}</dd></div> }
           @if (card.processing) { <div><dt>קבצים בעיבוד</dt><dd>{{card.processing}}</dd></div> }
           @if (card.review) { <div><dt>דורשים טיפול</dt><dd>{{card.review}}</dd></div> }
         </dl>
@@ -259,6 +260,10 @@
         </div>
       }
       @if(tab()==='tx' || !d.expenses){
+      @if (d.expenses && pendingRows().length > pendingCount()) {
+        <app-p-button [buttonText]="'כל התנועות לאישור שיוך (' + pendingRows().length + ')'" variant="text"
+          severity="help" [buttonSize]="size.AUTO" (onButtonClicked)="showEvidence('all-recommendations')" />
+      }
       <div #transactionFilters class="filters transaction-filters">
         @if (mobile()) {
           <app-menu-button ariaLabel="סינון תנועות" [buttonText]="transactionLabel()" [items]="transactionMenu()"
@@ -327,11 +332,11 @@
             <div>
               <b>{{row.name}}</b>
               <small>{{row.date | date:'dd.MM'}} ·
-                @if (row.kind === 'private') {
+                @if (d.expenses && hasRecommendation(row)) {
+                  <ng-container *ngTemplateOutlet="recommendationBadge;context:{$implicit:row}" />
+                } @else if (row.kind === 'private' || (d.expenses && hasDocument)) {
                   {{hasDocument ? 'יש מסמך' : 'לא נדרש מסמך'}}
                   @if (classificationLabel(row); as label) { · {{label}} }
-                } @else if (d.expenses && hasRecommendation(row)) {
-                  <ng-container *ngTemplateOutlet="recommendationBadge;context:{$implicit:row}" />
                 } @else if (d.expenses && row.kind === 'business' && row.evidence === 'missing') { {{introActive() ? 'בחיפוש' : 'ללא מסמך'}} }
                 @else if (d.expenses && notRequired) {לא נדרש מסמך}
                 @else { {{classificationLabel(row) || (row.annual ? 'דוח שנתי' : row.kind === 'income' ? 'הכנסה' : 'טרם סווגה')}} }

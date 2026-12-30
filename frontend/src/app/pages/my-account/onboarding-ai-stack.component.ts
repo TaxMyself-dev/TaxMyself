@@ -9,7 +9,7 @@ export interface OnboardingStackDocument {
   name: string;
   amount: number | null;
   currency: string;
-  state: 'processing' | 'matched' | 'unmatched' | 'attention';
+  state: 'processing' | 'matched' | 'unmatched' | 'attention' | 'suggested';
   stage?: 'queued' | 'analyzing' | 'saving' | 'matching';
 }
 
@@ -52,7 +52,9 @@ export class OnboardingAiStackComponent implements OnChanges, OnDestroy {
     return {
       total: docs.length, matched, pending, analyzing, matching, saving,
       queued: pending.length - matching.length - analyzing.length - saving.length,
-      review: docs.length - pending.length - matched.length,
+      suggested: docs.filter(d => d.state === 'suggested').length,
+      unmatched: docs.filter(d => d.state === 'unmatched').length,
+      attention: docs.filter(d => d.state === 'attention').length,
     };
   });
 
