@@ -14,12 +14,31 @@ Elazar. Scope each read to that incident and time window, with expiry,
 revocation and an audit trail. Return only redacted findings to the manager.
 No other worker or manager may read logs or use Omer as a proxy for raw data.
 
-This requires verified technical isolation and enforcement by the diagnostics
+The automated route requires verified isolation enforced by the diagnostics
 service. A chat name, thread ID, shared connector or written policy alone
 does not grant access. If isolation or scope cannot be verified, stop before
 any live call. Never unlock a shared identity. No database access (including
-reads), raw logs, cloud console, credentials, writes, retries of business
+reads), raw logs, general cloud console access, credentials, writes, retries of business
 operations or changes to infrastructure are authorized by this exception.
+
+### Supervised browser route for Omer only
+
+Effective only once this section is integrated into main. For each incident
+Elazar must explicitly authorize the incident and time range and supervise
+the entire session. This route permits only the dedicated, pre-filtered,
+redacted read-only Logs Explorer view. All common restrictions above apply.
+Verify the browser session is exclusive to Omer and Elazar and the account
+cannot access other resources or unredacted data. Supervision alone does
+not establish isolation. If any condition fails, stop before opening logs.
+
+Omer opens a fresh isolated browser session and hands control to Elazar for
+sign-in and MFA. Never observe, enter, save or reuse credentials, sessions or
+tokens. Resume only after Elazar hands control back. No shared connector,
+other console pages, database, exports, screenshots, changes or retries.
+Stop immediately on revocation, expiry, loss of supervision or unexpected
+data. Hand back for sign-out and close the isolated session. Record only the
+task, approved window, start/end and sanitized outcome. Platform restrictions
+remain binding regardless of route.
 
 Pushing `main` is source delivery only and is never a production deployment.
 
