@@ -213,7 +213,39 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.reader.durableParts.mock.calls.map(call => call[1]).sort()).toEqual(['a','a','b','b']);
     expect(f.query.mock.calls.filter(([sql]) => sql.startsWith('INSERT IGNORE INTO email_pipeline_artifacts'))).toHaveLength(2);
   });
-  it('reads attachment metadata only on the first pass of a new progressive run', async () => {
+  it('marks only complete combined Gmail reads in the same transaction as their sources', async () => {
+    const f = fixture(1);
+    f.integrations.findOwnedByIdOrThrow.mockResolvedValue({status:'ACTIVE',provider:'GOOGLE'});
+    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'both'};
+    f.query.mockResolvedValueOnce(['both','empty','malformed','failed'].map(id=>({id,message_id:id})));
+    f.reader.durableParts.mockImplementation(async (_,id,_prefetched,source,retry)=>{
+      if (id==='failed') throw Error('provider failure');
+      if (id==='malformed') retry();
+      if (id==='empty') return [];
+      return [{path:'root.0'},...(id==='both'?[{path:'link:test'}]:[])];
+    });
+    await f.service.step(f.run);
+    expect(f.reader.durableParts).toHaveBeenCalledTimes(4);
+    expect(f.reader.durableParts.mock.calls.every(call=>call[3]==='both')).toBe(true);
+    const insert=f.query.mock.calls.find(([sql])=>sql.startsWith('INSERT IGNORE'));
+    const mark=f.query.mock.calls.find(([sql])=>sql.includes('$.linkPassCompleted'));
+    expect(mark[2]).toBe(insert[2]);
+    expect(mark[1]).toEqual(['run','both','empty']);
+    expect(insert[1]).toEqual(expect.arrayContaining(['link:test','root.0','malformed']));
+    expect(f.query.mock.calls.some(([,args])=>args?.[0]==='READ' && args.includes('malformed'))).toBe(true);
+    expect(f.links.download).not.toHaveBeenCalled();
+  });
+
+  it('stops at attachments without link discovery when the requested boundary excludes links', async () => {
+    const f = fixture(1);
+    f.integrations.findOwnedByIdOrThrow.mockResolvedValue({status:'ACTIVE',provider:'GOOGLE'});
+    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'ATTACHMENTS',sources:'both'};
+    f.query.mockResolvedValueOnce([{id:'message',message_id:'m'}]);
+    await f.service.step(f.run);
+    expect(f.reader.durableParts).toHaveBeenCalledWith(expect.anything(),'m',undefined,'attachments');
+  });
+
+  it('preserves attachment-first discovery outside Gmail', async () => {
     const f = fixture(1);
     f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'both'};
     f.query.mockResolvedValueOnce([{id:'message',message_id:'m'}]);
@@ -492,6 +524,24 @@ describe('staged email boundaries (offline)',()=>{
     });
     expect(f.query.mock.calls.some(([sql,params]) => sql.startsWith('UPDATE email_pipeline_artifacts SET state=') && params[0]==='FAILED')).toBe(false);
   });
+  it('uses one immediate source check, then rechecks every subsequent action including revocation', async () => {
+    const f=fixture(4);
+    f.run.options_json.sources='links';
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id') ? [{id:'a',message_id:'m',part_path:'link:x'}] : []);
+    const calls: number[]=[];
+    f.reader.assertLinkedSource.mockResolvedValueOnce('https://docs.example.org/a').mockRejectedValue(Error('revoked'));
+    f.links.download.mockImplementation(async (_url,context)=>{
+      await context.assertAllowed();
+      calls.push(f.reader.assertLinkedSource.mock.calls.length);
+      await context.assertAllowed();
+      calls.push(-1);
+    });
+    await f.service.step(f.run);
+    expect(calls).toEqual([1]);
+    expect(f.reader.assertLinkedSource).toHaveBeenCalledTimes(2);
+    expect(f.query.mock.calls.some(([sql])=>sql.includes("state='DOWNLOADED'"))).toBe(false);
+  });
+
   it('reserves preflight before reading and fences a browser action before it can run', async () => {
     const f=fixture(4);
     f.run.options_json.sources='links';

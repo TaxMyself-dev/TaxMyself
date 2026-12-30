@@ -10,6 +10,7 @@ import { randomUUID, createHash } from 'crypto';
 import { EntityManager } from 'typeorm';
 import { EmailPipelineStore, PipelineRun, PipelineEventInput, BufferedPipelineEvent, jsonValue } from './email-pipeline.store';
 import { EMAIL_STAGES, EmailStage, pipelineOptions, pipelinePool, progressiveStageSlots, selectedSource, validatePipelineDates, safePipelineError } from './email-pipeline.policy';
+import { IntegrationProvider } from '../integrations/enums/integrations.enums';
 import { UserIntegration } from '../integrations/entities/user-integration.entity';
 import { GmailReaderService } from '../integrations/services/gmail-reader.service';
 import { UserIntegrationsService } from '../integrations/services/user-integrations.service';
@@ -315,6 +316,11 @@ export class EmailPipelineService implements OnModuleDestroy {
 
   private async scanMessages(run: PipelineRun, integration: UserIntegration, stage: 'READ' | 'LINKS', signal?: AbortSignal) {
     const linkPass = stage === 'LINKS';
+    // Discover both kinds from the same verified Gmail response. Only the LINKS
+    // stage may contact a supplier. Unmarked rows still use the recovery pass.
+    const combined = !linkPass && integration.provider === IntegrationProvider.GOOGLE &&
+      run.options_json.progressive && run.options_json.sources === 'both' &&
+      EMAIL_STAGES.indexOf(run.options_json.stopAfter) >= EMAIL_STAGES.indexOf('LINKS');
     const scanSource = linkPass || (run.options_json.progressive && run.options_json.sources === 'links')
       ? 'links' : run.options_json.progressive ? 'attachments' : 'both';
     const deadline = performance.now() + 30_000;
@@ -326,12 +332,12 @@ export class EmailPipelineService implements OnModuleDestroy {
       const limits = this.readLimits(run.options_json.concurrency);
       const events: BufferedPipelineEvent[] = [];
       const admitted = performance.now();
-      const trace = async <T>(itemId: string | undefined, reason: string, action: () => Promise<T>) => {
+      const trace = async <T>(itemId: string | undefined, reason: string | undefined, action: () => Promise<T>) => {
         const record = async (kind: string, input: PipelineEventInput) => {
           events.push({ at: new Date(), outcome: kind, input: {...input, itemId} });
         };
         return pipelineTrace.run({runId: run.id, stage, itemId, record},
-          () => pipelineTimed(reason, action));
+          () => reason ? pipelineTimed(reason, action) : action());
       };
       try {
         await drainEmailReadQueue(rows, limits, async (group, request) => {
@@ -344,26 +350,31 @@ export class EmailPipelineService implements OnModuleDestroy {
             trace(undefined, 'GMAIL_BATCH_REQUEST', () => this.reader.durableMessageBatch(integration, group.map(row => row.message_id)))) : undefined;
           return Promise.all(group.map(async row => {
             const message = prefetched?.get(row.message_id);
+            let retryLinks = false;
             const partsFor = (prefetched?: Parameters<GmailReaderService['durableParts']>[2]) =>
-              scanSource === 'both'
+              combined
+                ? this.reader.durableParts(integration, row.message_id, prefetched, 'both', () => { retryLinks = true; })
+                : scanSource === 'both'
                 ? (prefetched ? this.reader.durableParts(integration, row.message_id, prefetched) : this.reader.durableParts(integration, row.message_id))
                 : this.reader.durableParts(integration, row.message_id, prefetched, scanSource);
             const individual = () => request(() => trace(row.id, linkPass ? 'GMAIL_LINK_PASS_READ' : 'GMAIL_INDIVIDUAL_READ', () => partsFor()));
             try {
-              const parts = message ? await partsFor(message).catch(individual) : await individual();
-              return {parts, started};
+              const parts = message
+                ? await trace(row.id, undefined, () => partsFor(message)).catch(individual)
+                : await individual();
+              return {parts, started, retryLinks};
             } catch (error) { return {error, started}; }
           }));
         }, {
           size: 20,
           save: async entries => {
-            const readIds: string[] = [], failedIds: string[] = [];
+            const readIds: string[] = [], failedIds: string[] = [], combinedIds: string[] = [];
             const artifacts: (string | undefined)[][] = [];
             for (const { item, result } of entries) {
               if ('error' in result) {
                 failedIds.push(item.id);
               } else {
-                readIds.push(item.id);
+                (combined && !result.retryLinks ? combinedIds : readIds).push(item.id);
                 for (const part of result.parts) {
                   artifacts.push([randomUUID(), run.id, item.message_id, part.path,
                     part.path.startsWith('link:') ? 'link' : 'attachment', ...(linkPass ? [part.skip ? 'SKIPPED' : 'SELECTED'] : []), part.filename, part.mimeType,
@@ -377,6 +388,11 @@ export class EmailPipelineService implements OnModuleDestroy {
                 const chunk = artifacts.slice(offset, offset + 100);
                 const values = chunk.map(() => linkPass ? '(?,?,?,?,?,?,?,?,?)' : "(?,?,?,?,?,'FOUND',?,?,?)").join(',');
                 await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES " + values, chunk.flat(), manager);
+              }
+              if (combinedIds.length) {
+                // Commit the marker with the parts, including messages with no links.
+                const placeholders = combinedIds.map(() => '?').join(',');
+                await this.store.query("UPDATE email_pipeline_artifacts SET state='READ',metadata_json=JSON_SET(COALESCE(metadata_json,JSON_OBJECT()),'$.linkPassCompleted',TRUE) WHERE run_id=? AND state='DISCOVERED' AND id IN (" + placeholders + ")", [run.id, ...combinedIds], manager);
               }
               for (const [state, ids] of [['READ', readIds], ['FAILED', failedIds]] as const) {
                 if (!ids.length) continue;
@@ -455,13 +471,15 @@ export class EmailPipelineService implements OnModuleDestroy {
         await this.change(run, row.id, 'LINK_PREFLIGHT');
         const verifySource = () => pipelineTimed('GMAIL_LINK_SOURCE_VALIDATION',
           () => this.reader.assertLinkedSource(integration, row.message_id, row.part_path));
-        const assertAllowed = async () => { await this.store.fence(run); await verifySource(); };
+        const assertAllowed = async () => {
+          await this.store.fence(run);
+          return verifySource();
+        };
         const waiting = performance.now();
         let releaseDirect = directSlot ? await directSlot() : undefined;
         const leaveDirect = () => { releaseDirect?.(); releaseDirect = undefined; };
         let releaseBrowser: (() => void) | undefined;
         const reserveExternalAction = async () => {
-          await assertAllowed();
           await this.store.db.transaction(async manager => {
             await this.store.fence(run, manager);
             const result = await this.store.query(
@@ -472,8 +490,15 @@ export class EmailPipelineService implements OnModuleDestroy {
         };
         try {
           if (directSlot) await pipelineTrace.getStore()?.record('WAIT_FINISHED', { reason: 'LINK_DIRECT_QUEUE', waitMs: performance.now() - waiting });
-          const url = await verifySource();
-          const result = await this.links.download(url, { assertAllowed, reserveModel: reserveExternalAction,
+          const url = await assertAllowed();
+          // The downloader invokes its entry guard synchronously. Let that call
+          // consume this preflight exactly once. Any later call must revalidate.
+          let entering = true;
+          const guard = async () => {
+            if (!entering) await assertAllowed();
+            entering = false;
+          };
+          const downloading = this.links.download(url, { assertAllowed: guard, reserveModel: reserveExternalAction,
             reserveBrowserAction: reserveExternalAction,
             onBrowserFallback: browserAdmission && (async signal => {
               const waiting = performance.now();
@@ -485,6 +510,8 @@ export class EmailPipelineService implements OnModuleDestroy {
               }
             }),
             costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
+          entering = false;
+          const result = await downloading;
           bytes = result.bytes;
           cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
         } finally {

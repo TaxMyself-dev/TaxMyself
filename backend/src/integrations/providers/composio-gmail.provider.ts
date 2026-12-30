@@ -81,6 +81,21 @@ export class ComposioGmailProvider extends EmailProvider {
     return JSON.stringify([account.environment, account.firebaseId, account.connectedAccountId, messageId]);
   }
 
+  private async verifyCachedMembership(account: EmailAccountContext): Promise<void> {
+    try { await this.composio.assertAccount(account, 'gmail-read'); }
+    catch (error) {
+      if (error instanceof EmailProviderError && error.category === 'AUTH')
+        await this.integrations.expireConnectedAccount(account.connectedAccountId, account.firebaseId);
+      throw error;
+    }
+  }
+
+  async assertCachedAccess(account: EmailAccountContext): Promise<void> {
+    await this.assertLocalAccount(account);
+    await this.verifyCachedMembership(account);
+    await this.assertLocalAccount(account, true);
+  }
+
   async getMessage(account: EmailAccountContext, messageId: string, options?: { fresh?: boolean }): Promise<EmailMessage> {
     await this.assertLocalAccount(account);
     let loaded = false;
@@ -91,14 +106,7 @@ export class ComposioGmailProvider extends EmailProvider {
       return this.fetchMessage(account, messageId);
     }, options?.fresh);
     // Reuse MIME, never reuse authorization. Coalesced callers also prove membership.
-    if (!loaded) {
-      try { await this.composio.assertAccount(account); }
-      catch (error) {
-        if (error instanceof EmailProviderError && error.category === 'AUTH')
-          await this.integrations.expireConnectedAccount(account.connectedAccountId, account.firebaseId);
-        throw error;
-      }
-    }
+    if (!loaded) await this.verifyCachedMembership(account);
     const from = message.payload.headers?.find(header => header.name?.toLowerCase() === 'from')?.value;
     await this.assertLocalAccount({ ...account, senderEmail: from }, true);
     return message;

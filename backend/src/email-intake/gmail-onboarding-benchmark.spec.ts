@@ -586,7 +586,8 @@ it.each(Object.keys(profiles))('timing replay %s', async name => {
     expect(m.units).toBe(41345 + 60 * m.rereads);
     if (!profiles[name].pause) expect(m.rereads).toBe(0);
     if (m.batches) expect(m.peakMinute).toBeLessThanOrEqual(6000);
-    if (name === 'control') expect(m.pull).toBe(m.batches ? 417223 : 668820);
+    // The last attachment uses its verified locator, saving the 80 ms cached-MIME check.
+    if (name === 'control') expect(m.pull).toBe(m.batches ? 417143 : 668820);
     console.info('replay-ms', JSON.stringify({ name, ...m }));
   } finally {
     jest.restoreAllMocks();

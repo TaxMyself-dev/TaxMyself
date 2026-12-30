@@ -84,3 +84,13 @@ it('passes batch throttling to the scanner instead of issuing single reads', asy
     else process.env.LOCAL_EMAIL_JOBS = previous;
   }
 });
+
+it('expires derived sources without extending their lifetime on read', () => {
+  let now = 0;
+  const cache = new EmailMessageCache<string>(100, 2, 100, () => now);
+  cache.remember('a', 'url');
+  now = 99;
+  expect(cache.peek('a')).toBe('url');
+  now = 100;
+  expect(cache.peek('a')).toBeUndefined();
+});

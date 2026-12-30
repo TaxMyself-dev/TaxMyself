@@ -1,3 +1,4 @@
+import { ComposioGmailProvider } from '../providers/composio-gmail.provider';
 import { emailAccessScope } from './email-access-audit';
 import { ComposioClientService, ComposioSdk } from './composio-client.service';
 import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
@@ -52,6 +53,62 @@ describe('Composio read-only SDK boundary', () => {
     expect(list).toHaveBeenCalledTimes(1);
     await service.execute(account, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', { message_id:'5' });
     expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares one pending lookup across five Gmail read paths, denies all and retries fresh', async () => {
+    const list = sdk.connectedAccounts.list as jest.Mock;
+    const integrations = {
+      findByConnectedAccountId: jest.fn().mockResolvedValue({ status: 'ACTIVE', connectionBackend: 'COMPOSIO' }),
+      expireConnectedAccount: jest.fn(),
+    };
+    const provider = new ComposioGmailProvider(service, integrations as any, {} as any);
+    (provider as any).messages.remember(JSON.stringify(['dev', 'user-a', 'ca-a', 'm']), { id: 'm', payload: {} });
+    let deny!: (error: unknown) => void;
+    const pending = new Promise<never>((_, reject) => { deny = reject; });
+    list.mockReturnValue(pending);
+    const reads = Promise.allSettled([
+      service.execute(account, 'GMAIL_FETCH_EMAILS', {}),
+      service.execute(account, 'GMAIL_GET_ATTACHMENT', {}),
+      service.execute(account, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', {}),
+      service.fetchGmailMessageBatch(account, ['m', 'n'], jest.fn()),
+      provider.getMessage(account, 'm'),
+    ]);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(sdk.tools.execute).not.toHaveBeenCalled();
+    deny({ status: 403 });
+    for (const result of await reads) expect(result).toMatchObject({ status: 'rejected', reason: { category: 'ACCESS' } });
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(service.timingSnapshot().account_lookup.calls).toBe(1);
+    list.mockResolvedValue({ items: [active] });
+    await provider.getMessage(account, 'm');
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(sdk.tools.execute).not.toHaveBeenCalled();
+  });
+
+  it('isolates runs, identity verification, connection validation and removal from pending reads', async () => {
+    const read = (runId: string) => emailAccessScope.run({ runId }, () =>
+      service.execute(account, 'GMAIL_GET_ATTACHMENT', {}));
+    await emailAccessScope.run({ runId: 'a' }, () => Promise.all([
+      read('a'), read('a'), read('b'), service.execute(account, 'GMAIL_WHO_AM_I', {}),
+      service.assertAccount(account), service.assertAccount(account, false),
+    ]));
+    expect(sdk.connectedAccounts.list).toHaveBeenCalledTimes(5);
+  });
+
+  it('checks live sender rules again after verifying a cached source and expires a revoked account', async () => {
+    const row = { status: 'ACTIVE', connectionBackend: 'COMPOSIO' };
+    const blocked = { ...row, emailRouting: { rules: [{ sender: 'sender@example.com', action: 'BLOCK' }] } };
+    const integrations = {
+      findByConnectedAccountId: jest.fn().mockResolvedValue(row).mockResolvedValueOnce(row).mockResolvedValueOnce(blocked),
+      expireConnectedAccount: jest.fn(),
+    };
+    const provider = new ComposioGmailProvider(service, integrations as any, {} as any);
+    const source = { ...account, senderEmail: 'sender@example.com' };
+    await expect(provider.assertCachedAccess(source)).rejects.toThrow('EMAIL_SENDER_BLOCKED');
+    (sdk.connectedAccounts.list as jest.Mock).mockResolvedValue({ items: [{ ...active, status: 'REVOKED' }] });
+    await expect(provider.assertCachedAccess(source)).rejects.toMatchObject({ category: 'AUTH' });
+    expect(integrations.expireConnectedAccount).toHaveBeenCalledWith('ca-a', 'user-a');
+    expect(sdk.tools.execute).not.toHaveBeenCalled();
   });
 
   it('keeps ownership checks separate across owners and connection IDs', async () => {

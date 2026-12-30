@@ -1,25 +1,26 @@
 import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { EmailMessage } from './email-provider';
 
-/** Bounded process-local MIME cache. No attachment downloads or credentials are cached. */
-export class EmailMessageCache {
-  // Providers own two process-lifetime caches. New run IDs also isolate caches on other instances.
-  private static readonly instances = new Set<EmailMessageCache>();
+/** Bounded process-local MIME cache. Also bounds derived link data. No authorization results are cached. */
+export class EmailMessageCache<T = EmailMessage> {
+  // Run reset clears both message bodies and derived link sources.
+  private static readonly instances = new Set<{ clearScope(prefix: string): void }>();
   static clearRun(runId: string) {
     const prefix='@pipeline:'+runId+':';
-    for (const cache of this.instances) {
-      for (const key of cache.entries.keys()) if(key.startsWith(prefix))cache.remove(key);
-      for (const key of cache.pending.keys()) if(key.startsWith(prefix))cache.pending.delete(key);
-    }
+    for (const cache of this.instances) cache.clearScope(prefix);
   }
-  private readonly entries = new Map<string, { value: EmailMessage; bytes: number; expires: number }>();
-  private readonly pending = new Map<string, Promise<EmailMessage>>();
+  clearScope(prefix: string) {
+    for (const key of this.entries.keys()) if (key.startsWith(prefix)) this.remove(key);
+    for (const key of this.pending.keys()) if (key.startsWith(prefix)) this.pending.delete(key);
+  }
+  private readonly entries = new Map<string, { value: T; bytes: number; expires: number }>();
+  private readonly pending = new Map<string, Promise<T>>();
   private bytes = 0;
   readonly stats = { hits: 0, misses: 0, coalesced: 0, evictions: 0 };
   constructor(private readonly ttlMs = 120_000, private readonly maxEntries = 64,
     private readonly maxBytes = 16 * 1024 * 1024, private readonly now = () => Date.now()) { EmailMessageCache.instances.add(this); }
 
-  async get(key: string, load: () => Promise<EmailMessage>, fresh = false): Promise<EmailMessage> {
+  async get(key: string, load: () => Promise<T>, fresh = false): Promise<T> {
     key = this.scopedKey(key);
     this.prune();
     if (fresh) this.remove(key);
@@ -41,7 +42,22 @@ export class EmailMessageCache {
     try { return structuredClone(await operation); }
     finally { if (this.pending.get(key) === operation) this.pending.delete(key); }
   }
-  remember(key: string, value: EmailMessage) {
+  peek(key: string): T | undefined {
+    const scoped = this.scopedKey(key);
+    const entry = this.entries.get(scoped);
+    if (!entry) return;
+    if (entry.expires <= this.now()) {
+      this.remove(scoped);
+      return;
+    }
+    return structuredClone(entry.value);
+  }
+  take(key: string): T | undefined {
+    const result = this.peek(key);
+    this.remove(this.scopedKey(key));
+    return result;
+  }
+  remember(key: string, value: T) {
     key = this.scopedKey(key);
     this.prune();
     if (!this.entries.has(key) && !this.pending.has(key)) this.store(key, value);
@@ -50,7 +66,7 @@ export class EmailMessageCache {
     const runId = pipelineTrace.getStore()?.runId;
     return runId ? '@pipeline:' + runId + ':' + key : key;
   }
-  private store(key: string, value: EmailMessage) {
+  private store(key: string, value: T) {
     const bytes = Buffer.byteLength(JSON.stringify(value));
     if (bytes > Math.min(this.maxBytes, 1024 * 1024)) return;
     this.remove(key);

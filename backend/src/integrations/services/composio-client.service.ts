@@ -47,7 +47,7 @@ export function objectValue(value: unknown): Record<string, any> {
 @Injectable()
 export class ComposioClientService {
   private sdk?: ComposioSdk;
-  private readonly gmailMessageAccountChecks = new Map<string, Promise<boolean>>();
+  private readonly gmailReadAccountChecks = new Map<string, Promise<boolean>>();
   private operations = 0;
   private readonly timings: Record<string, { calls: number; failures: number; sumMs: number; maxMs: number }> = {};
   timingSnapshot() { return structuredClone(this.timings); }
@@ -107,9 +107,30 @@ export class ComposioClientService {
     } catch (error) { const safe = this.safeError(error); this.logFailure('account_link', toolkit, safe); throw safe; }
   }
 
-  async assertAccount(account: EmailAccountContext, requireActive = true): Promise<boolean> {
-    return this.measured('account_lookup', () => this.lookupAccount(account, requireActive));
+  async assertAccount(account: EmailAccountContext, mode: boolean | 'gmail-read' = true): Promise<boolean> {
+    const verify = () => this.measured('account_lookup', () => this.lookupAccount(account, mode !== false));
+    // Lifecycle checks and other toolkits never join an existing read.
+    if (mode !== 'gmail-read' || (account.toolkit || 'gmail') !== 'gmail') return verify();
+
+    const scope = emailAccessScope.getStore();
+    const key = JSON.stringify([
+      account.environment, account.firebaseId, account.connectedAccountId,
+      process.env.COMPOSIO_GMAIL_AUTH_CONFIG_ID, scope?.integrationId, scope?.runId,
+      pipelineTrace.getStore()?.runId, gmailScan.getStore()?.reads.runId,
+    ]);
+    const pending = this.gmailReadAccountChecks.get(key);
+    if (pending) return pending;
+
+    // Only pending requests share ownership proof. No positive or negative TTL.
+    const check = verify();
+    this.gmailReadAccountChecks.set(key, check);
+    try {
+      return await check;
+    } finally {
+      this.gmailReadAccountChecks.delete(key);
+    }
   }
+
   private async lookupAccount(account: EmailAccountContext, requireActive: boolean): Promise<boolean> {
     const toolkit = account.toolkit || 'gmail';
     try {
@@ -144,24 +165,6 @@ export class ComposioClientService {
     } catch (error) { const safe = this.safeError(error); this.logFailure('account_lookup', toolkit, safe); throw safe; }
   }
 
-  private async assertGmailMessageAccount(account: EmailAccountContext): Promise<boolean> {
-    const key = JSON.stringify([
-      account.environment, account.firebaseId, account.connectedAccountId,
-      process.env.COMPOSIO_GMAIL_AUTH_CONFIG_ID,
-    ]);
-    const inFlight = this.gmailMessageAccountChecks.get(key);
-    if (inFlight) return inFlight;
-
-    // Share only a pending ownership check. Every later request needs a new proof.
-    const check = this.assertAccount(account);
-    this.gmailMessageAccountChecks.set(key, check);
-    try {
-      return await check;
-    } finally {
-      this.gmailMessageAccountChecks.delete(key);
-    }
-  }
-
   async execute(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
     return emailAccessScope.run({ ...emailAccessScope.getStore(), tool }, () =>
       pipelineTimed('MAIL_PROVIDER_' + tool, () => this.measured(tool, () => this.executeRead(account, tool, args))));
@@ -172,7 +175,8 @@ export class ComposioClientService {
     if (!allowed.includes(tool)) throw new EmailProviderError('ACCESS');
     const gmailMessage = toolkit === 'gmail' && tool === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID';
     const measureRead = gmailMessage && pipelineTrace.getStore()?.stage === 'READ';
-    const verify = () => gmailMessage ? this.assertGmailMessageAccount(account) : this.assertAccount(account);
+    const verify = () => toolkit === 'gmail' && tool !== 'GMAIL_WHO_AM_I'
+      ? this.assertAccount(account, 'gmail-read') : this.assertAccount(account);
     if (measureRead) await pipelineTimed('GMAIL_ACCOUNT_CHECK', verify);
     else await verify();
     const version = process.env[toolkit === 'outlook' ? 'COMPOSIO_OUTLOOK_TOOLKIT_VERSION' : 'COMPOSIO_GMAIL_TOOLKIT_VERSION'];
@@ -226,7 +230,7 @@ export class ComposioClientService {
     if (account.environment !== this.environment() || (!scope && (account.environment !== 'dev' || metadata)) ||
         (scope && ids.length > 5) || (account.toolkit && account.toolkit !== 'gmail')) throw new EmailProviderError('ACCESS');
     const binaryBody = gmailBatchBody(ids, metadata);
-    await pipelineTimed('GMAIL_BATCH_ACCOUNT_CHECK', () => this.assertAccount(account));
+    await pipelineTimed('GMAIL_BATCH_ACCOUNT_CHECK', () => this.assertAccount(account, 'gmail-read'));
     const apiKey = process.env.COMPOSIO_API_KEY;
     if (!apiKey) throw new EmailProviderError('CONFIG');
     return pipelineTimed('GMAIL_MESSAGE_BATCH_FETCH', async () => {
