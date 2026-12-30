@@ -7,13 +7,14 @@ import type { EntityManager, DataSource } from 'typeorm';
 type Database = Pick<EntityManager | DataSource, 'query'>;
 export const pairKey = (transaction: number, document: number) => transaction + ':' + document;
 
-export async function dismissedPairs(db: Database, owner: string, ids: number[]) {
+export async function dismissedPairs(db: Database, owner: string, ids: number[], documents: Pick<ExtractedDocument, "id" | "pairedWithDocumentId">[] = []) {
   if (!ids.length) return new Set<string>();
+  const primary = new Map(documents.filter(d => d.pairedWithDocumentId).map(d => [d.pairedWithDocumentId, d.id]));
   const rows = await db.query(
     "SELECT transaction_id, document_id FROM evidence_decisions WHERE owner_uid=? AND document_id IN (?) AND decision='dismiss'",
-    [owner, ids],
+    [owner, [...ids, ...primary.keys()]],
   );
-  return new Set<string>(rows.map(row => pairKey(row.transaction_id, row.document_id)));
+  return new Set<string>(rows.map(row => pairKey(row.transaction_id, primary.get(row.document_id) ?? row.document_id)));
 }
 
 // All decisions take the same payment and document write locks before this check.

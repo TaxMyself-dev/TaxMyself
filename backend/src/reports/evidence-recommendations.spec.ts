@@ -1,3 +1,8 @@
+import { DataSource } from 'typeorm';
+import { SubCategory } from '../bookkeeping/sub-category.entity';
+import { Category } from '../bookkeeping/category.entity';
+import { BookingAccount } from '../bookkeeping/account.entity';
+import { AccountingSection } from '../bookkeeping/accounting-section.entity';
 import { ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { ExtractedDocument as Doc, ExtractedDocStatus, ExtractedDocumentType } from '../documents/extracted-document.entity';
 import { DocumentKind } from '../enum';
@@ -27,6 +32,39 @@ function sample() {
 }
 
 describe('Home recommendations',()=>{
+  it('generates scoped MySQL joins using physical invoice column names without connecting',async()=>{
+    const db = new DataSource({type:'mysql',database:'test',entities:[Doc, SubCategory, Category, BookingAccount, AccountingSection]});
+    await (db as any).buildMetadatas();
+    const repo = db.getRepository(Doc);
+    const query = repo.createQueryBuilder('d');
+    jest.spyOn(repo,'createQueryBuilder').mockReturnValue(query);
+    jest.spyOn(query,'getMany').mockResolvedValue([]);
+    const {p}=sample();
+    await withRecommendations(db,'u',4,'biz',summarizeHome([p],[]).rows,[p]);
+    const sql = query.getSql();
+    for(const field of ['drive_file_id','user_id','business_number','paired_with_document_id','matched_transaction_id']) {
+      expect(sql).toContain('`invoice`.`'+field+'`');
+    }
+    expect(sql).not.toMatch(/\binvoice\.[a-z]/);
+  });
+  it('exposes one pair, honors prior invoice dismissal and rejects a lost partner',async()=>{
+    const {doc,p,manager,body,run}=sample();
+    Object.assign(doc,{documentType:ExtractedDocumentType.INVOICE_RECEIPT_PAIR,pairedWithDocumentId:10});
+    const b:any={getMany:async()=>[doc]};
+    for(const method of ['select','where','andWhere','leftJoin']) b[method]=jest.fn(()=>b);
+    manager.getRepository=()=>({createQueryBuilder:()=>b});
+    const read=async()=> (await withRecommendations(manager,'u',4,'biz',summarizeHome([p],[]).rows,[p]))[0] as any;
+    // A receipt issued 13 days before the charge is outside its payment window.
+    expect((await read()).recommendations).toBeUndefined();
+    doc.date=p.transactionDate;
+    const row=await read();
+    expect(row.recommendations).toEqual([expect.objectContaining({documentId:11,invoiceId:10})]);
+    body.token=row.recommendations[0].token;
+    await expect(run()).rejects.toBeInstanceOf(ConflictException);
+    expect(manager.update).not.toHaveBeenCalled();
+    manager.query.mockImplementation(async sql=>sql.includes('evidence_decisions')?[{transaction_id:6,document_id:10}]:[]);
+    expect((await read()).recommendations).toBeUndefined();
+  });
   it('ranks multiple outside-period documents without expanding export, writing or leaking dismissed pairs',async()=>{
     const {doc,p,manager}=sample();
     const rows=summarizeHome([p],[]).rows;

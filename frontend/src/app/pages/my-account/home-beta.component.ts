@@ -40,6 +40,7 @@ interface HomeWriteResult {
   undoSeconds?: number;
 }
 interface Recommendation {
+  invoiceId?: number;
   documentId: number;
   supplier: string;
   amount: number;

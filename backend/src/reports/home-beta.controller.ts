@@ -224,7 +224,7 @@ export class HomeBetaController {
     }
     const paymentIds = payments.flatMap(payment => payment.slim ? [payment.slim.id] : []);
     const linkedDocScope = [
-      ...(linkedIds.length ? ['d.id IN (:...linkedIds)'] : []),
+      ...(linkedIds.length ? ['d.id IN (:...linkedIds)', 'd.pairedWithDocumentId IN (:...linkedIds)'] : []),
       ...(paymentIds.length ? ['(d.status = :attached AND d.matchedTransactionId IN (:...paymentIds))'] : []),
     ];
     const docScopeParams = {
@@ -550,7 +550,7 @@ export class HomeBetaController {
     const documents = eligible
       .filter(
         (d) =>
-          !d.matchedTransactionId && !d.pairedWithDocumentId &&
+          !d.matchedTransactionId && (!d.pairedWithDocumentId || d.documentType === ExtractedDocumentType.INVOICE_RECEIPT_PAIR) &&
           d.status === ExtractedDocStatus.PENDING_REVIEW,
       )
       .map((d) => d.id);

@@ -220,6 +220,8 @@ export async function linkHomeDocuments(
       !receipt ||
       invoice.pairedWithDocumentId ||
       receipt.pairedWithDocumentId ||
+      (invoice.invoiceNumber?.trim() && receipt.invoiceNumber?.trim() &&
+        invoice.invoiceNumber.trim().toLowerCase() !== receipt.invoiceNumber.trim().toLowerCase()) ||
       invoice.currency !== receipt.currency || Number(invoice.amount) !== Number(receipt.amount) ||
       (invoice.supplierId && receipt.supplierId && invoice.supplierId !== receipt.supplierId)
     )

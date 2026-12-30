@@ -1,6 +1,9 @@
+import { DocumentKind } from '../enum';
+import { SlimTransaction } from '../transactions/slim-transaction.entity';
+import { User } from '../users/user.entity';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 import {
   ExtractedDocument,
   ExtractedDocStatus,
@@ -8,59 +11,33 @@ import {
 } from './extracted-document.entity';
 import { normalizeSupplierName, normalizeSupplierTaxId } from '../shared/supplier-identity.util';
 
-/**
- * Window for the amount+date fallback pairing rule (used when both rows
- * lack an invoice_number to anchor on). Tighter than the doc↔tx matcher's
- * tolerances because pairing is between two docs claiming to describe
- * the same transaction — they should be nearly identical, not just close.
- */
-const PAIRING_AMOUNT_TOLERANCE_ILS = 0.01;
-const PAIRING_DATE_TOLERANCE_DAYS  = 3;
+const normalizedNumber = (d: ExtractedDocument) => d.invoiceNumber?.trim().toLowerCase() || '';
 
-/** Internal: the columns the pairing service reads off each candidate. */
-interface PairingCandidate {
-  id: number;
-  documentType: ExtractedDocumentType | null;
-  supplier: string | null;
-  supplierId: string | null;
-  invoiceNumber: string | null;
-  amount: string | null;
-  vat: string | null;
-  amountBeforeVat: string | null;
-  vatTaxableBase: string | null;
-  vatExemptAmount: string | null;
-  currency: string | null;
-  date: string | null;
-  status: ExtractedDocStatus;
-  pairedWithDocumentId: number | null;
+/** Prefer a common invoice reference. Never break a tie by arrival order. */
+export function pairingStrength(a: ExtractedDocument, b: ExtractedDocument): number {
+  if (a.businessNumber !== b.businessNumber || a.userId !== b.userId ||
+      (a.currency || 'ILS') !== (b.currency || 'ILS') ||
+      !(Number(a.amount) > 0 && Number(b.amount) > 0) ||
+      Math.abs(Math.round(Number(a.amount) * 100) - Math.round(Number(b.amount) * 100)) > 1) return 0;
+  const left = normalizeSupplierTaxId(a.supplierId);
+  const right = normalizeSupplierTaxId(b.supplierId);
+  const name = normalizeSupplierName(a.supplier);
+  if (left && right ? left !== right : !name || name !== normalizeSupplierName(b.supplier)) return 0;
+  const x = normalizedNumber(a), y = normalizedNumber(b);
+  if (x && y) return x === y ? 2 : 0;
+  return a.date && b.date && Math.abs(Date.parse(a.date) - Date.parse(b.date)) <= 3 * 86400000 ? 1 : 0;
 }
 
-/**
- * Auto-pair invoice and receipt rows that describe the same purchase.
- * Runs after `processInboxForUser` and before the doc↔transaction matcher
- * in `getReportPreview`, so the matcher sees one combined row instead of
- * an invoice and a receipt competing for the same bank transaction.
- *
- * Detection rules (first match wins):
- *   1. Same `supplierId` + same `invoiceNumber` — the strong signal.
- *      Real receipts almost always carry the invoice_number they paid.
- *   2. Same `supplierId` + amount within ±0.01 + date within ±3 days —
- *      fallback when invoice_number is missing on either side (older
- *      systems sometimes omit it from one or the other).
- *
- * Outcome of a pair (R = receipt, I = invoice):
- *   - R.documentType  → INVOICE_RECEIPT_PAIR
- *   - R.pairedWithId  → I.id
- *   - I.status        → PAIRED
- *   - I.pairedWithId  → R.id
- *
- * Idempotent + skip-safe:
- *   - Already-paired rows skipped (pairedWithDocumentId IS NOT NULL).
- *   - APPROVED rows skipped (don't retroactively pair into a live Expense
- *     — receipt arrives weeks later and the user already paid the invoice).
- *   - ARCHIVED/REJECTED/ERROR skipped (terminal, no pairing).
- *   - Only PENDING_REVIEW on both sides participates.
- */
+function uniqueBest(doc: ExtractedDocument, candidates: ExtractedDocument[]) {
+  let best = 0, winner: ExtractedDocument | undefined;
+  for (const candidate of candidates) {
+    const score = pairingStrength(doc, candidate);
+    if (score > best) { best = score; winner = candidate; }
+    else if (score === best) winner = undefined;
+  }
+  return winner;
+}
+
 @Injectable()
 export class DocumentPairingService {
   private readonly logger = new Logger(DocumentPairingService.name);
@@ -70,86 +47,85 @@ export class DocumentPairingService {
     private readonly docRepo: Repository<ExtractedDocument>,
   ) {}
 
-  /**
-   * Scan + pair for one (user, business) scope. Returns the number of
-   * pairs actually created — useful for the preview log line. Caller is
-   * responsible for ordering: must run AFTER inbox OCR persistence so
-   * the candidate pool includes the latest rows.
-   */
   async pairInvoicesAndReceiptsForBusiness(
-    userIndex: number,
-    businessNumber: string,
-  ): Promise<{ paired: number; considered: number }> {
-    const candidates = await this.loadCandidates(userIndex, businessNumber);
-    if (candidates.length < 2) {
-      return { paired: 0, considered: candidates.length };
-    }
-
-    const invoices: PairingCandidate[] = [];
-    const receipts: PairingCandidate[] = [];
-    for (const c of candidates) {
-      if (c.documentType === ExtractedDocumentType.INVOICE) invoices.push(c);
-      else if (c.documentType === ExtractedDocumentType.RECEIPT) receipts.push(c);
-    }
-    if (invoices.length === 0 || receipts.length === 0) {
-      return { paired: 0, considered: candidates.length };
-    }
-
-    // O(I × R) is fine — pairing pool per (user, business) is bounded by
-    // pending_review at any moment, which in practice is dozens not
-    // thousands. If that ever stops being true, swap to a Map keyed by
-    // (supplierId, invoiceNumber) — O(I + R).
-    const consumedInvoiceIds = new Set<number>();
-    const consumedReceiptIds = new Set<number>();
-    const pairs: Array<{ invoice: PairingCandidate; receipt: PairingCandidate; reason: string }> = [];
-
-    for (const r of receipts) {
-      if (consumedReceiptIds.has(r.id)) continue;
-      const match = invoices.find((inv) => {
-        if (consumedInvoiceIds.has(inv.id)) return false;
-        return this.isPair(inv, r);
+    userIndex: number, businessNumber?: string, scope?: { driveFileId?: string; documents?: number[] },
+  ) {
+    const where = {
+      userId: userIndex, businessNumber: businessNumber ?? Not(IsNull()),
+      status: ExtractedDocStatus.PENDING_REVIEW, deletedAt: IsNull(), confirmedExpenseId: IsNull(),
+      pairedWithDocumentId: IsNull(), documentKind: DocumentKind.EXPENSE_INVOICE,
+      documentType: In([ExtractedDocumentType.INVOICE, ExtractedDocumentType.RECEIPT]),
+    };
+    const candidates = await this.docRepo.find({ where, select: [
+      'id', 'userId', 'businessNumber', 'driveFileId', 'documentType', 'supplier', 'supplierId',
+      'invoiceNumber', 'amount', 'currency', 'date', 'matchedTransactionId', 'matchStatus',
+    ] });
+    const invoices = candidates.filter(d => d.documentType === ExtractedDocumentType.INVOICE);
+    const receipts = candidates.filter(d => d.documentType === ExtractedDocumentType.RECEIPT);
+    const primaryIds: number[] = [];
+    const allowed = scope?.documents && new Set(scope.documents);
+    // For a single upload only inspect pairs involving that file. Still compare
+    // against every rival on both sides before accepting a unique pair.
+    const targets = scope?.driveFileId ? candidates.filter(d => d.driveFileId === scope.driveFileId) : receipts;
+    const selected = new Set(targets.map(d => d.documentType === ExtractedDocumentType.INVOICE
+      ? uniqueBest(d, receipts) : d));
+    for (const r of selected) {
+      if (!r) continue;
+      const i = uniqueBest(r, invoices);
+      if (!i || uniqueBest(i, receipts) !== r || !r.businessNumber ||
+          (scope?.driveFileId && ![r.driveFileId, i.driveFileId].includes(scope.driveFileId)) ||
+          (allowed && !(allowed.has(r.id) && allowed.has(i.id)))) continue;
+      const linked = i.matchedTransactionId ? i : r;
+      if (i.matchedTransactionId && r.matchedTransactionId) continue;
+      const saved = await this.docRepo.manager.transaction(async manager => {
+        const owner = await manager.findOne(User, {where: {index: userIndex}, select: ['firebaseId']});
+        if (!owner?.firebaseId) return false;
+        const lock = {mode: 'pessimistic_write' as const};
+        const business = r.businessNumber;
+        const tx = linked.matchedTransactionId;
+        if (tx) {
+          const slim = await manager.findOne(SlimTransaction, {
+            where: {id: tx, userId: owner.firebaseId, businessNumber: business}, lock,
+          });
+          if (!slim || slim.matchedDocumentId !== linked.id || slim.isLocked || slim.confirmed ||
+              slim.isRejected || slim.privateOverride || slim.reviewDisposition || slim.hasPhysicalDocument) return false;
+        }
+        const rows = await manager.find(ExtractedDocument, {
+          where: {...where, businessNumber: business, id: In([i.id, r.id])}, order: {id: 'ASC'}, lock,
+        });
+        const invoice = rows.find(d => d.id === i.id);
+        const receipt = rows.find(d => d.id === r.id);
+        if (invoice?.documentType !== ExtractedDocumentType.INVOICE ||
+            receipt?.documentType !== ExtractedDocumentType.RECEIPT ||
+            invoice.matchedTransactionId !== i.matchedTransactionId || receipt.matchedTransactionId !== r.matchedTransactionId ||
+            rows.some(d => !!d.matchStatus !== !!d.matchedTransactionId || !d.driveFileId) ||
+            !pairingStrength(invoice, receipt)) return false;
+        const jobs = await manager.query(
+          "SELECT 1 FROM document_processing_jobs WHERE owner=? AND business=? AND drive_file_id IN (?,?) " +
+          "AND purpose='TRANSACTION_LINK' AND state IN ('RESULT_SAVED','COMPLETING') LIMIT 1",
+          [owner.firebaseId, business, invoice.driveFileId, receipt.driveFileId]);
+        if (jobs.length) return false;
+        // Snapshot the old link before clearing the secondary side.
+        const previousStatus = invoice.matchStatus ?? receipt.matchStatus;
+        const moveLink = !!invoice.matchedTransactionId;
+        await manager.update(ExtractedDocument, invoice.id, {
+          status: ExtractedDocStatus.PAIRED, pairedWithDocumentId: receipt.id,
+          matchedTransactionId: null, matchStatus: null,
+        });
+        await manager.update(ExtractedDocument, receipt.id, {
+          documentType: ExtractedDocumentType.INVOICE_RECEIPT_PAIR, pairedWithDocumentId: invoice.id,
+          matchedTransactionId: tx ?? null, matchStatus: previousStatus,
+          ...(invoice.vat != null ? {vat: invoice.vat, amountBeforeVat: invoice.amountBeforeVat,
+            vatTaxableBase: invoice.vatTaxableBase, vatExemptAmount: invoice.vatExemptAmount} : {}),
+        });
+        if (moveLink) {
+          await manager.update(SlimTransaction, tx, {matchedDocumentId: receipt.id});
+        }
+        return true;
       });
-      if (!match) continue;
-      consumedInvoiceIds.add(match.id);
-      consumedReceiptIds.add(r.id);
-      pairs.push({
-        invoice: match,
-        receipt: r,
-        reason: this.isStrongMatch(match, r) ? 'invoice_number' : 'amount+date',
-      });
+      if (saved) primaryIds.push(r.id);
     }
-
-    if (pairs.length === 0) {
-      return { paired: 0, considered: candidates.length };
-    }
-
-    // Apply pair writes in sequence — small N, simpler than batching.
-    for (const { invoice, receipt, reason } of pairs) {
-      await this.docRepo.update(
-        { id: receipt.id },
-        {
-          documentType: ExtractedDocumentType.INVOICE_RECEIPT_PAIR,
-          ...(invoice.vat != null && (invoice.currency ?? 'ILS') === (receipt.currency ?? 'ILS')
-            && invoice.amount != null && receipt.amount != null
-            && Math.abs(Number(invoice.amount) - Number(receipt.amount)) <= 0.01
-            ? { vat: invoice.vat, amountBeforeVat: invoice.amountBeforeVat,
-                vatTaxableBase: invoice.vatTaxableBase, vatExemptAmount: invoice.vatExemptAmount } : {}),
-          pairedWithDocumentId: invoice.id,
-        },
-      );
-      await this.docRepo.update(
-        { id: invoice.id },
-        {
-          status: ExtractedDocStatus.PAIRED,
-          pairedWithDocumentId: receipt.id,
-        },
-      );
-      this.logger.log(
-        `[pair] receipt=${receipt.id} ↔ invoice=${invoice.id} (supplierId=${receipt.supplierId ?? '?'}, by=${reason})`,
-      );
-    }
-
-    return { paired: pairs.length, considered: candidates.length };
+    return {paired: primaryIds.length, considered: candidates.length, primaryIds};
   }
 
   /**
@@ -199,85 +175,5 @@ export class DocumentPairingService {
 
     this.logger.log(`[unpair] receipt=${receipt.id} / invoice=${invoice.id}`);
     return { ok: true, receiptId: receipt.id, invoiceId: invoice.id };
-  }
-
-  // ─── Internals ──────────────────────────────────────────────────────
-
-  private async loadCandidates(
-    userIndex: number,
-    businessNumber: string,
-  ): Promise<PairingCandidate[]> {
-    return this.docRepo
-      .createQueryBuilder('d')
-      .select([
-        'd.id AS id',
-        'd.documentType AS documentType',
-        'd.supplier AS supplier',
-        'd.supplierId AS supplierId',
-        'd.invoiceNumber AS invoiceNumber',
-        'd.amount AS amount',
-        'd.vat AS vat', 'd.amountBeforeVat AS amountBeforeVat',
-        'd.vatTaxableBase AS vatTaxableBase', 'd.vatExemptAmount AS vatExemptAmount',
-        'd.currency AS currency',
-        'd.date AS date',
-        'd.status AS status',
-        'd.pairedWithDocumentId AS pairedWithDocumentId',
-      ])
-      .where('d.userId = :uid', { uid: userIndex })
-      .andWhere('d.businessNumber = :bn', { bn: businessNumber })
-      .andWhere('d.status = :st', { st: ExtractedDocStatus.PENDING_REVIEW })
-      .andWhere('d.deletedAt IS NULL')
-      .andWhere('d.pairedWithDocumentId IS NULL')
-      .getRawMany<PairingCandidate>();
-  }
-
-  private isPair(invoice: PairingCandidate, receipt: PairingCandidate): boolean {
-    if (!this.isSameSupplier(invoice, receipt)) return false;
-    if (this.isStrongMatch(invoice, receipt)) return true;
-    if (this.isFallbackMatch(invoice, receipt)) return true;
-    return false;
-  }
-
-  /**
-   * "Same supplier" check that works for both Israeli and foreign suppliers:
-   *   - If BOTH rows have a non-empty supplierId (Israeli ח.פ./עוסק), they
-   *     must match exactly — the strong path, no ambiguity.
-   *   - If EITHER side is missing supplierId (typical for foreign suppliers
-   *     like Anthropic/AWS/GitHub that have no Israeli tax ID), fall back
-   *     to supplier-name equality (case-insensitive, trimmed). OCR is
-   *     consistent enough on the supplier-name field across related docs
-   *     from the same vendor that exact-equality is reliable for the
-   *     pairing use case. If a vendor's OCR yields different name spellings
-   *     for invoice vs receipt, the amount+date fallback (isFallbackMatch)
-   *     still gets us there.
-   */
-  private isSameSupplier(a: PairingCandidate, b: PairingCandidate): boolean {
-    const aId = normalizeSupplierTaxId(a.supplierId);
-    const bId = normalizeSupplierTaxId(b.supplierId);
-    if (aId && bId) return aId === bId;
-    const aName = normalizeSupplierName(a.supplier);
-    const bName = normalizeSupplierName(b.supplier);
-    return !!aName && !!bName && aName === bName;
-  }
-
-  /** invoice_number on both sides + they match (case-insensitive, trimmed). */
-  private isStrongMatch(invoice: PairingCandidate, receipt: PairingCandidate): boolean {
-    const i = invoice.invoiceNumber?.trim().toLowerCase();
-    const r = receipt.invoiceNumber?.trim().toLowerCase();
-    return !!i && !!r && i === r;
-  }
-
-  /** amount within ±0.01 + date within ±3 days. Used when invoice_number
-   *  is missing on either side. */
-  private isFallbackMatch(invoice: PairingCandidate, receipt: PairingCandidate): boolean {
-    if (invoice.amount == null || receipt.amount == null) return false;
-    if (invoice.date == null || receipt.date == null) return false;
-    const amtDiff = Math.abs(Number(invoice.amount) - Number(receipt.amount));
-    if (amtDiff > PAIRING_AMOUNT_TOLERANCE_ILS) return false;
-    const dDiff = Math.abs(
-      (new Date(invoice.date as any).getTime() - new Date(receipt.date as any).getTime()) /
-        (1000 * 60 * 60 * 24),
-    );
-    return Math.round(dDiff) <= PAIRING_DATE_TOLERANCE_DAYS;
   }
 }
