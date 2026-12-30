@@ -262,3 +262,19 @@ average0.611/0.546vCPU respectively. These are bounded fixture measurements, not
 capacity estimates for real suppliers or concurrent Nest/AI traffic. Real supplier
 URLs were unavailable; generated fixtures must not be reported as real integrations.
 No existing service configuration, traffic, production data or historical jobs changed.
+
+### Context for mail actions
+
+The mail extractor checks the words introducing generic buttons. Specific
+mailing-list removal, card cancellation and purchase prompts are blocked
+before supplier access. The same normalized URL cannot re-enter through a
+plain-text alternative after an unsafe action was identified. Recognized
+mail mirrors, signup footers, surveys and reader setup links are navigation.
+Concrete document paths and accounting labels take precedence over navigation.
+Unknown sources are still eligible under the existing rules. Never treat a
+sender or tracking host alone as proof of irrelevance.
+
+This policy operates at discovery, before the staged downloader. It does not
+enable links on attachment-only jobs or prove that a returned PDF is an invoice.
+Preserve the source and reason for review. Do not count filtered actions,
+authentication gates or unresolved redirects as successful downloads.

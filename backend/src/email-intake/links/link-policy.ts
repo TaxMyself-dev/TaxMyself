@@ -134,14 +134,41 @@ function contextualAction(value: string, label: string, subject: string, before:
   if (/לצפות ב(?:חשבונית|קבלה|מסמך)$/.test(before)) return 'document';
 }
 
+// Only the words immediately introducing this action may disambiguate a
+// generic button. Never infer an exclusion from the sender or host alone.
+function mailAction(label: string, preceding: string) {
+  const clean = (s: string) => s.replace(/[\u200b-\u200f\u00ad]/g, '').replace(/\s+/g, ' ').trim();
+  const name = clean(label);
+  const generic = /^(?:לחץ כאן|לחצו כאן|כאן|לחצי כאן|click here)[.!]?$/i.test(name);
+  const prompt = generic ? clean(preceding).slice(-150) : name.slice(-180);
+  const action = prompt.replace(/(?:\s+(?:לחץ|לחצו|לחצי|click))?\s*(?:כאן|here)?[.!?:–— -]*$/i, '');
+  if (/(?:לתרומה מהירה וקבלה מיידית|למעבר לרכישת כרטיסים|להצטרפות בשקל אחד(?: בלבד)?)$/i.test(action))
+    return 'LINK_UNSAFE_ACTION';
+  if (/(?:להסרה מ(?:רשימת התפוצה|המשך קבלת דברי פרסומת באמצעות דוא"ל)|להסיר את עצמכם מרשימת (?:תפוצה זו|התפוצה, אנא)|לבטל את הכרטיס בלחיצה|to unsubscribe|להסרה מרשימת התפוצה, אנא)$/i.test(action))
+    return 'LINK_UNSAFE_ACTION';
+  if (/^(?:view (?:this email )?in (?:your )?browser|לצפייה בדפדפן|הצג את האימייל הזה בדפדפן שלך)$/i.test(action) ||
+      /(?:אם אינכם רואים מייל זה(?: אנא)?|לא ניתן לצפות במייל|קיבלתם את המייל מחבר\/ה|להתקנת תוכנת Adobe Reader|למילוי הסקר)$/i.test(action))
+    return 'LINK_GENERIC_NAVIGATION';
+}
+
 export function extractDocumentLinks(message: EmailMessage) {
   type DiscoveredLink = { path: string; url: string; label: string; skip?: string; deferred?: string };
   const found = new Map<string, DiscoveredLink>();
   const filtered = new Map<string, DiscoveredLink>();
+  const unsafeUrls = new Set<string>();
   const subject =
     message.payload.headers?.find((h) => h.name?.toLowerCase() === 'subject')
       ?.value || '';
   const add = (value: string, label: string, context: string, nearby = '', before = '') => {
+    // A blocked button can also occur in the text part as an opaque URL.
+    if (/^(?:הסרה(?: מרשימת התפוצה)?|unsubscribe|remove me|ביטול כרטיס)$/i.test(label.trim())) {
+      try {
+        const href = publicLink(value).href;
+        unsafeUrls.add(href);
+        found.delete(href);
+      } catch { /* Invalid URLs cannot enter the download queue. */ }
+      return;
+    }
     if (unsafeAction(label) || unrelatedAction(label)) return;
     const decision = classifyDiscoveredLink(value, label, nearby);
     const intent = contextualAction(value, label, context, before);
@@ -158,9 +185,21 @@ export function extractDocumentLinks(message: EmailMessage) {
       )
     )
       return;
+    const action = mailAction(label, before);
+    if (action === 'LINK_UNSAFE_ACTION') decision.skip = action;
+    else if (action && !isDocumentCandidate({id:'',text:'',url:value,tag:'A'}) &&
+             !matchesAccountingDocumentKeyword(label)) decision.skip = action;
+    if (decision.skip) delete decision.deferred;
     try {
       const { skip, deferred } = decision;
       const url = publicLink(value).href;
+      // An unsafe HTML action must also veto its plain-text alternative.
+      if (skip === 'LINK_UNSAFE_ACTION') {
+        unsafeUrls.add(url);
+        found.delete(url);
+      } else if (unsafeUrls.has(url)) return;
+      if (skip && found.has(url)) return;
+      if (!skip) filtered.delete(url);
       const destination = skip ? filtered : found;
       // A repeated URL may have appeared first with a weaker label in plain text.
       const previous = destination.get(url);

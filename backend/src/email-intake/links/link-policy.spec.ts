@@ -516,3 +516,38 @@ describe('mail link parity', () => {
     expect(fallback).not.toHaveBeenCalled();
   });
 });
+
+describe('mail action context', () => {
+  const url = 'https://mail.example.org/go/opaque';
+  function extract(html: string, subject = 'חשבונית', plain = '') {
+    const part = (mimeType: string, body: string) => ({mimeType, body: {data: Buffer.from(body).toString('base64url')}});
+    return extractDocumentLinks({id: 'm', payload: {
+      headers: [{name: 'Subject', value: subject}],
+      parts: [part('text/plain', plain), part('text/html', html)],
+    }} as any);
+  }
+  it.each(['הטבות למעבר לרכישת כרטיסים לחצו', 'הצעה להצטרפות בשקל אחד בלבד -', 'להסרה מרשימת התפוצה', 'להסיר את עצמכם מרשימת התפוצה, אנא לחצו', 'לבטל את הכרטיס בלחיצה', 'להסרה מהמשך קבלת דברי פרסומת באמצעות דוא&quot;ל'])('blocks unsafe action even with plain alternative %s', prompt => {
+    expect(extract(prompt + '<a href="' + url + '">כאן</a>', 'חשבונית', 'invoice ' + url))
+      .toEqual([expect.objectContaining({skip: 'LINK_UNSAFE_ACTION'})]);
+  });
+  it.each(['אם אינכם רואים מייל זה אנא', 'לא ניתן לצפות במייל?', 'קיבלתם את המייל מחבר/ה?', 'להתקנת תוכנת Adobe Reader לחץ'])('recognizes footer %s', prompt => {
+    expect(extract(prompt + '<a href="' + url + '">לחצו כאן</a>')[0].skip).toBe('LINK_GENERIC_NAVIGATION');
+  });
+  it('never downloads the text alternative of an unsubscribe button', () => {
+    expect(extract('<a href="' + url + '">הסרה</a>', 'חשבונית', 'invoice ' + url)).toEqual([]);
+  });
+  it('does not mistake a call to donate for a receipt link', () => {
+    expect(extract('<a href="' + url + '">לתרומה מהירה וקבלה מיידית לחצו</a>')[0].skip).toBe('LINK_UNSAFE_ACTION');
+  });
+  it('keeps a neighboring receipt on the same tracking host and a concrete PDF', () => {
+    const links = extract('להסרה מרשימת התפוצה <a href="' + url + '">לחצו כאן</a>' +
+      ' לצפות בקבלה <a href="' + url + '/2">כאן</a>' +
+      ' אם אינכם רואים מייל זה <a href="' + url + '/3.pdf">לחצו כאן</a>');
+    expect(links.filter(x => !x.skip).map(x => x.url)).toEqual([url + '/2', url + '/3.pdf']);
+  });
+  it('keeps an unknown action deferred and an explicit document action eligible', () => {
+    const links = extract('<a href="' + url + '">לחצו כאן</a> אם אינכם רואים מייל זה <a href="' + url + '/2">הורדת קבלה</a>', 'עדכון');
+    expect(links[0].deferred).toBe('LINK_AMBIGUOUS_ACTION');
+    expect(links[1].skip).toBeUndefined();
+  });
+});
