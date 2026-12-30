@@ -188,6 +188,8 @@ export class InitialGmailReads {
   readonly budget = GmailReadBudget.forInitialScan();
   readonly prefetched = new Set<string>();
   readonly candidates = new Set<string>();
+  // Optimization only. A worker restart may replay these bounded searches.
+  priorityPages = 0;
   hintQuery?: string;
   warmed = false;
   probe = false;

@@ -171,12 +171,13 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
           : 60,
       );
       if (tool === 'GMAIL_FETCH_EMAILS') {
-        if (dateWindow && args.query.endsWith(' has:attachment')) {
+        const pdf = args.query.endsWith(' filename:pdf');
+        if (dateWindow && (pdf || args.query.endsWith(' has:attachment'))) {
           hints++;
           await sleep(300);
           return {
             messages: [...messages.values()]
-              .filter((m) => m.payload.parts.length)
+              .filter(m => m.payload.parts.some((part:any) => !pdf || part.mimeType === 'application/pdf')).slice(0,args.max_results)
               .map((m) => ({ messageId: m.id })),
           };
         }
@@ -185,9 +186,9 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
         const start = Number(args.page_token || 0);
         return {
           messages: order
-            .slice(start, start + 50)
+            .slice(start, start + args.max_results)
             .map((messageId) => ({ messageId })),
-          nextPageToken: start + 50 < size ? String(start + 50) : undefined,
+          nextPageToken: start + args.max_results < size ? String(start + args.max_results) : undefined,
         };
       }
       if (tool === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID') {
@@ -263,6 +264,10 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
     work: async (id: number) => [...works.values()].find((w) => w.id === id),
     updateWork: async (work: any, _: unknown, changes: any) =>
       Object.assign(work, changes),
+    seedMessages: async (_:unknown, _t:string, ids:string[]) => {
+      for (const id of ids) if (!rows.some(r=>r.id==='m'+id))
+        rows.push({id:'m'+id, message_id:id,kind:'message',state:'DISCOVERED'});
+    },
     savePage: async (
       _: unknown,
       _t: string,
@@ -271,7 +276,7 @@ async function simulate(size: number, partial = false, dateWindow = false, provi
     ) => {
       run.scan_state = cursor ? 'PAGING' : 'DONE';
       run.page_token = cursor;
-      for (const id of ids)
+      for (const id of ids) if (!rows.some(r=>r.id==='m'+id))
         rows.push({
           id: 'm' + id,
           message_id: id,
@@ -510,8 +515,9 @@ it.each([
       expect(metrics.peakMinute).toBeLessThanOrEqual(limit);
       expect(metrics.batches).toBeGreaterThan(0);
       if (dateWindow) {
-        expect(metrics.hints).toBe(1);
-        expect(metrics.probes).toBe(1);
+        expect(metrics.hints).toBe(2);
+        expect(metrics.pages).toBe(Math.ceil(size/500));
+        expect(metrics.probes).toBe(0);
       }
       if (partial)
         expect(metrics.reads).toBeGreaterThanOrEqual(metrics.batches);

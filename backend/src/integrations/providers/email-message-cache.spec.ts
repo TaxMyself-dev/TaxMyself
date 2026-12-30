@@ -27,7 +27,7 @@ describe('cached Gmail MIME keeps live security boundaries',()=>{
   function setup(){
     const execute=jest.fn(async()=>({messageId:'m',payload:message().payload}));
     const assertAccount=jest.fn(async()=>true);
-    const fetchGmailMessageBatch=jest.fn(async()=>new Map([['m', {payload:message().payload}]]));
+    const fetchGmailMessageBatch=jest.fn(async()=>new Map([['m', {id:'m',payload:message().payload}]]));
     const integrations:any={findByConnectedAccountId:jest.fn(async()=>({status:'ACTIVE',connectionBackend:'COMPOSIO'})),expireConnectedAccount:jest.fn()};
     const provider=new ComposioGmailProvider({execute,assertAccount,fetchGmailMessageBatch} as any,integrations,{} as any);
     return {provider,execute,assertAccount,integrations};

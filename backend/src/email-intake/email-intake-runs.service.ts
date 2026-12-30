@@ -300,11 +300,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       const canAdmit = () => !leaseError && Date.now() < admissionDeadline && hasEmailMemoryHeadroom()
         && (concurrency === 1 || Date.now() >= this.providerLimitedUntil);
       let metadataFailureStage = 'load_message';
-      const readPage = async (cursor?: string) => emailAccessScope.run(
+      const readPage = async (cursor?: string, query = run.query_text) => emailAccessScope.run(
         { ...emailAccessScope.getStore(), page: cursor ? 'next' : 'first' }, async () => {
           recordEmailAccess(this.logger, { event: 'email.scan.page', outcome: 'started' });
           try {
-            const page = await metrics.measure('list_messages', () => this.reader.durablePage(integration, run.query_text, cursor));
+            const page = await metrics.measure('list_messages', () => this.reader.durablePage(integration, query, cursor));
             recordEmailAccess(this.logger, { event: 'email.scan.page', outcome: 'completed', messageCount: page.ids.length, hasNextPage: !!page.nextPageToken });
             return page;
           } catch (error) {
@@ -410,7 +410,13 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           ? await this.store.items(run.id, 'part', 4, 'attachment') : [];
         const parallelReads = (concurrency >= 5 ||
           (initialGmail && concurrency >= 4 && backlog.length < 4));
-        const metadataSlots = needsMetadata ? (parallelReads ? 2 : 1) : 0;
+        // After the attachment-rich prefix, a third simultaneous reader can
+        // join the in-flight account check. Keep one dedicated file slot and
+        // return capacity to downloads at the next lease if work accumulated.
+        const priorities = ['filename:pdf', 'has:attachment'];
+        const spareReader = useBatch && run.scan_state !== 'READY' && reads?.priorityPages === priorities.length &&
+          concurrency >= 4 && backlog.length === 0;
+        const metadataSlots = !needsMetadata ? 0 : spareReader ? 3 : parallelReads ? 2 : 1;
         // IDs only, across the lease boundary. Cache misses still take the
         // authorized single path, including entries absent from a partial batch.
         const attempted = reads?.prefetched ?? new Set<string>();
@@ -465,6 +471,28 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             if (!current) throw new Error('Run lease changed');
             if (current.scan_state === 'DONE') return;
             metadataFailureStage = 'list_messages';
+            // Only narrow a simple frozen date window. Never use a hint
+            // cursor for coverage, or treat an empty hint as completion.
+            if (reads && current.scan_state === 'READY' && !current.page_token &&
+                /^after:\d+ before:\d+$/.test(run.query_text) &&
+                reads.priorityPages < priorities.length) {
+              const filter = priorities[reads.priorityPages++];
+              let hint: { ids: string[] } | undefined;
+              try {
+                hint = await readPage(undefined, run.query_text + ' ' + filter);
+              } catch (error) {
+                if (!(error instanceof EmailProviderError) ||
+                    !['CONTRACT', 'TRANSIENT'].includes(error.category)) throw error;
+                // An unsupported hint cannot prevent a complete ordinary scan.
+                reads.priorityPages = priorities.length;
+                if (!canAdmit()) return;
+              }
+              if (hint) {
+                await this.store.seedMessages(run, token, hint.ids.slice(0, 500));
+                progressed = true;
+                return;
+              }
+            }
             const page = await readPage(current.page_token || undefined);
             if (page.nextPageToken && page.nextPageToken === current.page_token) throw new EmailProviderError('CONTRACT');
             await this.store.savePage(run,token,page.ids,page.nextPageToken);progressed = true;

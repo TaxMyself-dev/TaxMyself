@@ -368,6 +368,55 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[4,'PAUSED','run','lease']);
   });
 
+  it('downloads extracted PDFs directly over HTTPS and rejects revoked access before any supplier request', async () => {
+    const { LinkDownloader } = await import('./links/link-downloader.service');
+    const { GmailReaderService } = await import('../integrations/services/gmail-reader.service');
+    const { ConnectedEmailProvider } = await import('../integrations/providers/connected-email.provider');
+    const { ComposioGmailProvider } = await import('../integrations/providers/composio-gmail.provider');
+    const { EmailProviderError } = await import('../integrations/providers/email-provider.error');
+    const f = fixture(4);
+    const account: any = { id:1, provider:'GOOGLE', status:'ACTIVE', connectionBackend:'COMPOSIO',
+      connectedAccountId:'ca', firebaseId:f.run.owner };
+    const db: any = {
+      isEmailDocumentSearchAuthorized: jest.fn().mockResolvedValue(true),
+      findByConnectedAccountId: jest.fn().mockResolvedValue(account),
+      expireConnectedAccount: jest.fn(),
+    };
+    const url = 'https://docs.example.org/invoice.pdf';
+    const client: any = { assertAccount: jest.fn().mockResolvedValue(true), execute: jest.fn() };
+    const gmail = new ComposioGmailProvider(client, db, {} as any);
+    const reader = new GmailReaderService(db, new ConnectedEmailProvider(gmail, {} as any, db));
+    const bytes = Buffer.from('%PDF-test');
+    const network = { get: jest.fn().mockResolvedValue({ status:200, bytes }) };
+    const downloader = new LinkDownloader(network as any, {} as any, f.pdf);
+    const service = new EmailPipelineService(f.store, reader, db, f.routing, f.storage, f.intake, f.ai, f.pdf, downloader);
+    const trace = {runId:f.run.id, stage:'LINKS' as const, record:jest.fn()};
+    await pipelineTrace.run(trace, async () => {
+      const [part] = await reader.durableParts(account, 'm', {
+        id:'m', payload:{mimeType:'text/html', headers:[{name:'From',value:'supplier@example.org'}],
+          body:{data:Buffer.from('<a href="'+url+'">Download invoice</a>').toString('base64url')}},
+      }, 'links');
+      const run = (id: string) => (service as any).downloadRows(f.run, account, 'LINKS', [
+        {id, message_id:'m', part_path:part.path},
+      ]);
+      f.query.mockImplementation(async sql => sql.startsWith('SELECT COALESCE(SUM') ? [{bytes:0}] : []);
+      await run('allowed');
+      expect(client.assertAccount).toHaveBeenCalledTimes(1);
+      expect(network.get).toHaveBeenCalledWith(url, expect.any(AbortSignal));
+      expect(f.pdf.inspect).toHaveBeenCalledWith(bytes);
+      expect(f.query.mock.calls.filter(([sql]) => sql.includes("state='DOWNLOADED'"))).toHaveLength(1);
+
+      client.assertAccount.mockRejectedValueOnce(new EmailProviderError('AUTH'));
+      await run('revoked');
+      expect(db.expireConnectedAccount).toHaveBeenCalledWith('ca', f.run.owner);
+      expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET state=?'), ['FAILED','revoked',f.run.id]);
+      expect(network.get).toHaveBeenCalledTimes(1);
+      expect(f.pdf.inspect).toHaveBeenCalledTimes(1);
+      expect(client.execute).not.toHaveBeenCalled();
+      expect(client.assertAccount).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('refills across SELECT pages while a browser job runs and waits for its final write', async () => {
     const f = fixture(4);
     const rows = Array.from({length: 29}, (_, i) => ({id: String(i), message_id: String(i), part_path:'link:x'}));
