@@ -1,0 +1,67 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { campaigns } from '../../data/watch.mjs';
+
+export function getStaticPaths() {
+  return campaigns.map(campaign => ({
+    params: { slug: campaign.slug || undefined },
+    props: { campaign },
+  }));
+}
+
+const { campaign } = Astro.props;
+---
+<BaseLayout title={campaign.title + ' | KeepInTax'} description={campaign.description} shareImage={campaign.flyer}>
+  <main>
+    <video controls playsinline preload="metadata" aria-label={campaign.title} src={campaign.video}>
+      <a href={campaign.video}>לצפייה בסרטון</a>
+    </video>
+    <section aria-labelledby="headline">
+      <a href="/"><img src="/logo.svg" width="154" height="29" alt="KeepInTax" /></a>
+      <h1 id="headline">{campaign.title}</h1>
+      <a class="btn register" href="https://app.keepintax.co.il/register">להרשמה ל־KeepInTax</a>
+      <nav aria-label="צרו קשר">
+        <a href="tel:+972545401296" aria-label="התקשרו אלינו 054-540-1296">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H4a2 2 0 0 0-2 2c0 9 8 17 17 17a2 2 0 0 0 2-2v-3l-5-2-2 2a16 16 0 0 1-7-7l2-2-2-5Z"/></svg>
+          <bdi dir="ltr">054-540-1296</bdi>
+        </a>
+        <a href="https://wa.me/972552610838">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21l1.4-5a9.5 9.5 0 1 1 3.6 3.6Z"/><path d="M8 10h8M8 14h5"/></svg>
+          וואטסאפ
+        </a>
+      </nav>
+    </section>
+  </main>
+</BaseLayout>
+<style>
+  main {
+    background: #070a30;
+    min-height: 100svh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(32px, 7vw, 112px);
+    padding: 24px;
+  }
+  video {
+    width: min(42vw, 48svh, 460px);
+    aspect-ratio: 9 / 16;
+    background: black;
+    border-radius: 18px;
+  }
+  section { width: min(100%, 400px); }
+  h1 { color: white; font-size: clamp(36px, 4.4vw, 60px); line-height: 1.1; margin: 32px 0; }
+  .register { width: 100%; color: #070a30; background: #e5ff35; border-radius: 32px; font-size: 20px; }
+  nav { display: flex; justify-content: space-evenly; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
+  nav a { display: flex; align-items: center; gap: 6px; color: #76e8c6; min-height: 44px; font-size: 18px; }
+  svg { width: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  a:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+  @media (max-width: 760px) {
+    main { flex-direction: column; padding: 12px; gap: 14px; }
+    video { width: min(100%, max(248px, calc((100svh - 194px) * .5625))); }
+    section { text-align: center; }
+    section > a:first-child { display: none; }
+    h1 { font-size: 22px; margin: 0 0 12px; }
+    nav { margin-top: 6px; }
+  }
+</style>

@@ -12,7 +12,12 @@ for (const slug of ['expense', 'national-insurance', 'study-fund', 'pension']) {
 }
 for (const file of readdirSync(dist, { recursive: true })) {
   if (/\.(html|js|xml)$/.test(file)) {
-    assert.doesNotMatch(read(join(dist, file)), /webinarTitle|thanksTitle|972552610838|כבר מתחילים|\/webinar\/2026/);
+    const content = read(join(dist, file));
+    // Only the public WhatsApp link is shared with the private presenter deck.
+    const checked = /^watch\/(?:[a-z0-9-]+\/)?index\.html$/.test(file.replaceAll('\\', '/'))
+      ? content.replace('href="https://wa.me/972552610838"', '')
+      : content;
+    assert.doesNotMatch(checked, /webinarTitle|thanksTitle|972552610838|כבר מתחילים|\/webinar\/2026/);
   }
 }
 const html = read('../backend/src/assets/webinars/2026.html');

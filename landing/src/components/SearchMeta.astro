@@ -2,11 +2,12 @@
 interface Props {
   title: string;
   description: string;
+  shareImage?: string;
 }
 
 const { title, description } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
-const image = new URL('/images/hero-phone.png', Astro.site).href;
+const image = new URL(Astro.props.shareImage ?? '/images/hero-phone.png', Astro.site).href;
 ---
 <title>{title}</title>
 <meta name="description" content={description} />
