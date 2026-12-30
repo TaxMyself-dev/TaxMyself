@@ -18,7 +18,9 @@ for (const { slug, video, flyer } of campaigns) {
   for (const href of ['tel:+972545401296', 'https://wa.me/972552610838', 'https://app.keepintax.co.il/register']) {
     assert.ok(html.includes('href="' + href + '"'));
   }
-  for (const media of [video, flyer]) {
+  assert.equal(video,'/watch/expenses/video.mp4');
+  assert.equal(flyer,'/watch/expenses/flyer.png');
+  for (const media of ['/media/watch/expenses-v13.mp4','/media/watch/expenses-v5.png']) {
     assert.ok(media.startsWith('/media/watch/'));
     assert.ok(readFileSync('dist' + media).equals(readFileSync('public' + media)));
   }

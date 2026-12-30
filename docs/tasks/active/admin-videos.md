@@ -18,3 +18,19 @@ Acceptance: authenticated administrators can publish an MP4 and flyer to a uniqu
 - frontend — `npm run build -- --configuration production --progress=false` passed after correcting the theme token, with warnings including CommonJS and 4.12 MB initial bundle vs 2 MB budget.
 
 WORKER_COMPLETE. Local feature only. Test server stopped. Await Shmuel’s approval for local main integration, then manual verification and separate push authorization.
+
+## Original media transfer — follow-up to f381f2247
+
+Resumed codex/admin-videos in W1. Local main 3684863d8 differs from the original base only in coordination policy documents. No feature integration authorized.
+
+1. Deploy the API first through the normal approved process, then the landing rewrite, /watch page and admin. Retain expenses-v13.mp4 and expenses-v5.png on Hosting. Verify the two original asset endpoints redirect to those static files before import. The page and its existing contacts stay in Astro.
+2. An authorized admin selects the one-time transfer action on the /watch row. No file selection required. The endpoint accepts no source URL, verifies both exact file hashes and preserves the PNG bytes. Both private objects must finish before the conditional expenses manifest creation. Repeated requests return success for the same published record. The original slug cannot be claimed by a new upload.
+3. Confirm one /watch row with the prior count. Verify /watch/expenses/video.mp4 issues a signed URL and /watch/expenses/flyer.png returns the PNG after caches expire. Recheck mobile playback, sharing and a subsequent count refresh. No retroactive view estimates. If an import result is uncertain, refresh before retrying. A landing rollback to the previous static asset URLs leaves storage and counts intact.
+
+Local checks with Node 20.20.2 on the follow-up:
+- backend — npm test -- --runInBand --runTestsByPath src/campaigns/campaigns.spec.ts passed 7/7 with simulated fetch and storage.
+- frontend — npm run check:theme and the exact ChromeHeadless command above passed 9/9. Full Angular production build evidence above is from the preceding revision only.
+- landing — npm run build, node tests/watch.mjs, node tests/search-meta.mjs and node tests/webinar-boundary.mjs passed.
+- No live access, cloud writes, deployment or WhatsApp check. Both original files remain available for the initial import and rollback.
+
+Backend npm run build passed. No added Ionic usage. WORKER_COMPLETE. Await separate main integration approval.

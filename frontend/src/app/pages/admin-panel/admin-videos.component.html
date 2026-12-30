@@ -31,6 +31,9 @@
   @for (row of rows; track row.path) {
     <article>
       <div><strong>{{row.title}}</strong><a [href]="domain + row.path" target="_blank" rel="noopener" dir="ltr">{{domain + row.path}}</a></div>
+      @if (row.needsImport) {
+        <app-p-button buttonText="העברת הסרטון והפלייר לאחסון" [disabled]="loading || publishing" (onButtonClicked)="importOriginal(row)" />
+      }
       <span><b>{{row.views}}</b> צפיות</span>
       <app-p-button buttonText="העתקת קישור" variant="outlined" (onButtonClicked)="copy(row)" />
     </article>

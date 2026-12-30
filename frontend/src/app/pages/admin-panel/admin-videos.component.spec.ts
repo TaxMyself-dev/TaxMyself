@@ -15,7 +15,7 @@ describe('Admin video publishing', () => {
     const c = fixture.componentInstance;
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
-    http.expectOne(c.endpoint).flush([{title:'מקורי',slug:'expenses',path:'/watch',views:9}]);
+    http.expectOne(c.endpoint).flush([{title:'מקורי',slug:'expenses',path:'/watch',views:9,needsImport:true}]);
     c.expanded = true;
     fixture.detectChanges();
     const choose = (kind:string, type:string) => {
@@ -31,6 +31,21 @@ describe('Admin video publishing', () => {
     choose('בחירת פלייר','image/png');
     return {c,fixture,http};
   }
+  it('imports the original once and retains its URL and views',()=>{
+    const {c,fixture,http}=setup();
+    const row=c.rows[0];
+    expect(fixture.nativeElement.textContent).toContain('העברת הסרטון והפלייר');
+    c.importOriginal(row); c.importOriginal(row);
+    const req=http.expectOne(c.endpoint+'/import-original');
+    expect(req.request.method).toBe('POST');
+    req.flush(null,{status:204,statusText:'No Content'});
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('העברת הסרטון והפלייר');
+    expect(row.path).toBe('/watch');
+    expect(row.views).toBe(9);
+    c.importOriginal(row);
+    http.verify();
+  });
   it('publishes both files once and displays the new permanent URL',()=>{
     const {c,fixture,http}=setup();
     expect(c.ready).toBeTrue();

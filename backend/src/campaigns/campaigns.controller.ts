@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   Redirect,
+  Res,
   StreamableFile,
   UploadedFiles,
   UseGuards,
@@ -32,6 +33,12 @@ export class AdminVideosController {
   @Header('Cache-Control', 'private, no-store')
   list() {
     return this.videos.list();
+  }
+
+  @Post('import-original')
+  @HttpCode(204)
+  importOriginal() {
+    return this.videos.importOriginal();
   }
 
   @Post()
@@ -105,9 +112,21 @@ export class PublicVideosController {
 </section></main></body></html>`;
   }
 
+  @Get('expenses/flyer.png')
+  @Header('Cache-Control', 'public, max-age=60')
+  async originalFlyer(@Res() res: import('express').Response) {
+    const data = await this.videos.flyer(ORIGINAL);
+    if (!data) {
+      res.redirect('https://keepintax.co.il/media/watch/expenses-v5.png');
+      return;
+    }
+    res.type('image/png').send(data);
+  }
+
   @Get(':slug/flyer.jpg')
   @Header('Cache-Control', 'public, max-age=86400')
   async flyer(@Param('slug') slug: string) {
+    if (slug === ORIGINAL) throw new NotFoundException();
     return new StreamableFile(await this.videos.flyer(slug), {
       type: 'image/jpeg',
     });

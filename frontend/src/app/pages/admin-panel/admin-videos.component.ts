@@ -8,7 +8,7 @@ import { FormTypes } from '../../shared/enums';
 import { ButtonComponent } from '../../components/button/button.component';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
 
-interface Campaign { title: string; slug: string; path: string; views: number }
+interface Campaign { needsImport?: boolean; title: string; slug: string; path: string; views: number }
 
 @Component({
   selector: 'app-admin-videos',
@@ -89,6 +89,25 @@ export class AdminVideosComponent implements OnInit {
           err.status === 400 && typeof err.error?.message === 'string' ? err.error.message :
           'לא התקבל אישור לפרסום. רעננו את הרשימה לפני ניסיון נוסף.';
       }
+    });
+  }
+
+  importOriginal(row: Campaign) {
+    if (!row.needsImport || this.publishing || this.loading) return;
+    this.publishing = true;
+    this.message = 'מעביר את הסרטון והפלייר לאחסון…';
+    this.error = '';
+    this.http.post<void>(this.endpoint + '/import-original', {}).pipe(
+      finalize(() => this.publishing = false)
+    ).subscribe({
+      next: () => {
+        row.needsImport = false;
+        this.message = 'הסרטון והפלייר הועברו. הקישור ומספר הצפיות נשמרו.';
+      },
+      error: () => {
+        this.message = '';
+        this.error = 'ההעברה לא אושרה. רעננו את הרשימה לפני ניסיון נוסף.';
+      },
     });
   }
 

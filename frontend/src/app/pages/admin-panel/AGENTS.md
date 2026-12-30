@@ -152,3 +152,8 @@ approved for public access. Copy the resulting /watch/<slug> address. Published
 addresses are permanent. The original /watch link remains reserved and tracked
 as expenses. The counter starts at rollout and counts playback starts per page load,
 not unique viewers or completed views. Refresh the list to see later plays.
+
+The original row offers a one-time import when needsImport is true. Only the
+guarded POST admin/videos/import-original triggers it. Opening the admin list
+or playing the video must never trigger a transfer. Preserve /watch, the
+expenses counter key and the original versioned fallback files.

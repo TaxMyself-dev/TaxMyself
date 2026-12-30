@@ -91,6 +91,65 @@ describe('video publishing', () => {
     await app.listen(0, '127.0.0.1');
   });
   afterAll(() => app.close());
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+  const transfer = () =>
+    api().post('/admin/videos/import-original').set('Authorization', 'admin');
+  it('keeps the same URL, original bytes and counter across concurrent imports', async () => {
+    const mock = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(
+        async (url) =>
+          new Response(String(url).endsWith('.mp4') ? video : flyer),
+      );
+    await api().post('/admin/videos/import-original').expect(403);
+    await api()
+      .get('/watch/expenses/video.mp4')
+      .expect(302)
+      .expect('Location', /expenses-v13.mp4$/);
+    await api()
+      .get('/watch/expenses/flyer.png')
+      .expect(302)
+      .expect('Location', /expenses-v5.png$/);
+    expect(mock).not.toHaveBeenCalled();
+    expect((await list()).body[0].needsImport).toBe(true);
+    const play = (id: string) =>
+      api()
+        .post('/watch/expenses/plays')
+        .send({ play: id.repeat(32) })
+        .expect(204);
+    await play('1');
+    await Promise.all([transfer().expect(204), transfer().expect(204)]);
+    mock.mockClear();
+    await transfer().expect(204);
+    expect(mock).not.toHaveBeenCalled();
+    await play('2');
+    expect((await list()).body).toEqual([
+      expect.objectContaining({ path: '/watch', views: 2, needsImport: false }),
+    ]);
+    expect(bucket.files.size).toBe(5);
+    const img = await api()
+      .get('/watch/expenses/flyer.png')
+      .expect('Content-Type', /image\/png/)
+      .expect(200);
+    expect(img.body.equals(flyer)).toBe(true);
+    const redirect = await api().get('/watch/expenses/video.mp4').expect(302);
+    expect(
+      bucket.files
+        .get(new URL(redirect.headers.location).pathname.slice(1))
+        .data.equals(video),
+    ).toBe(true);
+  });
+  it('leaves the originals intact when the second source is wrong', async () => {
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response(video))
+      .mockResolvedValueOnce(new Response('wrong'));
+    await transfer().expect(503);
+    expect(bucket.files.size).toBe(0);
+    await api().get('/watch/expenses/flyer.png').expect(302);
+  });
   beforeEach(() => bucket.files.clear());
   const api = () => request(app.getHttpServer());
   const publish = (slug = 'summer', mp4 = video, image = flyer) =>
