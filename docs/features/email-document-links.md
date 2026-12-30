@@ -278,3 +278,20 @@ This policy operates at discovery, before the staged downloader. It does not
 enable links on attachment-only jobs or prove that a returned PDF is an invoice.
 Preserve the source and reason for review. Do not count filtered actions,
 authentication gates or unresolved redirects as successful downloads.
+
+### Original and copy handling in staged intake
+
+The reader records an edition hint from immediate action text. Direct JGive
+originals sort before tracked originals. Copies with an original in the same
+message enter the deferred queue. This is scheduling only. Downloads can overlap.
+All destination, reservation and sender checks still apply.
+
+For readable linked PDFs with a hint, isolated local text extraction can verify
+one Hebrew edition marker on a single page. Require a receipt or invoice term,
+two distinct long numbers and a matching hint. Save only the edition and digest
+of normalized text with that marker replaced, never extracted text. STORE holds
+verified copies until its primary pass after ordinary rows. Reuse a stored
+original only for the same owner, run, message and digest with a Drive file.
+This compares text, not graphics or signature validity. Any uncertainty follows
+normal storage and exact-byte deduplication. No prior Drive files are changed.
+Ordinary attachment-only imports remain unchanged.

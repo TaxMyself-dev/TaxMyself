@@ -151,8 +151,33 @@ function mailAction(label: string, preceding: string) {
     return 'LINK_GENERIC_NAVIGATION';
 }
 
+// Never use tracker hosts to decide what a button means. Use the immediate
+// instruction, and retain explicit document URLs and accounting actions.
+function auxiliaryAction(label: string, before: string) {
+  const name = label.replace(/[\u200b-\u200f\u00ad]/g, '').replace(/\s+/g, ' ').trim()
+    .replace(/[\s\[(<\]]+$/, '');
+  if (/(?:לצפייה בדפדפן|view in browser|אם אינכם רואים מייל זה לחצו כאן|לצפייה בתגובה|שעות קבלה וסניפים|קישור המשרה המקורי|מקור רשמי: דף משרות [^:]{1,60}|download cursor)$/i.test(name))
+    return 'LINK_GENERIC_NAVIGATION';
+  if (!/^(?:לחצו כאן|לחץ כאן|כאן|click here|להורדה)[.!]?$/i.test(name)) return;
+  const prompt = before.replace(/[\u200b-\u200f]/g, '').trim().slice(-100)
+    .replace(/(?:\s+(?:לחצו|לחץ|לחצ\/י))?[!?.,:–—\s|-]*$/, '');
+  if (/(?:לשנות את הגדרות החשבון שלך|לערוך את פרטיך האישיים|למעבר לשאלה|להרשמה ולקבלת ההטבה|לפרטים והרשמה|להרשמה)$/.test(prompt))
+    return 'LINK_UNSAFE_ACTION';
+  if (/(?:לקבוצת הוואטסאפ [^.!?]{1,32}|קיבלתם אותו מחבר\/ה|להוריד את אפליקציית [^.!?]{1,28}|לתמיכה בכל נושא שהוא|לעיין בתנאים החדשים|לצפייה ישירה בהקלטה המלאה|לפירוט בכתבה|אנו עומדים לרשותך|let['’]s connect)$/i.test(prompt))
+    return 'LINK_GENERIC_NAVIGATION';
+}
+
+export type LinkEdition = 'original' | 'copy';
+function editionOf(label: string, intent?: string): LinkEdition | undefined {
+  const text = label.replace(/\s+/g, ' ').trim();
+  const original = intent === 'original' ||
+    /(?:קבלת המקור|חשבונית (?:ה)?מקור|מסמך (?:ה)?מקור|מקור (?:ה)?(?:קבלה|חשבונית)|\boriginal (?:invoice|receipt|document)\b)/i.test(text);
+  const copy = /(?:עותק|העתק) (?:של )?(?:ה)?(?:קבלה|חשבונית|מסמך)|\bcopy (?:of (?:the |your )?)?(?:receipt|invoice|document)\b/i.test(text);
+  if (original !== copy) return original ? 'original' : 'copy';
+}
+
 export function extractDocumentLinks(message: EmailMessage) {
-  type DiscoveredLink = { path: string; url: string; label: string; skip?: string; deferred?: string };
+  type DiscoveredLink = { edition?: LinkEdition; path: string; url: string; label: string; skip?: string; deferred?: string };
   const found = new Map<string, DiscoveredLink>();
   const filtered = new Map<string, DiscoveredLink>();
   const unsafeUrls = new Set<string>();
@@ -185,10 +210,12 @@ export function extractDocumentLinks(message: EmailMessage) {
       )
     )
       return;
-    const action = mailAction(label, before);
+    const edition = editionOf(label, intent);
+    const action = mailAction(label, before) || (!edition && auxiliaryAction(label, before));
     if (action === 'LINK_UNSAFE_ACTION') decision.skip = action;
     else if (action && !isDocumentCandidate({id:'',text:'',url:value,tag:'A'}) &&
-             !matchesAccountingDocumentKeyword(label)) decision.skip = action;
+             !matchesAccountingDocumentKeyword(label) && !edition) decision.skip = action;
+    if (edition && !decision.skip) delete decision.deferred;
     if (decision.skip) delete decision.deferred;
     try {
       const { skip, deferred } = decision;
@@ -203,11 +230,18 @@ export function extractDocumentLinks(message: EmailMessage) {
       const destination = skip ? filtered : found;
       // A repeated URL may have appeared first with a weaker label in plain text.
       const previous = destination.get(url);
-      if ((previous?.deferred && !deferred) || (!previous && destination.size < 10))
+      if (edition === 'original' && !previous && destination === found && found.size >= 10) {
+        // A newsletter footer must not fill the page before the original.
+        const weak = [...found.values()].reverse().find(x => x.deferred === 'LINK_AMBIGUOUS_ACTION' && !x.edition);
+        if (weak) found.delete(weak.url);
+      }
+      if ((previous && ((!previous.edition && edition) || (previous.deferred && !deferred))) ||
+          (!previous && destination.size < 10))
         destination.set(url, {
           path: 'link:' + createHash('sha256').update(url).digest('hex'),
           url,
           label: label.slice(0, 160),
+          ...(edition ? { edition } : {}),
           ...(skip ? { skip } : {}),
           ...(deferred ? { deferred } : {}),
         });
@@ -263,7 +297,18 @@ export function extractDocumentLinks(message: EmailMessage) {
     for (const child of part.parts || []) walk(child, depth + 1);
   };
   walk(message.payload, 0);
-  return [...found.values(), ...filtered.values()];
+  const links = [...found.values()];
+  if (links.some(link => link.edition === 'original')) {
+    for (const link of links) {
+      if (link.edition === 'copy') link.deferred = 'LINK_COPY_FALLBACK';
+    }
+    const rank = (link: DiscoveredLink) => {
+      if (link.edition !== 'original') return link.edition === 'copy' ? 3 : 2;
+      return link.url.startsWith('https://www.jgive.com/download_invoice/') ? 0 : 1;
+    };
+    links.sort((a,b) => rank(a) - rank(b));
+  }
+  return [...links, ...filtered.values()];
 }
 export function chooseDeterministically(
   candidates: LinkCandidate[],
@@ -275,7 +320,7 @@ export function chooseDeterministically(
       isDocumentCandidate(c),
   );
   const original = safe.filter(
-    (c) => /original|מקור/i.test(c.text) && !/copy|העתק/i.test(c.text),
+    (c) => /original|מקור/i.test(c.text) && !/copy|העתק|עותק/i.test(c.text),
   );
   if (original.length === 1) return original[0].id;
   return safe.length === 1 ? safe[0].id : null;

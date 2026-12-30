@@ -248,7 +248,7 @@ export class GmailReaderService {
       parts.push({
         path:link.path,filename:'linked-document.pdf',mimeType:'application/pdf',
         ...(link.skip ? {skip:link.skip} : {}),
-        metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label,linkDeferred:link.deferred},
+        metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label,linkDeferred:link.deferred,...(link.edition ? { linkEdition:link.edition } : {})},
       });
     }
     return parts;

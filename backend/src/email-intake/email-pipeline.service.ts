@@ -1,3 +1,4 @@
+import { inspectEdition } from './links/link-edition';
 import { setTimeout as wait } from 'node:timers/promises';
 import { drainEmailReadQueue, permits, validateEmailReadLimits } from './email-read-queue';
 import { pipelineTimed, pipelineTrace } from './email-pipeline.telemetry';
@@ -140,7 +141,17 @@ export class EmailPipelineService implements OnModuleDestroy {
     return state === 'RUNNING' ? EMAIL_STAGES[next] : undefined;
   }
   private async rows(run: PipelineRun, state: string, kind?: string, limit = 20, includeDeferred = true) {
-    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,content_hash,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + (!includeDeferred && kind === 'link' ? " AND JSON_EXTRACT(metadata_json,'$.linkDeferred') IS NULL" : '') + (kind === 'link' && state === 'SELECTED' ? " ORDER BY (JSON_EXTRACT(metadata_json,'$.linkDeferred') IS NOT NULL),created_at,id LIMIT ?" : ' ORDER BY created_at,id LIMIT ?'), kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
+    const inspected = state === 'INSPECTED';
+    const order = kind === 'link' && state === 'SELECTED'
+      ? `(JSON_EXTRACT(metadata_json,'$.linkDeferred') IS NOT NULL),
+         CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(metadata_json,'$.linkEdition'))='original'
+         THEN IF(LOCATE('https://www.jgive.com/download_invoice/',JSON_UNQUOTE(JSON_EXTRACT(metadata_json,'$.documentLink')))=1,0,1)
+         ELSE 2 END,`
+      : inspected ? "IF(JSON_UNQUOTE(JSON_EXTRACT(inspection_json,'$.edition.kind'))='copy',1,0)," : '';
+    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,content_hash,import_id,job_id,created_at' +
+      (inspected ? ',inspection_json' : '') + ' FROM email_pipeline_artifacts WHERE run_id=? AND state=?' +
+      (kind ? ' AND kind=?' : '') + (!includeDeferred && kind === 'link' ? " AND JSON_EXTRACT(metadata_json,'$.linkDeferred') IS NULL" : '') +
+      ' ORDER BY ' + order + 'created_at,id LIMIT ?', kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
   }
   private async change(run: PipelineRun, id: string, state: string) {
     await this.store.fence(run);
@@ -630,7 +641,7 @@ export class EmailPipelineService implements OnModuleDestroy {
         if (skip) { await this.change(run, row.id, 'SKIPPED'); await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: /^[A-Z_]{1,80}$/.test(skip) ? skip : 'SOURCE_FILTER' }); }
         else {
           await this.change(run, row.id, 'SELECTED');
-          if (metadata.linkDeferred === 'LINK_AMBIGUOUS_ACTION' || metadata.linkDeferred === 'LINK_BACKUP_ACTION') await this.store.event(run, stage, 'DEFERRED', { itemId: row.id, reason: metadata.linkDeferred });
+          if (metadata.linkDeferred === 'LINK_AMBIGUOUS_ACTION' || metadata.linkDeferred === 'LINK_BACKUP_ACTION' || metadata.linkDeferred === 'LINK_COPY_FALLBACK') await this.store.event(run, stage, 'DEFERRED', { itemId: row.id, reason: metadata.linkDeferred });
         }
       }, stage); return;
     }
@@ -645,16 +656,41 @@ export class EmailPipelineService implements OnModuleDestroy {
       await this.itemOperations(run, rows, async row => {
         const [file] = await this.store.query('SELECT content FROM email_pipeline_artifacts WHERE id=? AND run_id=?', [row.id, run.id]);
         const result = row.mime_type === 'application/pdf' ? await pipelineTimed('FILE_PDF_INSPECTION', () => this.pdf.inspect(file.content)) : { kind: 'readable' };
-        await this.store.query('UPDATE email_pipeline_artifacts SET inspection_json=? WHERE id=? AND run_id=?', [JSON.stringify({ hash: createHash('sha256').update(file.content).digest('hex'), result }), row.id, run.id]);
+        const edition = row.kind === 'link' && row.mime_type === 'application/pdf' && result.kind === 'readable'
+          ? await inspectEdition(file.content, jsonValue(row.metadata_json)?.linkEdition) : undefined;
+        await this.store.query('UPDATE email_pipeline_artifacts SET inspection_json=? WHERE id=? AND run_id=?', [JSON.stringify({ hash: createHash('sha256').update(file.content).digest('hex'), result, edition }), row.id, run.id]);
         await this.change(run, row.id, result.kind === 'readable' ? 'INSPECTED' : result.kind === 'password_required' ? 'PASSWORD_REQUIRED' : 'INVALID');
         if (result.kind !== 'readable') await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: result.kind.toUpperCase() });
       }, stage); return;
     }
     if (stage === 'STORE') {
       const rows = [...await this.rows(run, 'INSPECTED'), ...await this.rows(run, 'PASSWORD_REQUIRED')]; if (!rows.length) return advance();
+      // A progressive lane may still be downloading the original. Finish all
+      // ordinary storage batches before deciding what to do with verified copies.
+      const ready = rows.filter(row => jsonValue(row.inspection_json)?.edition?.kind !== 'copy');
+      if (!ready.length && !primary) return;
       const byHash = new Map<string, Promise<void>>();
       const save = async (row: typeof rows[number]) => {
         const [file] = await this.store.query('SELECT content,inspection_json FROM email_pipeline_artifacts WHERE id=? AND run_id=?', [row.id, run.id]);
+        const edition = jsonValue(file.inspection_json)?.edition;
+        if (row.kind === 'link' && edition?.kind === 'copy' && edition.fingerprint) {
+          const matched = await this.store.db.transaction(async manager => {
+            await this.store.fence(run, manager);
+            const [original] = await this.store.query(
+              `SELECT a.import_id FROM email_pipeline_artifacts a
+               JOIN imported_documents d ON d.id=a.import_id AND d.firebase_id=? AND d.drive_file_id IS NOT NULL
+               WHERE a.run_id=? AND a.message_id=? AND a.kind='link'
+               AND a.state IN ('STORED','QUEUED','ANALYZING','ANALYZED')
+               AND JSON_UNQUOTE(JSON_EXTRACT(a.inspection_json,'$.edition.kind'))='original'
+               AND JSON_UNQUOTE(JSON_EXTRACT(a.inspection_json,'$.edition.fingerprint'))=? LIMIT 1 FOR UPDATE`,
+              [run.owner, run.id, row.message_id, edition.fingerprint], manager);
+            if (!original) return false;
+            await this.store.query('UPDATE email_pipeline_artifacts SET import_id=?,state=? WHERE id=? AND run_id=?',
+              [original.import_id, 'DUPLICATE', row.id, run.id], manager);
+            return true;
+          });
+          if (matched) return;
+        }
         const [legacy] = await this.intake.query('SELECT * FROM email_import_runs WHERE id=? AND firebase_id=?', [run.id, run.owner]);
         const item = { id: row.id, run_id: run.id, message_id: row.message_id, part_path: row.part_path, filename: row.filename, mime_type: row.mime_type, source_metadata_json: jsonValue(row.metadata_json) } as EmailItem;
         const result = await pipelineTimed('FILE_STORAGE_ACCEPT', () => this.storage.accept(legacy as EmailRun, item, file.content, { hold: true, ...(file.inspection_json ? { inspection: jsonValue(file.inspection_json) } : {}) }));
@@ -668,7 +704,7 @@ export class EmailPipelineService implements OnModuleDestroy {
           await this.store.query('UPDATE email_pipeline_artifacts SET import_id=?,state=? WHERE id=? AND run_id=?', [result.id, state, row.id, run.id], manager);
         });
       };
-      await this.itemOperations(run, rows, async row => {
+      await this.itemOperations(run, ready.length ? ready : rows, async row => {
         if (!run.options_json.progressive) return save(row);
         const key = row.content_hash || row.id;
         const previous = byHash.get(key) ?? Promise.resolve();
