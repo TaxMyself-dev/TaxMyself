@@ -1,4 +1,26 @@
 # Primary manager state
+
+## Invoice and receipt pairing — 2026-12-30
+
+Shmuel approved local main integration of 95b861881. Merge 789add28a on
+2a8436323 preserves patch 2357af8d1087afdbf9f990c43934703604f8df13.
+[Feature and verification steps](../features/invoice-receipt-pairing.md).
+The Home recommendation adds an optional invoiceId. Both documents share
+one primary payment link, scoped by owner and business. No schema, permissions,
+external API, posting rules, bank deduplication or live data changes. No push.
+
+Backend on the merge passed 138/138 in eight suites and the Nest build.
+Frontend tree f03d7fd9f9ca8e25ed2f7c175aea173a942bd3a2 is identical to
+the tested feature tree. Reused 96/96 Home Chrome tests and production build
+dfbd7d8b3478bd25 with bundle size and CommonJS warnings. No new Ionic usage.
+Focused development checks only. Manual verification on main remains pending.
+
+```bash
+(cd backend && npm test -- --runInBand --silent --runTestsByPath src/documents/document-pairing.service.spec.ts src/reports/{intake-matching,matching,evidence-recommendations,home-beta,home-beta.actions,report-review-read-only,report-review-focus}.spec.ts && npm run build)
+(cd frontend && npm test -- --watch=false --progress=false --browsers=ChromeHeadless --ts-config=tsconfig.home-beta.spec.json --include=src/app/pages/my-account/home-beta.component.spec.ts)
+(cd frontend && NG_BUILD_MAX_WORKERS=2 NODE_OPTIONS=--max-old-space-size=5120 npm run build -- --configuration production --progress=false)
+```
+
 ## Application appearance — 2026-12-30
 
 Shmuel approved local integration of c8b7a5f6a. Combined with current Home
