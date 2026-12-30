@@ -72,6 +72,7 @@ export const GmailSkipReason = {
   ASSET_FILENAME: 'asset-like filename',
   INLINE_ASSET: 'inline email asset',
   IMAGE_TOO_SMALL: 'image too small',
+  DECORATIVE_IMAGE: 'decorative email image',
   PDF_TOO_SMALL: 'pdf too small',
   PDF_INVALID: 'invalid pdf content',
   NOT_INVOICE_OR_RECEIPT: 'filename/email text not invoice or receipt',
