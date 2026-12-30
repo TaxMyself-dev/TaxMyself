@@ -1,5 +1,5 @@
 # KT-theme-book — Application appearance
-- Status: APPROVED by Shmuel
+- Status: LOCAL INTEGRATION approved by Shmuel
 - Manager: design thread 01a2c5dd. Fresh worker W2 KT-theme-book, owner shmuel-theme-01a2c5dd. RESERVED W2, codex/app-theme-book.
 - Base: 01969f519d99391e2baa5ae2cc9203731ee41f94 (verified local main, contains origin/main).
 
@@ -73,3 +73,29 @@ NG_BUILD_MAX_WORKERS=1 npm test -- --watch=false --browsers=ChromeHeadless --pro
   networking blocked. No live backend or authenticated customer data used.
   The manager's local diagnostic scripts were `node /tmp/ktvisual.cjs` and
   `node /tmp/ktcompare.cjs`, outside the repository.
+
+## Manager integration — 2026-12-30
+
+Shmuel tested c8b7a5f6a in W2 and authorized local main integration only.
+Main advanced to cf374ec72 during verification. Integration commit 5fd2ebbf3
+retains the Home actions, HTML and tests from fce4202f5, replacing obsolete
+span styling with per-evidence marker colors. Recommendations use purple,
+not-required blue and rejected red in dark mode. No backend changes.
+W2 remains reserved while the user's servers are running. No push or deploy.
+
+- Before combining, the focused 50-case command above passed again on
+  c8b7a5f6a in the integration checkout. No complete release suite run.
+- Combined tree, frontend, Node 20.20.2, exit 0, 111 ChromeHeadless cases:
+
+```sh
+NG_BUILD_MAX_WORKERS=2 node node_modules/@angular/cli/bin/ng.js test --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.home-beta.spec.json --include=src/app/pages/my-account/home-beta.component.spec.ts --include=src/app/pages/my-account/my-account-profile-refresh.spec.ts --karma-config=karma.onboarding.conf.cjs
+```
+
+- Combined npm run check:theme and node --test scripts/check-theme.test.cjs
+  passed. Local node /tmp/ktcompare-merge.cjs compared compiled light rules
+  to cf374ec72, 17,979 declarations over 165 inputs matched.
+- NG_BUILD_MAX_WORKERS=3 npm run build -- --configuration production --progress=false
+  passed on 5fd2ebbf3 (hash d5dda3705a4278a6, 28 warnings). No thresholds changed.
+- Main frontend/scripts/start-local.js --print-config and backend/scripts/start-watch.js
+  --print-config confirmed 4200, 3000 and http://localhost:3000/. Angular
+  serve uses the default port. No conflicting environment port was present.

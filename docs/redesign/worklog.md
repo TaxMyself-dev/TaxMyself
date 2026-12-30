@@ -2923,3 +2923,10 @@ The separate theme candidate in integration was left untouched. Reused
 Verified main ports 4200 and 3000, API http://localhost:3000/ and the running
 Home bundle with both recommendationBusy and showEvidence and no extra
 evidence-summary row. No push. See docs/tasks/active/evidence-ui.md.
+
+## 2026-12-30 — Application appearance and Home filters
+
+Local integration 5fd2ebbf3 keeps the Home evidence controls added by
+fce4202f5 and the light colors from cf374ec72. W2 theme c8b7a5f6a passed
+50 browser tests before integration. Combined Home tests 111/111 and
+production build passed. See docs/tasks/active/KT-theme-book.md. No push.

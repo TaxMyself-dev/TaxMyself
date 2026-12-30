@@ -1,4 +1,10 @@
 # Primary manager state
+## Application appearance — 2026-12-30
+
+Shmuel approved local integration of c8b7a5f6a. Combined with current Home
+at cf374ec72 in 5fd2ebbf3. Home 111/111 and the production build passed.
+[Integration evidence](../tasks/active/KT-theme-book.md). No push. W2 retained
+for running manual checks.
 
 ## Classification research DEV — 2026-12-30
 
