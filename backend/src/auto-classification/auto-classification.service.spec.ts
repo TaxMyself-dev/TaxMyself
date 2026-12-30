@@ -1,3 +1,7 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { ClassificationTelemetry, flushClassificationLogs } from './classification-telemetry';
 import { notifyTransactionImport } from '../feezback/transaction-imports';
 import * as access from '../demo-data/onboarding/access';
 import scenarios = require('../demo-data/onboarding/webinar.json');
@@ -1661,6 +1665,77 @@ describe('automatic classifier', () => {
     Object.assign(f.item, { display_json: { clarificationKind: 'manual' } });
     await f.service.process('owner', 1, 1);
     expect(f.model.decide).toHaveBeenCalledTimes(1);
+  });
+  it('returns the same committed classification with diagnostics off, enabled and unavailable', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'worker-parity-'));
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const run = async (mode: 'off' | 'on' | 'broken') => {
+      const f = progressive();
+      Object.assign(process.env, { DB_DATABASE: 'keepintax-dev', NODE_ENV: mode === 'off' ? 'test' : 'development',
+        LOCALAPPDATA: mode === 'broken' ? join(root, 'file') : root, K_SERVICE: '' });
+      (f.service as any).preview = {
+        readForAutomation: async () => ({ rows: f.rows }),
+        bulkForAutomation: async (_user, _body, admission) => {
+          const entry = f.entry(1);
+          await admission.onGroup([entry], async () => {});
+          return { results: [entry] };
+        },
+      };
+      const trace = new ClassificationTelemetry('explicit');
+      await trace.run(() => f.service.processApprovedBatch('owner','biz',1));
+      expect(f.committed).toEqual(['tx-1']);
+      await flushClassificationLogs();
+      return { id: trace.runId, committed: f.committed, states: f.states };
+    };
+    try {
+      const off = await run('off');
+      const on = await run('on');
+      const { summarize } = require('../../scripts/read-classification-run.cjs');
+      const result = await summarize(join(root, 'Keepintax','logs','classification-private-dev'), on.id);
+      expect(result.rows.find(r => r.transactionId === 1)).toMatchObject({proposed: 5, saved: 5, outcome: 'classified'});
+      await writeFile(join(root, 'file'), 'blocked');
+      const broken = await run('broken');
+      for (const sample of [on, broken]) {
+        expect(sample.committed).toEqual(off.committed);
+        expect(sample.states).toEqual(off.states);
+      }
+      expect(warn).toHaveBeenCalledWith('ONBOARDING_CLASSIFICATION_LOCAL_LOG_UNAVAILABLE');
+    } finally {
+      await flushClassificationLogs();
+      info.mockRestore();
+      warn.mockRestore();
+      await rm(root, {recursive:true,force:true});
+    }
+  });
+  it('reconstructs worker rejection of an unmapped synthetic proposal from private files', async () => {
+    const f = progressive();
+    const root = await mkdtemp(join(tmpdir(), 'worker-trace-'));
+    Object.assign(process.env, { DB_DATABASE: 'keepintax-dev', NODE_ENV: 'development', LOCALAPPDATA: root, K_SERVICE: '' });
+    const trace = new ClassificationTelemetry('explicit');
+    const proposal = f.entry(1);
+    proposal.result.decision.classification.subCategoryId = 999999;
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        await admission.onGroup([proposal], async () => {});
+        return { results: [proposal] };
+      },
+    };
+    try {
+      await trace.run(() => f.service.processApprovedBatch('owner', 'biz', 1));
+      await flushClassificationLogs();
+      expect(f.committed).toEqual([]);
+      const { summarize } = require('../../scripts/read-classification-run.cjs');
+      const report = await summarize(join(root, 'Keepintax', 'logs', 'classification-private-dev'), trace.runId);
+      const row = report.rows.find(item => item.transactionId === 1);
+      expect(row).toMatchObject({ proposed: 999999, outcome: 'waiting', reasonCode: 'purpose_or_catalog', catalogContainsId: false,
+        evidence: 'unknown', feedback: [] });
+      expect(row.stages).toEqual(expect.arrayContaining(['worker.available', 'write.input', 'write.check', 'audit.outcome', 'write.waiting']));
+    } finally {
+      await flushClassificationLogs();
+      await rm(root, { recursive: true, force: true });
+    }
   });
   it('journals the model reason and final clarification question for an onboarding outcome', async () => {
     const f = progressive();

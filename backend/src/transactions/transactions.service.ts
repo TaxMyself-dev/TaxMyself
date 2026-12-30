@@ -1,3 +1,5 @@
+import { recordClassificationWrite } from '../auto-classification/classification-feedback';
+import { localResearchEnabled } from '../auto-classification/classification-privacy';
 import { cashflowExcludedSql } from './cashflow-exclusion';
 import { Injectable, BadRequestException, NotFoundException, HttpException, HttpStatus, UnauthorizedException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -629,6 +631,9 @@ export class TransactionsService {
       );
       return saved;
     });
+    if (localResearchEnabled()) for (const row of cacheRows)
+      recordClassificationWrite(undefined, userId, row.businessNumber, 'feedback.expense_confirmed', row.externalTransactionId,
+        () => ({ transactionId: row.id, subCategoryId: row.subCategoryId }));
     for (const saved of savedExpenses) {
       await this.expenseService.createExpenseJournalEntry(saved);
     }

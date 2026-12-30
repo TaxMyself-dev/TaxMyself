@@ -1,3 +1,4 @@
+import { recordClassificationWrite } from '../auto-classification/classification-feedback';
 import { DataSource, EntityManager } from 'typeorm';
 import type { AppliedAutomaticRule } from '../transactions/transaction-processing.service';
 
@@ -39,4 +40,8 @@ export async function appendClassificationAudit(
       record.decision ? JSON.stringify(record.decision) : null,
     ],
   );
+  if (record.event === 'outcome') recordClassificationWrite(
+    'queryRunner' in db ? db as EntityManager : undefined, record.owner, record.business, 'audit.outcome', undefined,
+    () => ({ auditRunId: record.runId, transactionId: record.transactionId, decision: record.decision,
+      outcome: record.outcome, subCategoryId: record.subCategoryId }));
 }

@@ -243,20 +243,19 @@ manual deployment checks; synthetic tests do not claim to have performed them.
 
 ## Private classification diagnostics in local development
 
-Set both `CLASSIFICATION_DIAGNOSTIC_OWNER` (Firebase UID) and
-`CLASSIFICATION_DIAGNOSTIC_BUSINESS` (business number) in the backend's ignored
-local environment before restarting the development backend. The diagnostic
-sink requires `DB_DATABASE=keepintax-dev` and a local non-production process.
-Use the normal authorized classification flow. Use fresh examples for diagnostics.
+Local workers automatically record detailed diagnostics for every owner and
+business in explicit onboarding and background classification runs. This requires
+`NODE_ENV=development`, `DB_DATABASE=keepintax-dev`, and no `K_SERVICE`.
+The old `CLASSIFICATION_DIAGNOSTIC_OWNER` and `CLASSIFICATION_DIAGNOSTIC_BUSINESS`
+settings no longer filter output. Only the executing worker writes its local file.
+Use the normal authorized classification flow. Existing technical waiting
+items need the normal re-approval or retry path to yield new diagnostic events.
 Historical technical outcomes remain excluded from the clarification queue.
 
-Read `Keepintax/logs/classification-private-dev/YYYY-MM-DD.jsonl` under
-`LOCALAPPDATA` on Windows, or under `~/.local/state` otherwise. Use `runId`,
-`group`, and transaction IDs to correlate the provider request and response,
-recurring-group expansion, validation, and write results. The file may contain
-financial data, onboarding evidence and full model output. Keep it private and
-remove the two settings and local trace files when the investigation is done.
-The existing routine logs stay separate.
+See [classification research](classification-research.md) for v2 private files,
+field masking, offline analysis, limitations, security review and estimated
+production costs. The production section is a proposal only. Earlier local
+files may contain sensitive unmasked data. Do not export them.
 
 ## Activity on the expense card and across routes
 

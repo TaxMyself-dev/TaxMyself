@@ -1,3 +1,4 @@
+import { recordClassificationWrite } from './classification-feedback';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { EntityManager } from 'typeorm';
@@ -436,6 +437,8 @@ export async function queueAnswers(
       [JSON.stringify(next), answer, owner, business, row.id],
     );
     if (Number(result.affectedRows) !== 1) throw new ConflictException('Question changed');
+    recordClassificationWrite(db, owner, business, retry ? 'feedback.retry' : 'feedback.answer',
+      undefined, () => ({ parentId: row.id, continuationRun: run, answer, question }));
     queued++;
   }
   if (!queued) throw new ConflictException('No questions left');
