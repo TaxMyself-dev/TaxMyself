@@ -42,13 +42,13 @@ function Initialize-ReleaseProgress([string]$Directory, [string]$Target, [bool]$
     }
   }
   $valid=@($history | Where-Object { $_.profile -match '^(Full|Backend|Frontend)\|(True|False)$' -and $_.name -in $knownStageNames -and $_.mode -in @('fresh','dependencies','reuse') -and $_.seconds -ge 0 -and $_.seconds -le 86400 } | Select-Object -Last 500)
-  $script:ReleaseProgress=@{ plan=$plan; profile=$profile; history=$valid; path=$historyPath; started=[datetime]::UtcNow; index=-1; stageStarted=[datetime]::UtcNow; mode='fresh'; status='Waiting'; complete=@{}; samples=@(); lastPaint=[datetime]::MinValue }
+  $script:ReleaseProgress=@{ plan=$plan; profile=$profile; history=$valid; path=$historyPath; started=[datetime]::UtcNow; index=-1; stageStarted=[datetime]::UtcNow; mode='fresh'; status='Waiting'; complete=@{}; samples=@(); lastPaint=[datetime]::MinValue; useBars=([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT); lastStatus=$null }
 }
 function Start-ReleaseProgressStage([string]$Name) {
   $p=$script:ReleaseProgress; if (!$p) { return }
   $p.index=-1
   for ($i=0;$i -lt $p.plan.Count;$i++) { if ($p.plan[$i].name -eq $Name) { $p.index=$i; break } }
-  $p.stageStarted=[datetime]::UtcNow; $p.mode='fresh'; $p.status='Local command / waiting for cloud report'
+  $p.stageStarted=[datetime]::UtcNow; $p.mode='fresh'; $p.status='Local command'; $p.lastPaint=[datetime]::MinValue
   Update-ReleaseProgress
 }
 function Set-ReleaseProgressMode([string]$Mode) {
@@ -104,12 +104,21 @@ function Get-ReleaseProgressView([datetime]$Now = [datetime]::UtcNow) {
 function Update-ReleaseProgress {
   $p=$script:ReleaseProgress; if (!$p) { return }
   $now=[datetime]::UtcNow
-  if (($now-$p.lastPaint).TotalSeconds -lt 1) { return }
+  # Unix Write-Progress can wait indefinitely for a cursor-position reply
+  # when a native child restores canonical terminal input. Never query the TTY.
+  $interval=if ($p.useBars) { 1 } else { 15 }
+  if (($now-$p.lastPaint).TotalSeconds -lt $interval -and $p.status -eq $p.lastStatus) { return }
+  $p.lastStatus=$p.status
   $p.lastPaint=$now
   try {
     foreach ($view in @(Get-ReleaseProgressView $now)) {
       $id=if ($view.component -eq 'Backend') {7401} else {7402}
       $elapsed=[timespan]::FromSeconds($view.elapsed).ToString('hh\:mm\:ss')
+      if (!$p.useBars) {
+        $percent=if ($view.percent -ge 0) { " ~$($view.percent)%" } else { '' }
+        Write-Host "[$($view.component)$percent] $($view.status) | elapsed $elapsed | $($view.eta)"
+        continue
+      }
       Write-Progress -Id $id -Activity "$($view.component) release (estimated progress)" -Status "$($view.status) | elapsed $elapsed | $($view.eta)" -PercentComplete $view.percent
     }
   } catch { } # Telemetry never changes the deployment's outcome.
@@ -126,7 +135,9 @@ function Complete-ReleaseProgressStage([string]$Name, [double]$Seconds, [bool]$S
 function Close-ReleaseProgress {
   $p=$script:ReleaseProgress; if (!$p) { return }
   try {
-    foreach ($id in @(7401,7402)) { Write-Progress -Id $id -Activity 'Release' -Completed }
+    if ($p.useBars) {
+      foreach ($id in @(7401,7402)) { Write-Progress -Id $id -Activity 'Release' -Completed }
+    }
     $samples=@($p.history)+@($p.samples)
     $bounded=@($samples | Group-Object profile,name,mode | ForEach-Object {$_.Group | Select-Object -Last 7})
     $temp="$($p.path).$PID.tmp"

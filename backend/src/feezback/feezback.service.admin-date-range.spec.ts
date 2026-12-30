@@ -12,11 +12,13 @@ describe('FeezbackService admin date-range diagnostics', () => {
     getAccountTransactionsByConsent: jest.Mock;
     getCardTransactions: jest.Mock;
   };
+  const onboardingQuery = jest.fn();
   let processingService: { process: jest.Mock };
   let mailService: { sendMail: jest.Mock };
   let summaryLog: jest.Mock;
 
   beforeEach(() => {
+    onboardingQuery.mockReset().mockResolvedValue([]); // No active onboarding session.
     userSyncStateService = {
       getSourceResults: jest.fn().mockResolvedValue([{ sourceRecordId: 11, consentId: 'active-consent' }]),
       updateSourceResults: jest.fn().mockResolvedValue(undefined),
@@ -67,7 +69,7 @@ describe('FeezbackService admin date-range diagnostics', () => {
       userSyncStateService as any,
       { findOne: jest.fn().mockResolvedValue({ fName: 'Test', lName: 'User' }) } as any,
       { find: jest.fn().mockResolvedValue([{ id: 11 }]), manager: {
-        transaction: jest.fn(async callback => callback({ getRepository: () => ({
+        transaction: jest.fn(async callback => callback({ query: onboardingQuery, getRepository: () => ({
           findOne: jest.fn().mockResolvedValue({ hasOpenBanking: true }),
         }) })),
       } } as any,
@@ -105,6 +107,7 @@ describe('FeezbackService admin date-range diagnostics', () => {
       'test sync',
     );
 
+    expect(onboardingQuery).toHaveBeenCalledWith(expect.stringContaining('onboarding_sessions'), ['firebase-user']);
     expect(mailService.sendMail).toHaveBeenCalledWith(
       'info@keepintax.co.il',
       expect.stringContaining('Feezback duplicates detected'),

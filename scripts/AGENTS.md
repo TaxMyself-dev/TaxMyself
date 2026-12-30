@@ -192,9 +192,13 @@ Do not use a remembered run from another release or guess a user by email alone.
 
 ## Production progress telemetry
 
-- deploy-progress.ps1 owns display-only timing history, two progress bars and the
+- deploy-progress.ps1 owns display-only timing history, component progress and the
   responsive native-command runner. Stage authorization, success, exit codes,
   interactive auth, readiness, smoke, exact revisions and rollback stay authoritative.
+- Windows uses progress bars. Unix prints status lines at stage boundaries, on
+  phase changes and every 15 seconds during silent commands. Avoid cursor queries
+  even at shutdown. Run `bash scripts/tests/deploy-progress-tty.sh` on Linux to
+  exercise success and failure with an unresponsive pseudo-terminal.
 - Cloud status is derived only from allowlisted gcloud/Firebase CLI phases; silence
   means waiting for a report. Percent/ETA are labelled estimates, never cloud facts.
 - Keep native stdout capture separate from stderr, preserve safe SMOKE FATAL errors,

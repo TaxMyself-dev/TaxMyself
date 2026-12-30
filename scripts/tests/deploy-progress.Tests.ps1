@@ -19,6 +19,18 @@ try {
   Check (@(Get-ReleaseProgressView).Count -eq 2) 'Full target needs two progress bars'
   Check ((@(Get-ReleaseProgressView)[0]).percent -eq -1) 'Unknown history must be indeterminate'
   $p=$script:ReleaseProgress
+  Check ($p.useBars -eq ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT)) 'Cursor-based rendering is Windows-only'
+  $p.useBars=$false
+  $display=Start-ReleaseProgressStage $p.plan[0].name 6>&1
+  Check (@($display).Count -eq 2 -and "$display" -match 'Backend' -and "$display" -match 'Frontend') 'Plain progress must report both components'
+  Check ($null -eq (Update-ReleaseProgress 6>&1)) 'Suppress repeated lines during the heartbeat interval'
+  $p.lastPaint=[datetime]::UtcNow.AddSeconds(-16)
+  Check (@(Update-ReleaseProgress 6>&1).Count -eq 2) 'Silent Unix commands must still report elapsed time'
+  Close-ReleaseProgress
+  Check ($script:paints.Count -eq 0) 'Unix must never query the cursor, even on close'
+  Initialize-ReleaseProgress $temp 'Full' $false
+  $p=$script:ReleaseProgress
+  $p.useBars=$true
   $p.history=@($p.plan | ForEach-Object {[pscustomobject]@{profile='Full|False'; name=$_.name; mode='fresh'; seconds=60}})
   Start-ReleaseProgressStage $p.plan[0].name
   Set-ReleaseCloudStatus 'Building Container........' 'gcloud.cmd'
@@ -43,6 +55,7 @@ try {
   Initialize-ReleaseProgress $temp 'Backend' $true
   Check (@(Get-ReleaseProgressView).Count -eq 1) 'Backend target must omit frontend bar'
   Check ((@(Get-ReleaseProgressView)[0]).percent -eq -1) 'Do not mix target or skip-test policies'
+  $script:ReleaseProgress.useBars=$true # Exercise the mocked Windows renderer on all platforms.
   Start-ReleaseProgressStage 'Backend dependencies, tests, and production build'
   $fixture=Join-Path $temp 'native.ps1'
   @'
@@ -60,8 +73,9 @@ exit 0
   Check ($captured -notmatch 'harmless stderr') 'Capture must keep stderr out of JSON/stdout'
   Check (($script:log -join ' ') -match 'harmless stderr') 'Diagnostic stderr must remain in detailed log'
   Check ($script:paints.Count -ge $before+2) 'Silent commands must keep ticking the heartbeat'
-  $npmVersion=Invoke-ReleaseProgressNative (Get-Command npm.cmd -CommandType Application | Select-Object -First 1).Source @('--version') -Capture
-  Check ($npmVersion -match '^\d+\.\d+\.\d+') 'Windows CMD shims must work under the progress runner'
+  $npm=if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) { 'npm.cmd' } else { 'npm' }
+  $npmVersion=Invoke-ReleaseProgressNative (Get-Command $npm -CommandType Application | Select-Object -First 1).Source @('--version') -Capture
+  Check ($npmVersion -match '^\d+\.\d+\.\d+') 'Native npm launchers must work under the progress runner'
   Set-Content -LiteralPath $fixture 'Write-Output "[SMOKE FATAL] exact smoke failure"; exit 7'
   $caught=''
   try { Invoke-ReleaseProgressNative $shell @('-NoProfile','-File',$fixture) } catch {$caught=$_.Exception.Message}
@@ -121,7 +135,8 @@ exit 0
   Set-Location $root
   Close-ReleaseProgress
   $resolved=[IO.Path]::GetFullPath($temp)
-  $allowed=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\'
+  $separator=[IO.Path]::DirectorySeparatorChar
+  $allowed=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd($separator)+$separator
   if (!$resolved.StartsWith($allowed,[StringComparison]::OrdinalIgnoreCase) -or (Split-Path $resolved -Leaf) -notlike 'deploy-progress-test-*') {throw 'Unsafe fixture cleanup'}
   Remove-Item -LiteralPath $resolved -Recurse -Force
 }
