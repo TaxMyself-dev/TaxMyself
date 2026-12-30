@@ -59,9 +59,16 @@ standard operation does not repeatedly interrupt Elazar.
 
 ## Production access
 
-The binding rules in `PRODUCTION_POLICY.md` deny production access including
-connectivity checks except for the isolated, incident-specific read of
-sanitized log summaries by Elazar's designated diagnostics worker Omer.
+[Production policy](PRODUCTION_POLICY.md) denies production access, including
+connectivity checks, by default. Elazar's isolated diagnostics exception
+remains restricted to Omer and sanitized incident log summaries.
+
+Only in Shmuel's personal local profile, any Keepintax chat may request
+support under that policy. Shmuel's scoped read consent
+covers one investigation in the originating chat. Each production data
+change requires a separate, authenticated, single-use approval after preview.
+Neither consent is inherited by another chat or operator. Without verified
+technical enforcement and host authorization, access remains disabled.
 
 ## Approval inheritance
 
