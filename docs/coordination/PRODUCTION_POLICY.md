@@ -40,6 +40,29 @@ data. Hand back for sign-out and close the isolated session. Record only the
 task, approved window, start/end and sanitized outcome. Platform restrictions
 remain binding regardless of route.
 
+#### Task 56 only — supervised direct search
+
+Pending integration of this subsection into main. The private task record
+defines the sole approved invoice and five-minute UTC window. Do not put
+customer data in this repository. Only Omer may search for this incident
+in Google Cloud Logs Explorer after Elazar signs in personally, explicitly
+returns control and continuously supervises. Use the approved read-only
+account and a fresh session exclusive to them. A separate OS account is
+not prescribed. Other chats must not be able to use the session. If that
+cannot be established, stop. Never use a shared connector.
+
+Only for this session, a pre-created redacted view is optional. Elazar
+must return control on an empty or already narrowly filtered search.
+Restrict the query before execution to the approved time, service and
+incident correlation evidence. Inspect only the minimum relevant status,
+category and safe error fields. No broad browsing, raw payloads, identifiers
+in reports, or access to unrelated records. Do not associate events by
+time alone. Stop on unexpected data or inability to constrain the search.
+Redact before any reporting. No credentials, database, exports, screenshots,
+retries, writes or permission changes. All other safeguards above remain
+binding, including audit, revocation and platform controls. Authorization
+ends at the first of session end, expiry, withdrawal or loss of supervision.
+
 Pushing `main` is source delivery only and is never a production deployment.
 
 ## Schema and data changes
