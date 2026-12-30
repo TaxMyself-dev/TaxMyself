@@ -49,7 +49,7 @@ describe('conversation names and history',()=>{
   fixture.destroy();
  });
  it('ignores an old rename completion after switching conversations',async()=>{const c=new ConversationNameComponent();let finish!:()=>void;c.conversationId='old';c.draft='old name';c.editing=true;c.rename=()=>new Promise(resolve=>finish=resolve);const pending=c.save();c.conversationId='new';c.ngOnChanges({conversationId:{}});c.editing=true;c.draft='new draft';finish();await pending;expect(c.editing).toBeTrue();expect(c.draft).toBe('new draft');});
- it('limits recent conversations and message search to the chosen business and opens the assistant',async()=>{
+ it('limits recent conversations and title search to the chosen business and opens the assistant',async()=>{
   const store=new ConversationStore(),panel={owner:()=> 'owner',openConversation:jasmine.createSpy()};
   spyOn(window,'fetch').and.callFake(async()=>new Response(JSON.stringify({userId:'owner'})));
   const list=spyOn(store,'list').and.resolveTo([{id:'one',name:'דלק',createdAt:'today'}]);
@@ -63,6 +63,67 @@ describe('conversation names and history',()=>{
   expect(f.nativeElement.querySelector('details')).toBeNull();
   c.open('one');expect(panel.openConversation).toHaveBeenCalledWith('one');
   c.toggleScope();await c.load();expect(list.calls.mostRecent().args[1].unassigned).toBeTrue();expect(list.calls.mostRecent().args[1].business).toBeUndefined();f.destroy();
+ });
+ it('keeps the outlined field stable and filters only visible titles through rapid edits and clearing',async()=>{
+  const store=new ConversationStore();
+  spyOn(window,'fetch').and.callFake(async()=>new Response(JSON.stringify({userId:'owner'})));
+  const rows=[
+   {id:'1',name:'כמה אני מפקיד בחודש?',createdAt:''},
+   {id:'2',name:'הוצאות דלק',firstText:'כמה עלה הדלק?',createdAt:''},
+   {id:'3',name:null,firstText:'כמה נשאר?',createdAt:''},
+   {id:'4',name:null,firstText:'א'.repeat(60)+'כמה',createdAt:''},
+  ];
+  const list=spyOn(store,'list').and.resolveTo(rows);
+  TestBed.configureTestingModule({imports:[ConversationHistoryComponent],providers:[provideRouter([]),
+   {provide:MyAgentService,useValue:{context:()=> 'owner'}},{provide:ConversationStore,useValue:store},
+   {provide:AiChatService,useValue:{owner:()=>null}}]});
+  TestBed.overrideComponent(ConversationHistoryComponent,{add:{providers:[{provide:AngularFireAuth,useValue:{idToken:of('token')}}]}});
+  TestBed.overrideProvider(AngularFireAuth,{useValue:{idToken:of('token')}});
+  const f=TestBed.createComponent(ConversationHistoryComponent),c=f.componentInstance;
+  f.componentRef.setInput('businessNumber','123');
+  f.detectChanges();await c.load();f.detectChanges();
+  const frame=window.frameElement as HTMLElement|null;
+  const frameStyle=frame?.style.cssText,bodyStyle=document.body.style.cssText;
+  try {
+   if(frame)frame.style.cssText='display:block;width:920px;height:720px;border:0';
+   document.body.style.setProperty('display','block','important');
+   f.nativeElement.style.cssText='display:block;width:640px';
+   const searchDone=async()=>{
+    await new Promise<void>((resolve,reject)=>{
+     const timeout=setTimeout(()=>reject(Error('Search did not complete')),2500);
+     const check=()=>{if(c.loading()){setTimeout(check,20);return;}clearTimeout(timeout);resolve();};
+     check();
+    });
+    f.detectChanges();
+   };
+   const field:HTMLInputElement=f.nativeElement.querySelector('.conversation-search input');
+   const type=(text:string)=>{field.value=text;field.dispatchEvent(new Event('input'));f.detectChanges();};
+   const width=field.offsetWidth;
+   expect(width).toBeGreaterThan(180);
+   expect(getComputedStyle(field).borderTopStyle).toBe('solid');
+   expect(field.placeholder).toContain('שם השיחה');
+   type('כ');type('כמ');type('  כמה  ');
+   await searchDone();
+   expect(field.offsetWidth).toBe(width);
+   expect(list.calls.mostRecent().args[1]?.words).toBe('כמה');
+   expect(c.rows().map(row=>row.id)).toEqual(['1','3']);
+   expect(f.nativeElement.textContent).not.toContain('הוצאות דלק');
+   spyOn(store,'rename').and.resolveTo();
+   await c.rename('1','הפקדות');
+   expect(c.rows().map(row=>row.id)).toEqual(['3']);
+   type('דלק');await searchDone();
+   expect(c.rows().map(row=>row.id)).toEqual(['2']);
+   type('');await searchDone();
+   expect(c.rows().length).toBe(4);
+   expect(field.offsetWidth).toBe(width);
+   f.nativeElement.querySelector('section').style.width='245px';
+   type('א'.repeat(150));
+   expect(field.offsetWidth).toBe(245);
+  } finally {
+   document.body.style.cssText=bodyStyle;
+   if(frame)frame.style.cssText=frameStyle ?? '';
+   f.destroy();
+  }
  });
  it('isolates history by owner and makes no requests when viewing a client',async()=>{
   const owner=signal<string|null>('owner'),store=new ConversationStore();let finish!:(rows:any[])=>void;let started!:()=>void;const ready=new Promise<void>(resolve=>started=resolve);

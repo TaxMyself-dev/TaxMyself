@@ -278,7 +278,7 @@ describe("mysql postgrest gateway", () => {
     assert.strictEqual(chat.error?.code, "42501");
   });
 
-  it("scopes recent chat search before the limit and keeps words literal", async () => {
+  it("searches visible chat titles before the limit and keeps words literal", async () => {
     const { database, statements } = fakeDatabase(() => ({ rows: [] }));
     const client = createUserDatabaseClient(database, userId, null);
 
@@ -288,7 +288,13 @@ describe("mysql postgrest gateway", () => {
     });
 
     assert.isNull(error);
-    assert.deepEqual(statements[0]?.params, [userId, "987", "50%_", "50%_"]);
+    assert.deepEqual(statements[0]?.params, [userId, "987", "50%_"]);
+    const sql = statements[0]?.sql ?? "";
+    assert.include(sql, "NULLIF(TRIM(c.name), '')");
+    assert.include(sql, "LEFT(REGEXP_REPLACE(first_text");
+    assert.include(sql, "שיחה חדשה");
+    assert.notInclude(sql, "part.message_text");
+    assert.match(sql, /HAVING LOCATE[\s\S]+ORDER BY COALESCE[\s\S]+LIMIT 200/u);
     assert.include(
       statements[0]?.sql ?? "",
       "c.user_id = ? AND c.business_number=?"

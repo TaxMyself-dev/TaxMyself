@@ -26,8 +26,10 @@ import { ButtonSize } from '../button/button.enum';
     <p>היסטוריית השיחות זמינה בחשבון האישי בלבד.</p>
     } @else {
     <app-input-text
-      ariaLabel="חיפוש בשיחות"
-      placeholder="חיפוש בשיחות"
+      class="conversation-search"
+      customStyle="square-border"
+      ariaLabel="חיפוש לפי שם השיחה"
+      placeholder="חיפוש לפי שם השיחה"
       [value]="query"
       [disabled]="!!busy()"
       (onInputText)="search($event)"
@@ -97,7 +99,7 @@ import { ButtonSize } from '../button/button.enum';
       }
     </article>
     } @empty { @if(!loading()&&!error()){
-    <p>{{ query ? 'לא נמצאו שיחות מתאימות.' : 'אין עדיין שיחות שמורות.' }}</p>
+    <p>{{ query.trim() ? 'לא נמצאו שיחות מתאימות.' : 'אין עדיין שיחות שמורות.' }}</p>
     } } }
   </section>`,
   styles: [
@@ -106,9 +108,16 @@ import { ButtonSize } from '../button/button.enum';
         margin: 0 0 14px;
         font-size: 16px;
       }
-      app-input-text {
+      .conversation-search {
         display: block;
+        width: min(100%, 340px);
         margin-bottom: 12px;
+      }
+      :host ::ng-deep .conversation-search input {
+        width: 100%;
+        min-width: 0;
+        min-height: 40px;
+        box-sizing: border-box;
       }
       .actions {
         margin-inline-start: auto;
@@ -228,6 +237,10 @@ export class ConversationHistoryComponent {
     ++this.generation;
     this.scope = null;
   }
+  private matches(row: ConversationRow) {
+    return row.hasMessages !== false &&
+      this.label(row).toLowerCase().includes(this.query.trim().toLowerCase());
+  }
   async load() {
     const owner = this.access.context();
     if (!owner || this.query.trim().length > 200) return;
@@ -254,7 +267,7 @@ export class ConversationHistoryComponent {
       });
       if (generation !== this.generation || owner !== this.access.context()) return;
       this.scope = scope;
-      this.rows.set(rows.filter((row) => row.hasMessages !== false));
+      this.rows.set(rows.filter((row) => this.matches(row)));
     } catch {
       if (generation === this.generation) this.error.set('לא ניתן לטעון את השיחות. אפשר לנסות שוב.');
     } finally {
@@ -267,7 +280,7 @@ export class ConversationHistoryComponent {
     if (!scope || !owner) throw Error('OWNER_REQUIRED');
     await this.store.rename(scope, id, name);
     if (owner === this.access.context() && scope === this.scope)
-      this.rows.update((rows) => rows.map((row) => (row.id === id ? { ...row, name } : row)));
+      this.rows.update((rows) => rows.map((row) => (row.id === id ? { ...row, name } : row)).filter((row) => this.matches(row)));
   };
   open(id: string) {
     if (!this.scope || !this.access.context() || this.busy()) return;

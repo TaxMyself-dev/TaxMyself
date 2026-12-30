@@ -324,15 +324,18 @@ const listAgentChatConversations: AgentDatabaseFunction = async (
 
   const words = textOf(args.words)?.trim() ?? "";
 
-  if (words.length > 0) {
-    filters.push(`(LOCATE(LOWER(?),LOWER(c.name))>0 OR EXISTS (
-       SELECT 1 FROM agent_chat_messages sm,
-       JSON_TABLE(sm.parts, '$[*]' COLUMNS (
-         type VARCHAR(100) PATH '$.type', message_text LONGTEXT PATH '$.text'
-       )) AS part
-       WHERE sm.user_id=c.user_id AND sm.conversation_id=c.id AND part.type='text'
-         AND LOCATE(LOWER(?),LOWER(part.message_text))>0))`);
-    params.push(words, words);
+  // Match the displayed conversationLabel before LIMIT. Message-body
+  // search belongs to the separate search_agent_chat_conversations RPC.
+  const titleFilter = words
+    ? `HAVING LOCATE(LOWER(?), LOWER(COALESCE(
+         NULLIF(TRIM(c.name), ''),
+         NULLIF(LEFT(REGEXP_REPLACE(first_text, '^[[:space:]]+', ''), 60), ''),
+         'שיחה חדשה'
+       ))) > 0`
+    : "";
+
+  if (words) {
+    params.push(words);
   }
 
   if (business.length > 0 || args.unassigned === true) {
@@ -355,6 +358,7 @@ const listAgentChatConversations: AgentDatabaseFunction = async (
              text LONGTEXT PATH '$.text'
            )) AS part
          WHERE m.conversation_id = c.id
+           AND m.user_id = c.user_id
            AND m.role = 'user'
            AND part.type = 'text'
          ORDER BY m.created_at
@@ -365,6 +369,7 @@ const listAgentChatConversations: AgentDatabaseFunction = async (
        ) AS has_messages
      FROM agent_chat_conversations c
      WHERE c.user_id = ? ${filters.map((item) => `AND ${item}`).join(" ")}
+     ${titleFilter}
      ORDER BY COALESCE((SELECT MAX(latest.created_at) FROM agent_chat_messages latest
          WHERE latest.conversation_id=c.id AND latest.user_id=c.user_id), c.created_at) DESC, c.id DESC
      LIMIT 200`,
