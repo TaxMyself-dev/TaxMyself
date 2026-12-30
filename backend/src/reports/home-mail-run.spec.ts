@@ -15,6 +15,10 @@ it('lists only documents from requested owner runs in the selected business', as
   });
   expect(query.mock.calls[0][1]).toEqual(['owner', ownedId, otherId]);
   expect(query.mock.calls[1][0]).toContain('d.user_id=?');
+  expect(query.mock.calls[1][0]).toContain("d.status='attached' AND d.matched_transaction_id=s.id");
+  expect(query.mock.calls[1][0]).toContain('partner.user_id=d.user_id AND partner.business_number=d.business_number');
+  expect(query.mock.calls[1][0]).toContain('partner.paired_with_document_id=d.id');
+  expect(query.mock.calls[1][0]).toContain('s.matched_document_id=partner.id AND partner.matched_transaction_id=s.id');
   expect(query.mock.calls[1][1]).toEqual([12, 'owner', 'biz', ownedId, ownedId]);
 });
 

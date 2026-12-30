@@ -43,8 +43,15 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
          ON d.drive_file_id=i.drive_file_id COLLATE utf8mb4_unicode_ci
          AND d.user_id=? AND d.business_number=i.business_number COLLATE utf8mb4_unicode_ci
          AND d.deleted_at IS NULL AND d.source='EMAIL'
+       LEFT JOIN extracted_document partner
+         ON partner.id=d.paired_with_document_id AND partner.paired_with_document_id=d.id
+         AND partner.user_id=d.user_id AND partner.business_number=d.business_number
+         AND partner.deleted_at IS NULL AND partner.status <> 'rejected'
        LEFT JOIN slim_transactions s
-         ON s.id=d.matched_transaction_id AND s.matched_document_id=d.id
+         ON s.id=COALESCE(d.matched_transaction_id,partner.matched_transaction_id)
+         AND d.status <> 'rejected'
+         AND (s.matched_document_id=d.id OR (d.status='attached' AND d.matched_transaction_id=s.id)
+              OR (s.matched_document_id=partner.id AND partner.matched_transaction_id=s.id))
          AND s.userId=i.firebase_id AND s.businessNumber=i.business_number
        WHERE i.firebase_id=? AND i.business_number=?
          AND i.email_work_state NOT IN ('STAGING','REPLACED','DELETED')
