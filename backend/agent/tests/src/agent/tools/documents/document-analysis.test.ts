@@ -34,6 +34,7 @@ const row = {
 
 const result = (changes = {}) => ({
   decision: "accounting" as const,
+  reason: "recognized_document" as const,
   invoices: [{ ...row, ...changes }],
 });
 
@@ -75,6 +76,78 @@ const modelFor = (output: DocumentAnalysis) =>
   });
 
 describe("document analysis evidence", () => {
+  it("identifies standalone graphics without weakening the host envelope", async () => {
+    const model = modelFor({
+      decision: "not_accounting",
+      reason: "decorative_image",
+      invoices: [],
+    });
+
+    const output = await analyzeDocument(
+      { ...input, gmailPolicy: true },
+      model
+    );
+
+    expect(output).toMatchObject({
+      analysisVersion: "document-analysis-v2",
+      intakeDecision: "not_accounting",
+      decisionReason: "decorative_image",
+      invoices: [],
+    });
+    expect(JSON.parse(output.rawResponse)).toStrictEqual({
+      decision: "not_accounting",
+      invoices: [],
+    });
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain(
+      "even without readable text"
+    );
+    expect(model.doGenerateCalls).toHaveLength(1);
+  });
+
+  it.each(["ambiguous", "unreadable"] as const)(
+    "retains a possible receipt and records why it is %s",
+    async (reason) => {
+      const model = modelFor({ decision: "uncertain", reason, invoices: [] });
+
+      const output = await analyzeDocument(
+        { ...input, gmailPolicy: true },
+        model
+      );
+
+      expect(output).toMatchObject({
+        invoices: null,
+        decisionReason: reason,
+        technicalCode: "DOCUMENT_ANALYSIS_UNCERTAIN",
+      });
+      expect(JSON.parse(output.rawResponse)).toMatchObject({ reason });
+    }
+  );
+
+  it.each([
+    ["ambiguous", "image/jpeg"],
+    ["decorative_image", "application/pdf"],
+  ] as const)(
+    "rejects contradictory negatives for %s in %s",
+    async (reason, mimeType) => {
+      const model = modelFor({
+        decision: "not_accounting",
+        reason,
+        invoices: [],
+      });
+
+      const output = await analyzeDocument(
+        { ...input, mimeType, gmailPolicy: true },
+        model
+      );
+
+      expect(output).toMatchObject({
+        invoices: null,
+        intakeDecision: "uncertain",
+      });
+      expect(output.technicalCode).toContain("CONFLICTING");
+    }
+  );
+
   it("accepts mixed VAT in the original currency", () => {
     expect(() => {
       validateDocumentAnalysis(result(), 1);

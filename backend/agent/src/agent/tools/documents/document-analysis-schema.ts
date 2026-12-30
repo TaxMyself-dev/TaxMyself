@@ -5,6 +5,13 @@ const money = Schema.NullOr(Schema.Number);
 
 export const documentAnalysisSchema = Schema.Struct({
   decision: Schema.Literals(["accounting", "not_accounting", "uncertain"]),
+  reason: Schema.Literals([
+    "recognized_document",
+    "irrelevant_content",
+    "decorative_image",
+    "unreadable",
+    "ambiguous",
+  ]),
   invoices: Schema.Array(
     Schema.Struct({
       document_type: Schema.Literals([
@@ -141,6 +148,18 @@ export const validateDocumentAnalysis = (
 ): void => {
   if (result.invoices.length > 100) {
     throw new Error("DOCUMENT_ANALYSIS_INVALID_ENVELOPE");
+  }
+
+  const expectedDecision = {
+    recognized_document: "accounting",
+    irrelevant_content: "not_accounting",
+    decorative_image: "not_accounting",
+    unreadable: "uncertain",
+    ambiguous: "uncertain",
+  } as const;
+
+  if (expectedDecision[result.reason] !== result.decision) {
+    throw new Error("DOCUMENT_ANALYSIS_CONFLICTING_REASON");
   }
 
   const invalidNegative =

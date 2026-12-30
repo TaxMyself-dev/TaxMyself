@@ -1,3 +1,4 @@
+import sharp = require('sharp');
 import { AttachmentRejectedError } from './attachment-rejected.error';
 import { EmailIntakeStorage } from './email-intake.storage';
 import { EmailIntakeRunsService } from './email-intake-runs.service';
@@ -30,6 +31,23 @@ function fixture() {
 }
 describe('permanent attachment rejection and precise diagnostics',()=>{
  afterEach(()=>jest.restoreAllMocks());
+ it.each([
+   ['DISCOVERED', false, 'FILTERED'],
+   ['DISCOVERED', true, 'IMPORTED'],
+   ['RETRY', false, 'IMPORTED'],
+ ] as const)('inspects %s with accounting signal %s before storage',async(state,accountingContext,expected)=>{
+   const t=fixture();
+   Object.assign(t.item,{state,filename:'image001.png',mime_type:'image/png',
+     source_metadata_json: JSON.stringify({accountingContext})});
+   t.reader.durableDownload.mockResolvedValue(await sharp({
+     create:{width:124,height:124,channels:3,background:'#334455'},
+   }).png().toBuffer());
+   await t.service.step(t.run);
+   expect(t.item.state).toBe(expected);
+   expect(t.storage.accept).toHaveBeenCalledTimes(expected==='FILTERED'?0:1);
+   if(expected==='FILTERED') expect(t.item.error_code).toBe('IMAGE_ICON');
+   expect(t.store.retryItem).not.toHaveBeenCalled();
+ });
  it.each(['ATTACHMENT_EMPTY','ATTACHMENT_TOO_LARGE','ATTACHMENT_UNSUPPORTED_TYPE'] as const)('blocks %s after one attempt and never schedules an automatic retry',async code=>{
   const t=fixture();t.storage.accept.mockRejectedValue(new AttachmentRejectedError(code));
   await t.service.step(t.run);await t.service.step(t.run);
