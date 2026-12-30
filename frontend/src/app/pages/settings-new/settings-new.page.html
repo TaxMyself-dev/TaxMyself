@@ -333,7 +333,14 @@
         <div class="panel">
           <h2 id="banking-heading">בנקאות פתוחה</h2>
           <p class="section-description">בנקאות פתוחה מאפשרת, בהסכמתך, לשתף מידע פיננסי עם אפליקציות מורשות, לרכז חשבונות במקום אחד ולעקוב אחר ההוצאות.</p>
-          <h3>ניהול הרשאות</h3>
+          <div class="section-heading banking-heading">
+            <h3>ניהול הרשאות</h3>
+            @if (canAddBankAccount()) {
+              <app-p-button buttonText="+ חבר חשבון נוסף" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
+                [buttonSize]="buttonSize.BETWEEN" [disabled]="bankingActionLoading()"
+                (onButtonClicked)="openBankConsent()" />
+            }
+          </div>
           @if (webinarOwner() && bankingActivated()) {
             <app-webinar-connections [bank]="true" />
           } @else if (bankingActivated()) {
@@ -375,6 +382,12 @@
     </div>
   </main>
 </div>
+
+@if (bankConsentOwner()) {
+  <app-setup-bank-consent [visible]="true" [checked]="bankConsentChecked()"
+    (checkedChange)="bankConsentChecked.set($event)" (closed)="bankConsentOwner.set(null)"
+    (accepted)="confirmBankConsent()" />
+}
 
 <p-dialog header="הוספת הרשאה למשתמש" styleClass="permission-dialog" [visible]="addPermissionDialogVisible"
   (visibleChange)="!$event && closeAddPermissionDialog()" [modal]="true" [draggable]="false" [resizable]="false"

@@ -31,7 +31,10 @@ import { OpenBankingManagementComponent } from '../../components/open-banking-ma
 import { OpenBankingErrorComponent } from '../../components/open-banking-management/open-banking-error.component';
 import { BusinessDocumentNumberingComponent } from './business-document-numbering.component';
 import { AccessService } from '../../services/access.service';
-import { ModuleName } from '../../shared/access-control';
+import { SetupBankConsentComponent } from '../agent-setup/setup-bank-consent.component';
+import { BankingConsentNavigation } from '../../services/open-banking-terms';
+import { AccessHandlerService } from '../../services/access-handler.service';
+import { AppFeature, ModuleName } from '../../shared/access-control';
 
 export type PersonalSection = 'account' | 'businesses';
 
@@ -42,7 +45,7 @@ export function activePersonalSection(businessTop: number, viewportTop: number, 
 
 @Component({
   selector: 'app-settings-new', standalone: true,
-  imports: [WebinarConnectionsComponent, PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
+  imports: [SetupBankConsentComponent, WebinarConnectionsComponent, PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
   templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss', './business-settings-section.scss'],
 })
 export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, OnDestroy {
@@ -73,9 +76,9 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   }
 
   readonly activeSection = signal<SettingsSection>('account');
-  private readonly numberingAccess = inject(AccessService);
+  private readonly settingsAccess = inject(AccessService);
   canManageDocumentNumbering(): boolean {
-    return !this.authService.isViewingAsClient() && this.numberingAccess.canAccessModule(ModuleName.INVOICES);
+    return !this.authService.isViewingAsClient() && this.settingsAccess.canAccessModule(ModuleName.INVOICES);
   }
   private readonly agentRoute = inject(ActivatedRoute);
   private agentRouteSubscription?: {unsubscribe():void};
@@ -88,7 +91,7 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   readonly agentAccess=inject(MyAgentService);
   readonly previewButtonColor = ButtonColor.WHITE_BORDER;
   readonly previewButtonSize = ButtonSize.AUTO;
-  private readonly previewRouter = inject(Router);
+  private readonly settingsRouter = inject(Router);
   canPreviewClassification(business: Business | undefined): boolean {
     return 'agentDevPage' in environment && !!environment.agentDevPage && this.agentAccess.canAccessAi() &&
       !!business?.businessNumber &&
@@ -96,7 +99,7 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   }
   openClassificationPreview(business: Business | undefined): void {
     if (!this.canPreviewClassification(business)) return;
-    void this.previewRouter.navigate(['/agent/classification-preview'], {
+    void this.settingsRouter.navigate(['/agent/classification-preview'], {
       queryParams: { businessNumber: business!.businessNumber },
     });
   }
@@ -108,6 +111,34 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   }
   readonly connectionsActivated = signal(false);
   readonly bankingActivated = signal(false);
+  private readonly bankingAccess = inject(AccessHandlerService);
+  readonly bankConsentOwner = signal<string | null>(null);
+  readonly bankConsentChecked = signal(false);
+
+  canAddBankAccount(): boolean {
+    return this.bankingActivated() && !this.webinarOwner() && !this.authService.isViewingAsClient() &&
+      this.hasOpenBankingAccess() && !this.bankingManagement?.synthetic() &&
+      (this.bankingManagement?.targets()?.hasOpenBanking ?? !!this.userData?.hasOpenBanking) &&
+      this.settingsAccess.getFeatureState(AppFeature.ADD_OPEN_BANKING_BUTTON).visible;
+  }
+
+  openBankConsent(): void {
+    const owner = this.authService.getCurrentAuthUser()?.uid;
+    if (!owner || !this.canAddBankAccount() || this.bankingActionLoading() ||
+        !this.bankingAccess.handleFeatureAccess(AppFeature.OPEN_BANKING_CONNECT).allowed) return;
+    this.bankConsentChecked.set(false);
+    this.bankConsentOwner.set(owner);
+  }
+
+  confirmBankConsent(): void {
+    const owner = this.bankConsentOwner();
+    if (!owner || !this.bankConsentChecked() || owner !== this.authService.getCurrentAuthUser()?.uid ||
+        !this.canAddBankAccount() || this.bankingActionLoading() ||
+        !this.bankingAccess.handleFeatureAccess(AppFeature.OPEN_BANKING_CONNECT).allowed) return;
+    this.bankConsentOwner.set(null);
+    void this.settingsRouter.navigate(['/billing/open-banking'], { info: new BankingConsentNavigation(owner) });
+  }
+
   readonly personalExpanded = signal(true);
   readonly familyMenuOpen = signal(false);
   readonly showSpouse = signal(false);

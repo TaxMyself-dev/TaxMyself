@@ -1,3 +1,5 @@
+import { BankingConsentNavigation } from '../../services/open-banking-terms';
+import { AppFeature } from '../../shared/access-control';
 import { signal } from '@angular/core';
 import { of, Subject } from 'rxjs';
 import { FormArray, FormControl, FormGroup, Validators } from '@angular/forms';
@@ -213,5 +215,73 @@ describe('clear child fields', () => {
     expect(sibling.value.childFName).toBe('Sibling');expect(page.childEditing()).toBe(0);
     page.cancelChild();expect(child.getRawValue()).toEqual({childFName:'First',childLName:'Last',childDate:date});
     expect(page.childEditing()).toBeNull();
+  });
+});
+
+describe('additional bank account in settings', () => {
+  function setup() {
+    const page = Object.create(SettingsNewPage.prototype);
+    page.authService = { isViewingAsClient: signal(false), getCurrentAuthUser: signal({uid: 'owner'}) };
+    page.bankingActivated = signal(true);
+    page.webinarOwner = signal(false);
+    page.hasOpenBankingAccess = signal(true);
+    page.bankingManagement = { synthetic: signal(false), targets: signal({hasOpenBanking: true}) };
+    page.bankingActionLoading = signal(false);
+    page.settingsAccess = { getFeatureState: jasmine.createSpy().and.returnValue({visible: true}) };
+    page.bankingAccess = { handleFeatureAccess: jasmine.createSpy().and.returnValue({allowed: true}) };
+    page.bankConsentOwner = signal(null);
+    page.bankConsentChecked = signal(false);
+    page.settingsRouter = { navigate: jasmine.createSpy() };
+    return page;
+  }
+
+  it('requires fresh consent from the same owner before opening enrollment once', () => {
+    const page = setup();
+    page.bankConsentChecked.set(true);
+    page.openBankConsent();
+    expect(page.settingsAccess.getFeatureState).toHaveBeenCalledWith(AppFeature.ADD_OPEN_BANKING_BUTTON);
+    expect(page.bankingAccess.handleFeatureAccess).toHaveBeenCalledWith(AppFeature.OPEN_BANKING_CONNECT);
+    expect(page.bankConsentOwner()).toBe('owner');
+    expect(page.bankConsentChecked()).toBeFalse();
+    page.confirmBankConsent();
+    page.bankConsentChecked.set(true);
+    page.authService.getCurrentAuthUser.set({uid: 'other'});
+    page.confirmBankConsent();
+    expect(page.settingsRouter.navigate).not.toHaveBeenCalled();
+    page.authService.getCurrentAuthUser.set({uid: 'owner'});
+    page.confirmBankConsent();
+    page.confirmBankConsent();
+    expect(page.settingsRouter.navigate).toHaveBeenCalledOnceWith(['/billing/open-banking'],
+      {info: new BankingConsentNavigation('owner')});
+  });
+
+  it('hides the action for disconnected, synthetic, represented and ineligible accounts', () => {
+    const page = setup();
+    expect(page.canAddBankAccount()).toBeTrue();
+    for (const flag of [page.webinarOwner, page.authService.isViewingAsClient, page.bankingManagement.synthetic,
+        page.hasOpenBankingAccess, page.bankingActivated]) {
+      flag.set(!flag());
+      expect(page.canAddBankAccount()).toBeFalse();
+      flag.set(!flag());
+    }
+    page.userData = {hasOpenBanking: true};
+    page.bankingManagement.targets.set({hasOpenBanking: false});
+    expect(page.canAddBankAccount()).toBeFalse();
+    page.bankingManagement.targets.set({hasOpenBanking: true});
+    page.settingsAccess.getFeatureState.and.returnValue({visible: false});
+    expect(page.canAddBankAccount()).toBeFalse();
+  });
+
+  it('blocks parallel operations and rechecks access before navigation', () => {
+    const page = setup();
+    page.bankingActionLoading.set(true);
+    page.openBankConsent();
+    expect(page.bankConsentOwner()).toBeNull();
+    page.bankingActionLoading.set(false);
+    page.openBankConsent();
+    page.bankConsentChecked.set(true);
+    page.bankingAccess.handleFeatureAccess.and.returnValue({allowed: false});
+    page.confirmBankConsent();
+    expect(page.settingsRouter.navigate).not.toHaveBeenCalled();
   });
 });
