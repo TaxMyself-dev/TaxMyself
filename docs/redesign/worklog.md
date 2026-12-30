@@ -2914,3 +2914,12 @@ recommendation styles without changing thresholds. Development profile and
 agent OCR protocol checked in seven local checkouts. No live provider run,
 production access, historical corrections or push. Main port checks confirmed
 4200, 3000 and http://localhost:3000/.
+
+## 2026-12-30 — Home recommendation actions and expense card filters
+
+Local main advanced from 01969f519 to the exact tested fce4202f5 tree.
+The separate theme candidate in integration was left untouched. Reused
+111 passing ChromeHeadless checks and 21 server checks from the same tree.
+Verified main ports 4200 and 3000, API http://localhost:3000/ and the running
+Home bundle with both recommendationBusy and showEvidence and no extra
+evidence-summary row. No push. See docs/tasks/active/evidence-ui.md.
