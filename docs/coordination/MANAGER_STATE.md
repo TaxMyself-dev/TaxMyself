@@ -1,5 +1,26 @@
 # Primary manager state
 
+## Home evidence and Gmail graphics — 2026-12-30
+
+Shmuel approved local main only for 39ba9baf1 and 1546b99fd. Candidate
+3cfa0d176 includes the invoice pairing from 2aa5452e2 and prefetch from
+53708bc7f. Home rematch restricts both pairing and linking to the selected
+documents. The single-file path includes the primary receipt. No schema,
+production or account changes. Manual main verification and push pending.
+
+db8a13ff3 passed 233 matching and Home server tests and 106 Angular tests.
+The production UI build 8a8298dab640ef5c passed with budget and CommonJS
+warnings on the identical frontend tree. 3cfa0d176 changed only Gmail backend
+files and passed 114 mail tests and Nest build. No new Ionic usage. Focused
+checks only. No live smoke or full release suite.
+
+```bash
+(cd backend && npm test -- --runInBand --silent --runTestsByPath src/documents/document-pairing.service.spec.ts src/reports/{home-beta,home-beta.actions,home-unlink,evidence-recommendations,intake-matching,matching,transaction-rejection,report-review-identity-scope,home-mail-run}.spec.ts src/document-ai/document-ai.link.spec.ts)
+(cd frontend && NG_CLI_ANALYTICS=false node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=false --karma-config=karma.onboarding.conf.cjs --ts-config=tsconfig.home-beta.spec.json --include=src/app/pages/my-account/home-beta.component.spec.ts --include=src/app/pages/my-account/onboarding-ai-stack.component.spec.ts)
+(cd frontend && NG_BUILD_MAX_WORKERS=2 NODE_OPTIONS=--max-old-space-size=5120 npm run build -- --configuration production --progress=false)
+(cd backend && npm test -- --runInBand --silent --runTestsByPath src/email-intake/{attachment-rejected,email-intake-runs,gmail-onboarding-benchmark}.spec.ts src/integrations/providers/gmail-initial-scan.spec.ts src/integrations/utils/email-image-asset.spec.ts src/integrations/services/gmail-reader.service.spec.ts && npm run build)
+```
+
 ## Invoice and receipt pairing — 2026-12-30
 
 Shmuel approved local main integration of 95b861881. Merge 789add28a on
