@@ -186,3 +186,13 @@ range returns null. Document totals remain available. P&L and official responses
 are unchanged. The estimate endpoint never receives the entered turnover.
 
 - Home primary evidence unlink and single-use undo require direct owner access and both modules. Preserve the paired invoice, both source rows and the audit trail. See docs/tasks/active/home-unlink.md.
+
+### Home evidence eligibility
+
+Evidence is independent of recognition. Include annual donations (including
+reviewDisposition annual), private categories and cache-only debits. Respect
+explicit private overrides, physical evidence, rejected/deferred payments and
+dismissed pairs during matching. Never turn an attachment into recognition.
+Open primary links can be removed with the usual direct-owner controls.
+Closed payments accept supporting evidence only. See
+[Home evidence handoff](../../../docs/tasks/active/evidence-independent.md).

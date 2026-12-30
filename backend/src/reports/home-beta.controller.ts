@@ -49,7 +49,7 @@ import { homePeriod, HomePayment, summarizeHome, safeHomeFiles } from './home-be
 import { CatalogService } from '../bookkeeping/catalog.service';
 import { CatalogContextService } from '../bookkeeping/catalog-context.service';
 import { TransactionProcessingService } from '../transactions/transaction-processing.service';
-import { classifyHome, completeWebinarExpense, HomeClassification, linkHomeDocuments } from './home-beta.actions';
+import { classifyHome, completeWebinarExpense, HomeClassification, homeEvidencePayment, linkHomeDocuments } from './home-beta.actions';
 import { HomeRule, saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides } from './home-beta.overrides';
 import { calculateHome, specialScope, usableSub } from './home-beta.calculation';
@@ -510,7 +510,10 @@ export class HomeBetaController {
     if (req.isDelegatedAccess || req.isAdminImpersonation || req.user.role !== 'user' ||
         req.user.actorFirebaseId !== req.user.firebaseId || onboardingDemoKey(req.user.firebaseId)) throw new ForbiddenException();
     if (!body || !['accept','dismiss'].includes(body.decision) ||
-        ![body.documentId, body.transactionId].every(id => Number.isSafeInteger(id) && id > 0) ||
+        !Number.isSafeInteger(body.documentId) || body.documentId <= 0 ||
+        (body.transactionId == null
+          ? typeof body.externalTransactionId !== 'string' || !body.externalTransactionId.trim() || body.externalTransactionId.length > 255
+          : !Number.isSafeInteger(body.transactionId) || body.transactionId <= 0 || body.externalTransactionId != null) ||
         typeof body.token !== 'string' || !/^[a-f0-9]{64}$/.test(body.token)) throw new BadRequestException();
     if (body.decision === 'dismiss') requireFeedback(body,body.decision);
     const { uid, owner, banking, expenses } = await this.scope(req, body.businessNumber);
@@ -545,7 +548,7 @@ export class HomeBetaController {
 
   @Post('match')
   async match(@Req() req: AuthenticatedRequest, @Body() body: { business: string; period: string }) {
-    const { ctx, result, eligible, range } = await this.read(req, body.business, body.period);
+    const { ctx, result, eligible } = await this.read(req, body.business, body.period);
     if (!ctx.banking || !ctx.expenses) throw new ForbiddenException();
     const documents = eligible
       .filter(
@@ -554,18 +557,13 @@ export class HomeBetaController {
           d.status === ExtractedDocStatus.PENDING_REVIEW,
       )
       .map((d) => d.id);
-    const transactions = result.rows
-      .filter((t) => t.kind === 'business' && t.editable && t.evidence === 'missing')
-      .map((t) => t.transactionId);
-    if (!documents.length || !transactions.length) return { paired: 0 };
-    const { from, until } = range;
-    return this.matching.matchDocumentsForBusiness(
-      ctx.uid,
-      ctx.owner.index,
-      body.business,
-      { from: new Date(from), to: new Date(Date.parse(until) - 86400000) },
-      { documents, transactions },
-    );
+    const payments = result.rows
+      .filter(t => t.canAttachDocument && t.editable && t.evidence === 'missing')
+      .map(t => t.id);
+    if (!documents.length || !payments.length) return { paired: 0 };
+    return { paired: await this.matching.matchPendingDocuments(ctx.uid, {
+      businessNumber: body.business, home: { documents: new Set(documents), payments: new Set(payments) },
+    }) };
   }
 
   @Post('webinar-evidence')
@@ -593,23 +591,23 @@ export class HomeBetaController {
     @Body('period') period: string,
     @Param('id', ParseIntPipe) id: number,
     @UploadedFile() file: Express.Multer.File,
+    @Body('externalTransactionId') externalTransactionId?: string,
   ) {
     if (onboardingDemoKey(req.user?.firebaseId)) throw new ForbiddenException();
     const { ctx, result } = await this.read(req, bn, period);
-    if (
-      !ctx.banking ||
-      !ctx.expenses ||
-      !file ||
-      !result.rows.some((r) => r.transactionId === id && r.canAttachDocument)
-    )
-      throw new ForbiddenException();
+    const row = result.rows.find(r => id === 0
+      ? r.transactionId == null && r.id === externalTransactionId && !!externalTransactionId
+      : r.transactionId === id && externalTransactionId == null);
+    if (!ctx.banking || !ctx.expenses || !file || !row?.canAttachDocument) throw new ForbiddenException();
     if (
       !file.buffer?.length ||
       !['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(file.mimetype)
     )
       throw new BadRequestException();
     file.originalname = Buffer.from(file.originalname, 'latin1').toString('utf8');
-    return this.review.uploadDocAndLinkToTx(ctx.uid, bn, id, file, req.user.actorFirebaseId || ctx.uid, true);
+    const transactionId = await this.db.transaction(async manager =>
+      (await homeEvidencePayment(manager, ctx.uid, bn, row)).s.id);
+    return this.review.uploadDocAndLinkToTx(ctx.uid, bn, transactionId, file, req.user.actorFirebaseId || ctx.uid, true);
   }
 
   @Get('zip')

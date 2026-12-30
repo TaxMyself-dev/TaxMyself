@@ -1,3 +1,4 @@
+import { openForEvidence } from './evidence-payment';
 import { BadRequestException } from '@nestjs/common';
 import { isCardFxFee } from '../transactions/utils/card-fx-fee';
 import { Bill } from '../transactions/bill.entity';
@@ -84,7 +85,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
     const documentId = doc && doc.matchedTransactionId === s.id ? doc.id : null;
     const attachedIds = [...(attachments.get(s?.id) ?? [])];
     const shared = byId.get(c.seriesDocumentId);
-    if (shared && !documentId && !blocked && c.installmentNumber > 1 &&
+    if (shared && !documentId && openForEvidence(s) && c.installmentNumber > 1 &&
         [ExtractedDocStatus.APPROVED, ExtractedDocStatus.PENDING_REVIEW].includes(shared.status)) {
       attachedIds.push(shared.id);
     }
@@ -120,12 +121,12 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       sourceRecordId: c.sourceRecordId,
       sourceType: c.source?.sourceType,
       annual, technical,
-      canAttachDocument: !shared && !!s && Number(c.amount) < 0 &&
-        (kind === 'business' || (annual && !s.isRejected && !!(locked || approved))),
+      canAttachDocument: !shared && openForEvidence(s) && Number(c.amount) < 0 &&
+        (!!s || editable),
       kind,
       evidence,
       documentId,
-      canUnlink: !!(!blocked && editable && documentId && s?.businessNumber && doc.status === ExtractedDocStatus.PENDING_REVIEW &&
+      canUnlink: !!(editable && documentId && s?.businessNumber && doc.status === ExtractedDocStatus.PENDING_REVIEW &&
         !doc.confirmedExpenseId && doc.documentKind === DocumentKind.EXPENSE_INVOICE && Number(c.amount) < 0),
       sharedFromTransactionId: shared?.matchedTransactionId ?? null,
       matchStatus: documentId ? doc.matchStatus : null,

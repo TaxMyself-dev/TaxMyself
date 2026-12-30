@@ -1,3 +1,4 @@
+import { availableForMatch, evidenceIdentity, protectedExpense } from './evidence-payment';
 import { appendLinkEvent, hasUnresolvedUnlink } from './link-history';
 import { dismissedPairs, pairKey, recordDecision, recordManualLink } from './evidence-decisions';
 import { sharedInvoices } from '../transactions/installment-evidence';
@@ -17,6 +18,7 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
 import { assessEvidence, decideEvidence, evidenceRank, EvidenceCharge, maxEvidenceDays, NameScore } from './evidence-rank';
 import { loadMerchantScorer } from './merchant-score';
 
+interface HomeMatchScope { documents: Set<number>; payments: Set<string> }
 interface TxForMatching extends EvidenceCharge { slimId: number; date: Date }
 
 export function intakeStrength(document: ExtractedDocument, cached: FullTransactionCache): number {
@@ -29,7 +31,7 @@ export class MatchingService {
    * Automatic intake/sync matching. Existing report and explicit-link callers
    * keep their own business and accounting rules.
    */
-  async matchPendingDocuments(owner: string, scope?: { businessNumber: string; driveFileId?: string }): Promise<number> {
+  async matchPendingDocuments(owner: string, scope?: { businessNumber: string; driveFileId?: string; home?: HomeMatchScope }): Promise<number> {
     const user = await this.dataSource.getRepository(User).findOne({
       where: { firebaseId: owner }, select: ['index', 'hasOpenBanking'],
     });
@@ -49,7 +51,8 @@ export class MatchingService {
       order: { date: 'ASC', id: 'ASC' },
     });
 
-    const selected = scope?.driveFileId ? documents.filter(d => d.driveFileId === scope.driveFileId) : documents;
+    const selected = documents.filter(d => (!scope?.driveFileId || d.driveFileId === scope.driveFileId) &&
+      (!scope?.home || scope.home.documents.has(d.id)));
     const totals = new Map<string, number>();
     for (const doc of selected) totals.set(doc.businessNumber, (totals.get(doc.businessNumber) ?? 0) + 1);
     const runs = new Map<string, { count: number; finish: Awaited<ReturnType<typeof beginActivity>> }>();
@@ -58,7 +61,7 @@ export class MatchingService {
     }
     let failed = true;
     try {
-      await this.matchActivityGroup(owner, selected, documents, business => runs.get(business).count++);
+      await this.matchActivityGroup(owner, selected, documents, business => runs.get(business).count++, scope?.home);
       failed = false;
       return [...runs.values()].reduce((sum, run) => sum + run.count, 0);
     } finally {
@@ -66,7 +69,7 @@ export class MatchingService {
     }
   }
 
-  private async matchActivityGroup(owner: string, documents: ExtractedDocument[], peers: ExtractedDocument[], onPair: (business: string) => void) {
+  private async matchActivityGroup(owner: string, documents: ExtractedDocument[], peers: ExtractedDocument[], onPair: (business: string) => void, home?: HomeMatchScope) {
     const window = maxEvidenceDays * 86_400_000;
     if (!documents.length) return;
     const scorer = await loadMerchantScorer(this.dataSource, owner);
@@ -89,11 +92,10 @@ export class MatchingService {
           userId: owner,
           externalTransactionId: In(candidates.map(candidate => candidate.externalTransactionId)),
         },
-        select: ['id', 'externalTransactionId', 'businessNumber', 'isRecognized', 'matchedDocumentId', 'confirmed', 'isLocked', 'isRejected', 'reviewDisposition', 'hasPhysicalDocument', 'privateOverride'],
+        select: ['id', 'externalTransactionId', 'businessNumber', 'reportScope', 'matchedDocumentId', 'confirmed', 'isLocked', 'isRejected', 'reviewDisposition', 'hasPhysicalDocument', 'privateOverride'],
       });
       const byExternal = new Map(existing.map(s => [s.externalTransactionId, s]));
-      const preferredIds = new Set(existing.filter(s => s.isRecognized && s.businessNumber === document.businessNumber)
-        .map(slim => slim.externalTransactionId));
+      const preferredIds = new Set<string>();
       // Let all known same-business candidates compete across the full window,
       // including strong unclassified merchant matches from newly loaded cards.
       for (const c of candidates) {
@@ -107,8 +109,7 @@ export class MatchingService {
       for (const tier of [preferred, remaining]) {
         const ranked = tier.filter(c => {
           const s = byExternal.get(c.externalTransactionId);
-          if (c.privateOverride || s?.privateOverride) return false;
-          return !s || !(dismissed.has(pairKey(s.id,document.id)) || s.matchedDocumentId || s.confirmed || s.isLocked || s.isRejected || s.reviewDisposition || s.hasPhysicalDocument);
+          return availableForMatch(c,s) && (!s || !dismissed.has(pairKey(s.id,document.id)));
         }).map(candidate => ({ candidate, strength: this.intakeStrength(document, candidate, scorer,
           byExternal.get(candidate.externalTransactionId)?.businessNumber ?? document.businessNumber) }))
           .filter(({ strength }) => strength > 0)
@@ -129,7 +130,9 @@ export class MatchingService {
             linked = null;
             break;
           }
-          linked = await this.linkIntakeCandidate(owner, document, candidate, scorer, strength, business);
+          // Out-of-period rivals still count, but never authorize a scoped Home write.
+          if (home && !home.payments.has(candidate.externalTransactionId)) { linked = null; break; }
+          linked = await this.linkIntakeCandidate(owner, document, candidate, scorer, strength, business, !!home);
           if (linked === null) break;
           if (linked) {
             onPair(document.businessNumber);
@@ -146,7 +149,7 @@ export class MatchingService {
   }
 
   private async linkIntakeCandidate(owner: string, document: ExtractedDocument, candidate: FullTransactionCache,
-    scorer: NameScore, expected: number, business: string): Promise<boolean | null> {
+    scorer: NameScore, expected: number, business: string, home = false): Promise<boolean | null> {
     const move = this.drive && new HomeFileMove(this.drive);
     try {
       return await this.dataSource.transaction(async manager => {
@@ -154,8 +157,7 @@ export class MatchingService {
         const docs = manager.getRepository(ExtractedDocument);
         const identity = { userId: owner, externalTransactionId: candidate.externalTransactionId };
         const slim = await slims.findOne({ where: identity, lock: { mode: 'pessimistic_write' } });
-        if (slim && (slim.privateOverride || slim.matchedDocumentId || slim.confirmed || slim.isLocked || slim.isRejected ||
-            slim.reviewDisposition || slim.hasPhysicalDocument)) return false;
+        if (!availableForMatch(candidate,slim)) return false;
         const current = await docs.findOne({
           where: { id: document.id, userId: document.userId, businessNumber: document.businessNumber },
           lock: { mode: 'pessimistic_write' },
@@ -173,24 +175,17 @@ export class MatchingService {
         const cache = await manager.getRepository(FullTransactionCache).findOne({
           where: identity, lock: { mode: 'pessimistic_write' },
         });
-        if (!cache || cache.privateOverride || cache.isLocked || cache.confirmed || Number(cache.amount) >= 0 ||
+        if (!cache || !availableForMatch(cache,slim) ||
             this.intakeStrength(current, cache, scorer, business) !== expected) return null;
         if (await hasUnresolvedUnlink(manager,owner,slim?.id ?? 0,current.id)) return null;
         const target = await paymentBusiness(manager, owner, slim, cache);
+        if (home && target !== current.businessNumber) return null;
+        if (await protectedExpense(manager,owner,cache.externalTransactionId,current.businessNumber,current.id,current.pairedWithDocumentId)) return null;
         const moving = !!target && target !== current.businessNumber;
         if (moving && (!move || slim?.privateOverride || cache.privateOverride)) return null;
-        // Keep only the stable identity and link when classification is absent.
-        const linked = slim ?? await slims.save(slims.create({
-          ...identity,
-          billId: cache.billId,
-          sourceRecordId: cache.sourceRecordId,
-          classificationType: null,
-          classificationSource: null,
-          category: '',
-          subCategory: '',
-        }));
         const fit = assessEvidence(current,cache,scorer,business);
         if (!fit?.auto) return null;
+        const linked = slim ?? await slims.save(slims.create(evidenceIdentity(cache, target)));
         await recordDecision(manager,owner,target || current.businessNumber,linked.id,current.id,'auto',
           fit.reason + ' · פער ימים ' + fit.days);
         await appendLinkEvent(manager,{owner,business:target || current.businessNumber,transactionId:linked.id,
@@ -218,9 +213,8 @@ export class MatchingService {
       const slim=await slims.findOne({where:{id:transactionId,userId:owner,businessNumber:business},lock:{mode:'pessimistic_write'}});
       const doc=await docs.findOne({where:{id:documentId,userId:userIndex,businessNumber:business},lock:{mode:'pessimistic_write'}});
       if(!doc||!slim||doc.deletedAt)throw new Error('Queued link target unavailable');
-      const closedAnnualEvidence = homeEvidenceOnly && slim.reviewDisposition === 'annual' &&
-        (slim.isLocked || slim.confirmed);
-      if (slim.isRejected || (slim.reviewDisposition && !closedAnnualEvidence) || (!homeEvidenceOnly && slim.isLocked))
+      const annualEvidence = homeEvidenceOnly && slim.reviewDisposition === 'annual';
+      if (slim.isRejected || (slim.reviewDisposition && !annualEvidence) || (!homeEvidenceOnly && slim.isLocked))
         throw new Error('Queued link target unavailable');
       if (doc.matchedTransactionId === transactionId &&
           (slim.matchedDocumentId === documentId || (homeEvidenceOnly && doc.status === ExtractedDocStatus.ATTACHED)))
@@ -243,6 +237,9 @@ export class MatchingService {
         throw new ConflictException('Installment already covered by an invoice');
       const charge = await manager.getRepository(FullTransactionCache).findOne({
         where:{userId:owner,externalTransactionId:slim.externalTransactionId},lock:{mode:'pessimistic_write'}});
+      if (homeEvidenceOnly && (!charge || charge.isLocked || charge.confirmed || !(Number(charge.amount)<0) ||
+          await protectedExpense(manager,owner,slim.externalTransactionId,business,doc.id)))
+        throw new Error('Queued link target unavailable');
       await recordManualLink(manager,owner,business,slim.id,doc,charge ?? {},'צירוף מסמך לתנועה');
       await docs.update({id:doc.id},{matchedTransactionId:slim.id,matchStatus:'manual_link'});
       await slims.update({id:slim.id},{matchedDocumentId:doc.id});

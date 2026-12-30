@@ -4,8 +4,10 @@ import { ConflictException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { ExtractedDocument as Doc, ExtractedDocStatus as Status, ExtractedDocumentType as Type } from '../documents/extracted-document.entity';
-import { DocumentKind, ExpenseApprovalStatus, ExpenseReportScope } from '../enum';
-import { Expense } from '../expenses/expenses.entity';
+import { DocumentKind } from '../enum';
+import { availableForMatch, evidenceIdentity, protectedExpense } from './evidence-payment';
+import { paymentBusiness } from './intake-transfer';
+import { sharedInvoices } from '../transactions/installment-evidence';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
 import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity';
 import { FullTransactionCache as Cache } from '../transactions/full-transaction-cache.entity';
@@ -19,7 +21,8 @@ const day = (date: Date | string) => new Date(date).toISOString().slice(0,10);
 type Row = ReturnType<typeof summarizeHome>['rows'][number];
 export interface RecommendationAction extends MatchFeedback {
   businessNumber: string;
-  transactionId: number;
+  transactionId?: number;
+  externalTransactionId?: string;
   documentId: number;
   token: string;
   decision: 'accept' | 'dismiss';
@@ -27,17 +30,14 @@ export interface RecommendationAction extends MatchFeedback {
 
 export function recommendation(doc: Doc, payment: HomePayment, business: string, scorer: NameScore) {
   const s = payment.slim;
-  if (!s || s.businessNumber !== business || s.matchedDocumentId || s.isRejected || s.reviewDisposition ||
-      s.privateOverride || payment.privateOverride || s.hasPhysicalDocument || s.confirmed || s.isLocked ||
-      payment.confirmed || payment.isLocked || !(Number(payment.amount) < 0) ||
-      [ExpenseReportScope.TECHNICAL, ExpenseReportScope.ANNUAL].includes(s.reportScope ?? payment.reportScope) ||
+  if (!availableForMatch(payment,s) || (s?.businessNumber ?? payment.businessNumber ?? payment.homeBill?.businessNumber) !== business ||
       doc.businessNumber !== business || doc.documentKind !== DocumentKind.EXPENSE_INVOICE ||
       !types.includes(doc.documentType) || doc.status !== Status.PENDING_REVIEW || !doc.driveFileId ||
       doc.deletedAt || doc.matchedTransactionId || doc.confirmedExpenseId || doc.matchStatus) return null;
   const fit = assessEvidence(doc, payment, scorer, business);
   if (!fit) return null;
   const token = createHash('sha256').update(JSON.stringify([
-    payment.userId, business, s.id, payment.externalTransactionId, payment.merchantName,
+    payment.userId, business, s?.id, payment.externalTransactionId, payment.merchantName,
     day(payment.transactionDate), payment.amount, payment.currency, payment.originalAmount, payment.originalCurrency,
     payment.purchaseDate && day(payment.purchaseDate), payment.installmentNumber, payment.installmentCount,
     doc.id, doc.driveFileId, doc.pairedWithDocumentId, doc.documentType, doc.supplier, doc.supplierId,
@@ -52,8 +52,8 @@ export function recommendation(doc: Doc, payment: HomePayment, business: string,
 export async function withRecommendations(db: DataSource, uid: string, owner: number, business: string,
   rows: Row[], payments: HomePayment[]) {
   const byId = new Map(payments.map(p => [p.externalTransactionId, p]));
-  const missing = rows.filter(r => r.kind === 'business' && r.editable && r.evidence === 'missing' &&
-    r.canAttachDocument && r.transactionId).map(r => byId.get(r.id)).filter(Boolean);
+  const missing = rows.filter(r => r.editable && r.evidence === 'missing' &&
+    r.canAttachDocument).map(r => byId.get(r.id)).filter(Boolean);
   if (!missing.length) return rows;
   const times = missing.map(p => new Date(p.installmentNumber === 1 && p.purchaseDate || p.transactionDate).getTime());
   const window = maxEvidenceDays * 86400000;
@@ -69,7 +69,7 @@ export async function withRecommendations(db: DataSource, uid: string, owner: nu
   if (!documents.length) return rows;
   const [scorer, dismissed] = await Promise.all([loadMerchantScorer(db,uid), dismissedPairs(db,uid,documents.map(d=>d.id))]);
   const suggestions = new Map(missing.map(p => [p.externalTransactionId, documents
-    .filter(d => !dismissed.has(pairKey(p.slim.id,d.id)))
+    .filter(d => !p.slim || !dismissed.has(pairKey(p.slim.id,d.id)))
     .map(d => recommendation(d,p,business,scorer)).filter(Boolean)
     .sort((a,b) => b.score-a.score || a.item.documentId-b.item.documentId).map(r => r.item)]));
   return rows.map(row => suggestions.get(row.id)?.length ? {...row,recommendations:suggestions.get(row.id)} : row);
@@ -77,23 +77,27 @@ export async function withRecommendations(db: DataSource, uid: string, owner: nu
 
 function stale(): never { throw new ConflictException('המסמך או התנועה השתנו. יש לרענן את הנתונים'); }
 export async function decideRecommendation(manager: EntityManager, uid: string, owner: number, body: RecommendationAction) {
-  const {businessNumber,transactionId,documentId,decision} = body;
+  const {businessNumber,documentId,decision} = body;
   if (decision === 'dismiss') requireFeedback(body,decision);
   const lock = {mode:'pessimistic_write' as const};
-  const slim = await manager.findOne(Slim,{where:{userId:uid,businessNumber,id:transactionId},lock});
-  if (!slim) stale();
+  const slim = await manager.findOne(Slim,{where:body.transactionId
+    ? {userId:uid,id:body.transactionId}
+    : {userId:uid,externalTransactionId:body.externalTransactionId},lock});
+  if ((slim?.id ?? null) !== (body.transactionId ?? null) || (slim && slim.userId !== uid)) stale();
   const doc = await manager.findOne(Doc,{where:{userId:owner,businessNumber,id:documentId,deletedAt:IsNull()},lock});
-  const identity = {userId:uid,externalTransactionId:slim.externalTransactionId};
-  const cache = await manager.findOne(Cache,{where:identity,lock});
-  if (!doc || !cache || !cache.category || cache.userId !== uid || slim.userId !== uid) stale();
-  const subId = slim.subCategoryId ?? cache.subCategoryId;
-  const sub = subId && await manager.findOne(SubCategory,{where:{id:subId}});
-  if (sub?.isPrivate || (!slim.isRecognized && sub?.isPrivate !== false)) stale();
+  const externalTransactionId = slim?.externalTransactionId ?? body.externalTransactionId;
+  const cache = await manager.findOne(Cache,{where:{userId:uid,externalTransactionId},lock});
+  if (!doc || !cache || cache.userId !== uid || cache.externalTransactionId !== externalTransactionId ||
+      await paymentBusiness(manager,uid,slim,cache) !== businessNumber) stale();
   if (doc.subCategoryId && (await manager.findOne(SubCategory,{where:{id:doc.subCategoryId}}))?.isPrivate) stale();
-  const suggestion = recommendation(doc,Object.assign(cache,{slim}),businessNumber,await loadMerchantScorer(manager,uid));
+  const suggestion = recommendation(doc,Object.assign(cache,{slim,businessNumber}),businessNumber,await loadMerchantScorer(manager,uid));
   if (!suggestion || suggestion.item.token !== body.token) stale();
-  if (await manager.findOne(Expense,{where:[identity,{userId:uid,businessNumber,sourceDocumentId:doc.id}].flatMap(source =>
-    [{...source,isReported:true},{...source,approvalStatus:ExpenseApprovalStatus.APPROVED}]),lock})) stale();
+  if (await protectedExpense(manager,uid,externalTransactionId,businessNumber,doc.id,doc.pairedWithDocumentId)) stale();
+  if (slim && !slim.businessNumber && decision === 'accept') {
+    await manager.update(Slim,{id:slim.id,userId:uid},{businessNumber});
+  }
+  const transactionId = slim?.id ?? (await manager.save(Slim,evidenceIdentity(cache,businessNumber))).id;
+  if (cache.installmentNumber > 1 && (await sharedInvoices(manager,uid,businessNumber,[transactionId])).has(transactionId)) stale();
   if (await manager.findOne(Doc,{where:{userId:owner,businessNumber,matchedTransactionId:transactionId,deletedAt:IsNull()},lock})) stale();
   if (doc.pairedWithDocumentId && !await manager.findOne(Doc,{where:{id:doc.pairedWithDocumentId,userId:owner,businessNumber,
     pairedWithDocumentId:doc.id,status:Status.PAIRED,deletedAt:IsNull(),confirmedExpenseId:IsNull()},lock})) stale();
