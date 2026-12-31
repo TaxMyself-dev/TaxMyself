@@ -1,13 +1,37 @@
 # Linked documents from email
 
-Connected Gmail and Outlook scans now discover PDF document links in email bodies,
-including messages without file attachments. A successful download enters the existing
-durable email storage/inspection/dedup/processing pipeline. This feature does not
-grant access to private Drive files or supplier accounts and adds no OAuth scopes.
+Ordinary Gmail and Outlook mailbox pulls process attachments only. The
+opt-in staged pipeline can also discover public PDF links in message bodies,
+including messages without attachments. It adds no OAuth scopes and cannot
+log in to personal portals. This document describes that linked path.
+
+## Link discovery and browser admission
+
+- Exact document routes, nearby Hebrew receipt/download wording and explicit
+  new-document notices can identify otherwise generic buttons. A stronger
+  label can promote the same normalized URL. Distinct fallback URLs remain
+  eligible at lower priority. An attachment by itself does not prove that a
+  separate receipt or invoice link is redundant.
+- Skip Google Maps, Adobe reader installation help and bracketed image URLs.
+  Reject unsubscribe actions at discovery and destination validation,
+  including redirects. Keep query tokens opaque.
+- Recognize expired notices and access screens before launching Chrome.
+  A login title or a verification challenge with input controls can avoid
+  browser admission when no actionable document is present. A bare script
+  shell or an explanatory footer alone still permits rendering.
+- For an empty rendered action set, check for a late download or control once
+  after 500 ms, without repeating a click. If no eligible action emerges,
+  return manual handling without a paid selector request. The original
+  reservation, authorization and network checks apply to eligible actions.
+- During a progressive combined run, eight workers share four direct permits
+  and four admissions to the limited Chrome lane. A worker can refill from
+  the next database page while a previous page still has slow browser work.
+  Every admitted item must settle before stage completion. Deferred work is
+  admitted after message discovery has finished.
 
 ## Processing
 
-- New initial/manual/nightly date-window queries no longer require `has:attachment`.
+- The staged diagnostic date-window query does not require `has:attachment`.
   Existing frozen runs and explicit caller queries retain their original meaning.
   This increases mailbox metadata reads; Composio/provider costs have not been measured.
 - Parse MIME text/HTML without executing email HTML. Recognize document/download
@@ -238,3 +262,36 @@ average0.611/0.546vCPU respectively. These are bounded fixture measurements, not
 capacity estimates for real suppliers or concurrent Nest/AI traffic. Real supplier
 URLs were unavailable; generated fixtures must not be reported as real integrations.
 No existing service configuration, traffic, production data or historical jobs changed.
+
+### Context for mail actions
+
+The mail extractor checks the words introducing generic buttons. Specific
+mailing-list removal, card cancellation and purchase prompts are blocked
+before supplier access. The same normalized URL cannot re-enter through a
+plain-text alternative after an unsafe action was identified. Recognized
+mail mirrors, signup footers, surveys and reader setup links are navigation.
+Concrete document paths and accounting labels take precedence over navigation.
+Unknown sources are still eligible under the existing rules. Never treat a
+sender or tracking host alone as proof of irrelevance.
+
+This policy operates at discovery, before the staged downloader. It does not
+enable links on attachment-only jobs or prove that a returned PDF is an invoice.
+Preserve the source and reason for review. Do not count filtered actions,
+authentication gates or unresolved redirects as successful downloads.
+
+### Original and copy handling in staged intake
+
+The reader records an edition hint from immediate action text. Direct JGive
+originals sort before tracked originals. Copies with an original in the same
+message enter the deferred queue. This is scheduling only. Downloads can overlap.
+All destination, reservation and sender checks still apply.
+
+For readable linked PDFs with a hint, isolated local text extraction can verify
+one Hebrew edition marker on a single page. Require a receipt or invoice term,
+two distinct long numbers and a matching hint. Save only the edition and digest
+of normalized text with that marker replaced, never extracted text. STORE holds
+verified copies until its primary pass after ordinary rows. Reuse a stored
+original only for the same owner, run, message and digest with a Drive file.
+This compares text, not graphics or signature validity. Any uncertainty follows
+normal storage and exact-byte deduplication. No prior Drive files are changed.
+Ordinary attachment-only imports remain unchanged.

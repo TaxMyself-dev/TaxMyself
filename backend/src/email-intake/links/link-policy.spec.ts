@@ -428,3 +428,126 @@ describe('discovered link priority', () => {
     ])).toBe('download');
   });
 });
+
+describe('mail link parity', () => {
+  const discover = (html: string, subject = '') => extractDocumentLinks({
+    id: 'm', payload: { mimeType: 'text/html', headers: [{name:'Subject', value:subject}],
+      body: {data:Buffer.from(html).toString('base64url')} },
+  } as any);
+  it('blocks unsubscribe destinations before HTTP, static and relative browser actions', () => {
+    const path = '/ViewerNew/pages/Y_GreeViewer_%75nsubscribe/example';
+    const url = 'https://supplier.example' + path;
+    expect(() => publicLink(url)).toThrow('LINK_UNSAFE_DESTINATION');
+    expect(() => publicLink('https://supplier.example/?action=unsubscribe')).toThrow();
+    expect(discover('<a href="' + url + '">לחץ כאן</a>')).toEqual([]);
+    expect(staticCandidates('<iframe src="' + path + '"></iframe>', url).candidates).toEqual([]);
+    expect(chooseDeterministically([{id:'x',url:path,text:'Download invoice',tag:'A'}])).toBeNull();
+    expect(publicLink('https://supplier.example/download?token=unsubscribe').pathname).toBe('/download');
+  });
+  it('filters reader help, maps and bracketed image assets without discarding the invoice', () => {
+    const html = ['https://www.google.com/maps/place/x','https://www.adobe.com/products/acrobat/readstep2.html','https://supplier.example/invoice.pdf']
+      .map(url => '<a href="' + url + '">Download invoice</a>').join('');
+    expect(discover(html).filter(link => !link.skip).map(link => link.url)).toEqual(['https://supplier.example/invoice.pdf']);
+    const body = 'Download invoice [https://files.example/invoices_invoice_illustration.png]';
+    expect(extractDocumentLinks({id:'m',payload:{mimeType:'text/plain',body:{data:Buffer.from(body).toString('base64url')}}} as any)[0])
+      .toMatchObject({skip:'LINK_IMAGE_ASSET'});
+  });
+  it('requires a matching document endpoint or local receipt context for a generic button', () => {
+    const anchor = (url: string) => '<a href="' + url + '">בלחיצה כאן</a>';
+    expect(discover(anchor('https://files.ezcount.co.il/front/documents/get/example'))).toHaveLength(1);
+    expect(discover(anchor('https://files.ezcount.co.il.other.example/front/documents/get/example'))).toEqual([]);
+    expect(discover(anchor('https://files.ezcount.co.il/offers'))).toEqual([]);
+    expect(discover('ניתן לצפות בקבלה ' + anchor('https://other.example/abc'))).toHaveLength(1);
+  });
+  it('recognizes a precise document notice without treating newsletters as documents', () => {
+    const html = '<a href="https://supplier.example/read">לצפייה</a>';
+    expect(discover(html,'ממתין עבורך מסמך חדש לקריאה')).toHaveLength(1);
+    expect(discover(html,'ממתין עבורך עדכון חדש')).toHaveLength(0);
+  });
+  it('promotes originals, defers backups and preserves separate invoice and receipt URLs', () => {
+    const links = discover(
+      '<a href="https://supplier.example/a">כאן</a><p>מעוניינים להוריד את קבלת המקור?</p>' +
+      '<span>לחצו <a href="https://supplier.example/a">כאן</a></span>' +
+      '<a href="https://supplier.example/b">Download invoice</a>' +
+      '<a href="https://supplier.example/c">Download receipt</a>' +
+      '<p>לא מצליחים להוריד את המסמך?</p><a href="https://supplier.example/d">לחצו כאן</a>',
+    );
+    expect(links.map(l => l.deferred)).toEqual([undefined, undefined, undefined, 'LINK_BACKUP_ACTION']);
+  });
+  const download = (html: string) => {
+    const service = new LinkDownloader({get:jest.fn().mockResolvedValueOnce({
+      status:200, type:'text/html', bytes:Buffer.from(html), url:'https://supplier.example/view',
+    }).mockResolvedValueOnce({status:200, type:'application/pdf',bytes:Buffer.from('%PDF-fixture')})} as any,
+      {} as any, {inspect:async () => ({kind:'readable'})} as any);
+    const fallback = jest.fn(async () => {throw Error('stop before launch');});
+    const result = service.download('https://supplier.example/view', {
+      assertAllowed:async()=>{}, reserveModel:async()=>{}, onBrowserFallback:fallback,
+    });
+    return {result,fallback};
+  };
+  it.each([
+    '<form>על מנת לצפות במכתב, יש לאמת את זהותך על ידי קבלת קוד חד פעמי<input type="radio"></form>',
+    '<title>זיהוי משתמש – חברת ביטוח</title><noscript>enable scripts</noscript>',
+    '<form>כדי לצפות במידע שנשלח אליך, נא הקלד את הסיסמה<input type="password"></form>',
+    '<form>Enter your verification code<input autocomplete="one-time-code"></form>',
+  ])('stops access challenges before browser admission (%s)', async html => {
+    const {result,fallback} = download(html);
+    await expect(result).rejects.toMatchObject({code:'LINK_ACCESS_REQUIRED',diagnostic:{stage:'static_selection'}});
+    expect(fallback).not.toHaveBeenCalled();
+  });
+  it.each([
+    '<script>הזן קוד חד פעמי</script><input type="radio">',
+    '<footer>הזן קוד חד פעמי</footer><input type="hidden">',
+    '<div>קוד חד פעמי עשוי להידרש</div><input>',
+    '<div id="app"></div><noscript>Please enable JavaScript</noscript>',
+  ])('keeps ambiguous pages eligible for rendering (%s)', async html => {
+    const {result,fallback} = download(html);
+    await expect(result).rejects.toMatchObject({code:'LINK_DOWNLOAD_UNAVAILABLE'});
+    expect(fallback).toHaveBeenCalledTimes(1);
+  });
+  it('recognizes an expired link even under a stale code-request heading', async () => {
+    const {result,fallback} = download('<title>קבלת קוד חד פעמי</title>הקישור אינו תקין או שפג תוקפו<input type="hidden">');
+    await expect(result).rejects.toMatchObject({code:'LINK_EXPIRED'});
+    expect(fallback).not.toHaveBeenCalled();
+  });
+  it('prefers an available PDF to an optional authentication form', async () => {
+    const {result,fallback} = download('<title>כניסה למערכת</title><input>הזן קוד חד פעמי<a href="/doc.pdf">Download invoice</a>');
+    await expect(result).resolves.toMatchObject({bytes:Buffer.from('%PDF-fixture')});
+    expect(fallback).not.toHaveBeenCalled();
+  });
+});
+
+describe('mail action context', () => {
+  const url = 'https://mail.example.org/go/opaque';
+  function extract(html: string, subject = 'חשבונית', plain = '') {
+    const part = (mimeType: string, body: string) => ({mimeType, body: {data: Buffer.from(body).toString('base64url')}});
+    return extractDocumentLinks({id: 'm', payload: {
+      headers: [{name: 'Subject', value: subject}],
+      parts: [part('text/plain', plain), part('text/html', html)],
+    }} as any);
+  }
+  it.each(['הטבות למעבר לרכישת כרטיסים לחצו', 'הצעה להצטרפות בשקל אחד בלבד -', 'להסרה מרשימת התפוצה', 'להסיר את עצמכם מרשימת התפוצה, אנא לחצו', 'לבטל את הכרטיס בלחיצה', 'להסרה מהמשך קבלת דברי פרסומת באמצעות דוא&quot;ל'])('blocks unsafe action even with plain alternative %s', prompt => {
+    expect(extract(prompt + '<a href="' + url + '">כאן</a>', 'חשבונית', 'invoice ' + url))
+      .toEqual([expect.objectContaining({skip: 'LINK_UNSAFE_ACTION'})]);
+  });
+  it.each(['אם אינכם רואים מייל זה אנא', 'לא ניתן לצפות במייל?', 'קיבלתם את המייל מחבר/ה?', 'להתקנת תוכנת Adobe Reader לחץ'])('recognizes footer %s', prompt => {
+    expect(extract(prompt + '<a href="' + url + '">לחצו כאן</a>')[0].skip).toBe('LINK_GENERIC_NAVIGATION');
+  });
+  it('never downloads the text alternative of an unsubscribe button', () => {
+    expect(extract('<a href="' + url + '">הסרה</a>', 'חשבונית', 'invoice ' + url)).toEqual([]);
+  });
+  it('does not mistake a call to donate for a receipt link', () => {
+    expect(extract('<a href="' + url + '">לתרומה מהירה וקבלה מיידית לחצו</a>')[0].skip).toBe('LINK_UNSAFE_ACTION');
+  });
+  it('keeps a neighboring receipt on the same tracking host and a concrete PDF', () => {
+    const links = extract('להסרה מרשימת התפוצה <a href="' + url + '">לחצו כאן</a>' +
+      ' לצפות בקבלה <a href="' + url + '/2">כאן</a>' +
+      ' אם אינכם רואים מייל זה <a href="' + url + '/3.pdf">לחצו כאן</a>');
+    expect(links.filter(x => !x.skip).map(x => x.url)).toEqual([url + '/2', url + '/3.pdf']);
+  });
+  it('keeps an unknown action deferred and an explicit document action eligible', () => {
+    const links = extract('<a href="' + url + '">לחצו כאן</a> אם אינכם רואים מייל זה <a href="' + url + '/2">הורדת קבלה</a>', 'עדכון');
+    expect(links[0].deferred).toBe('LINK_AMBIGUOUS_ACTION');
+    expect(links[1].skip).toBeUndefined();
+  });
+});

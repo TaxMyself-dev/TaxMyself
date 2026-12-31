@@ -842,3 +842,25 @@ it('protects every diagnostic route with authentication and the real admin guard
   const context = {switchToHttp: () => ({getRequest: () => ({user: {firebaseId:'owner'}})})};
   await expect(guard.canActivate(context as any)).rejects.toThrow('Admin access required');
 });
+
+describe('verified receipt fallback', () => {
+  it.each([true,false])('waits for primary STORE and requires a retained original (%s)', async present => {
+    const f = fixture(6);
+    const inspection_json = { edition: {kind:'copy', fingerprint:'stamp'} };
+    f.query.mockImplementation(async (sql:string, args:any[]) => {
+      if (sql.startsWith('SELECT id,message_id') && args[1] === 'INSPECTED')
+        return [{kind:'link', id:'backup', message_id:'msg', inspection_json}];
+      if (sql.startsWith('SELECT content,inspection_json')) return [{content:Buffer.from('pdf'), inspection_json}];
+      if (sql.startsWith('SELECT a.import_id')) return present ? [{import_id:13}] : [];
+      return [];
+    });
+    await (f.service as any).processStage(f.run, {}, 'STORE', false);
+    expect(f.storage.accept).not.toHaveBeenCalled();
+    await (f.service as any).processStage(f.run, {}, 'STORE');
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('d.drive_file_id IS NOT NULL'),
+      ['owner','run','msg','stamp'], expect.anything());
+    expect(f.storage.accept).toHaveBeenCalledTimes(present ? 0 : 1);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET import_id=?,state=?'),
+      [present ? 13 : 42, present ? 'DUPLICATE' : 'STORED','backup','run'], expect.anything());
+  });
+});
