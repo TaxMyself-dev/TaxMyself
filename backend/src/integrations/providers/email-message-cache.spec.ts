@@ -27,7 +27,7 @@ describe('cached Gmail MIME keeps live security boundaries',()=>{
   function setup(){
     const execute=jest.fn(async()=>({messageId:'m',payload:message().payload}));
     const assertAccount=jest.fn(async()=>true);
-    const fetchGmailMessageBatch=jest.fn(async()=>new Map([['m', {payload:message().payload}]]));
+    const fetchGmailMessageBatch=jest.fn(async()=>new Map([['m', {id:'m',payload:message().payload}]]));
     const integrations:any={findByConnectedAccountId:jest.fn(async()=>({status:'ACTIVE',connectionBackend:'COMPOSIO'})),expireConnectedAccount:jest.fn()};
     const provider=new ComposioGmailProvider({execute,assertAccount,fetchGmailMessageBatch} as any,integrations,{} as any);
     return {provider,execute,assertAccount,integrations};
@@ -83,4 +83,14 @@ it('passes batch throttling to the scanner instead of issuing single reads', asy
     if(previous === undefined) delete process.env.LOCAL_EMAIL_JOBS;
     else process.env.LOCAL_EMAIL_JOBS = previous;
   }
+});
+
+it('expires derived sources without extending their lifetime on read', () => {
+  let now = 0;
+  const cache = new EmailMessageCache<string>(100, 2, 100, () => now);
+  cache.remember('a', 'url');
+  now = 99;
+  expect(cache.peek('a')).toBe('url');
+  now = 100;
+  expect(cache.peek('a')).toBeUndefined();
 });

@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { EmailAccountContext, EmailMessage, EmailPart, EmailProvider } from '../providers/email-provider';
+import { EmailRuleBlockedError } from '../../email-intake/email-routing.policy';
 import { EmailProviderError } from '../providers/email-provider.error';
 import { UserIntegration } from '../entities/user-integration.entity';
 import { IntegrationProvider, IntegrationStatus } from '../enums/integrations.enums';
@@ -17,6 +18,9 @@ import { extractPdfText, PdfTextExtractionOutcome } from '../utils/pdf-text-extr
 import { UserIntegrationsService } from './user-integrations.service';
 import { emailImageAssetReason } from '../utils/email-image-asset';
 import { decideEmailIntake } from '../utils/email-intake-decision';
+import { EmailMessageCache } from '../providers/email-message-cache';
+import { gmailScan } from '../providers/gmail-initial-scan';
+import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { extractDocumentLinks } from '../../email-intake/links/link-policy';
 
 /**
@@ -147,6 +151,23 @@ export interface GmailMessageScanResult {
 @Injectable()
 export class GmailReaderService {
   private readonly logger = new Logger(GmailReaderService.name);
+  // Only derived source data, never an access grant. Same lifetime as Gmail MIME.
+  private readonly linkSources = new EmailMessageCache<{url: string; sender: string | null}>(120_000, 2048, 4 * 1024 * 1024);
+
+  private readonly attachmentSources = new EmailMessageCache<{
+    id: string; filename: string; sender: string | null;
+  }>(120_000, 1024, 2 * 1024 * 1024);
+
+  private attachmentKey(integration: UserIntegration, messageId: string, path: string) {
+    const run = gmailScan.getStore()?.reads.runId ?? pipelineTrace.getStore()?.runId;
+    if (!run || integration.provider !== IntegrationProvider.GOOGLE) return;
+    return JSON.stringify([run, this.sourceKey(integration, messageId, path)]);
+  }
+
+  private sourceKey(integration: UserIntegration, messageId: string, path: string) {
+    const account = this.accountContext(integration);
+    return JSON.stringify([account.environment, account.firebaseId, integration.id, account.connectedAccountId, messageId, path]);
+  }
 
   constructor(
     private readonly userIntegrationsService: UserIntegrationsService,
@@ -173,14 +194,53 @@ export class GmailReaderService {
   /** Durable scanner: metadata and MIME paths, never a buffered mailbox scan. */
   async durablePage(integration: UserIntegration, query: string, cursor?: string) {
     this.assertUsableIntegration(integration);
-    return this.emailProvider.listMessages(this.accountContext(integration), query, 50, cursor);
+    const initial = integration.provider === IntegrationProvider.GOOGLE && gmailScan.getStore() &&
+      /^after:\d+ before:\d+(?: filename:pdf| has:attachment)?$/.test(query);
+    return this.emailProvider.listMessages(this.accountContext(integration), query, initial ? 500 : 50, cursor);
   }
   async durableMessageBatch(integration: UserIntegration, ids: readonly string[]) {
     this.assertUsableIntegration(integration);
     return this.emailProvider.getMessageBatch(this.accountContext(integration), ids);
   }
 
-  async durableParts(integration: UserIntegration, messageId: string, prefetched?: EmailMessage, source: 'attachments' | 'links' | 'both' = 'both') {
+  // Consume a fresh group as one operation. Only the derived part descriptors
+  // leave this method. Recheck consent, live membership and each sender after
+  // fetching, even when the response was too large for the MIME cache.
+  async initialAttachmentBatch(integration: UserIntegration, ids: readonly string[]) {
+    const result = new Map<string, Awaited<ReturnType<GmailReaderService['durableParts']>>>();
+    if (!gmailScan.getStore() || integration.provider !== IntegrationProvider.GOOGLE ||
+        ids.length < 2 || ids.length > 5 || !this.emailProvider.assertCachedAccess)
+      throw new EmailProviderError('ACCESS');
+    const messages = await this.durableMessageBatch(integration, ids);
+    const checks = await Promise.allSettled(ids.map(async id => {
+      const message = messages.get(id);
+      if (!message || message.id !== id) return;
+      const senderEmail = message.payload.headers?.find(h => h.name?.toLowerCase() === 'from')?.value;
+      try {
+        await this.emailProvider.assertCachedAccess!({ ...this.accountContext(integration), senderEmail });
+      } catch (error) {
+        // A sender rule can change during a read. Re-evaluate that message
+        // on the single path, where a blocked item is durably filtered.
+        if (error instanceof EmailRuleBlockedError) return;
+        throw error;
+      }
+      return message;
+    }));
+    for (const check of checks) if (check.status === 'rejected') throw check.reason;
+    for (const check of checks) {
+      if (check.status !== 'fulfilled' || !check.value) continue;
+      const message = check.value;
+      try {
+        result.set(message.id, await this.durableParts(integration, message.id, message, 'attachments'));
+      } catch (error) {
+        // Let the ordinary single-message path handle malformed MIME in isolation.
+        if (!(error instanceof EmailProviderError) || error.category !== 'CONTRACT') throw error;
+      }
+    }
+    return result;
+  }
+
+  async durableParts(integration: UserIntegration, messageId: string, prefetched?: EmailMessage, source: 'attachments' | 'links' | 'both' = 'both', retryLinks?: () => void) {
     this.assertUsableIntegration(integration);
     const account = this.accountContext(integration);
     if (source === 'attachments' && integration.provider === IntegrationProvider.GOOGLE) account.attachmentDiscovery = true;
@@ -199,18 +259,48 @@ export class GmailReaderService {
       if (!format) { if(part.filename) parts.push({path,filename:part.filename.slice(0,500),mimeType:mime,skip:'UNSUPPORTED_TYPE'}); return; }
       const metadataSignal = !!findKeywordMatchSource(part.filename ?? '', subject, snippet);
       const verdict = this.isLikelyReceiptAttachment(part, metadataSignal, format);
+      if (!verdict.reason && message.id === messageId && part.body.attachmentId && !part.body.data) {
+        const key = this.attachmentKey(integration, messageId, path);
+        if (key) this.attachmentSources.remember(key, {
+          id: part.body.attachmentId, filename: part.filename || 'attachment-' + path, sender: header('from') || null,
+        });
+      }
       parts.push({...(verdict.reason ? { skip: verdict.reason } : {}),metadata:{...(format !== 'pdf' ? { accountingContext: metadataSignal } : {}),gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date')},path,filename:(part.filename||('attachment-'+path+'.'+format)).replace(/[\\/\x00-\x1f]/g,'-').slice(0,500),mimeType:format==='pdf'?'application/pdf':format==='png'?'image/png':'image/jpeg'});
     };
     if (source !== 'links') walk(message.payload,'root',0);
-    for(const link of source === 'attachments' ? [] : extractDocumentLinks(message))parts.push({
-      path:link.path,filename:'linked-document.pdf',mimeType:'application/pdf',
-      ...(link.skip ? {skip:link.skip} : {}),
-      metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label,linkDeferred:link.deferred},
-    });
+    if (source === 'attachments') return parts;
+    let links: ReturnType<typeof extractDocumentLinks>;
+    try { links = extractDocumentLinks(message); }
+    catch (error) {
+      // A malformed body must not discard independently discovered attachments.
+      if (!retryLinks) throw error;
+      retryLinks();
+      return parts;
+    }
+    for (const link of links) {
+      if (!link.skip && message.id === messageId && integration.provider === IntegrationProvider.GOOGLE && pipelineTrace.getStore()?.runId) {
+        this.linkSources.remember(this.sourceKey(integration, messageId, link.path), {
+          url: link.url, sender: header('from') || null,
+        });
+      }
+      parts.push({
+        path:link.path,filename:'linked-document.pdf',mimeType:'application/pdf',
+        ...(link.skip ? {skip:link.skip} : {}),
+        metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label,linkDeferred:link.deferred,...(link.edition ? { linkEdition:link.edition } : {})},
+      });
+    }
     return parts;
   }
   async assertLinkedSource(integration:UserIntegration,messageId:string,path:string):Promise<string>{
-    // Reuse fresh MIME from the provider cache while rechecking ownership and sender rules.
+    this.assertUsableIntegration(integration);
+    if (integration.provider === IntegrationProvider.GOOGLE && pipelineTrace.getStore()?.runId && this.emailProvider.assertCachedAccess) {
+      const source = this.linkSources.peek(this.sourceKey(integration, messageId, path));
+      if (source) {
+        await this.emailProvider.assertCachedAccess({ ...this.accountContext(integration), senderEmail: source.sender });
+        return source.url;
+      }
+    }
+    // Cold start, eviction or provider without a source guard: verify from MIME.
     const parts=await this.durableParts(integration,messageId,undefined,'links');
     const part=parts.find(p=>p.path===path&&p.path.startsWith('link:'));
     if(!part?.metadata?.documentLink || part.skip)throw new EmailProviderError('CONTRACT');
@@ -219,8 +309,17 @@ export class GmailReaderService {
   async durableDownload(integration: UserIntegration, messageId: string, path: string): Promise<Buffer> {
     this.assertUsableIntegration(integration);
     const account=this.accountContext(integration);
-    let message=await this.emailProvider.getMessage(account,messageId);
+    // Only a locator from verified MIME. The provider checks consent, sender,
+    // active ownership and quota on the actual download. Never cache file bytes.
+    const key = this.attachmentKey(integration, messageId, path);
+    const ref = key && this.attachmentSources.take(key);
+    if (ref) account.senderEmail = ref.sender;
+    let message = ref ? undefined : await this.emailProvider.getMessage(account, messageId);
     const download = async () => {
+      if (!message) {
+        if (!ref) throw new EmailProviderError('CONTRACT');
+        return this.emailProvider.downloadAttachment(account, messageId, ref.id, ref.filename);
+      }
       account.senderEmail=message.payload.headers?.find(header=>header.name?.toLowerCase()==='from')?.value || null;
       if(!/^root(?:\.\d+)*$/.test(path))throw new EmailProviderError('CONTRACT');
       let part=message.payload;

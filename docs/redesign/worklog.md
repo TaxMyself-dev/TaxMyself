@@ -2934,3 +2934,9 @@ production build passed. See docs/tasks/active/KT-theme-book.md. No push.
 ## AI onboarding reminder contrast
 
 Integrated 7ea6bacde from codex/reminder-contrast. Dark mode uses the panel surface under the gradient outline and dark text on lime. TopNav passed 32 desktop/mobile checks. No schema changes.
+
+## Gmail stage one
+
+Combined initial attachment scheduling and shared account checks with
+separate staged link diagnostics. Ordinary pulls still exclude links.
+See docs/tasks/active/gmail-stage1-main.md for release and DEV scope.

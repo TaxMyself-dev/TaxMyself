@@ -36,6 +36,12 @@ export class ConnectedEmailProvider extends EmailProvider {
     return (await this.provider(account)).getMessage(account, id, options);
   }
 
+  async assertCachedAccess(account: EmailAccountContext) {
+    const provider = await this.provider(account);
+    if (!provider.assertCachedAccess) throw new EmailProviderError('ACCESS');
+    await provider.assertCachedAccess(account);
+  }
+
   async downloadAttachment(account: EmailAccountContext, id: string, attachment: string, filename: string) {
     return (await this.provider(account)).downloadAttachment(account, id, attachment, filename);
   }

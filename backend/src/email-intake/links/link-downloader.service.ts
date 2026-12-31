@@ -25,9 +25,22 @@ import {
   isDocumentCandidate,
 } from './link-policy';
 
+// Match a challenge, not an incidental mention of codes in the footer.
+function accessChallenge(text: string, title: string, hasFormInput: boolean) {
+  const clean = (value: string) => value.replace(/[\u200e\u200f\u202a-\u202e]/g, '').replace(/\s+/g, ' ').trim();
+  if (/^(?:זיהוי משתמש|אימות זהות|כניסה למערכת|sign in|log in)(?:$|\s*[-–—|:])/i.test(clean(title)))
+    return true;
+  if (!hasFormInput) return false;
+  const prompt = clean(text);
+  return /(?:יש לאמת את זהותך|לאימות זהותך|לקבלת גישה|לפתיחת המכתב|כדי לצפות|על מנת לצפות).{0,160}(?:קוד חד[ ־-]?פעמי|הקלד את הסיסמה|(?:הזן|הזינו) את הסיסמה)/.test(prompt) ||
+    /(?:הזן|הזינו|הקלד|הקלידו|שלח לי) (?:את )?ה?קוד (?:ה?חד[ ־-]?פעמי|האימות)|(?:enter|send me) (?:your |a |the )?(?:one[- ]time|verification) (?:code|password)/i.test(prompt);
+}
+
 export function staticCandidates(html: string, base: string) {
   const candidates: LinkCandidate[] = [];
   const texts: string[] = [];
+  let title = '';
+  let hasFormInput = false;
   const nodeText = (n: any, depth = 0): string =>
     depth > 100
       ? ''
@@ -39,6 +52,10 @@ export function staticCandidates(html: string, base: string) {
   const visit = (n: any, depth = 0) => {
     if (depth > 100) return;
     if (['script', 'style', 'noscript'].includes(n.tagName)) return;
+    if (n.tagName === 'title') title = nodeText(n).slice(0, 180);
+    if (n.tagName === 'input' && !n.attrs?.some(a =>
+      a.name === 'disabled' || a.name === 'hidden' || (a.name === 'type' && /^(hidden|submit|button)$/i.test(a.value))))
+      hasFormInput = true;
     if (n.nodeName === '#text') texts.push(n.value);
     if (['a', 'iframe', 'embed', 'object'].includes(n.tagName)) {
       const value = n.attrs?.find((a) =>
@@ -60,7 +77,7 @@ export function staticCandidates(html: string, base: string) {
     for (const child of n.childNodes || []) visit(child, depth + 1);
   };
   visit(parse(html));
-  return { candidates, text: texts.join(' ').slice(0, 1600) };
+  return { candidates, text: texts.join(' ').slice(0, 1600), title, hasFormInput };
 }
 async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -194,6 +211,10 @@ export class LinkDownloader {
             : chooseDeterministically(data.candidates);
         const candidate = data.candidates.find((c) => c.id === selected);
         if (!candidate?.url) {
+          // Keep real downloads available even on pages with an optional sign-in.
+          if (!data.candidates.some(isDocumentCandidate) &&
+              accessChallenge(data.text, data.title, data.hasFormInput))
+            throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
           current = response.url;
           break;
         }
@@ -235,7 +256,7 @@ export class LinkDownloader {
   }
   private assertPageAccessible(text: string) {
     if (
-      /link (?:has )?expired|(?:תוקף הקישור פג|הקישור פג(?: תוקף)?|הקישור אינו בתוקף)|document (?:was )?removed/i.test(
+      /link (?:has )?expired|(?:תוקף הקישור פג|הקישור פג(?: תוקף)?|הקישור אינו בתוקף|הקישור אינו תקין או שפג תוקפו)|document (?:was )?removed/i.test(
         text,
       )
     )
@@ -418,7 +439,8 @@ export class LinkDownloader {
         }
         return null;
       };
-      for (let step = 0; step < 3; step++) {
+      let waitedForControls = false;
+      for (let step = 0; step < 3;) {
         const existing = await downloaded();
         if (existing) return existing;
         if (signal.aborted) throw Error();
@@ -435,6 +457,8 @@ export class LinkDownloader {
             .slice(0, 60);
           return {
             text: document.body.innerText.slice(0, 1600),
+            title: document.title.slice(0, 180),
+            hasFormInput: !!document.querySelector('input:not([type=hidden]):not([disabled]):not([hidden])'),
             candidates: visible.map((node: HTMLElement, i) => {
               node.setAttribute('data-keepintax-download', 'c' + i);
               return {
@@ -463,9 +487,12 @@ export class LinkDownloader {
             !classifyDiscoveredLink(c.url ? c.url : '', c.text).skip &&
             (!c.url || !/^javascript:/i.test(c.url)),
         );
+        const documentActions = candidates.filter(isDocumentCandidate);
+        if (!documentActions.length &&
+            accessChallenge(data.text, data.title || '', data.hasFormInput))
+          throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
         const trace = pipelineTrace.getStore();
         if (trace) {
-          const documentActions = candidates.filter(isDocumentCandidate);
           await trace.record('LINK_CHROME_OBSERVATION', {
             reason: /הורדת מסמך pdf/i.test(data.text) ? 'LINK_CHROME_PDF_DOWNLOAD_PAGE' : 'LINK_CHROME_CONTROL_COUNTS',
             count: data.candidates.length,
@@ -473,15 +500,30 @@ export class LinkDownloader {
             downloadControlCount: candidates.filter(c => /download|להורדה|הורדת|הורד/i.test(c.text)).length,
           });
         }
+        if (!documentActions.length) {
+          // A model cannot select an action that passes the post-selection guard.
+          // Allow one late render/download without repeating any clicks.
+          if (!waitedForControls) {
+            waitedForControls = true;
+            await new Promise(resolve => setTimeout(resolve, 500));
+            continue;
+          }
+          throw Object.assign(new LinkDownloadError('LINK_MANUAL_REQUIRED'), {
+            diagnostic: { stage, reason: 'NO_SAFE_CANDIDATE' },
+          });
+        }
+        step++;
         let choice = chooseDeterministically(candidates);
         if (!choice) {
-          await context.assertAllowed();
           choice = await pipelineTimed('LINK_CHROME_MODEL_SELECTION', () => this.selector.choose(
-            candidates,
+            documentActions,
             data.text,
             metrics,
             signal,
-            context.reserveModel,
+            async () => {
+              await context.assertAllowed();
+              await context.reserveModel();
+            },
             context,
           ));
         }
