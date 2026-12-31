@@ -415,3 +415,63 @@ describe("invoice evidence v3", () => {
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 });
+
+describe("rounding with adjacent discounts", () => {
+  const invoice = {
+    vat_exempt_amount: null,
+    vat_taxable_base: null,
+    amount_before_vat: 100,
+    amount: 118.2,
+    vat: 18,
+    printed_vat_rate: 18,
+    rounding_amount: 0.2,
+  };
+
+  it("counts the same signed discount and rounding only once", () => {
+    expect(() => {
+      validateDocumentAnalysis(
+        result({
+          ...invoice,
+          rounding_evidence: "הנחה: -0.20; עיגול סכומים: -0.20",
+        }),
+        1
+      );
+    }).not.toThrow();
+  });
+
+  it.each([
+    "עיגול -0.30; הנחה -0.20",
+    "עיגול -0.20; עיגול -0.20",
+    "עיגול -0.20; סהכ 100",
+    "הנחה: -0.20; עיגול %0.20",
+  ])("rejects ambiguous or unrelated evidence %s", (roundingEvidence) => {
+    expect(() => {
+      validateDocumentAnalysis(
+        result({ ...invoice, rounding_evidence: roundingEvidence }),
+        1
+      );
+    }).toThrow(/ROUNDING/u);
+  });
+
+  it("checks inclusive VAT independently when no net was printed", () => {
+    const inclusive = {
+      ...invoice,
+      amount_before_vat: null,
+      amount: 118,
+      rounding_evidence: "עיגול: ‎-0.20; %הנחה: ‎-0.17",
+    };
+
+    expect(() => {
+      validateDocumentAnalysis(result(inclusive), 1);
+    }).not.toThrow();
+    expect(() => {
+      validateDocumentAnalysis(result({ ...inclusive, vat: 17.99 }), 1);
+    }).toThrow(/ROUNDING/u);
+    expect(() => {
+      validateDocumentAnalysis(
+        result({ ...inclusive, printed_vat_rate: null }),
+        1
+      );
+    }).toThrow(/ROUNDING/u);
+  });
+});

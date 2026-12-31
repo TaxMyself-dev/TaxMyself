@@ -62,23 +62,61 @@ export type DocumentAnalysis = typeof documentAnalysisSchema.Type;
 type DocumentRow = DocumentAnalysis["invoices"][number];
 
 const verifyRoundingLiteral = (value: number, label: string) => {
-  const numbers = label.match(/[-+−]?\d+(?:[.,]\d+)?/gu) ?? [];
+  // A percentage discount next to a rounding amount is not a second
+  // rounding amount. Only accept one labelled line, never another total.
+  const lines = label.split(/[;\n]/u).map((part) => part.trim());
+
+  const rounding = lines.filter((part) =>
+    /עיגול|round(?:ed|ing)?/iu.test(part)
+  );
+
+  if (
+    rounding.length !== 1 ||
+    lines.some(
+      (part) => part !== rounding[0] && !/הנח[הת]|discount/iu.test(part)
+    )
+  ) {
+    throw new Error("DOCUMENT_ANALYSIS_ROUNDING_UNVERIFIED");
+  }
+
+  const numbers = rounding[0]?.match(/[-+−]?\d+(?:[.,]\d+)?/gu) ?? [];
   const printed = Number(numbers[0]?.replace(",", ".").replace("−", "-"));
-  const isLabel = label.length <= 100 && /עיגול|round(?:ed|ing)?/iu.test(label);
+  const isLabel = label.length <= 100 && !rounding[0]?.includes("%");
+
   const isLiteral =
     numbers.length === 1 &&
     Math.abs(Math.abs(printed) - Math.abs(value)) < 0.000001;
+
   const signed = printed === value || /הנח[הת]|discount/iu.test(label);
 
-  if (!isLabel || !isLiteral || !signed || Math.abs(value) > 1) {
+  const validLiteral = isLabel && isLiteral && signed;
+
+  if (!validLiteral || Math.abs(value) > 1) {
     throw new Error("DOCUMENT_ANALYSIS_ROUNDING_UNVERIFIED");
   }
 
   return printed;
 };
 
-// Evidence must contain the printed magnitude. The sign of a discount column
-// can differ from the effect on gross. Never infer a rounding line from a gap.
+const inclusiveVatAgrees = (row: DocumentRow) => {
+  const { amount, vat, printed_vat_rate: rate } = row;
+
+  if (amount === null || vat === null || rate === null) {
+    return false;
+  }
+
+  if (rate <= 0 || rate > 100) {
+    return false;
+  }
+
+  return (
+    row.vat_taxable_base === null &&
+    row.vat_exempt_amount === null &&
+    Math.abs((amount * rate) / (100 + rate) - vat) <= 0.005001
+  );
+};
+
+// The sign of a discount may differ from its effect on gross. Require printed evidence.
 const printedRounding = (row: DocumentRow): number => {
   const value = row.rounding_amount;
 
@@ -88,6 +126,12 @@ const printedRounding = (row: DocumentRow): number => {
 
   const label = row.rounding_evidence?.trim() ?? "";
   const printed = verifyRoundingLiteral(value, label);
+
+  // With no printed net there is nothing to adjust. Independently check
+  // the inclusive VAT to the cent and keep the printed gross unchanged.
+  if (row.amount_before_vat === null && inclusiveVatAgrees(row)) {
+    return 0;
+  }
 
   if (
     row.amount_before_vat === null ||
