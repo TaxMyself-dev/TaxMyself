@@ -35,3 +35,5 @@ npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,Chro
 ```
 
 An isolated Chrome preview with the component styles and assets also showed readable Hebrew, a dark label on lime, a visible close icon and the gradient outline during the pulse in both themes. No signed-in end-to-end run.
+
+Local integration check against main 55fa66c64: node frontend/scripts/start-local.js --print-config confirmed frontend 4200, backend 3000 and http://localhost:3000/. Angular serve, backend .env PORT and process checks showed no conflicting override. The candidate retains the exact frontend tree tested at 7ea6bacde.

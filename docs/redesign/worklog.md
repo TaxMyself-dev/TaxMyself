@@ -2930,3 +2930,7 @@ Local integration 5fd2ebbf3 keeps the Home evidence controls added by
 fce4202f5 and the light colors from cf374ec72. W2 theme c8b7a5f6a passed
 50 browser tests before integration. Combined Home tests 111/111 and
 production build passed. See docs/tasks/active/KT-theme-book.md. No push.
+
+## AI onboarding reminder contrast
+
+Integrated 7ea6bacde from codex/reminder-contrast. Dark mode uses the panel surface under the gradient outline and dark text on lime. TopNav passed 32 desktop/mobile checks. No schema changes.
