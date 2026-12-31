@@ -61,6 +61,31 @@ export type DocumentAnalysis = typeof documentAnalysisSchema.Type;
 
 type DocumentRow = DocumentAnalysis["invoices"][number];
 
+// Evidence must contain the printed magnitude. The sign of a discount column
+// is reversed only when explicitly labeled. Never infer rounding from a gap.
+const printedRounding = (row: DocumentRow): number => {
+  const value = row.rounding_amount;
+  if (value === null || value === 0) return 0;
+  const label = row.rounding_evidence?.trim() ?? "";
+  const numbers = label.match(/[-+−]?\d+(?:[.,]\d+)?/gu) ?? [];
+  const printed = Number(numbers[0]?.replace(",", ".").replace("−", "-"));
+  if (
+    !Number.isFinite(value) ||
+    Math.abs(value) > 1 ||
+    !/עיגול|round(?:ed|ing)?/iu.test(label) ||
+    label.length > 100 ||
+    numbers.length !== 1 ||
+    Math.abs(Math.abs(printed) - Math.abs(value)) > 0.000001 ||
+    (printed !== value && !/הנח[הת]|discount/iu.test(label)) ||
+    row.amount_before_vat === null ||
+    row.vat === null ||
+    row.amount === null
+  ) {
+    throw new Error("DOCUMENT_ANALYSIS_ROUNDING_UNVERIFIED");
+  }
+  return value;
+};
+
 const validateVat = (row: DocumentRow): void => {
   const {
     amount,
@@ -70,6 +95,7 @@ const validateVat = (row: DocumentRow): void => {
     vat_exempt_amount: exempt,
   } = row;
 
+  const rounding = printedRounding(row);
   if ((base === null) !== (exempt === null)) {
     throw new Error("DOCUMENT_ANALYSIS_INCOMPLETE_VAT_SPLIT");
   }
@@ -82,14 +108,25 @@ const validateVat = (row: DocumentRow): void => {
     return;
   }
 
+  const rate = row.printed_vat_rate;
+  const taxable = base ?? net;
+  if (
+    rate !== null &&
+    (!Number.isFinite(rate) ||
+      rate < 0 ||
+      rate > 100 ||
+      (taxable !== null && Math.abs((taxable * rate) / 100 - vat) > 0.020001))
+  ) {
+    throw new Error("DOCUMENT_ANALYSIS_RATE_MISMATCH");
+  }
   const deltas = [Math.max(0, vat - amount)];
 
   if (net !== null) {
-    deltas.push(Math.abs(net + vat - amount));
+    deltas.push(Math.abs(net + vat + rounding - amount));
   }
 
   if (base !== null && exempt !== null) {
-    deltas.push(Math.abs(base + exempt + vat - amount));
+    deltas.push(Math.abs(base + exempt + vat + rounding - amount));
   }
 
   if (deltas.some((delta) => delta > 0.020001)) {
@@ -149,7 +186,8 @@ const validateRow = (row: DocumentRow, catalogLength: number): void => {
  */
 export const validateDocumentAnalysis = (
   result: DocumentAnalysis,
-  catalogLength: number
+  catalogLength: number,
+  uploadedAt?: string
 ): void => {
   if (result.invoices.length > 100) {
     throw new Error("DOCUMENT_ANALYSIS_INVALID_ENVELOPE");
@@ -179,5 +217,23 @@ export const validateDocumentAnalysis = (
 
   for (const row of result.invoices) {
     validateRow(row, catalogLength);
+    if (
+      ["invoice", "receipt", "tax_invoice_receipt", "credit_invoice"].includes(
+        row.document_type
+      )
+    ) {
+      if (!row.date || row.amount === null)
+        throw new Error("DOCUMENT_ANALYSIS_MISSING_FIELDS");
+      if (row.date_uncertain)
+        throw new Error("DOCUMENT_ANALYSIS_DATE_UNCERTAIN");
+      // An old invoice is valid evidence. Ask for review instead of changing its year.
+      if (uploadedAt) {
+        const age =
+          (Date.parse(uploadedAt.slice(0, 10)) - Date.parse(row.date)) /
+          86400000;
+        if (age < -7 || age > 730)
+          throw new Error("DOCUMENT_ANALYSIS_DATE_REVIEW");
+      }
+    }
   }
 };

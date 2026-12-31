@@ -29,6 +29,7 @@ export interface DocumentAnalysisInput {
   estimatedInput: number;
   /** PDF page/image count supplied by scoped preparation, also used for IPM admission. */
   images: number;
+  uploadedAt?: string;
   beforeAnalyze?: () => Promise<void>;
   bytes: Uint8Array;
   mimeType: string;
@@ -106,7 +107,7 @@ export const analyzeDocument = async (
     ],
   });
 
-  const result = Schema.decodeUnknownSync(documentAnalysisSchema)(
+  const decoded = Schema.decodeUnknownSync(documentAnalysisSchema)(
     response.output
   );
 
@@ -120,8 +121,17 @@ export const analyzeDocument = async (
     cacheRead: response.usage.inputTokenDetails?.cacheReadTokens ?? 0,
   };
 
+  const result = {
+    ...decoded,
+    invoices: decoded.invoices.map((row) => ({
+      ...row,
+      payment_card_last4: /^\d{4}$/u.test(row.payment_card_last4 ?? "")
+        ? row.payment_card_last4
+        : null,
+    })),
+  };
   try {
-    validateDocumentAnalysis(result, catalog.length);
+    validateDocumentAnalysis(result, catalog.length, input.uploadedAt);
 
     if (
       result.reason === "decorative_image" &&
