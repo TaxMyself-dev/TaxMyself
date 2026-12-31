@@ -93,7 +93,6 @@ export class ArchivedDocumentsPage implements OnInit {
     this.selectedRetryFiles.set(rows.filter(row=>!row['freshAnalysis'] && row['canRetryProcessing'] && typeof row['driveFileId']==='string').map(row=>String(row['driveFileId'])));
   }
   private analysisDetail(item:ArchivedItem):string {
-    if(item.missingCardLast4)return 'לא נמצא כרטיס מחובר שמסתיים ב־'+item.missingCardLast4+'. כדאי לבדוק את החיבורים.';
     if(!item.analysisReason)return '';
     const reasons:Record<string,string>={
       unreadable:'לא הצלחנו לקרוא את המסמך.',ambiguous:'לא ניתן לזהות את המסמך בוודאות.',
@@ -350,7 +349,7 @@ export class ArchivedDocumentsPage implements OnInit {
         sourceIconClass: sourceIcon?.iconClass ?? null,
         sourceIconUrl: sourceIcon?.iconUrl ?? null,
         statusLabel: retryInProgress ? 'ניתוח חוזר בתהליך' : item.processingIssue ? ({DOWNLOAD_REQUIRED:'לא ניתן להוריד את המסמך',ANALYSIS_FAILED:'ניתוח נכשל',INVALID_FILE:'קובץ לא תקין',LIMIT_EXCEEDED:'המסמך חורג מהמגבלה'}[item.processingIssue]) : this.archiveStatusLabels[item.status] ?? item.status,
-        statusDetail: retryInProgress ? (this.retryMonitor.unavailable().includes(this.selectedBusinessNumber()) ? 'לא ניתן לעדכן כרגע את מצב הניתוח. נמשיך לבדוק אוטומטית.' : 'בסיום תוצג הודעה עם תוצאת הניתוח.') : item.analysisReason || item.missingCardLast4 ? this.analysisDetail(item) : item.processingIssue==='DOWNLOAD_REQUIRED' ? (EMAIL_LINK_REASONS[item.sourceReason||'']||'הקובץ לא נקלט. ניתן לפתוח את המקור ולהעלות PDF ידנית.') : item.processingIssue==='LIMIT_EXCEEDED' ? 'המסמך נשמר. אפשר לצפות בו ולמלא פרטים לאישור ידני.' : item.processingIssue==='INVALID_FILE' ? 'לא ניתן לקרוא את הקובץ. אפשר להעלות קובץ חלופי.' : item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
+        statusDetail: retryInProgress ? (this.retryMonitor.unavailable().includes(this.selectedBusinessNumber()) ? 'לא ניתן לעדכן כרגע את מצב הניתוח. נמשיך לבדוק אוטומטית.' : 'בסיום תוצג הודעה עם תוצאת הניתוח.') : item.analysisReason ? this.analysisDetail(item) : item.processingIssue==='DOWNLOAD_REQUIRED' ? (EMAIL_LINK_REASONS[item.sourceReason||'']||'הקובץ לא נקלט. ניתן לפתוח את המקור ולהעלות PDF ידנית.') : item.processingIssue==='LIMIT_EXCEEDED' ? 'המסמך נשמר. אפשר לצפות בו ולמלא פרטים לאישור ידני.' : item.processingIssue==='INVALID_FILE' ? 'לא ניתן לקרוא את הקובץ. אפשר להעלות קובץ חלופי.' : item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
           ? 'העיבוד הסתיים ללא מסמך חשבונאי מזוהה. המסמך נשמר לבדיקה; זו אינה שגיאה טכנית.'
           : item.status === 'PASSWORD_REQUIRED'
           ? 'נדרש עותק PDF שניתן לפתוח ללא סיסמה. המקור נשמר.'

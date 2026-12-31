@@ -38,7 +38,7 @@ function object(value: unknown) {
   } catch { return {}; }
 }
 
-export function receiptRows(value: unknown): Record<string, unknown>[] {
+function receiptRows(value: unknown): Record<string, unknown>[] {
   const rows = object(value).invoices;
   return Array.isArray(rows) ? rows : [];
 }

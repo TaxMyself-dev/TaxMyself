@@ -93,7 +93,6 @@ export interface ArchivedItem {
   analysisReason?: string;
   analysisCategory?: 'partial'|'contradiction'|'technical';
   reviewFields?: Record<string,string|number>;
-  missingCardLast4?: string;
   processingBlocked?: boolean;
   routingNote?: string | null;
   protectedDocumentId?: number;

@@ -12,9 +12,7 @@ import { EmailRoutingService } from '../email-intake/email-routing.service';
 import { emailRoutingNote, EmailRoutingDecision, resolveAiBusiness } from '../email-intake/email-routing.policy';
 import { isDeepStrictEqual } from 'util';
 import { DocumentAiStore } from '../document-ai/document-ai.store';
-import { Source } from '../transactions/source.entity';
-import { SourceType } from '../enum';
-import { invalidResponseDiagnostic, reviewOf, receiptRows } from '../document-ai/invalid-response-diagnostic';
+import { invalidResponseDiagnostic, reviewOf } from '../document-ai/invalid-response-diagnostic';
 import { AnalysisInput, AnalysisInputError, AnalysisJob, AnalysisOutcome, AnalysisPurpose, AnalysisReceipt, analysisContext } from '../document-ai/document-ai.types';
 import { CapacityProfile, capacityProfile } from '../document-ai/document-ai.capacity';
 import { GMAIL_POLICY_VERSION } from './gmail-document-policy';
@@ -4723,21 +4721,8 @@ export class DocumentsService {
       linkedExpenses.map(e => [e.id, e.annualReportingYear ?? null]),
     );
 
-    // Suffixes are hints only. They never authorize a match or change the source.
-    const receipts = new Map(docs.filter(d => !d.deletedAt && d.rawResponse?.includes('payment_card_last4'))
-      .map(d => [d.driveFileId,receiptRows(d.rawResponse)]));
-    const cards = receipts.size ? await this.dataSource.getRepository(Source).find({
-      where:{userId:firebaseId,sourceType:SourceType.CREDIT_CARD,providerDeletedAt:IsNull()},select:['sourceName'],
-    }) : [];
-    const missingCard = (doc:ExtractedDocument) => {
-      if(doc.deletedAt || doc.matchedTransactionId || doc.confirmedExpenseId)return;
-      const suffix=receipts.get(doc.driveFileId)?.[doc.subIndex ?? 0]?.payment_card_last4;
-      if(typeof suffix==='string' && /^\d{4}$/.test(suffix) &&
-        !cards.some(c=>c.sourceName.match(/(\d{4})\D*$/)?.[1]===suffix))return suffix;
-    };
     const docItems: ArchivedItem[] = docs.filter(d => d.status !== ExtractedDocStatus.PROCESSING && this.archiveRejectionReasonForDocument(d) !== 'קובץ כפול').map(d => ({
       id: d.id,
-      missingCardLast4: missingCard(d),
       itemType: 'DOCUMENT',
       documentType: d.documentType,
       documentKind: d.documentKind,

@@ -52,6 +52,14 @@ describe("archive single and selected retry controls", () => {
     page.onApproveClicked(row as any);
     expect((page.approvalDialogItem() as any).reviewDate).toBe('2025-12-01T12:00:00Z');
   });
+  it('keeps the analysis reason visible even with a legacy wallet suffix', () => {
+    page.rawItems.set([{ id: 7, itemType: 'DOCUMENT', driveFileId: 'file', source: 'DRIVE',
+      name: 'test.pdf', status: 'ERROR', missingCardLast4: '0123',
+      analysisReason: 'DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED',
+      reviewFields: { supplier: 'Example', date: '2026-01-03', amount: 12 } }] as any);
+    expect(page.filteredItems()[0].statusDetail)
+      .toBe('המטבע חסר או לא ברור. לבדיקה בלבד — Example · 2026-01-03 · 12');
+  });
   it('requires explicit owner confirmation outside bulk and explains review',()=>{
     const row:any={id:9,itemType:'DOCUMENT',driveFileId:'file',name:'file.pdf',source:'DRIVE',status:'ERROR',
       analysisReason:'DOCUMENT_ANALYSIS_DATE_REVIEW',canRetryProcessing:true,freshAnalysis:true};
