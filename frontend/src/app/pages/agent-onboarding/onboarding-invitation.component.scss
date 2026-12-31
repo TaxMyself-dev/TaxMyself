@@ -25,7 +25,8 @@
 }
 
 .reminder-bubble,
-.reminder-pulse {
+.reminder-pulse,
+.reminder-background::after {
   top: 4px;
   left: -4px;
 }
@@ -108,7 +109,7 @@
   border-radius: 30px;
   padding: 10px;
   font: 700 16px/19px Simpler, Arial, sans-serif;
-  color: var(--night-ink, #363636);
+  color: var(--night-onlime, #363636);
 }
 
 :host ::ng-deep .reminder-continue .p-button-label {
@@ -126,6 +127,31 @@
   width: 17.9004px;
   height: 17.9004px;
   background: url('/assets/ai-chat/onboarding-reminder-close.svg') center no-repeat;
+}
+
+@media screen {
+  :host-context(html[data-theme="dark"]) {
+    // Both animated SVG layers contain white. Cover their shared interior
+    // (539 × 137 viewBox, inset 1px) while keeping the moving gradient border.
+    .reminder-background::after {
+      content: '';
+      position: absolute;
+      width: 539px;
+      height: 137px;
+      background: var(--kit-panel);
+      clip-path: path('M8 19 H464.488 A5 5 0 0 0 468.818 16.5 L476.902 2.5 A3 3 0 0 1 482.098 2.5 L490.182 16.5 A5 5 0 0 0 494.512 19 H531 A3 3 0 0 1 534 22 V125 A3 3 0 0 1 531 128 H8 A3 3 0 0 1 5 125 V22 A3 3 0 0 1 8 19 Z');
+    }
+
+    .reminder-glow,
+    .reminder-glow-outer {
+      filter: opacity(35%);
+    }
+
+    ::ng-deep .onboarding-reminder-close-icon {
+      background: var(--kit-muted);
+      mask: url('/assets/ai-chat/onboarding-reminder-close.svg') center no-repeat;
+    }
+  }
 }
 
 @media (max-width: 700px) {

@@ -144,6 +144,31 @@ describe('settings navigation entry', () => {
     expect(bubbleBounds.top - bounds.top).toBe(4);
     expect(actionBounds.width).toBe(126);
     expect(actionBounds.height).toBe(39);
+
+    const root = document.documentElement;
+    const previousTheme = root.getAttribute('data-theme');
+    const background = reminder.querySelector<HTMLElement>('.reminder-background')!;
+    const label = continueButton.querySelector<HTMLElement>('.p-button-label')!;
+    try {
+      root.setAttribute('data-theme', 'dark');
+      const panel = getComputedStyle(background, '::after');
+      expect(panel.backgroundColor).toBe('rgb(20, 42, 48)');
+      expect(panel.clipPath).toContain('path(');
+      expect(panel.width).toBe(bubbleBounds.width + 'px');
+      expect(panel.height).toBe(bubbleBounds.height + 'px');
+      expect(getComputedStyle(reminder.querySelector('p')!).color).toBe('rgb(237, 249, 247)');
+      expect(getComputedStyle(continueButton).backgroundColor).toBe('rgb(235, 253, 113)');
+      expect(getComputedStyle(label).color).toBe('rgb(27, 27, 27)');
+      expect(getComputedStyle(closeIcon).maskImage).toContain('onboarding-reminder-close.svg');
+
+      root.setAttribute('data-theme', 'light');
+      expect(getComputedStyle(background, '::after').content).toBe('none');
+      expect(getComputedStyle(label).color).toBe('rgb(54, 54, 54)');
+      expect(getComputedStyle(closeIcon).backgroundImage).toContain('onboarding-reminder-close.svg');
+    } finally {
+      if (previousTheme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', previousTheme);
+    }
     close.focus();
     close.click();
     fixture.detectChanges();
