@@ -11,6 +11,7 @@ import { EmailRoutingService } from '../email-intake/email-routing.service';
 import { emailRoutingNote, EmailRoutingDecision, resolveAiBusiness } from '../email-intake/email-routing.policy';
 import { isDeepStrictEqual } from 'util';
 import { DocumentAiStore } from '../document-ai/document-ai.store';
+import { invalidResponseDiagnostic } from '../document-ai/invalid-response-diagnostic';
 import { AnalysisInput, AnalysisInputError, AnalysisJob, AnalysisOutcome, AnalysisPurpose, AnalysisReceipt, analysisContext } from '../document-ai/document-ai.types';
 import { CapacityProfile, capacityProfile } from '../document-ai/document-ai.capacity';
 import { GMAIL_POLICY_VERSION } from './gmail-document-policy';
@@ -3515,7 +3516,10 @@ export class DocumentsService {
   }
   async completeQueuedAnalysis(job:AnalysisJob,outcome:AnalysisOutcome):Promise<Record<string,any>>{
     const {user,business}=await this.analysisBusiness(job.owner,job.business),context=analysisContext(job.context_json);
-    if(job.purpose!=='GMAIL'&&outcome.invoices===null)throw new AnalysisInputError('INVALID_AI_RESPONSE');
+    if (job.purpose !== 'GMAIL' && outcome.invoices === null) {
+      this.logger.warn(JSON.stringify(invalidResponseDiagnostic(job, outcome)));
+      throw new AnalysisInputError('INVALID_AI_RESPONSE');
+    }
     if(job.purpose==='FORM_FILL')return {invoice:outcome.invoices?.[0]||null,invoicesCount:outcome.invoices?.length||0};
     if(job.purpose==='GMAIL'){
       await this.dataSource.transaction(async manager=>{

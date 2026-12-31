@@ -157,14 +157,27 @@ describe('all-source queue entry points (offline)', () => {
     });
     expect(t.drive.uploadProtectedFile).not.toHaveBeenCalled();
   });
-  it('does not turn an invalid saved AI response into a successful empty classification', async () => {
+  it.each([
+    [undefined, 'UNSPECIFIED'],
+    ['private text', 'UNSPECIFIED'],
+    ['DOCUMENT_ANALYSIS_VAT_MISMATCH', 'DOCUMENT_ANALYSIS_VAT_MISMATCH'],
+    ['DOCUMENT_ANALYSIS_UNCERTAIN', 'DOCUMENT_ANALYSIS_UNCERTAIN'],
+  ])('diagnoses null invoices without leaking content or changing failure: %s', async (technicalCode, cause) => {
     const t = subject();
-    await expect(
-      t.service.completeQueuedAnalysis(t.job, {
-        invoices: null,
-        rawResponse: 'truncated',
-      }),
-    ).rejects.toThrow('INVALID_AI_RESPONSE');
+    const warn = jest.fn();
+    t.service.logger = { warn };
+    Object.assign(t.job, { claim_id: 7, provider: 'openai', attempts: 1, completion_attempts: 2 });
+    await expect(t.service.completeQueuedAnalysis(t.job, {
+      invoices: null, rawResponse: 'private text', technicalCode,
+      decisionReason: technicalCode === 'DOCUMENT_ANALYSIS_UNCERTAIN' ? 'unreadable' : 'private text',
+    })).rejects.toThrow('INVALID_AI_RESPONSE');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(warn.mock.calls[0][0])).toStrictEqual({
+      event: 'document_ai_invalid_response', stage: 'complete', errorCode: 'INVALID_AI_RESPONSE',
+      jobId: 'id', documentId: 7, provider: 'openai', attempt: 1, completionAttempt: 2,
+      cause, responseChars: 12,
+      ...(technicalCode === 'DOCUMENT_ANALYSIS_UNCERTAIN' ? { decisionReason: 'unreadable' } : {}),
+    });
     expect(t.drive.deleteIntakeFile).not.toHaveBeenCalled();
   });
   it('retries file completion without overwriting reviewed fields or sending AI again', async () => {
