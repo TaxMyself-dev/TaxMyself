@@ -8,7 +8,7 @@ import { Component, DestroyRef, OnInit, computed, signal, inject, viewChild } fr
 import { of, timer } from 'rxjs';
 import { catchError, finalize, switchMap, map } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ArchiveDocumentClassification, DriveDocsService, ArchivedItem, RecordSource, ArchiveItemStatus } from 'src/app/services/drive-docs.service';
+import { ArchiveDocumentClassification, DriveDocsService, ManualReviewDraft, ArchivedItem, RecordSource, ArchiveItemStatus } from 'src/app/services/drive-docs.service';
 import { GenericService } from 'src/app/services/generic.service';
 import { IColumnDataTable, IMobileCardConfig, IRowDataTable, IUserData, ISelectItem } from 'src/app/shared/interface';
 import { BusinessStatus, BusinessType, FormTypes, ICellRenderer, VATReportingType } from 'src/app/shared/enums';
@@ -229,7 +229,7 @@ export class ArchivedDocumentsPage implements OnInit {
   selectedDocumentType = signal<string>('');
   selectedSource = signal<string>('');
   fileActions = signal<IGenericTableAction[]>([]);
-  approvalDialogItem = signal<(ArchivedItem & { reviewDate?: string | null }) | null>(null);
+  approvalDialogItem = signal<(ArchivedItem & { reviewDate?: string | null; manualDraft?: ManualReviewDraft }) | null>(null);
   classificationDialogItem = signal<ArchivedItem | null>(null);
   rejectionReasonEditorVisible = signal(false);
   rejectionReasonDraft = signal('');
@@ -644,7 +644,7 @@ export class ArchivedDocumentsPage implements OnInit {
       const business=this.selectedBusinessNumber();this.retryBusy.set(true);
       this.driveDocsService.prepareManualReview(business,String(doc['driveFileId'])).pipe(finalize(()=>this.retryBusy.set(false)),takeUntilDestroyed(this.destroyRef)).subscribe({next:result=>{
         if(business!==this.selectedBusinessNumber())return;
-        this.approvalDialogItem.set({...doc,id:result.documentId,manualReviewRequired:false,status:'PENDING'} as unknown as ArchivedItem);
+        this.approvalDialogItem.set({...doc,id:result.documentId,manualDraft:result.draft,manualReviewRequired:false,status:'PENDING'} as unknown as ArchivedItem);
         this.fetchArchivedItems(business);
       },error:()=>this.messageService.add({severity:'error',summary:'לא ניתן לפתוח לבדיקה',detail:'המסמך עשוי להיות בטיפול או שכבר אושר. רעננו ונסו שוב.',key:'br'})});return;
     }

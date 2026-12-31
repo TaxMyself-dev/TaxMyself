@@ -37,6 +37,7 @@ export interface ExpenseEditFieldValues {
   reportPeriodOverridden: boolean;
   /** Doc-only fields — undefined/ignored when hasDocument is false. */
   allocationNumber?: string;
+  invoiceNumber?: string;
   documentType?: string | null;
 }
 

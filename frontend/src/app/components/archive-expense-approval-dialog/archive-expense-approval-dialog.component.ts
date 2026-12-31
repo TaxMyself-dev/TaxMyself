@@ -1,3 +1,4 @@
+import type { ManualReviewDraft } from '../../services/drive-docs.service';
 import { vatBreakdownError } from '../../services/expense-vat-breakdown';
 import { hasRequiredDocumentInput } from '../../services/document-approval-input';
 import { Component, computed, EventEmitter, inject, Input, OnChanges, Output, signal, SimpleChanges } from '@angular/core';
@@ -49,6 +50,7 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
   @Input() visible = false;
   @Input() businessNumber = '';
   @Input() documentId: number | null = null;
+  @Input() manualDraft: ManualReviewDraft | null = null;
   @Input() documentDate: string | null = null;
 
   @Output() closed = new EventEmitter<void>();
@@ -73,6 +75,7 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
     if((draft?.amount ?? doc.amount)==null)return doc.supplier || doc.driveFileName;
     const amount = Number(draft?.amount ?? doc.amount).toLocaleString('he-IL', { maximumFractionDigits: 2 });
     const currency = draft?.currency ?? doc.currency ?? 'ILS';
+    if (!currency) return draft?.supplier || doc.driveFileName;
     const formatted = currency === 'ILS' ? `${amount} ₪` : `${this.currencySymbol(currency)}${amount}`;
     return `${doc.supplier || doc.driveFileName} — ${formatted}`;
   });
@@ -131,7 +134,7 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
 
   readonly canApprove = computed(() => {
     const draft = this.draft();
-    if (!draft || draft.subCategoryId == null || !hasRequiredDocumentInput(draft) || vatBreakdownError(draft.amount, draft)) return false;
+    if (!draft || !draft.currency || draft.subCategoryId == null || !hasRequiredDocumentInput(draft) || vatBreakdownError(draft.amount, draft)) return false;
     const row = this.catalog().find(item => item.subCategoryId === draft.subCategoryId);
     return !!row && (row.isPrivate || (row.accountId != null && row.approvalStatus === 'APPROVED'));
   });
@@ -234,7 +237,7 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
       isEquipment: draft.isEquipment,
       reportPeriod: draft.reportPeriodOverridden ? draft.reportPeriod : undefined,
       acknowledgeDuplicate: this.acknowledgeDuplicate,
-      invoiceNumber: doc.invoiceNumber || undefined,
+      invoiceNumber: (draft.invoiceNumber ?? doc.invoiceNumber) || undefined,
       allocationNumber: draft.allocationNumber || undefined,
       supplierId: draft.supplierId || undefined,
       supplier: draft.supplier || undefined,
@@ -314,7 +317,12 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
       this.document.set(row.document);
       this.matchedTransactionId.set(row.type === 'matched' ? row.transaction.slimTransactionId : null);
       const classification = row.classification;
-      const date = row.document.date ?? '';
+      const partial = this.manualDraft?.documentId === documentId && row.type === 'doc_only'
+        ? this.manualDraft : null;
+      const date = row.document.date ?? partial?.date ?? '';
+      const amount = row.document.amount ?? partial?.amount;
+      // A preview may supply a display default of ILS for an empty claim.
+      const currency = partial ? partial.currency ?? '' : row.document.currency ?? 'ILS';
       this.draft.set({
         category: classification.categoryName ?? row.document.category ?? '',
         subCategory: classification.subCategoryName ?? row.document.subCategory ?? '',
@@ -325,19 +333,20 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
         reductionPercent: Number(classification.reductionPercent ?? 0),
         isEquipment: !!(classification.isEquipment ?? row.document.isEquipment),
         date,
-        amount: row.document.amount==null ? null : Number(row.document.amount),
-        documentVatAmount: row.document.documentVatAmount ?? null,
-        vatTaxableBase: row.document.vatTaxableBase ?? null,
-        vatExemptAmount: row.document.vatExemptAmount ?? null,
-        currency: row.document.currency ?? 'ILS',
+        amount: amount == null ? null : Number(amount),
+        documentVatAmount: row.document.documentVatAmount ?? partial?.documentVatAmount ?? null,
+        vatTaxableBase: row.document.vatTaxableBase ?? partial?.vatTaxableBase ?? null,
+        vatExemptAmount: row.document.vatExemptAmount ?? partial?.vatExemptAmount ?? null,
+        currency,
         ilsAmount: row.document.ilsAmount ?? null,
         fxRateToIls: row.document.fxRateToIls ?? null,
-        supplierId: row.document.supplierId ?? '',
-        supplier: row.document.supplier ?? '',
+        supplierId: row.document.supplierId ?? partial?.supplierId ?? '',
+        supplier: row.document.supplier ?? partial?.supplier ?? '',
         reportPeriod: this.derivePeriod(date),
         reportPeriodOverridden: false,
-        allocationNumber: row.document.allocationNumber ?? '',
-        documentType: row.document.documentType,
+        allocationNumber: row.document.allocationNumber ?? partial?.allocationNumber ?? '',
+        ...(partial && {invoiceNumber:row.document.invoiceNumber ?? partial.invoiceNumber ?? ''}),
+        documentType: partial?.documentType ?? row.document.documentType,
       });
     });
   }
@@ -422,8 +431,8 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
     const draft = this.draft();
     if (!draft) return;
     const amount = Number(draft.amount);
-    const currency = (draft.currency || 'ILS').toUpperCase();
-    if (!Number.isFinite(amount) || !draft.date) {
+    const currency = draft.currency?.toUpperCase();
+    if (!currency || draft.amount == null || !Number.isFinite(amount) || !draft.date) {
       this.draft.update(value => value && ({ ...value, ilsAmount: null }));
       return;
     }

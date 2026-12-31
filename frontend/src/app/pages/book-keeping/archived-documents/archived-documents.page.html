@@ -20,6 +20,7 @@
     [visible]="approvalDialogItem() !== null"
     [businessNumber]="selectedBusinessNumber()"
     [documentId]="approvalDialogItem()?.id ?? null"
+    [manualDraft]="approvalDialogItem()?.manualDraft ?? null"
     [documentDate]="approvalDialogItem()?.reviewDate ?? null"
     (closed)="closeApprovalDialog()"
     (approved)="onExpenseApproved()">

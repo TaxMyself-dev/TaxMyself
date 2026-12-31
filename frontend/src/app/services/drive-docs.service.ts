@@ -82,6 +82,22 @@ export type ArchiveDocumentClassification =
  *  bank/card transaction classified as an expense with no underlying
  *  document. `id` is scoped per `itemType` (an ExtractedDocument.id and an
  *  Expense/SlimTransaction ids can collide) — key rows by `${itemType}-${id}`. */
+// Returned only for explicit manual review, never in the archive listing.
+export interface ManualReviewDraft {
+  documentId: number;
+  supplier: string | null;
+  supplierId: string | null;
+  invoiceNumber: string | null;
+  allocationNumber: string | null;
+  documentType: string;
+  date: string | null;
+  amount: number | null;
+  currency: string | null;
+  documentVatAmount: number | null;
+  vatTaxableBase: number | null;
+  vatExemptAmount: number | null;
+}
+
 export interface ArchivedItem {
   sourceItemId?:string;
   sourceIsLink?:boolean;
@@ -154,7 +170,7 @@ export interface OcrSingleFileResponse {
 export class DriveDocsService {
   originalEmailSource(id:string,businessNumber:string){return new EmailDocumentLinksService(this.http).original(id,businessNumber);}
   uploadEmailSource(id:string,businessNumber:string,file:File){return new EmailDocumentLinksService(this.http).upload(id,businessNumber,file);}
-  prepareManualReview(businessNumber:string,fileId:string){return this.http.post<{documentId:number}>(environment.apiUrl+'documents/me/manual-review',{businessNumber,fileId});}
+  prepareManualReview(businessNumber:string,fileId:string){return this.http.post<{documentId:number; draft?:ManualReviewDraft}>(environment.apiUrl+'documents/me/manual-review',{businessNumber,fileId});}
   retryProcessingStatus(businessNumber:string,identities:import('./document-retry').RetryIdentity[]) {
     return this.http.post<import('./document-retry').RetryStatus[]>(environment.apiUrl+'documents/me/retry-processing/status',{businessNumber,identities}, {headers:new HttpHeaders({businessnumber:businessNumber})});
   }
