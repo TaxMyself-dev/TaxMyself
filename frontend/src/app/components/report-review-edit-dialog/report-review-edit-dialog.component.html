@@ -25,6 +25,11 @@
                  (ngModelChange)="fieldsChange.emit({ supplierId: $event })" />
         </label>
 
+        <label *ngIf="f.invoiceNumber !== undefined" class="field">
+          <span class="field-label">מספר מסמך</span>
+          <input type="text" class="field-input" maxlength="128" [ngModel]="f.invoiceNumber"
+                 (ngModelChange)="fieldsChange.emit({ invoiceNumber: $event })" />
+        </label>
         <label class="field field--row-start">
           <span class="field-label">תאריך</span>
           <input type="date" class="field-input"
@@ -41,12 +46,13 @@
                   [disabled]="!currencyEditable"
                   [ngModel]="f.currency"
                   (ngModelChange)="fieldsChange.emit({ currency: $event })">
+            <option *ngIf="!f.currency" value="" disabled>בחרו מטבע</option>
             <option *ngFor="let opt of currencyOptions" [ngValue]="opt.value">{{ opt.label }}</option>
-            <option *ngIf="f.currency !== 'ILS' && f.currency !== 'USD' && f.currency !== 'EUR'"
+            <option *ngIf="f.currency && f.currency !== 'ILS' && f.currency !== 'USD' && f.currency !== 'EUR'"
                     [ngValue]="f.currency" disabled>{{ f.currency }}</option>
           </select>
           </div>
-          <span class="amount-conversion" *ngIf="f.currency !== 'ILS'" aria-live="polite">
+          <span class="amount-conversion" *ngIf="f.currency && f.currency !== 'ILS'" aria-live="polite">
             סכום בשקלים: <bdi dir="ltr">{{ f.ilsAmount == null ? 'מחשב…' : ('₪' + (f.ilsAmount | number:'1.2-2')) }}</bdi>
           </span>
         </div>

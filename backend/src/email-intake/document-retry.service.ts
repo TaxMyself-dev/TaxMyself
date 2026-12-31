@@ -1,3 +1,6 @@
+import { needsPdfRendering } from '../document-ai/pdf-recovery';
+import { manualReviewDraft } from '../document-ai/manual-review-draft';
+import { reviewOf } from '../document-ai/invalid-response-diagnostic';
 import { DocumentAiStore } from '../document-ai/document-ai.store';
 import { analysisContext } from '../document-ai/document-ai.types';
 import {
@@ -62,12 +65,14 @@ export class DocumentRetryService {
     owner: string,
     business: string,
     fileIds: unknown,
+    freshAnalysis = false,
   ): Promise<DocumentRetrySummary> {
     if (
       typeof business !== 'string' ||
       !business.trim() ||
       business.length > 32 ||
       !Array.isArray(fileIds) ||
+      (freshAnalysis && fileIds.length !== 1) ||
       !fileIds.length ||
       fileIds.length > 100 ||
       fileIds.some(
@@ -78,7 +83,7 @@ export class DocumentRetryService {
     await this.business(owner, business);
     return this.retryBatch(
       owner,
-      [...new Set(fileIds)].map((fileId) => ({ fileId, business })),
+      [...new Set(fileIds)].map((fileId) => ({ fileId, business, freshAnalysis })),
     );
   }
   // Read-only preview. The mutation still rechecks routing, leases, claims and Drive under lock.
@@ -278,6 +283,8 @@ export class DocumentRetryService {
         )
       )
         throw new BadRequestException('Document was already handled');
+      const draft = claims.length === 1 && jobs.length === 1 && ['error','pending_review'].includes(claims[0].status)
+        ? manualReviewDraft(jobs[0],Number(claims[0].id)) : undefined;
       let id = claims[0]?.id;
       if (!id) {
         const result = await query(
@@ -296,8 +303,8 @@ export class DocumentRetryService {
         id = result.insertId;
       } else
         await query(
-          "UPDATE extracted_document SET status='pending_review',document_kind=COALESCE(document_kind,'UNIDENTIFIED') WHERE id=? AND user_id=? AND business_number=?",
-          [id, user.index, businessNumber],
+          "UPDATE extracted_document SET status='pending_review',document_kind=IF(?=1,'UNIDENTIFIED',COALESCE(document_kind,'UNIDENTIFIED')) WHERE id=? AND user_id=? AND business_number=?",
+          [draft ? 1 : 0, id, user.index, businessNumber],
         );
       if (jobs.length)
         await query(
@@ -310,7 +317,7 @@ export class DocumentRetryService {
           [id, work.id, owner, businessNumber],
         );
       await runner.commitTransaction();
-      return { documentId: Number(id) };
+      return { documentId: Number(id), ...(draft && {draft}) };
     } finally {
       try {
         if (runner.isTransactionActive) await runner.rollbackTransaction();
@@ -360,13 +367,13 @@ export class DocumentRetryService {
   }
   private async retryBatch(
     owner: string,
-    files: { fileId: string; business: string }[],
+    files: { fileId: string; business: string; freshAnalysis?: boolean }[],
   ): Promise<DocumentRetrySummary> {
     const results: DocumentRetryResult[] = [];
     for (const file of files) {
       try {
         let tracking: DocumentRetryResult['tracking'];
-        const status = await this.retryOne(owner, file.business, file.fileId, identity => { tracking = identity; });
+        const status = await this.retryOne(owner, file.business, file.fileId, identity => { tracking = identity; }, file.freshAnalysis);
         results.push({ fileId: file.fileId, status, ...(tracking ? { tracking } : {}) });
       } catch (error) {
         if (error instanceof ServiceUnavailableException) throw error;
@@ -383,6 +390,7 @@ export class DocumentRetryService {
     businessNumber: string,
     fileId: string,
     identify?: (tracking: NonNullable<DocumentRetryResult['tracking']>) => void,
+    freshAnalysis = false,
   ): Promise<string> {
     const business = await this.business(owner, businessNumber);
     const runner = this.db.createQueryRunner();
@@ -443,7 +451,18 @@ export class DocumentRetryService {
         WHERE u.firebaseId=? AND e.business_number=? AND e.drive_file_id=? ORDER BY e.sub_index FOR UPDATE`,
         [owner, businessNumber, fileId],
       );
-      const plan = documentRetryPlan(work, jobs, claims);
+      let plan = documentRetryPlan(work, jobs, claims);
+      const review = jobs.length === 1 ? reviewOf(jobs[0]) : undefined;
+      if (freshAnalysis) {
+        // A saved, definitively rejected response only. Never reset a lease,
+        // unknown provider outcome, accepted claim, or another file in a batch.
+        if (work || plan !== 'SAVED_RESULT' || !review?.freshAnalysis ||
+            claims.length !== 1 || claims[0].status !== 'error' ||
+            String(claims[0].id) !== String(jobs[0].claim_id) ||
+            !jobs[0].content_hash || isLiveLease(retainedImport?.live_lease))
+          return 'NOT_RETRYABLE';
+        plan = 'READY';
+      } else if (!work && review && plan === 'SAVED_RESULT') return 'NOT_RETRYABLE';
       if (!['READY', 'SAVED_RESULT', 'EXISTING_RESULT'].includes(plan))
         return plan;
       if (isLiveLease(work?.live_lease)) return 'BUSY';
@@ -456,6 +475,8 @@ export class DocumentRetryService {
           business.drive_processed_folder_id,
         ].includes(metadata.parents[0])
       )
+        return 'FILE_UNAVAILABLE';
+      if (freshAnalysis && claims[0].drive_file_md5 && claims[0].drive_file_md5 !== metadata.md5Checksum)
         return 'FILE_UNAVAILABLE';
       const ensureClaim = async () => {
         if (claims.length) return claims[0];
@@ -578,6 +599,15 @@ export class DocumentRetryService {
               Number(analysisContext(job.context_json).importId) !== work.id)
           )
             return 'NOT_RETRYABLE';
+          if (freshAnalysis) {
+            await query(
+              `UPDATE document_processing_jobs SET context_json=JSON_SET(COALESCE(context_json,JSON_OBJECT()),
+                '$.freshAnalysis',JSON_EXTRACT('true','$'),'$.renderPdf',JSON_EXTRACT(?, '$'),
+                '$.previousResult',result_json),result_json=NULL,completion_json=NULL,usage_json=NULL
+               WHERE id=? AND owner=? AND business=?`,
+              [needsPdfRendering(job) ? 'true' : 'false',job.id,owner,businessNumber],
+            );
+          }
           await query(
             `UPDATE document_processing_jobs SET state=?,attempts=IF(?='READY',0,attempts),completion_attempts=0,context_json=JSON_SET(COALESCE(context_json,JSON_OBJECT()),'$.taskEpoch',UUID()),error_code=NULL,next_at=NULL,
             lease_token=NULL,lease_expires_at=NULL,finished_at=NULL,claim_id=COALESCE(?,claim_id),attempt_id=IF(?='READY',NULL,attempt_id),started_at=IF(?='READY',NULL,started_at),ai_started_at=IF(?='READY',NULL,ai_started_at) WHERE id=? AND owner=? AND business=?`,

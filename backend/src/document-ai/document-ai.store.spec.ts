@@ -404,3 +404,19 @@ it('limits local mail admission and completion to GMAIL jobs in SQL', async () =
   expect(query).toHaveBeenCalledWith(expect.stringContaining('AND purpose=?'),
     [profile.key, 'GMAIL']);
 });
+
+it('fences one PDF retry to the saved attempt and keeps the previous result', async()=>{
+  const db={query:jest.fn().mockResolvedValueOnce({affectedRows:1}).mockResolvedValueOnce({affectedRows:0})};
+  const store=new DocumentAiStore(db as any);
+  const job:any={id:'j',owner:'owner',business:'biz',claim_id:9,lease_token:'lease',attempt_id:'attempt',state:'COMPLETING'};
+  const stale={...job};
+  expect(await store.schedulePdfRecovery(job)).toBe(true);
+  expect(job).toMatchObject({state:'READY',attempt_id:null,lease_token:null});
+  const [sql,args]=db.query.mock.calls[0];
+  expect(sql).toContain("'$.originalPdfResult',result_json");
+  expect(sql).toContain("JSON_EXTRACT(context_json,'$.automaticPdfRetry') IS NULL");
+  expect(sql).toContain('lease_expires_at>UTC_TIMESTAMP');
+  expect(args).toEqual(['j','owner','biz',9,'lease','attempt']);
+  expect(await store.schedulePdfRecovery(stale)).toBe(false);
+  expect(stale.state).toBe('COMPLETING');
+});

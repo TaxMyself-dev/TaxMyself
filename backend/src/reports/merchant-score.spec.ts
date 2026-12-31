@@ -4,6 +4,7 @@ const { DatabaseSync } = require('node:sqlite');
 
 describe('merchant evidence', () => {
   it.each([
+    ['סונול ישראל בע״מ','Sonol'], ['כביש 6','דרך ארץ הייווייז'], ['סלופארק','Cello'],
     ['ITURAN Ltd.', 'איתוראן איתור ושליטה בע"מ הוראות קב'],
     ['Ayalon Insurance', 'איילון רכב חובה'],
     ['איילון חברה לביטוח בע״מ', 'איילון רכב חובה'],

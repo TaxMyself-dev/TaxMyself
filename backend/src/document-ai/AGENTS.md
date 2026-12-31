@@ -56,3 +56,12 @@ work untouched; there is no guarantee against process death before persistence.
 ## Mail inactivity
 
 Ordinary GMAIL run inactivity stops fence new admission through emailAnalysisAdmission. Keep expired-lease recovery and unknown-outcome reporting on emailAnalysisScope so stopping cannot hide uncertain paid outcomes. Manual resumption rotates taskEpoch and dispatches after commit. See docs/features/email-run-inactivity.md.
+
+## Invalid document output
+
+Non-Gmail completion with null invoices still fails as INVALID_AI_RESPONSE.
+Search warnings for document_ai_invalid_response and jobId or documentId.
+The allowlisted cause distinguishes output limits, refusal, early stops, empty,
+malformed or unexpected JSON and known validation codes. UNSPECIFIED includes
+legacy outcomes without a known cause. Completion attempts may reuse the same
+saved output. Do not log raw text, parse errors, filenames or owner identifiers.

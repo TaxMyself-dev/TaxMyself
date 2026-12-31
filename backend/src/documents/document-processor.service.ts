@@ -218,6 +218,7 @@ export interface ExtractedFields {
 }
 
 export interface ProcessOutcome {
+  technicalCode?: string;
   intakeDecision?: EmailAiDecision;
   // Null when Claude's output couldn't be parsed as the expected shape.
   // Empty array when Claude ran but found no invoices in the file.
@@ -359,7 +360,9 @@ export class DocumentProcessorService {
       return { invoices: decision.invoices, rawResponse, intakeDecision: decision.decision };
     }
     if (response.stop_reason && response.stop_reason !== 'end_turn') {
-      return { invoices: null, rawResponse };
+      const technicalCode = response.stop_reason === 'max_tokens' ? 'OUTPUT_LIMIT'
+        : response.stop_reason === 'refusal' ? 'PROVIDER_REFUSAL' : 'EARLY_STOP';
+      return { invoices: null, rawResponse, technicalCode };
     }
     try {
       const parsed = JSON.parse(stripped);
@@ -372,21 +375,13 @@ export class DocumentProcessorService {
       } else if (parsed && typeof parsed === 'object') {
         invoices = [parsed as ExtractedFields];
       }
-    } catch (err) {
-      // Log a snippet of what we actually tried to parse — the raw response
-      // can be huge, but the head/tail usually reveal the problem (missing
-      // closing fence, prose before/after the JSON, truncated mid-token).
-      const head = stripped.slice(0, 120).replace(/\s+/g, ' ');
-      const tail = stripped.slice(-80).replace(/\s+/g, ' ');
-      this.logger.warn(
-        `Claude returned non-JSON output | raw=${rawResponse.length}ch | stripped=${stripped.length}ch | err=${err?.message ?? err} | head="${head}" | tail="${tail}"`,
-      );
+    } catch {
+      // Parser exceptions and response snippets can contain private document data.
+      return { invoices: null, rawResponse, technicalCode: stripped ? 'INVALID_JSON' : 'EMPTY_OUTPUT' };
     }
+    if (!invoices) return { invoices: null, rawResponse, technicalCode: 'INVALID_SHAPE' };
 
-    if (invoices) {
-      this.logger.log(`Claude extracted ${invoices.length} invoice(s) from this file`);
-    }
-
+    this.logger.log(`Claude extracted ${invoices.length} invoice(s) from this file`);
     return { invoices, rawResponse };
   }
 

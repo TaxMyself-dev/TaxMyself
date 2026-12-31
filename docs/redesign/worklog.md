@@ -2946,3 +2946,16 @@ See docs/tasks/active/gmail-stage1-main.md for release and DEV scope.
 Integrated 8b53c9c3a with Gmail stage one. Changed inputs can trigger
 reassessment of weak automatic links. Apply docs/features/evidence-delta.sql
 before deployment. See docs/tasks/active/evidence-delta.md for verification.
+
+## Document extraction and archive review
+
+Integrated 6f77f5612 on 1ef34b394. Kept the default model and archive animations.
+Added bounded PDF recovery, corroboration for inferred ILS, editable review drafts,
+merchant aliases and diagnostics. See docs/features/document-extraction-review.md.
+No additional migration. The existing evidence-delta deployment prerequisite remains.
+
+Local combined checks passed on the merged code before this log entry.
+Jest 329 tests across 15 suites, Angular 28 tests, agent 44 tests.
+Agent typecheck and focused lint, agent build, Nest and Angular builds passed.
+Main development settings verified at 4200 and 3000 with http://localhost:3000/.
+No Docker, live provider or production verification during integration.

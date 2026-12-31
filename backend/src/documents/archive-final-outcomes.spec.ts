@@ -115,3 +115,38 @@ it.each(['BLOCKED','UNKNOWN','FAILED'])('exposes explicit analysis failure %s as
  const rows=await service.getArchivedForUser('owner','business');
  expect(rows).toHaveLength(1);expect(rows[0]).toMatchObject({status:'ERROR',driveFileId:'retained-pdf',processingIssue:'ANALYSIS_FAILED',processingBlocked:true,analysisActive:false,manualReviewRequired:true,canResolve:true,canRetryProcessing:true});
 });
+
+it('does not check connected cards or expose a wallet suffix in archive rows', async () => {
+  const { service, docs } = fixture();
+  service.dataSource = { getRepository: jest.fn() };
+  docs.push({ id: 1, status: ExtractedDocStatus.PENDING_REVIEW, driveFileId: 'file',
+    rawResponse: JSON.stringify({ invoices: [{ payment_card_last4: '0123' }] }) });
+  const rows = await service.getArchivedForUser('owner', 'business');
+  expect(rows).toHaveLength(1);
+  expect(service.dataSource.getRepository).not.toHaveBeenCalled();
+  expect(rows[0]).not.toHaveProperty('missingCardLast4');
+  expect(JSON.stringify(rows)).not.toContain('0123');
+});
+
+it('returns eligible controls without diagnostics or unverified values', async () => {
+  const { service } = fixture();
+  service.analysisQueue = { pendingForBusiness: async () => [{
+    sequence: 3, state: 'BLOCKED', purpose: 'DOCUMENT', provider: 'openai', claim_id: 4,
+    error_code: 'INVALID_AI_RESPONSE', drive_file_id: 'file', filename: 'test.pdf',
+    result_json: { invoices: null, technicalCode: 'DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED',
+      rawResponse: JSON.stringify({ invoices: [{ supplier: 'PrivateVendor', amount: 12 }] }) },
+  }] };
+  const rows = await service.getArchivedForUser('owner', 'business');
+  expect(rows[0]).toMatchObject({freshAnalysis:true,manualReviewRequired:true,canRetryProcessing:true});
+  expect(JSON.stringify(rows)).not.toMatch(/PrivateVendor|analysisReason|analysisCategory|reviewFields|CURRENCY_UNRESOLVED/);
+});
+
+it('keeps the manual draft available after closing without exposing it on the list', async () => {
+  const { service, docs } = fixture();
+  docs.push({id:8,driveFileId:'file',status:ExtractedDocStatus.PENDING_REVIEW});
+  service.analysisQueue={pendingForBusiness:async()=>[{drive_file_id:'file',claim_id:8,purpose:'DOCUMENT',
+    error_code:'MANUAL_REVIEW',state:'BLOCKED',result_json:{rawResponse:'private'}}]};
+  const rows=await service.getArchivedForUser('owner','business');
+  expect(rows[0]).toMatchObject({id:8,manualReviewRequired:true,canResolve:true});
+  expect(JSON.stringify(rows)).not.toContain('private');
+});

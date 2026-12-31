@@ -25,7 +25,7 @@ COPY . .
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM base AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends chromium && apt-get clean
+RUN apt-get update && apt-get install -y --no-install-recommends chromium poppler-utils && apt-get clean
 WORKDIR /usr/src/app
 COPY --from=backend-build /usr/src/app/node_modules ./node_modules
 COPY --from=backend-build /usr/src/app/dist ./dist

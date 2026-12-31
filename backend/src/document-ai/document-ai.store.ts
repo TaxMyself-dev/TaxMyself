@@ -418,7 +418,7 @@ export class DocumentAiStore {
   }
   async reusableResult(job: AnalysisJob): Promise<AnalysisOutcome | null> {
     const rows = await this.query(
-      "SELECT result_json FROM document_processing_jobs WHERE owner=? AND business=? AND content_hash=? AND policy_version=? AND id<>? AND state IN ('RESULT_SAVED','COMPLETING','COMPLETED') AND result_json IS NOT NULL AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP(3)) ORDER BY sequence LIMIT 1",
+      "SELECT result_json FROM document_processing_jobs WHERE owner=? AND business=? AND content_hash=? AND policy_version=? AND id<>? AND state IN ('RESULT_SAVED','COMPLETING','COMPLETED') AND result_json IS NOT NULL AND JSON_EXTRACT(result_json,'$.ilsCandidate') IS NULL AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP(3)) ORDER BY sequence LIMIT 1",
       [job.owner, job.business, job.content_hash, job.policy_version, job.id],
     );
     return rows[0] ? (analysisContext(rows[0].result_json) as any) : null;
@@ -493,6 +493,29 @@ export class DocumentAiStore {
       throw error;
     }
   }
+  // One fenced transition after a known, durably saved response. Preserve
+  // evidence and accounting for the first attempt, and admit a new attempt
+  // through the normal scheduler. Do not re-send during result persistence.
+  async schedulePdfRecovery(job: AnalysisJob): Promise<boolean> {
+    const result = await this.query(
+      `UPDATE document_processing_jobs SET
+       context_json=JSON_SET(COALESCE(context_json,JSON_OBJECT()),
+         '$.taskEpoch',UUID(),'$.automaticPdfRetry',JSON_EXTRACT('true','$'),
+         '$.renderPdf',JSON_EXTRACT('true','$'),'$.originalPdfResult',result_json),
+       state='READY',attempt_id=NULL,ai_started_at=NULL,result_json=NULL,usage_json=NULL,
+       completion_attempts=0,lease_token=NULL,lease_expires_at=NULL,error_code=NULL,next_at=NULL
+       WHERE id=? AND owner=? AND business=? AND claim_id=? AND state='COMPLETING'
+       AND lease_token=? AND lease_expires_at>UTC_TIMESTAMP(3) AND attempt_id=?
+       AND result_json IS NOT NULL AND completion_json IS NULL
+       AND JSON_EXTRACT(context_json,'$.automaticPdfRetry') IS NULL
+       AND JSON_EXTRACT(context_json,'$.freshAnalysis') IS NULL`,
+      [job.id,job.owner,job.business,job.claim_id,job.lease_token,job.attempt_id],
+    );
+    if (result.affectedRows !== 1) return false;
+    Object.assign(job,{state:'READY',attempt_id:null,lease_token:null,lease_expires_at:null,result_json:null});
+    return true;
+  }
+
   async patch(
     job: AnalysisJob,
     values: Record<string, any>,

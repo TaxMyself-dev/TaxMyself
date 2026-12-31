@@ -25,9 +25,9 @@ export class DocumentRetryMonitor {
   }
   owner() { return this.auth.getCurrentAuthUser()?.uid || ''; }
   rows(business:string) { const owner=this.owner(); return this.active().filter(r=>r.owner===owner && r.business===business); }
-  request(business:string,fileIds:string[],rows:ArchivedItem[]) {
+  request(business:string,fileIds:string[],rows:ArchivedItem[],freshAnalysis=false) {
     const owner=this.owner();
-    return this.drive.retryProcessing(business,fileIds).pipe(tap({
+    return (freshAnalysis?this.drive.retryProcessing(business,fileIds,true):this.drive.retryProcessing(business,fileIds)).pipe(tap({
       next:result=>{if(this.owner()===owner)for(const item of result.results)if(item.tracking && ['REQUEUED','RESUMED','EXISTING_RESULT','ALREADY_ACTIVE'].includes(item.status))this.follow(business,item.fileId,item.tracking,rows.find(row=>row.driveFileId===item.fileId));},
       error:()=>{if(this.owner()===owner)this.messages.add({key:'br',severity:'error',summary:'העיבוד לא חודש',detail:'לא ניתן היה להחזיר את המסמך לעיבוד. אפשר לנסות שוב.',life:10000});}
     }),shareReplay({bufferSize:1,refCount:false}));

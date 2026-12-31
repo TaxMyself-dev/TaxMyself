@@ -8,7 +8,7 @@ import { Component, DestroyRef, OnInit, computed, signal, inject, viewChild } fr
 import { of, timer } from 'rxjs';
 import { catchError, finalize, switchMap, map } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ArchiveDocumentClassification, DriveDocsService, ArchivedItem, RecordSource, ArchiveItemStatus } from 'src/app/services/drive-docs.service';
+import { ArchiveDocumentClassification, DriveDocsService, ManualReviewDraft, ArchivedItem, RecordSource, ArchiveItemStatus } from 'src/app/services/drive-docs.service';
 import { GenericService } from 'src/app/services/generic.service';
 import { IColumnDataTable, IMobileCardConfig, IRowDataTable, IUserData, ISelectItem } from 'src/app/shared/interface';
 import { BusinessStatus, BusinessType, FormTypes, ICellRenderer, VATReportingType } from 'src/app/shared/enums';
@@ -87,12 +87,12 @@ export class ArchivedDocumentsPage implements OnInit {
   readonly retryBusy=signal(false);
   readonly selectedRetryFiles=signal<string[]>([]);
   readonly retryFeedback=signal('');
-  readonly retrySelection=computed(()=>this.filteredItems().filter(row=>row.canRetryProcessing && row.driveFileId && this.selectedRetryFiles().includes(row.driveFileId)).map(row=>row.driveFileId!));
+  readonly retrySelection=computed(()=>this.filteredItems().filter(row=>!row.freshAnalysis && row.canRetryProcessing && row.driveFileId && this.selectedRetryFiles().includes(row.driveFileId)).map(row=>row.driveFileId!));
   canRetryDocuments():boolean { return !this.authService.isViewingAsClient(); }
   selectRetryRows(rows:IRowDataTable[]):void {
-    this.selectedRetryFiles.set(rows.filter(row=>row['canRetryProcessing'] && typeof row['driveFileId']==='string').map(row=>String(row['driveFileId'])));
+    this.selectedRetryFiles.set(rows.filter(row=>!row['freshAnalysis'] && row['canRetryProcessing'] && typeof row['driveFileId']==='string').map(row=>String(row['driveFileId'])));
   }
-  retryProcessing(fileIds:string[]):void {
+  retryProcessing(fileIds:string[],freshAnalysis=false):void {
     if(this.retryBusy() || !this.canRetryDocuments() || !fileIds.length)return;
     fileIds=fileIds.filter(id=>!this.retryMonitor.rows(this.selectedBusinessNumber()).some(r=>r.fileId===id));
     if(!fileIds.length)return;
@@ -101,7 +101,8 @@ export class ArchivedDocumentsPage implements OnInit {
     this.sendingRows.set(snapshots);
     this.retryBusy.set(true);this.retryFeedback.set('');
     const business=this.selectedBusinessNumber();
-    this.retryMonitor.request(business,[...new Set(fileIds)],snapshots)
+    const ids=[...new Set(fileIds)];
+    (freshAnalysis?this.retryMonitor.request(business,ids,snapshots,true):this.retryMonitor.request(business,ids,snapshots))
       .pipe(finalize(()=>{this.retryBusy.set(false);this.sendingRows.set([]);}),takeUntilDestroyed(this.destroyRef))
       .subscribe({next:result=>{
         if(requestOwner!==this.retryMonitor.owner())return;
@@ -228,7 +229,7 @@ export class ArchivedDocumentsPage implements OnInit {
   selectedDocumentType = signal<string>('');
   selectedSource = signal<string>('');
   fileActions = signal<IGenericTableAction[]>([]);
-  approvalDialogItem = signal<(ArchivedItem & { reviewDate?: string | null }) | null>(null);
+  approvalDialogItem = signal<(ArchivedItem & { reviewDate?: string | null; manualDraft?: ManualReviewDraft }) | null>(null);
   classificationDialogItem = signal<ArchivedItem | null>(null);
   rejectionReasonEditorVisible = signal(false);
   rejectionReasonDraft = signal('');
@@ -327,7 +328,7 @@ export class ArchivedDocumentsPage implements OnInit {
         sourceIconClass: sourceIcon?.iconClass ?? null,
         sourceIconUrl: sourceIcon?.iconUrl ?? null,
         statusLabel: retryInProgress ? 'ניתוח חוזר בתהליך' : item.processingIssue ? ({DOWNLOAD_REQUIRED:'לא ניתן להוריד את המסמך',ANALYSIS_FAILED:'ניתוח נכשל',INVALID_FILE:'קובץ לא תקין',LIMIT_EXCEEDED:'המסמך חורג מהמגבלה'}[item.processingIssue]) : this.archiveStatusLabels[item.status] ?? item.status,
-        statusDetail: retryInProgress ? (this.retryMonitor.unavailable().includes(this.selectedBusinessNumber()) ? 'לא ניתן לעדכן כרגע את מצב הניתוח. נמשיך לבדוק אוטומטית.' : 'בסיום תוצג הודעה עם תוצאת הניתוח.') : item.processingIssue==='DOWNLOAD_REQUIRED' ? (EMAIL_LINK_REASONS[item.sourceReason||'']||'הקובץ לא נקלט. ניתן לפתוח את המקור ולהעלות PDF ידנית.') : item.processingIssue==='LIMIT_EXCEEDED' ? 'המסמך נשמר. אפשר לצפות בו ולמלא פרטים לאישור ידני.' : item.processingIssue==='INVALID_FILE' ? 'לא ניתן לקרוא את הקובץ. אפשר להעלות קובץ חלופי.' : item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
+        statusDetail: retryInProgress ? (this.retryMonitor.unavailable().includes(this.selectedBusinessNumber()) ? 'לא ניתן לעדכן כרגע את מצב הניתוח. נמשיך לבדוק אוטומטית.' : 'בסיום תוצג הודעה עם תוצאת הניתוח.') : (item.processingIssue==='ANALYSIS_FAILED' && !item.analysisActive) || (!item.processingIssue && item.status==='ERROR') ? 'לא הצלחנו לפענח את המסמך במלואו.' : item.processingIssue==='DOWNLOAD_REQUIRED' ? (EMAIL_LINK_REASONS[item.sourceReason||'']||'הקובץ לא נקלט. ניתן לפתוח את המקור ולהעלות PDF ידנית.') : item.processingIssue==='LIMIT_EXCEEDED' ? 'המסמך נשמר. אפשר לצפות בו ולמלא פרטים לאישור ידני.' : item.processingIssue==='INVALID_FILE' ? 'לא ניתן לקרוא את הקובץ. אפשר להעלות קובץ חלופי.' : item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
           ? 'העיבוד הסתיים ללא מסמך חשבונאי מזוהה. המסמך נשמר לבדיקה; זו אינה שגיאה טכנית.'
           : item.status === 'PASSWORD_REQUIRED'
           ? 'נדרש עותק PDF שניתן לפתוח ללא סיסמה. המקור נשמר.'
@@ -530,8 +531,17 @@ export class ArchivedDocumentsPage implements OnInit {
       {name:'retry-in-progress',desktopDisplay:'icon',icon:'pi pi-spin pi-spinner',title:'ניתוח חוזר בתהליך',showWhen:row=>!!row['retryInProgress'],action:()=>{}},
       {name:'open-email-source',desktopDisplay:'icon',icon:'pi pi-external-link',title:'פתח מקור',showWhen:row=>!!row['sourceItemId']&&this.canRetryDocuments(),action:(_event,row)=>this.openEmailSource(row as unknown as ArchivedItem)},
       {name:'upload-email-source',desktopDisplay:'icon',icon:'pi pi-upload',title:'העלה מסמך',showWhen:row=>!row['retryInProgress']&&!!row['sourceItemId']&&!!row['processingIssue']&&this.canRetryDocuments(),action:(_event,row)=>this.openSourceUpload(row as unknown as ArchivedItem)},
-      { name:'retry-processing',desktopDisplay:'icon',icon:'pi pi-refresh',title:'ניסיון ניתוח חוזר',
-        showWhen:row=>!!row['canRetryProcessing'] && this.canRetryDocuments(),
+      { name:'fresh-processing',desktopDisplay:'label',icon:'pi pi-refresh',title:'ניסיון נוסף',
+        showWhen:row=>!!row['freshAnalysis'] && !!row['canRetryProcessing'] && this.canRetryDocuments(),
+        action:(_event,row)=>{
+          const business=this.selectedBusinessNumber(),owner=this.retryMonitor.owner();
+          this.confirmationService.confirm({header:'פענוח חדש',message:'המסמך יישלח שוב לפענוח. הפעולה עלולה להיות כרוכה בתשלום וניתן לבצע אותה פעם אחת. להמשיך?',
+            acceptLabel:'פענוח חדש',rejectLabel:'ביטול',accept:()=>{
+              if(business===this.selectedBusinessNumber()&&owner===this.retryMonitor.owner())this.retryProcessing([String(row['driveFileId'])],true);
+            }});
+        }},
+      { name:'retry-processing',desktopDisplay:'label',icon:'pi pi-refresh',title:'ניסיון נוסף',
+        showWhen:row=>!row['freshAnalysis'] && !!row['canRetryProcessing'] && this.canRetryDocuments(),
         action:(_event,row)=>this.retryProcessing([String(row['driveFileId'])]) },
       { name: 'upload-open-copy', desktopDisplay: 'icon', icon: 'pi pi-lock-open', title: 'העלה עותק ללא הגנה',
         showWhen: row => !!(row as any).canUploadOpenCopy,
@@ -543,13 +553,22 @@ export class ArchivedDocumentsPage implements OnInit {
         showWhen: row => !!(row as any).canRetryDelivery,
         action: (_event, row) => this.retryProtectedDelivery(row as unknown as ArchivedItem) },
       {
+        name: 'manual-completion',
+        desktopDisplay: 'label',
+        icon: 'pi pi-pencil',
+        title: 'השלמה ידנית',
+        showWhen: row => row['itemType'] === 'DOCUMENT' && !!row['manualReviewRequired']
+          && !!row['canResolve'] && row['documentKind'] !== 'ANNUAL_DOCUMENT' && this.canRetryDocuments(),
+        action: (_event, row) => this.onApproveClicked(row),
+      },
+      {
         name: 'approve-expense',
         desktopDisplay: 'icon',
         icon: 'pi pi-check-circle',
         title: 'בדיקה ואישור',
         showWhen: (row: IRowDataTable) =>
           ['DOCUMENT', 'EXPENSE', 'TRANSACTION'].includes((row as any).itemType)
-          && !!(row as any).canResolve
+          && !row['manualReviewRequired'] && !!(row as any).canResolve
           && (row as any).documentKind !== 'ANNUAL_DOCUMENT',
         action: (_event: any, row: IRowDataTable) => this.onApproveClicked(row),
       },
@@ -625,7 +644,7 @@ export class ArchivedDocumentsPage implements OnInit {
       const business=this.selectedBusinessNumber();this.retryBusy.set(true);
       this.driveDocsService.prepareManualReview(business,String(doc['driveFileId'])).pipe(finalize(()=>this.retryBusy.set(false)),takeUntilDestroyed(this.destroyRef)).subscribe({next:result=>{
         if(business!==this.selectedBusinessNumber())return;
-        this.approvalDialogItem.set({...doc,id:result.documentId,manualReviewRequired:false,status:'PENDING'} as unknown as ArchivedItem);
+        this.approvalDialogItem.set({...doc,id:result.documentId,manualDraft:result.draft,manualReviewRequired:false,status:'PENDING'} as unknown as ArchivedItem);
         this.fetchArchivedItems(business);
       },error:()=>this.messageService.add({severity:'error',summary:'לא ניתן לפתוח לבדיקה',detail:'המסמך עשוי להיות בטיפול או שכבר אושר. רעננו ונסו שוב.',key:'br'})});return;
     }

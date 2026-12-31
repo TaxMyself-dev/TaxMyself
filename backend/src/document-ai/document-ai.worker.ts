@@ -1,3 +1,5 @@
+import { canRecoverPdf } from './pdf-recovery';
+import { invalidResponseDiagnostic, reviewOf } from './invalid-response-diagnostic';
 import { safePipelineError } from '../email-intake/email-pipeline.policy';
 import { documentAiFailure } from './document-ai.failure';
 import { emailAccessErrorFields, emailAccessScope, recordEmailAccess, traceEmailStage } from '../integrations/services/email-access-audit';
@@ -532,11 +534,20 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
             return;
           }
           providerRequestId = outcome.providerRequestId;
+          const invalid = outcome.invoices===null;
+          const review = invalid ? reviewOf({...job,error_code:'INVALID_AI_RESPONSE',result_json:outcome}) : undefined;
+          this.logger?.debug?.(JSON.stringify({event:'document_analysis',jobId:job.id,documentId:job.claim_id,
+            queuedAt:job.created_at,source:job.source,mime:job.mime_type,bytes:job.size,pages:input.images,
+            attempt:job.attempts,model:job.model,prompt:outcome.analysisVersion,ms:Date.now()-aiStart,
+            inputTokens:outcome.usage?.input,outputTokens:outcome.usage?.output,
+            validation:review?.category ?? (invalid?'technical':'ready'),missing:review?.missing,
+            cause:invalid?invalidResponseDiagnostic(job,outcome).cause:undefined}));
           if (lostLease) throw new Error('Paid outcome lease lost');
           const memory = process.memoryUsage(),
             usedCpu = process.cpuUsage(cpu);
           const saveTimings = {
             ...input.timings,
+            pages: input.images,
             preparationMs,
                 providerCallMs,
             aiMs: Date.now() - aiStart,
@@ -624,6 +635,13 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       }
       const code =
         error instanceof AnalysisInputError ? error.code : 'PROCESSING_RETRY';
+      if (code === 'INVALID_AI_RESPONSE' && canRecoverPdf(job)) {
+        if (await this.store.schedulePdfRecovery(job)) {
+          this.logger.debug(JSON.stringify({event:'document_pdf_retry',jobId:job.id,documentId:job.claim_id}));
+        }
+        // On a lost fence the current lease owner or expiry recovery takes over.
+        return;
+      }
       const saved = ['RESULT_SAVED', 'COMPLETING'].includes(job.state);
       await this.store.patch(job, {
         state:
