@@ -89,6 +89,11 @@ export interface ArchivedItem {
   processingIssue?:'DOWNLOAD_REQUIRED'|'ANALYSIS_FAILED'|'INVALID_FILE'|'LIMIT_EXCEEDED';
   manualReviewRequired?:boolean;
   canRetryProcessing?: boolean;
+  freshAnalysis?: boolean;
+  analysisReason?: string;
+  analysisCategory?: 'partial'|'contradiction'|'technical';
+  reviewFields?: Record<string,string|number>;
+  missingCardLast4?: string;
   processingBlocked?: boolean;
   routingNote?: string | null;
   protectedDocumentId?: number;
@@ -171,8 +176,8 @@ export class DriveDocsService {
     });
   }
 
-  retryProcessing(businessNumber:string,fileIds:string[]):Observable<DocumentRetrySummary> {
-    return this.http.post<DocumentRetrySummary>(environment.apiUrl+'documents/me/retry-processing',{businessNumber,fileIds},
+  retryProcessing(businessNumber:string,fileIds:string[],freshAnalysis=false):Observable<DocumentRetrySummary> {
+    return this.http.post<DocumentRetrySummary>(environment.apiUrl+'documents/me/retry-processing',{businessNumber,fileIds,...(freshAnalysis?{freshAnalysis:true}:{})},
       {headers:new HttpHeaders({businessnumber:businessNumber})});
   }
 

@@ -52,6 +52,26 @@ describe("archive single and selected retry controls", () => {
     page.onApproveClicked(row as any);
     expect((page.approvalDialogItem() as any).reviewDate).toBe('2025-12-01T12:00:00Z');
   });
+  it('requires explicit owner confirmation outside bulk and explains review',()=>{
+    const row:any={id:9,itemType:'DOCUMENT',driveFileId:'file',name:'file.pdf',source:'DRIVE',status:'ERROR',
+      analysisReason:'DOCUMENT_ANALYSIS_DATE_REVIEW',canRetryProcessing:true,freshAnalysis:true};
+    page.rawItems.set([row]);
+    (page as any).setFileActions();
+    const action=page.fileActions().find(a=>a.name==='fresh-processing')!;
+    expect(page.filteredItems()[0].statusDetail).toContain('התאריך חריג');
+    expect(action.showWhen!(row)).toBe(true);
+    expect(page.fileActions().find(a=>a.name==='retry-processing')!.showWhen!(row)).toBe(false);
+    page.selectRetryRows([row]);
+    expect(page.retrySelection()).toEqual([]);
+    const confirm=jasmine.createSpy();
+    TestBed.inject(ConfirmationService).confirm=confirm;
+    action.action({} as any,row);
+    expect(send).not.toHaveBeenCalled();
+    confirm.calls.mostRecent().args[0].accept();
+    expect(TestBed.inject(DocumentRetryMonitor).request).toHaveBeenCalledWith('business',['file'],jasmine.any(Array),true);
+    viewing=true;
+    expect(action.showWhen!(row)).toBe(false);
+  });
   it("single-row action sends the file identity and blocks duplicate clicks", () => {
     (page as any).setFileActions();
     const action = page
