@@ -15,7 +15,7 @@ describe('Admin video publishing', () => {
     const c = fixture.componentInstance;
     const http = TestBed.inject(HttpTestingController);
     fixture.detectChanges();
-    http.expectOne(c.endpoint).flush([{title:'מקורי',slug:'expenses',path:'/watch',views:9,needsImport:true}]);
+    http.expectOne(c.endpoint).flush([{title:'מקורי',slug:'expenses',path:'/watch',views:9,needsImport:true,version:"0"}]);
     c.expanded = true;
     fixture.detectChanges();
     const choose = (kind:string, type:string) => {
@@ -29,8 +29,51 @@ describe('Admin video publishing', () => {
     c.form.patchValue({slug:'summer-1',title:'קיץ'});
     choose('בחירת סרטון','video/mp4');
     choose('בחירת פלייר','image/png');
-    return {c,fixture,http};
+    return {c,fixture,http,choose};
   }
+  it('sends only the selected replacement after confirmation and refreshes the existing row',()=>{
+    const {c,fixture,http,choose}=setup();
+    const row=c.rows[0];
+    const url=c.endpoint+'/replace-original';
+    c.toggleReplacement();
+    fixture.detectChanges();
+    choose('בחירת סרטון חלופי','image/png');
+    c.replaceOriginal(row);
+    http.expectNone(url);
+    choose('בחירת סרטון חלופי','video/mp4');
+    http.expectNone(url);
+    c.replaceOriginal(row);
+    c.replaceOriginal(row);
+    const req=http.expectOne(url);
+    const data=req.request.body as FormData;
+    expect(data.get('version')).toBe('0');
+    expect(data.get('video')).toBe(c.replacement!);
+    expect(data.has('flyer')).toBeFalse();
+    req.flush(null,{status:204,statusText:'No Content'});
+    http.expectOne(c.endpoint).flush([{...row,version:'2'}]);
+    expect(c.replacing).toBeFalse();
+    expect(c.rows[0].views).toBe(9);
+    expect(c.rows[0].path).toBe('/watch');
+    http.verify();
+  });
+  it('cancels without uploading and stops on a stale replacement',()=>{
+    const {c,fixture,http,choose}=setup();
+    c.toggleReplacement();
+    fixture.detectChanges();
+    choose('בחירת סרטון חלופי','video/mp4');
+    c.toggleReplacement();
+    expect(c.replacement).toBeUndefined();
+    c.toggleReplacement();
+    fixture.detectChanges();
+    choose('בחירת סרטון חלופי','video/mp4');
+    c.replaceOriginal({...c.rows[0],path:'/watch/other'});
+    http.expectNone(c.endpoint+'/replace-original');
+    c.replaceOriginal(c.rows[0]);
+    http.expectOne(c.endpoint+'/replace-original').flush({}, {status:409,statusText:'Conflict'});
+    expect(c.error).toContain('השתנה');
+    expect(c.replacing).toBeFalse();
+    http.verify();
+  });
   it('imports the original once and retains its URL and views',()=>{
     const {c,fixture,http}=setup();
     const row=c.rows[0];

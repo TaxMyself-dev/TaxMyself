@@ -23,9 +23,18 @@ function storage() {
       return files.get(name)?.meta;
     },
     async save(data, opts) {
-      if (opts.preconditionOpts?.ifGenerationMatch === 0 && files.has(name))
+      const expected = opts.preconditionOpts?.ifGenerationMatch;
+      const current = files.get(name)?.meta.generation || '0';
+      if (expected !== undefined && String(expected) !== current)
         throw { code: 412 };
-      files.set(name, { data, meta: { ...opts.metadata, metageneration: 1 } });
+      files.set(name, {
+        data,
+        meta: {
+          ...opts.metadata,
+          generation: String(Number(current) + 1),
+          metageneration: 1,
+        },
+      });
     },
     async download() {
       return [files.get(name)?.data ?? missing()];
@@ -96,6 +105,76 @@ describe('video publishing', () => {
   });
   const transfer = () =>
     api().post('/admin/videos/import-original').set('Authorization', 'admin');
+  const replace = (version = '0', data = video, role = 'admin') =>
+    api()
+      .post('/admin/videos/replace-original')
+      .set('Authorization', role)
+      .field('version', version)
+      .attach('video', data, 'new.mp4');
+  it('replaces before import without network access, rejects stale edits and retains the static flyer', async () => {
+    const fetch = jest
+      .spyOn(global, 'fetch')
+      .mockRejectedValue(new Error('unexpected network'));
+    await replace('0', video, 'client').expect(403);
+    await replace('0', Buffer.from('invalid')).expect(400);
+    await replace('abc').expect(400);
+    expect(bucket.files.size).toBe(0);
+    await replace().expect(204);
+    await transfer().expect(204);
+    expect(fetch).not.toHaveBeenCalled();
+    const row = (await list()).body[0];
+    expect(row).toMatchObject({
+      version: '1',
+      needsImport: false,
+      path: '/watch',
+    });
+    await api().get('/watch/expenses/flyer.png').expect(302);
+    await replace('0').expect(409);
+    await replace(row.version).expect(204);
+    expect((await list()).body[0].version).toBe('2');
+    expect(bucket.files.size).toBe(1);
+    await api()
+      .get('/watch/expenses/video.mp4')
+      .expect(302)
+      .expect('Location', /assets\/expenses\/video.mp4/);
+  });
+  it('preserves imported PNG, title, views and other videos on replacement', async () => {
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response(video))
+      .mockResolvedValueOnce(new Response(flyer));
+    await transfer().expect(204);
+    await publish().expect(201);
+    await api()
+      .post('/watch/expenses/plays')
+      .send({ play: 'c'.repeat(32) })
+      .expect(204);
+    const before = (await list()).body;
+    const next = Buffer.concat([
+      video,
+      Buffer.from([0, 0, 0, 8, 102, 114, 101, 101]),
+    ]);
+    await replace('0', next).expect(204);
+    expect((await list()).body).toEqual([
+      { ...before[0], version: '1' },
+      before[1],
+    ]);
+    expect(before[0].views).toBe(1);
+    const url = (await api().get('/watch/expenses/video.mp4').expect(302))
+      .headers.location;
+    expect(
+      bucket.files.get(new URL(url).pathname.slice(1)).data.equals(next),
+    ).toBe(true);
+    expect(
+      (await api().get('/watch/expenses/flyer.png').expect(200)).body.equals(
+        flyer,
+      ),
+    ).toBe(true);
+    await api()
+      .get('/watch/summer/video.mp4')
+      .expect(302)
+      .expect('Location', /assets\/[a-f0-9-]{36}\/video.mp4/);
+  });
   it('keeps the same URL, original bytes and counter across concurrent imports', async () => {
     const mock = jest
       .spyOn(global, 'fetch')

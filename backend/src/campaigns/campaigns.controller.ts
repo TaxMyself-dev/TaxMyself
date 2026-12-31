@@ -35,6 +35,20 @@ export class AdminVideosController {
     return this.videos.list();
   }
 
+  @Post('replace-original')
+  @HttpCode(204)
+  @UseInterceptors(
+    FileFieldsInterceptor([{ name: 'video', maxCount: 1 }], {
+      limits: { files: 1, fields: 1, fieldSize: 32, fileSize: MAX_VIDEO },
+    }),
+  )
+  replaceOriginal(
+    @Body('version') version: string,
+    @UploadedFiles() files: Upload,
+  ) {
+    return this.videos.replaceOriginal(version, files);
+  }
+
   @Post('import-original')
   @HttpCode(204)
   importOriginal() {

@@ -69,6 +69,56 @@ export class CampaignsService {
     return this.bucket.file(ROOT + 'assets/' + id + '/' + name);
   }
 
+  private checkedVideo(files: Upload) {
+    const video = files?.video?.[0];
+    if (
+      !video?.buffer?.length ||
+      video.buffer.length > MAX_VIDEO ||
+      video.mimetype !== 'video/mp4' ||
+      !isMp4(video.buffer)
+    )
+      throw new BadRequestException('יש לבחור סרטון MP4 בקידוד H.264 עד 24MB');
+    return video;
+  }
+
+  // The dedicated object takes precedence over either original source.
+  // One conditional storage write switches playback without touching the flyer.
+  private replacement() {
+    return this.asset(ORIGINAL, 'video.mp4');
+  }
+
+  private async replacementVersion() {
+    try {
+      const [metadata] = await this.replacement().getMetadata();
+      return String(metadata.generation);
+    } catch (e) {
+      if (e.code === 404) return '0';
+      throw e;
+    }
+  }
+
+  async replaceOriginal(version: string, files: Upload) {
+    if (typeof version !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(version))
+      throw new BadRequestException('יש לרענן את הרשימה לפני ההחלפה');
+    const video = this.checkedVideo(files);
+    try {
+      await this.replacement().save(video.buffer, {
+        resumable: false,
+        preconditionOpts: { ifGenerationMatch: version === '0' ? 0 : version },
+        metadata: {
+          contentType: 'video/mp4',
+          cacheControl: 'private, no-store',
+        },
+      });
+    } catch (e) {
+      if (e.code === 412)
+        throw new ConflictException(
+          'הסרטון השתנה. רעננו את הרשימה לפני החלפה נוספת.',
+        );
+      throw e;
+    }
+  }
+
   async publish(slug: string, title: string, files: Upload) {
     if (
       !validSlug(slug) ||
@@ -78,15 +128,8 @@ export class CampaignsService {
       title.length > 100
     )
       throw new BadRequestException('כתובת או כותרת לא תקינה');
-    const video = files?.video?.[0],
-      flyer = files?.flyer?.[0];
-    if (
-      !video?.buffer?.length ||
-      video.buffer.length > MAX_VIDEO ||
-      video.mimetype !== 'video/mp4' ||
-      !isMp4(video.buffer)
-    )
-      throw new BadRequestException('יש לבחור סרטון MP4 בקידוד H.264 עד 24MB');
+    const video = this.checkedVideo(files);
+    const flyer = files?.flyer?.[0];
     if (!flyer?.buffer?.length || flyer.buffer.length > MAX_FLYER)
       throw new BadRequestException('יש לבחור תמונה עד 5MB');
     let jpeg: Buffer;
@@ -144,7 +187,11 @@ export class CampaignsService {
   }
 
   async importOriginal() {
-    if ((await this.find(ORIGINAL)).id) return;
+    if (
+      (await this.replacementVersion()) !== '0' ||
+      (await this.find(ORIGINAL)).id
+    )
+      return;
     const video = await this.source(
       'expenses-v13.mp4',
       '120ee6114a6d1b1824503689cb294272b91e1b4ae739fade5508732603dd4ab4',
@@ -230,6 +277,15 @@ export class CampaignsService {
   }
 
   async videoUrl(slug: string) {
+    if (slug === ORIGINAL && (await this.replacementVersion()) !== '0') {
+      return (
+        await this.replacement().getSignedUrl({
+          version: 'v4',
+          action: 'read',
+          expires: Date.now() + 3600000,
+        })
+      )[0];
+    }
     const { id } = await this.find(slug);
     if (!id) return 'https://keepintax.co.il/media/watch/expenses-v13.mp4';
     return (
@@ -252,12 +308,14 @@ export class CampaignsService {
         (totals.get(slug) || 0) + Number(f.metadata.metadata?.views || 0),
       );
     }
+    const version = await this.replacementVersion();
     const result = [await this.find(ORIGINAL)];
     for (const file of records)
       if (file.name !== RECORDS + ORIGINAL)
         result.push(await this.find(file.name.slice(RECORDS.length)));
     return result.map(({ slug, title, id }) => ({
-      needsImport: !id,
+      needsImport: !id && version === '0',
+      version: slug === ORIGINAL ? version : undefined,
       slug,
       title,
       views: totals.get(slug) || 0,

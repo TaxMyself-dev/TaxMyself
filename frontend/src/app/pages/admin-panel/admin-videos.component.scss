@@ -11,3 +11,4 @@ app-generic-input { display:block; margin-top:8px; max-width:100%; overflow:auto
 [role=alert] { color:var(--night-red); }
 [role=status] { color:var(--night-good); }
 @media(max-width:680px) { .fields { grid-template-columns:1fr; } article {gap:12px} article>div {flex-basis:100%} }
+.replacement-actions { display:flex; gap:12px; flex-wrap:wrap; margin-block-start:18px; }

@@ -157,3 +157,10 @@ The original row offers a one-time import when needsImport is true. Only the
 guarded POST admin/videos/import-original triggers it. Opening the admin list
 or playing the video must never trigger a transfer. Preserve /watch, the
 expenses counter key and the original versioned fallback files.
+
+The primary /watch row also supports a direct MP4 replacement. This is independent
+of the import. Send only video and the current version from the guarded list to
+POST admin/videos/replace-original after explicit confirmation. A conflict requires
+a refresh and review. The new object takes precedence over the original video,
+while the existing flyer source, title, URL and cumulative counter stay unchanged.
+Once a replacement exists, suppress the one-time import action.
