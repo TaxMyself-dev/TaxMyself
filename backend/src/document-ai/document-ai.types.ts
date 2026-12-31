@@ -37,6 +37,7 @@ export class ProviderUnknownError extends Error {
   }
 }
 export interface AnalysisOutcome {
+  ilsCandidate?: { currency:string; currency_source:string; amount:number; date:string; supplier:string };
   analysisVersion?: string;
   decisionReason?: string;
   providerRequestId?: string;
@@ -83,6 +84,7 @@ export interface AnalysisJob {
   expires_at: Date | null;
 }
 export interface AnalysisInput {
+  allowIlsCandidate?: boolean;
   uploadedAt?: string;
   renderedPages?: Buffer[];
   onCostUsage?: (usage: AnalysisUsage) => void;

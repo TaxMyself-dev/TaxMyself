@@ -1,3 +1,4 @@
+import { AnalysisInputError } from "./document-ai.types";
 import { DocumentAiWorker } from './document-ai.worker';
 import {
   AnalysisJob,
@@ -414,4 +415,39 @@ describe('bounded result-save retries without provider replay', () => {
     expect(t.job.state).toBe('UNKNOWN');
     expect(JSON.parse(t.job.timings_json).providerOutcomeReceived).toBe(true);
   });
+});
+
+describe('automatic PDF recovery',()=>{
+  function failed(code='DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED'){
+    const t=subject('RESULT_SAVED');
+    Object.assign(t.job,{purpose:'DOCUMENT',mime_type:'application/pdf',size:1024,attempt_id:'first',
+      content_hash:'hash',drive_file_id:'file',claim_id:7,provider:'openai',context_json:{},
+      result_json:{invoices:null,technicalCode:code,rawResponse:'{"invoices":[{"amount":10}]}'}});
+    t.executor.completeQueuedAnalysis.mockRejectedValue(new AnalysisInputError('INVALID_AI_RESPONSE'));
+    t.executor.recordQueuedFailure=jest.fn();
+    t.store.schedulePdfRecovery=jest.fn().mockResolvedValue(true);
+    return t;
+  }
+  it.each(['DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED','DOCUMENT_ANALYSIS_MISSING_FIELDS',
+    'DOCUMENT_ANALYSIS_DATE_UNCERTAIN','DOCUMENT_ANALYSIS_INVALID_DATE','DOCUMENT_ANALYSIS_INVALID_AMOUNT',
+    'DOCUMENT_ANALYSIS_UNCERTAIN'])('queues a distinct second attempt after %s', async code=>{
+    const t=failed(code);
+    if(code==='DOCUMENT_ANALYSIS_UNCERTAIN') t.job.result_json.decisionReason='unreadable';
+    await t.worker.run(t.job,profile);
+    expect(t.store.schedulePdfRecovery).toHaveBeenCalledTimes(1);
+    expect(t.executor.recordQueuedFailure).not.toHaveBeenCalled();
+    expect(t.provider.analyze).not.toHaveBeenCalled();
+  });
+  it.each([{context_json:{automaticPdfRetry:true}},{context_json:{freshAnalysis:true}},
+    {attempt_id:null},{timings_json:{pages:6}},{mime_type:'image/jpeg'},{purpose:'FORM_FILL'},
+    {purpose:'TRANSACTION_LINK'},{provider:'anthropic'},{timings_json:{reused:1}},
+    {result_json:{invoices:null,technicalCode:'DOCUMENT_ANALYSIS_VAT_MISMATCH'}},
+    {result_json:{invoices:null,technicalCode:'AI_UNKNOWN_OUTCOME',decisionReason:'unreadable'}},
+    {result_json:{invoices:null,technicalCode:'DOCUMENT_ANALYSIS_UNCERTAIN',decisionReason:'ambiguous'}}])
+    ('does not loop or rerun unrelated errors %j', async fields=>{
+      const t=failed();Object.assign(t.job,fields);
+      await t.worker.run(t.job,profile);
+      expect(t.store.schedulePdfRecovery).not.toHaveBeenCalled();
+      expect(t.job.state).toBe('BLOCKED');
+    });
 });

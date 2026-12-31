@@ -84,6 +84,7 @@ export type ArchiveDocumentClassification =
  *  Expense/SlimTransaction ids can collide) — key rows by `${itemType}-${id}`. */
 // Returned only for explicit manual review, never in the archive listing.
 export interface ManualReviewDraft {
+  suggestedCurrency?: 'ILS';
   documentId: number;
   supplier: string | null;
   supplierId: string | null;

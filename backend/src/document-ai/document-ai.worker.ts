@@ -1,3 +1,4 @@
+import { canRecoverPdf } from './pdf-recovery';
 import { invalidResponseDiagnostic, reviewOf } from './invalid-response-diagnostic';
 import { safePipelineError } from '../email-intake/email-pipeline.policy';
 import { documentAiFailure } from './document-ai.failure';
@@ -546,6 +547,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
             usedCpu = process.cpuUsage(cpu);
           const saveTimings = {
             ...input.timings,
+            pages: input.images,
             preparationMs,
                 providerCallMs,
             aiMs: Date.now() - aiStart,
@@ -633,6 +635,13 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       }
       const code =
         error instanceof AnalysisInputError ? error.code : 'PROCESSING_RETRY';
+      if (code === 'INVALID_AI_RESPONSE' && canRecoverPdf(job)) {
+        if (await this.store.schedulePdfRecovery(job)) {
+          this.logger.debug(JSON.stringify({event:'document_pdf_retry',jobId:job.id,documentId:job.claim_id}));
+        }
+        // On a lost fence the current lease owner or expiry recovery takes over.
+        return;
+      }
       const saved = ['RESULT_SAVED', 'COMPLETING'].includes(job.state);
       await this.store.patch(job, {
         state:

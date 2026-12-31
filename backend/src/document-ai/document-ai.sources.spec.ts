@@ -493,3 +493,19 @@ describe('tasks handoff for both connected mailbox providers',()=>{
   await expect(t.service.queueEmailWork({id:17,firebase_id:'owner',business_number:'biz',content_hash:hash,filename:'mock.png',mime_type:'image/png',drive_file_id:'file',drive_folder_id:'inbox'},'lease')).rejects.toThrow('commit failed');expect(t.queue.dispatch).not.toHaveBeenCalled();
  });
 });
+
+it('keeps the saved result without resending the original PDF if rendering fails', async () => {
+  const {job, service, queue} = subject();
+  const originalPdfResult = { invoices:null, technicalCode:'DOCUMENT_ANALYSIS_INVALID_AMOUNT' };
+  Object.assign(job, {provider:'openai', mime_type:'application/pdf', drive_file_id:'file',
+    context_json:{automaticPdfRetry:true, renderPdf:true, originalPdfResult}});
+  service.protectedPdf = {inspection:{inspect:jest.fn().mockResolvedValue({kind:'readable', pages:6})}};
+  service.buildExtractionCatalog = jest.fn().mockResolvedValue([]);
+  service.documentProcessor.estimatePromptTokens = () => 100;
+  service.logger = {warn:jest.fn()};
+  const input = await service.prepareQueuedAnalysis(job, {pdfPageTokens:200,imageTokens:300});
+  expect(input.cached).toEqual(originalPdfResult);
+  expect(input.renderedPages).toBeUndefined();
+  expect(queue.reusableResult).not.toHaveBeenCalled();
+  expect(service.logger.warn).toHaveBeenCalledWith(expect.stringContaining('PDF_RENDER_LIMIT'));
+});

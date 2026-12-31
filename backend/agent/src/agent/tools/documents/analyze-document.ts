@@ -9,6 +9,7 @@ import { modelId } from "../../../../../src/ai-quota/ai-config";
 import { createQuotaFetch } from "../../../../../src/ai-quota/openai-fetch";
 import { GMAIL_POLICY_RULES } from "../../../../../src/documents/gmail-document-policy";
 import { toStandardSchema } from "../../../../backend/shared/schema/standard-schema";
+import { canSuggestIls } from "./currency-evidence";
 import {
   documentAnalysisInstructions,
   documentAnalysisVersion,
@@ -30,6 +31,7 @@ export interface DocumentAnalysisInput {
   /** PDF page/image count supplied by scoped preparation, also used for IPM admission. */
   images: number;
   uploadedAt?: string;
+  allowIlsCandidate?: boolean;
   renderedPages?: readonly Uint8Array[];
   beforeAnalyze?: () => Promise<void>;
   bytes: Uint8Array;
@@ -45,6 +47,22 @@ export interface DocumentAnalysisInput {
   maxOutputTokens: number;
   signal?: AbortSignal;
 }
+
+const canCheckCurrency = (
+  input: DocumentAnalysisInput,
+  result: Parameters<typeof canSuggestIls>[0]
+) =>
+  input.allowIlsCandidate === true &&
+  !input.gmailPolicy &&
+  canSuggestIls(result);
+
+const currencySource = (candidate: boolean, currency: string | null) => {
+  if (candidate) {
+    return "inferred";
+  }
+
+  return currency === null ? null : "printed";
+};
 
 /**
  * Single paid generation under the worker's retry and persistence lifecycle.
@@ -105,8 +123,8 @@ export const analyzeDocument = async (
           ...(input.renderedPages !== undefined &&
           input.renderedPages.length > 0
             ? input.renderedPages.map((image) => ({
-                type: "image" as const,
-                image,
+                type: "file" as const,
+                data: image,
                 mediaType: "image/png",
               }))
             : [
@@ -145,8 +163,17 @@ export const analyzeDocument = async (
     })),
   };
 
+  const candidate = canCheckCurrency(input, result);
+
+  const checked = candidate
+    ? {
+        ...result,
+        invoices: result.invoices.map((row) => ({ ...row, currency: "ILS" })),
+      }
+    : result;
+
   try {
-    validateDocumentAnalysis(result, catalog.length, input.uploadedAt);
+    validateDocumentAnalysis(checked, catalog.length, input.uploadedAt);
 
     if (
       result.reason === "decorative_image" &&
@@ -180,11 +207,12 @@ export const analyzeDocument = async (
     };
   }
 
-  const invoices = result.invoices.map(({ catalog_index, ...row }) => {
+  const invoices = checked.invoices.map(({ catalog_index, ...row }) => {
     const entry = catalog_index === null ? undefined : catalog[catalog_index];
 
     return {
       ...row,
+      currency_source: currencySource(candidate, row.currency),
       category: entry?.categoryName ?? null,
       sub_category: entry?.subCategoryName ?? null,
       tax_percent: entry?.taxPercent ?? null,
@@ -192,6 +220,21 @@ export const analyzeDocument = async (
       is_equipment: entry?.isEquipment ?? null,
     };
   });
+
+  if (candidate) {
+    // Only the scoped host can corroborate this suggestion. No ordinary
+    // consumer sees a payable invoice or a default currency here.
+    return {
+      invoices: null,
+      ilsCandidate: invoices[0],
+      intakeDecision: "uncertain" as const,
+      rawResponse: JSON.stringify(result),
+      usage,
+      providerRequestId,
+      technicalCode: "DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED",
+      analysisVersion: documentAnalysisVersion,
+    };
+  }
 
   return {
     invoices,

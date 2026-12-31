@@ -1,3 +1,4 @@
+import { confirmCurrency } from '../document-ai/confirm-currency';
 import { orientedImage, renderForRetry } from '../document-ai/document-media';
 import { savedEmailPipelineState } from '../email-intake/email-pipeline.policy';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
@@ -3497,7 +3498,8 @@ export class DocumentsService {
       if(inspection.kind!=='readable')throw new AnalysisInputError(inspection.kind==='password_required'?'PASSWORD_REQUIRED':inspection.kind==='limit'?'PDF_LIMIT':'INVALID_PDF');
       pages=inspection.pages;
     }
-    const retry = analysisContext(job.context_json).freshAnalysis === true;
+    const context = analysisContext(job.context_json);
+    const retry = context.freshAnalysis === true || context.automaticPdfRetry === true;
     let cached:AnalysisOutcome|undefined=retry ? undefined : (await this.queueStore().reusableResult(job))||undefined;
     if(job.purpose!=='FORM_FILL')await this.dataSource.transaction(async manager=>{
       const current=await this.queueStore().get(job.id,job.owner,job.business,manager);
@@ -3518,13 +3520,29 @@ export class DocumentsService {
     const media = !cached && job.provider === 'openai' ? await orientedImage(bytes,job.mime_type) : {bytes,mimeType:job.mime_type};
     const render = retry && !cached && job.provider==='openai' && job.mime_type==='application/pdf'
       && analysisContext(job.context_json).renderPdf === true;
-    const renderedPages = render ? await renderForRetry(bytes,pages) : undefined;
+    let renderedPages:Buffer[] | undefined;
+    if(render){
+      try { renderedPages=await renderForRetry(bytes,pages); }
+      catch(error){
+        // A failed local render must not trigger a paid repeat with identical input.
+        const retained = context.previousResult ?? context.originalPdfResult;
+        if (!retained || !(error instanceof AnalysisInputError)) throw error;
+        cached=analysisContext(retained) as AnalysisOutcome;
+        this.logger.warn(JSON.stringify({event:'document_pdf_render_failed',jobId:job.id,code:error.code}));
+      }
+    }
     const uploadedAt = job.created_at ? new Date(job.created_at).toISOString() : undefined;
-    return {...media,uploadedAt,renderedPages,catalog,gmailPolicy:job.source==='GMAIL',cached,beforeAnalyze,images:job.mime_type==='application/pdf'?pages:1,estimatedInput:Math.max(1,this.documentProcessor.estimatePromptTokens(catalog,job.source==='GMAIL')+(job.mime_type==='application/pdf'?pages*(render?Math.max(profile.pdfPageTokens,profile.imageTokens):profile.pdfPageTokens):profile.imageTokens)),maxOutputTokens:profile.maxOutputTokens};
+    return {...media,uploadedAt,renderedPages,allowIlsCandidate:job.purpose==='DOCUMENT',catalog,gmailPolicy:job.source==='GMAIL',cached,beforeAnalyze,images:job.mime_type==='application/pdf'?pages:1,estimatedInput:Math.max(1,this.documentProcessor.estimatePromptTokens(catalog,job.source==='GMAIL')+(job.mime_type==='application/pdf'?pages*(render?Math.max(profile.pdfPageTokens,profile.imageTokens):profile.pdfPageTokens):profile.imageTokens)),maxOutputTokens:profile.maxOutputTokens};
   }
   async completeQueuedAnalysis(job:AnalysisJob,outcome:AnalysisOutcome):Promise<Record<string,any>>{
     const {user,business}=await this.analysisBusiness(job.owner,job.business),context=analysisContext(job.context_json);
-    if (job.purpose !== 'GMAIL' && outcome.invoices === null) {
+    const persisted=analysisContext(job.completion_json).persistenceComplete===true;
+    if(outcome.ilsCandidate && !persisted){
+      outcome=await confirmCurrency(this.dataSource,job,outcome);
+      this.logger?.debug?.(JSON.stringify({event:'document_currency_evidence',jobId:job.id,
+        result:outcome.invoices ? 'corroborated' : 'review'}));
+    }
+    if (job.purpose !== 'GMAIL' && outcome.invoices === null && !(persisted && outcome.ilsCandidate)) {
       this.logger.warn(JSON.stringify(invalidResponseDiagnostic(job, outcome)));
       throw new AnalysisInputError('INVALID_AI_RESPONSE');
     }

@@ -7,7 +7,9 @@ export function manualReviewDraft(job: AnalysisJob, documentId: number) {
       !['INVALID_AI_RESPONSE','MANUAL_REVIEW'].includes(job.error_code) ||
       Number(job.claim_id) !== documentId) return;
   try {
-    const saved = analysisContext(job.result_json);
+    let saved = analysisContext(job.result_json);
+    const original = analysisContext(job.context_json).originalPdfResult;
+    if (saved.decisionReason === 'unreadable' && original) saved = analysisContext(original);
     if (saved.invoices !== null || !/^DOCUMENT_ANALYSIS_/.test(saved.technicalCode)) return;
     const evidence = analysisContext(saved.rawResponse);
     if (evidence.decision !== 'accounting' || !Array.isArray(evidence.invoices) || evidence.invoices.length !== 1) return;
@@ -22,6 +24,8 @@ export function manualReviewDraft(job: AnalysisJob, documentId: number) {
       new Date(date).toISOString().slice(0,10) === date && !row.date_uncertain && !saved.technicalCode.includes('DATE_');
     const disputed = /VAT_MISMATCH|RATE_MISMATCH|ROUNDING_UNVERIFIED|INVALID_AMOUNT/.test(saved.technicalCode);
     return {
+      ...(saved.ilsCandidate?.currency_source === 'inferred' && saved.ilsCandidate?.currency === 'ILS'
+        ? {suggestedCurrency:'ILS'} : {}),
       documentId, supplier: text(row.supplier,255), supplierId: text(row.supplier_id,32),
       invoiceNumber: text(row.invoice_number,128), allocationNumber: text(row.allocation_number,32),
       documentType: row.document_type as string, date: validDate ? date : null,

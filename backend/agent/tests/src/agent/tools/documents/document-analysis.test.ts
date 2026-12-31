@@ -13,6 +13,9 @@ const row = {
   document_type: "invoice" as const,
   supplier: "Example",
   supplier_id: null,
+  issuer_address: null,
+  issuer_country: null,
+  foreign_currency_evidence: null,
   recipient_name: null,
   recipient_tax_id: null,
   recipient_address: null,
@@ -94,7 +97,7 @@ describe("document analysis evidence", () => {
     );
 
     expect(output).toMatchObject({
-      analysisVersion: "document-analysis-v3",
+      analysisVersion: "document-analysis-v4",
       intakeDecision: "not_accounting",
       decisionReason: "decorative_image",
       invoices: [],
@@ -473,5 +476,66 @@ describe("rounding with adjacent discounts", () => {
         1
       );
     }).toThrow(/ROUNDING/u);
+  });
+});
+
+describe("local currency evidence", () => {
+  const local = {
+    currency: null,
+    supplier_id: "123456782",
+    issuer_country: "IL",
+    issuer_address: "חיפה",
+    foreign_currency_evidence: false,
+    printed_vat_rate: 18,
+  };
+
+  const analyze = async (changes = {}) =>
+    await analyzeDocument(
+      { ...input, allowIlsCandidate: true },
+      modelFor(result({ ...local, ...changes }))
+    );
+
+  it("keeps an inference separate until host verification", async () => {
+    const out = await analyze();
+    expect(out.invoices).toBeNull();
+    expect(out.ilsCandidate).toMatchObject({
+      currency: "ILS",
+      currency_source: "inferred",
+    });
+    expect(out.rawResponse).toContain('"currency":null');
+  });
+
+  it.each([
+    { issuer_country: "US" },
+    { issuer_address: null },
+    { issuer_address: "ישראל" },
+    { supplier_id: "123456789" },
+    { supplier_id: "000000000" },
+    { foreign_currency_evidence: true },
+    { foreign_currency_evidence: null },
+    { date: null },
+    { printed_vat_rate: null },
+    { vat: 9 },
+    { document_type: "credit_invoice" },
+  ])("declines insufficient or conflicting evidence %j", async (change) => {
+    const out = await analyze(change);
+    expect(out.ilsCandidate).toBeUndefined();
+  });
+
+  it("preserves printed foreign currency", async () => {
+    const out = await analyze({ currency: "USD" });
+    expect(out.invoices?.[0]).toMatchObject({
+      currency: "USD",
+      currency_source: "printed",
+    });
+  });
+
+  it("never enables a candidate for Gmail", async () => {
+    const out = await analyzeDocument(
+      { ...input, allowIlsCandidate: true, gmailPolicy: true },
+      modelFor(result(local))
+    );
+
+    expect(out.ilsCandidate).toBeUndefined();
   });
 });

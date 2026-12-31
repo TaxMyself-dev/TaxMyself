@@ -1,3 +1,4 @@
+import { needsPdfRendering } from '../document-ai/pdf-recovery';
 import { manualReviewDraft } from '../document-ai/manual-review-draft';
 import { reviewOf } from '../document-ai/invalid-response-diagnostic';
 import { DocumentAiStore } from '../document-ai/document-ai.store';
@@ -604,7 +605,7 @@ export class DocumentRetryService {
                 '$.freshAnalysis',JSON_EXTRACT('true','$'),'$.renderPdf',JSON_EXTRACT(?, '$'),
                 '$.previousResult',result_json),result_json=NULL,completion_json=NULL,usage_json=NULL
                WHERE id=? AND owner=? AND business=?`,
-              [review.analysisReason==='unreadable' ? 'true' : 'false',job.id,owner,businessNumber],
+              [needsPdfRendering(job) ? 'true' : 'false',job.id,owner,businessNumber],
             );
           }
           await query(

@@ -154,7 +154,7 @@ describe('scoped and serialized retry requests', () => {
     const f=fixture();
     f.work.email_work_state='LEGACY';
     f.claims.push({id:9,status:'error',drive_file_md5:'md5'});
-    f.jobs.push({id:'job',state:'BLOCKED',drive_file_id:'file',purpose:'DOCUMENT',content_hash:'hash',
+    f.jobs.push({id:'job',state:'BLOCKED',drive_file_id:'file',purpose:'DOCUMENT',mime_type:'application/pdf',content_hash:'hash',
       claim_id:9,error_code:'INVALID_AI_RESPONSE',provider:'openai',model:'gpt-test',capacity_key:'test-openai',
       result_json:{invoices:null,technicalCode:'DOCUMENT_ANALYSIS_UNCERTAIN',decisionReason:'unreadable'}});
     return f;
