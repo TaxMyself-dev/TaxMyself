@@ -20,6 +20,11 @@ const row = {
   recipient_phone: null,
   recipient_identity_evidence: null,
   date: "2026-11-29",
+  date_uncertain: false,
+  payment_card_last4: null,
+  printed_vat_rate: null,
+  rounding_amount: null,
+  rounding_evidence: null,
   invoice_number: "123",
   allocation_number: null,
   amount: 168,
@@ -89,7 +94,7 @@ describe("document analysis evidence", () => {
     );
 
     expect(output).toMatchObject({
-      analysisVersion: "document-analysis-v2",
+      analysisVersion: "document-analysis-v3",
       intakeDecision: "not_accounting",
       decisionReason: "decorative_image",
       invoices: [],
