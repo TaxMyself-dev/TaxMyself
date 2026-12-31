@@ -300,11 +300,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       const canAdmit = () => !leaseError && Date.now() < admissionDeadline && hasEmailMemoryHeadroom()
         && (concurrency === 1 || Date.now() >= this.providerLimitedUntil);
       let metadataFailureStage = 'load_message';
-      const readPage = async (cursor?: string) => emailAccessScope.run(
+      const readPage = async (cursor?: string, query = run.query_text) => emailAccessScope.run(
         { ...emailAccessScope.getStore(), page: cursor ? 'next' : 'first' }, async () => {
           recordEmailAccess(this.logger, { event: 'email.scan.page', outcome: 'started' });
           try {
-            const page = await metrics.measure('list_messages', () => this.reader.durablePage(integration, run.query_text, cursor));
+            const page = await metrics.measure('list_messages', () => this.reader.durablePage(integration, query, cursor));
             recordEmailAccess(this.logger, { event: 'email.scan.page', outcome: 'completed', messageCount: page.ids.length, hasNextPage: !!page.nextPageToken });
             return page;
           } catch (error) {
@@ -322,13 +322,18 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       const staging = initialGmail ? new Map<string, Promise<string>>() : undefined;
       const reads = initialGmail ? gmailScan.getStore()?.reads : undefined;
       const useBatch = reads?.batch && concurrency >= 3;
+      // Only derived descriptors live here, for this lease only. On resume,
+      // any previously fetched MIME goes through the normal access guard.
+      const discovered = new Map<string, Awaited<ReturnType<GmailReaderService['durableParts']>>>();
       const processMessage = (item: EmailItem) => inItem(item, async () => {
         metadataFailureStage = 'load_message';
         if (!hasEmailMemoryHeadroom()) return;
         reads?.prefetched.delete(item.message_id);
         progressed = true;
         try {
-          const parts = await metrics.measure('read_message', () => scanStage('read_message', () => this.reader.durableParts(integration, item.message_id, undefined, 'attachments')));
+          const prepared = discovered.get(item.message_id);
+          discovered.delete(item.message_id);
+          const parts = prepared ?? await metrics.measure('read_message', () => scanStage('read_message', () => this.reader.durableParts(integration, item.message_id, undefined, 'attachments')));
           if (reads && (!reads.batch || !useBatch)) reads.budget.recordRead(true);
           await metrics.measure('persist_parts', () => scanStage('persist_parts', () => this.store.recordParts(run, token, item, parts)));
         } catch (error) {
@@ -410,20 +415,86 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           ? await this.store.items(run.id, 'part', 4, 'attachment') : [];
         const parallelReads = (concurrency >= 5 ||
           (initialGmail && concurrency >= 4 && backlog.length < 4));
-        const metadataSlots = needsMetadata ? (parallelReads ? 2 : 1) : 0;
+        // After the attachment-rich prefix, a third simultaneous reader can
+        // join the in-flight account check. Keep one dedicated file slot and
+        // return capacity to downloads at the next lease if work accumulated.
+        const priorities = ['filename:pdf', 'has:attachment'];
+        if (reads && /^after:\d+ before:\d+$/.test(run.query_text)) reads.budget.reserveDispatchMargin();
+        const spareReader = useBatch && run.scan_state !== 'READY' && reads?.priorityPages === priorities.length &&
+          concurrency >= 4 && backlog.length === 0;
+        const metadataSlots = !needsMetadata ? 0 : spareReader ? 3 : parallelReads ? 2 : 1;
         // IDs only, across the lease boundary. Cache misses still take the
         // authorized single path, including entries absent from a partial batch.
         const attempted = reads?.prefetched ?? new Set<string>();
         let batchEnabled = useBatch;
-        // Both metadata slots may select the same durable row. Share the fetch,
-        // then let each slot independently authorize its own unclaimed message.
+        // Multiple readers may select the same durable row. Join the pending
+        // fetch and its post-fetch verification before admitting a result.
         let recoveringBatch = false;
         let batchInFlight: Promise<void> | undefined;
         const fileSlots = concurrency - metadataSlots;
         let pageInFlight: Promise<void> | undefined;
+        let listed = run.scan_state !== 'READY';
+        let newest = false;
+        const fillPage = async () => {
+          if (pageInFlight) return pageInFlight;
+          const pending = (async () => {
+            const [current] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
+            if (!current) throw new Error('Run lease changed');
+            if (current.scan_state === 'DONE') { listed = true; return; }
+            metadataFailureStage = 'list_messages';
+            // Only narrow a simple frozen date window. Never use a hint
+            // cursor for coverage, or treat an empty hint as completion.
+            if (reads && current.scan_state === 'READY' && !current.page_token &&
+                /^after:\d+ before:\d+$/.test(run.query_text) &&
+                reads.priorityPages < priorities.length) {
+              const filter = priorities[reads.priorityPages++];
+              let hint: { ids: string[] } | undefined;
+              try {
+                hint = await readPage(undefined, run.query_text + ' ' + filter);
+              } catch (error) {
+                if (!(error instanceof EmailProviderError) ||
+                    !['CONTRACT', 'TRANSIENT'].includes(error.category)) throw error;
+                // An unsupported hint cannot prevent a complete ordinary scan.
+                reads.priorityPages = priorities.length;
+                if (!canAdmit()) return;
+              }
+              if (hint) {
+                await this.store.seedMessages(run, token, hint.ids.slice(0, 500));
+                progressed = true;
+                return;
+              }
+            }
+            const page = await readPage(current.page_token || undefined);
+            if (page.nextPageToken && page.nextPageToken === current.page_token) throw new EmailProviderError('CONTRACT');
+            await this.store.savePage(run,token,page.ids,page.nextPageToken);progressed = true;
+            listed = true;
+          })();
+          pageInFlight = pending;
+          try { await pending; } finally { pageInFlight = undefined; }
+        };
         const nextMessage = async (started: ReadonlySet<string>): Promise<EmailItem | undefined> => {
           while (canAdmit()) {
-            const items = await this.store.items(run.id, 'message', 20);
+            // During the dense priority phase let readers help drain the
+            // oldest files before short-lived attachment locators expire.
+            if (reads?.priorityPages && !batchInFlight && !discovered.size) {
+              const files = await this.store.items(run.id, 'part', 20, 'attachment');
+              // With one reader and three or more file slots, use the other
+              // end of the same durable queue during bursts. The ordinary
+              // page comes after the seeds and is less attachment-heavy.
+              // Complete a selected group before switching ends.
+              if (!attempted.size) newest = metadataSlots === 1 && files.length >= 12;
+              if (newest && !listed) {
+                await fillPage();
+                continue;
+              }
+              if (files.length >= 16 && (!newest || files.length >= 20)) {
+                const oldest = files.find(row => !started.has(row.id));
+                // Only lend a slot to valid MIME paths. Other rows stay
+                // with the normal download lane and its validation.
+                if (oldest && /^root(?:\.\d+)*$/.test(oldest.part_path)) return oldest;
+              }
+            }
+            const items = await this.store.items(run.id, 'message', 20, undefined, newest);
             // A partial reply requires individual fetches. Avoid competing with
             // recovery for quota until the next complete group.
             if (recoveringBatch && items.some(row => started.has(row.id))) return;
@@ -441,12 +512,20 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
                 await batchInFlight;
                 continue;
               }
+              // Pay the same per-message cost through budget.take. Groups of
+              // five amortize both ownership checks after the first response.
+              const group = reads?.priorityPages && reads.warmed ? 5 : reads?.budget.readyGroupSize ?? 5;
               const ids = available.map(row => row.message_id)
-                .filter(id => !attempted.has(id)).slice(0, reads?.budget.readyGroupSize ?? 5);
+                .filter(id => !attempted.has(id)).slice(0, group);
               if (ids.length > 1) {
                 if (!canAdmit()) return;
                 batchInFlight = (async () => {
-                  const fetched = await metrics.measure('batch_messages', () => this.reader.durableMessageBatch(integration, ids));
+                  const fetched = await metrics.measure('batch_messages', async () => {
+                    if (!reads?.priorityPages) return this.reader.durableMessageBatch(integration, ids);
+                    const parts = await this.reader.initialAttachmentBatch(integration, ids);
+                    for (const [id, descriptors] of parts) discovered.set(id, descriptors);
+                    return parts;
+                  });
                   recoveringBatch = !ids.every(id => fetched.has(id));
                   reads?.budget.recordRead(!recoveringBatch);
                   ids.forEach(id => attempted.add(id));
@@ -460,17 +539,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             }
             if (item) return item;
             if (items.length) return;
-            if (!pageInFlight) { const pendingPage = (async () => {
-            const [current] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
-            if (!current) throw new Error('Run lease changed');
-            if (current.scan_state === 'DONE') return;
-            metadataFailureStage = 'list_messages';
-            const page = await readPage(current.page_token || undefined);
-            if (page.nextPageToken && page.nextPageToken === current.page_token) throw new EmailProviderError('CONTRACT');
-            await this.store.savePage(run,token,page.ids,page.nextPageToken);progressed = true;
-            })(); pageInFlight = pendingPage;
-              try { await pendingPage; } finally { if (pageInFlight === pendingPage) pageInFlight = undefined; }
-            } else await pageInFlight;
+            await fillPage();
             const [fresh] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
             if (fresh?.scan_state === 'DONE' && !(await this.store.items(run.id,'message',1)).length) return;
           }
@@ -478,7 +547,8 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         const nextAttachment = async (started: ReadonlySet<string>) =>
           (await this.store.items(run.id, 'part', 20, 'attachment')).find(item => !started.has(item.id));
         laneStats = await drainEmailLanes([
-          {name:'metadata',slots:metadataSlots,producer:true,next:nextMessage,process:processMessage},
+          {name:'metadata',slots:metadataSlots,producer:true,next:nextMessage,
+            process:item => item.part_path?.startsWith('root') ? processPart(item) : processMessage(item)},
           {name:'attachment',slots:fileSlots,next:nextAttachment,process:processPart},
         ],canAdmit);
         if (laneStats.errors.length) { stage = laneStats.errors[0].lane === 'metadata' ? metadataFailureStage : 'lane_' + laneStats.errors[0].lane; throw laneStats.errors[0].error; }

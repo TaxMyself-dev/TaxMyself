@@ -10,6 +10,7 @@ import { randomUUID, createHash } from 'crypto';
 import { EntityManager } from 'typeorm';
 import { EmailPipelineStore, PipelineRun, PipelineEventInput, BufferedPipelineEvent, jsonValue } from './email-pipeline.store';
 import { EMAIL_STAGES, EmailStage, pipelineOptions, pipelinePool, progressiveStageSlots, selectedSource, validatePipelineDates, safePipelineError } from './email-pipeline.policy';
+import { IntegrationProvider } from '../integrations/enums/integrations.enums';
 import { UserIntegration } from '../integrations/entities/user-integration.entity';
 import { GmailReaderService } from '../integrations/services/gmail-reader.service';
 import { UserIntegrationsService } from '../integrations/services/user-integrations.service';
@@ -315,6 +316,11 @@ export class EmailPipelineService implements OnModuleDestroy {
 
   private async scanMessages(run: PipelineRun, integration: UserIntegration, stage: 'READ' | 'LINKS', signal?: AbortSignal) {
     const linkPass = stage === 'LINKS';
+    // Discover both kinds from the same verified Gmail response. Only the LINKS
+    // stage may contact a supplier. Unmarked rows still use the recovery pass.
+    const combined = !linkPass && integration.provider === IntegrationProvider.GOOGLE &&
+      run.options_json.progressive && run.options_json.sources === 'both' &&
+      EMAIL_STAGES.indexOf(run.options_json.stopAfter) >= EMAIL_STAGES.indexOf('LINKS');
     const scanSource = linkPass || (run.options_json.progressive && run.options_json.sources === 'links')
       ? 'links' : run.options_json.progressive ? 'attachments' : 'both';
     const deadline = performance.now() + 30_000;
@@ -326,12 +332,12 @@ export class EmailPipelineService implements OnModuleDestroy {
       const limits = this.readLimits(run.options_json.concurrency);
       const events: BufferedPipelineEvent[] = [];
       const admitted = performance.now();
-      const trace = async <T>(itemId: string | undefined, reason: string, action: () => Promise<T>) => {
+      const trace = async <T>(itemId: string | undefined, reason: string | undefined, action: () => Promise<T>) => {
         const record = async (kind: string, input: PipelineEventInput) => {
           events.push({ at: new Date(), outcome: kind, input: {...input, itemId} });
         };
         return pipelineTrace.run({runId: run.id, stage, itemId, record},
-          () => pipelineTimed(reason, action));
+          () => reason ? pipelineTimed(reason, action) : action());
       };
       try {
         await drainEmailReadQueue(rows, limits, async (group, request) => {
@@ -344,26 +350,31 @@ export class EmailPipelineService implements OnModuleDestroy {
             trace(undefined, 'GMAIL_BATCH_REQUEST', () => this.reader.durableMessageBatch(integration, group.map(row => row.message_id)))) : undefined;
           return Promise.all(group.map(async row => {
             const message = prefetched?.get(row.message_id);
+            let retryLinks = false;
             const partsFor = (prefetched?: Parameters<GmailReaderService['durableParts']>[2]) =>
-              scanSource === 'both'
+              combined
+                ? this.reader.durableParts(integration, row.message_id, prefetched, 'both', () => { retryLinks = true; })
+                : scanSource === 'both'
                 ? (prefetched ? this.reader.durableParts(integration, row.message_id, prefetched) : this.reader.durableParts(integration, row.message_id))
                 : this.reader.durableParts(integration, row.message_id, prefetched, scanSource);
             const individual = () => request(() => trace(row.id, linkPass ? 'GMAIL_LINK_PASS_READ' : 'GMAIL_INDIVIDUAL_READ', () => partsFor()));
             try {
-              const parts = message ? await partsFor(message).catch(individual) : await individual();
-              return {parts, started};
+              const parts = message
+                ? await trace(row.id, undefined, () => partsFor(message)).catch(individual)
+                : await individual();
+              return {parts, started, retryLinks};
             } catch (error) { return {error, started}; }
           }));
         }, {
           size: 20,
           save: async entries => {
-            const readIds: string[] = [], failedIds: string[] = [];
+            const readIds: string[] = [], failedIds: string[] = [], combinedIds: string[] = [];
             const artifacts: (string | undefined)[][] = [];
             for (const { item, result } of entries) {
               if ('error' in result) {
                 failedIds.push(item.id);
               } else {
-                readIds.push(item.id);
+                (combined && !result.retryLinks ? combinedIds : readIds).push(item.id);
                 for (const part of result.parts) {
                   artifacts.push([randomUUID(), run.id, item.message_id, part.path,
                     part.path.startsWith('link:') ? 'link' : 'attachment', ...(linkPass ? [part.skip ? 'SKIPPED' : 'SELECTED'] : []), part.filename, part.mimeType,
@@ -377,6 +388,11 @@ export class EmailPipelineService implements OnModuleDestroy {
                 const chunk = artifacts.slice(offset, offset + 100);
                 const values = chunk.map(() => linkPass ? '(?,?,?,?,?,?,?,?,?)' : "(?,?,?,?,?,'FOUND',?,?,?)").join(',');
                 await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES " + values, chunk.flat(), manager);
+              }
+              if (combinedIds.length) {
+                // Commit the marker with the parts, including messages with no links.
+                const placeholders = combinedIds.map(() => '?').join(',');
+                await this.store.query("UPDATE email_pipeline_artifacts SET state='READ',metadata_json=JSON_SET(COALESCE(metadata_json,JSON_OBJECT()),'$.linkPassCompleted',TRUE) WHERE run_id=? AND state='DISCOVERED' AND id IN (" + placeholders + ")", [run.id, ...combinedIds], manager);
               }
               for (const [state, ids] of [['READ', readIds], ['FAILED', failedIds]] as const) {
                 if (!ids.length) continue;
@@ -416,37 +432,68 @@ export class EmailPipelineService implements OnModuleDestroy {
         scanComplete = await this.scanMessages(run, integration, 'LINKS', signal);
       }
     };
+    // Keep the same four direct permits and four browser admissions across
+    // SELECT pages. A slow Chromium job must not block the next page of PDFs.
+    const direct = permits(4), browser = permits(4);
+    const busy = new Set<string>();
+    let queue: {id: string; message_id: string; part_path: string}[] = [];
+    let refill: Promise<void> | undefined;
+    let exhausted = false;
+    const readPage = async () => {
+      // A row can still be SELECTED while its preflight event is being written.
+      // Snapshot before the query, even if that worker finishes during the read.
+      const exclude = new Set(busy);
+      const scanWasComplete = scanComplete;
+      const page = await this.rows(run, 'SELECTED', 'link', 20, scanWasComplete);
+      queue = page.filter(row => !exclude.has(row.id));
+      if (queue.length) return;
+      // Fewer active workers than the page size, so no eligible row can be hidden.
+      if (scanWasComplete) exhausted = true;
+      else await wait(250, undefined, { signal }).catch(error => {
+        if (!signal.aborted || error.name !== 'AbortError') throw error;
+      });
+    };
     const download = async () => {
-      while (!signal.aborted) {
-        // An empty result only proves completion if the scanner had finished before the query.
-        const scanWasComplete = scanComplete;
-        const found = await this.downloadBatch(run, integration, 'LINKS', 4, scanWasComplete);
-        if (found) continue;
-        if (scanWasComplete) return;
-        await wait(250, undefined, { signal }).catch(error => {
-          if (!signal.aborted || error.name !== 'AbortError') throw error;
-        });
+      while (!signal.aborted && !exhausted) {
+        const row = queue.shift();
+        if (!row) {
+          refill ??= readPage().finally(() => { refill = undefined; });
+          await refill;
+          continue;
+        }
+        busy.add(row.id);
+        try {
+          await this.downloadRows(run, integration, 'LINKS', [row], 1, direct, browser);
+        } finally {
+          busy.delete(row.id);
+        }
       }
     };
     const stopOnError = async (work: () => Promise<void>) => {
       try { await work(); }
       catch (error) { stop.abort(); throw error; }
     };
-    const tasks = await Promise.allSettled([stopOnError(scan), stopOnError(download)]);
+    const tasks = await Promise.allSettled([stopOnError(scan), ...Array.from({ length: 8 }, () => stopOnError(download))]);
     for (const result of tasks) if (result.status === 'rejected') throw result.reason;
     if (!signal.aborted) return this.advance(run);
   }
 
-  private async downloadBatch(run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS', slots?: number, includeDeferred = true) {
-    const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment', 20, includeDeferred);
+  private async downloadBatch(run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS') {
+    const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment');
     if (!rows.length) return false;
     if (stage === 'ATTACHMENTS' && run.options_json.progressive) {
       await this.downloadAttachments(run, integration, rows);
       return true;
     }
-    // Allow a bounded second group to wait for Chrome without holding the direct-fetch permits.
-    const directSlot = stage === 'LINKS' && slots ? permits(slots) : undefined;
-    const browserAdmission = directSlot ? permits(slots!) : undefined;
+    await this.downloadRows(run, integration, stage, rows);
+    return true;
+  }
+
+  private async downloadRows(
+    run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS',
+    rows: {id: string; message_id: string; part_path: string}[], slots?: number,
+    directSlot?: ReturnType<typeof permits>, browserAdmission?: ReturnType<typeof permits>,
+  ) {
     await this.itemOperations(run, rows, async row => {
       let bytes: Buffer;
       let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
@@ -455,13 +502,15 @@ export class EmailPipelineService implements OnModuleDestroy {
         await this.change(run, row.id, 'LINK_PREFLIGHT');
         const verifySource = () => pipelineTimed('GMAIL_LINK_SOURCE_VALIDATION',
           () => this.reader.assertLinkedSource(integration, row.message_id, row.part_path));
-        const assertAllowed = async () => { await this.store.fence(run); await verifySource(); };
+        const assertAllowed = async () => {
+          await this.store.fence(run);
+          return verifySource();
+        };
         const waiting = performance.now();
         let releaseDirect = directSlot ? await directSlot() : undefined;
         const leaveDirect = () => { releaseDirect?.(); releaseDirect = undefined; };
         let releaseBrowser: (() => void) | undefined;
         const reserveExternalAction = async () => {
-          await assertAllowed();
           await this.store.db.transaction(async manager => {
             await this.store.fence(run, manager);
             const result = await this.store.query(
@@ -472,8 +521,15 @@ export class EmailPipelineService implements OnModuleDestroy {
         };
         try {
           if (directSlot) await pipelineTrace.getStore()?.record('WAIT_FINISHED', { reason: 'LINK_DIRECT_QUEUE', waitMs: performance.now() - waiting });
-          const url = await verifySource();
-          const result = await this.links.download(url, { assertAllowed, reserveModel: reserveExternalAction,
+          const url = await assertAllowed();
+          // The downloader invokes its entry guard synchronously. Let that call
+          // consume this preflight exactly once. Any later call must revalidate.
+          let entering = true;
+          const guard = async () => {
+            if (!entering) await assertAllowed();
+            entering = false;
+          };
+          const downloading = this.links.download(url, { assertAllowed: guard, reserveModel: reserveExternalAction,
             reserveBrowserAction: reserveExternalAction,
             onBrowserFallback: browserAdmission && (async signal => {
               const waiting = performance.now();
@@ -485,6 +541,8 @@ export class EmailPipelineService implements OnModuleDestroy {
               }
             }),
             costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
+          entering = false;
+          const result = await downloading;
           bytes = result.bytes;
           cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
         } finally {
@@ -501,8 +559,7 @@ export class EmailPipelineService implements OnModuleDestroy {
         await this.store.event(run, stage, 'WARNING', { itemId: row.id, linkDiagnostic: cleanupDiagnostic });
       }
       await this.store.event(run, stage, 'BYTES', { itemId: row.id, bytes: bytes.length });
-    }, stage, directSlot ? slots! * 2 : slots);
-    return true;
+    }, stage, slots);
   }
 
   private async writeDownloaded(run: PipelineRun, id: string, bytes: Buffer, manager: EntityManager) {

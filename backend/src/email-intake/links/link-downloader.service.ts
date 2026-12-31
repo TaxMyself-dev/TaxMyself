@@ -475,13 +475,15 @@ export class LinkDownloader {
         }
         let choice = chooseDeterministically(candidates);
         if (!choice) {
-          await context.assertAllowed();
           choice = await pipelineTimed('LINK_CHROME_MODEL_SELECTION', () => this.selector.choose(
             candidates,
             data.text,
             metrics,
             signal,
-            context.reserveModel,
+            async () => {
+              await context.assertAllowed();
+              await context.reserveModel();
+            },
             context,
           ));
         }

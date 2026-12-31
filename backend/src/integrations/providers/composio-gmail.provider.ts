@@ -16,8 +16,26 @@ export class ComposioGmailProvider extends EmailProvider {
   private readonly messages = new EmailMessageCache(120_000, 128);
   constructor(private readonly composio: ComposioClientService, private readonly integrations: UserIntegrationsService, private readonly downloads: EmailAttachmentDownloadService) { super(); }
 
+  // Share only the outstanding DB read within one scanner step. Evaluate
+  // sender policy independently and drop even failed queries on settlement.
+  private readonly pendingLocal = new WeakMap<object, Map<string, ReturnType<UserIntegrationsService['findByConnectedAccountId']>>>();
+
+  private localRow(account: EmailAccountContext) {
+    const load = () => this.integrations.findByConnectedAccountId(account.connectedAccountId, account.firebaseId);
+    const scan = gmailScan.getStore();
+    if (!scan) return load();
+    let pending = this.pendingLocal.get(scan);
+    if (!pending) this.pendingLocal.set(scan, pending = new Map());
+    const key = JSON.stringify([account.environment, account.firebaseId, account.connectedAccountId]);
+    const prior = pending.get(key);
+    if (prior) return prior;
+    const current = load().finally(() => pending.delete(key));
+    pending.set(key, current);
+    return current;
+  }
+
   private async assertLocalAccount(account: EmailAccountContext, requireSender=false) {
-    const row = await this.integrations.findByConnectedAccountId(account.connectedAccountId, account.firebaseId);
+    const row = await this.localRow(account);
     if (row?.provider && row.provider !== IntegrationProvider.GOOGLE) throw new EmailProviderError('AUTH');
     if (!row || row.status !== IntegrationStatus.ACTIVE || row.connectionBackend !== 'COMPOSIO') throw new EmailProviderError('AUTH');
     const settings = routingSettings((row as any).emailRouting);
@@ -66,7 +84,7 @@ export class ComposioGmailProvider extends EmailProvider {
     });
     if (data.nextPageToken != null && typeof data.nextPageToken !== 'string') throw new EmailProviderError('CONTRACT');
     const reads = gmailScan.getStore()?.reads;
-    if (!cursor && reads?.batch) {
+    if (!cursor && reads?.batch && !reads.priorityPages) {
       // Keep the complete date scan authoritative. One bounded hint page only
       // avoids header probes for likely positives. Never advance its cursor.
       reads.candidates.clear();
@@ -81,6 +99,21 @@ export class ComposioGmailProvider extends EmailProvider {
     return JSON.stringify([account.environment, account.firebaseId, account.connectedAccountId, messageId]);
   }
 
+  private async verifyCachedMembership(account: EmailAccountContext): Promise<void> {
+    try { await this.composio.assertAccount(account, 'gmail-read'); }
+    catch (error) {
+      if (error instanceof EmailProviderError && error.category === 'AUTH')
+        await this.integrations.expireConnectedAccount(account.connectedAccountId, account.firebaseId);
+      throw error;
+    }
+  }
+
+  async assertCachedAccess(account: EmailAccountContext): Promise<void> {
+    await this.assertLocalAccount(account);
+    await this.verifyCachedMembership(account);
+    await this.assertLocalAccount(account, true);
+  }
+
   async getMessage(account: EmailAccountContext, messageId: string, options?: { fresh?: boolean }): Promise<EmailMessage> {
     await this.assertLocalAccount(account);
     let loaded = false;
@@ -91,14 +124,7 @@ export class ComposioGmailProvider extends EmailProvider {
       return this.fetchMessage(account, messageId);
     }, options?.fresh);
     // Reuse MIME, never reuse authorization. Coalesced callers also prove membership.
-    if (!loaded) {
-      try { await this.composio.assertAccount(account); }
-      catch (error) {
-        if (error instanceof EmailProviderError && error.category === 'AUTH')
-          await this.integrations.expireConnectedAccount(account.connectedAccountId, account.firebaseId);
-        throw error;
-      }
-    }
+    if (!loaded) await this.verifyCachedMembership(account);
     const from = message.payload.headers?.find(header => header.name?.toLowerCase() === 'from')?.value;
     await this.assertLocalAccount({ ...account, senderEmail: from }, true);
     return message;
@@ -151,7 +177,8 @@ export class ComposioGmailProvider extends EmailProvider {
       await scan?.reads.budget.take(60 * remaining.length);
       await this.assertLocalAccount(account);
       const fetched = await this.composio.fetchGmailMessageBatch(account, remaining, url => this.downloads.download(url));
-      for (const [id, data] of fetched) {
+      const admit = async ([id, data]: [string, Record<string, any>]) => {
+        if (!remaining.includes(id) || data.id !== id) return;
         try {
           const payload = data.payload as EmailPart;
           const senderEmail = payload.headers?.find(header => header.name.toLowerCase() === 'from')?.value;
@@ -159,7 +186,18 @@ export class ComposioGmailProvider extends EmailProvider {
           const message = { id, threadId: data.threadId, snippet: data.snippet, payload };
           this.messages.remember(this.messageKey(account, id), message);
           messages.set(id, message);
-        } catch { /* Let the individual path apply the established sender/ownership error handling. */ }
+        } catch (error) {
+          if (error instanceof EmailProviderError && ['AUTH','ACCESS','CONFIG'].includes(error.category)) throw error;
+          // Missing or blocked sender data is still checked by the single path.
+        }
+      };
+      // An initial batch has at most five members. Sender decisions share one
+      // pending post-fetch row lookup, never the earlier pre-fetch decision.
+      if (scan) {
+        const checked = await Promise.allSettled([...fetched].map(admit));
+        for (const result of checked) if (result.status === 'rejected') throw result.reason;
+      } else {
+        for (const entry of fetched) await admit(entry);
       }
     } catch (error) {
       // Do not amplify throttling or bypass an authorization failure with single reads.

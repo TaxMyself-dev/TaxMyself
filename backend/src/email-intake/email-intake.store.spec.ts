@@ -341,3 +341,26 @@ it('keeps a previously failed row in the error filter during its retry',async()=
  const rows=await store.decorateArchive('owner','business',[],true);expect(rows[0]).toMatchObject({status:'ERROR',processingIssue:'ANALYSIS_FAILED',analysisActive:true,canRetryProcessing:false});
  const existing=await store.decorateArchive('owner','business',[{driveFileId:'file',status:'PENDING'}],true);expect(existing[0]).toMatchObject({status:'ERROR',analysisActive:true,canRetryProcessing:false});
 });
+
+it('fences and chunks priority IDs without marking the scan complete or changing its cursor',async()=>{
+  const query=jest.fn().mockResolvedValue([{lease_token:'token',scan_state:'READY'}]);
+  const store=new EmailIntakeStore({transaction:fn=>fn({query})} as any);
+  const run:any={id:'run',firebase_id:'owner',business_number:'biz'};
+  await store.seedMessages(run,'token',[...Array.from({length:101},(_,i)=>String(i)),'0']);
+  expect(query).toHaveBeenCalledTimes(3);
+  expect(query.mock.calls[1][1]).toHaveLength(300);
+  expect(query.mock.calls[2][1]).toEqual([expect.any(String),'run','100']);
+  expect(query.mock.calls.slice(1).every(([sql])=>sql.startsWith('INSERT IGNORE INTO email_import_items'))).toBe(true);
+  await expect(store.seedMessages(run,'stale',['extra'])).rejects.toThrow();
+  expect(query).toHaveBeenCalledTimes(4);
+});
+
+it('can take the other end only for eligible messages and keeps file order unchanged',async()=>{
+  const query=jest.fn().mockResolvedValue([]);
+  const store=new EmailIntakeStore({query} as any);
+  await store.items('r','message',20,undefined,true);
+  await store.items('r','part',20,'attachment',true);
+  expect(query.mock.calls[0][0]).toContain('ORDER BY created_at DESC,id DESC LIMIT ?');
+  expect(query.mock.calls[1][0]).toContain('ORDER BY created_at,id LIMIT ?');
+  expect(query.mock.calls[0][1]).toEqual(['r',20]);
+});

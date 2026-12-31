@@ -337,3 +337,51 @@ describe('manual linked-document handling', () => {
     expect(api.replace).not.toHaveBeenCalled();
   });
 });
+
+it('reuses Gmail links after MIME eviction, checking consent, membership, sender and scope', async () => {
+  const { pipelineTrace } = await import('../email-pipeline.telemetry');
+  const { EmailMessageCache } = await import('../../integrations/providers/email-message-cache');
+  const { ConnectedEmailProvider } = await import('../../integrations/providers/connected-email.provider');
+  const { ComposioGmailProvider } = await import('../../integrations/providers/composio-gmail.provider');
+  const row: any = {id:1, provider:'GOOGLE', status:'ACTIVE', connectionBackend:'COMPOSIO',
+    connectedAccountId:'ca', firebaseId:'owner'};
+  const db: any = {
+    isEmailDocumentSearchAuthorized: jest.fn().mockResolvedValue(true),
+    findByConnectedAccountId: jest.fn().mockResolvedValue(row),
+    expireConnectedAccount: jest.fn(),
+  };
+  const url = 'https://docs.example.org/doc.pdf';
+  const client: any = {
+    execute: jest.fn().mockResolvedValue({messageId:'m', payload:{
+      mimeType:'text/html', headers:[{name:'From',value:'supplier@example.org'}],
+      body:{data:Buffer.from('<a href="'+url+'">Download invoice</a>').toString('base64url')},
+    }}),
+    assertAccount: jest.fn().mockResolvedValue(true),
+  };
+  const gmail = new ComposioGmailProvider(client, db, {} as any);
+  const reader = new GmailReaderService(db, new ConnectedEmailProvider(gmail, {} as any, db));
+  const trace = {runId:'source-run', stage:'LINKS' as const, record:jest.fn()};
+  await pipelineTrace.run(trace, async () => {
+    const [part] = await reader.durableParts(row, 'm', undefined, 'links');
+    const read = (account = row) => reader.assertLinkedSource(account,'m',part.path);
+    client.execute.mockRejectedValue(Error('body evicted'));
+    (gmail as any).messages.clearScope('@pipeline:source-run:');
+    await expect(read()).resolves.toBe(url);
+    expect(client.assertAccount).toHaveBeenCalledTimes(1);
+    db.isEmailDocumentSearchAuthorized.mockResolvedValueOnce(false);
+    await expect(read()).rejects.toMatchObject({category:'ACCESS'});
+    client.assertAccount.mockRejectedValueOnce(Error('denied'));
+    await expect(read()).rejects.toThrow('denied');
+    db.findByConnectedAccountId.mockResolvedValueOnce({...row,emailRouting:{
+      rules:[{sender:'supplier@example.org',action:'BLOCK'}],
+    }});
+    await expect(read()).rejects.toThrow('EMAIL_SENDER_BLOCKED');
+    expect(client.execute).toHaveBeenCalledTimes(1);
+    for (const change of [{firebaseId:'other'},{connectedAccountId:'other'},{id:2}])
+      await expect(read({...row,...change})).rejects.toThrow('body evicted');
+    await expect(pipelineTrace.run({...trace,runId:'other'}, () => read())).rejects.toThrow('body evicted');
+    await expect(reader.assertLinkedSource(row,'m','link:changed')).rejects.toThrow('body evicted');
+    EmailMessageCache.clearRun(trace.runId);
+    await expect(read()).rejects.toThrow('body evicted');
+  });
+});

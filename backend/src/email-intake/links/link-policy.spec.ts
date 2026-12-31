@@ -299,6 +299,16 @@ describe('HTTP-first linked PDF intake', () => {
     assertAllowed: jest.fn(async () => {}),
     reserveModel: jest.fn(async () => {}),
   };
+  it('resolves an authorized source exactly once and never fetches a denied source', async () => {
+    const get = jest.fn().mockResolvedValue({status:200,bytes:Buffer.from('%PDF-fixture')});
+    const service = new LinkDownloader({get} as any, {} as any, {inspect:async()=>({kind:'readable'})} as any);
+    const assertAllowed = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValue(Error('revoked'));
+    const guard = {assertAllowed, reserveModel:jest.fn()};
+    await service.download('https://docs.example.org/a', guard);
+    expect(assertAllowed).toHaveBeenCalledTimes(1);
+    await expect(service.download('https://docs.example.org/a', guard)).rejects.toMatchObject({code:'LINK_DOWNLOAD_UNAVAILABLE'});
+    expect(get).toHaveBeenCalledTimes(1);
+  });
   it('downloads a direct PDF without a browser/model and rejects HTML disguised as PDF', async () => {
     const network: any = {
       get: jest.fn().mockResolvedValue({

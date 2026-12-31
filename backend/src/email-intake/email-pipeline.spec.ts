@@ -213,7 +213,39 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.reader.durableParts.mock.calls.map(call => call[1]).sort()).toEqual(['a','a','b','b']);
     expect(f.query.mock.calls.filter(([sql]) => sql.startsWith('INSERT IGNORE INTO email_pipeline_artifacts'))).toHaveLength(2);
   });
-  it('reads attachment metadata only on the first pass of a new progressive run', async () => {
+  it('marks only complete combined Gmail reads in the same transaction as their sources', async () => {
+    const f = fixture(1);
+    f.integrations.findOwnedByIdOrThrow.mockResolvedValue({status:'ACTIVE',provider:'GOOGLE'});
+    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'both'};
+    f.query.mockResolvedValueOnce(['both','empty','malformed','failed'].map(id=>({id,message_id:id})));
+    f.reader.durableParts.mockImplementation(async (_,id,_prefetched,source,retry)=>{
+      if (id==='failed') throw Error('provider failure');
+      if (id==='malformed') retry();
+      if (id==='empty') return [];
+      return [{path:'root.0'},...(id==='both'?[{path:'link:test'}]:[])];
+    });
+    await f.service.step(f.run);
+    expect(f.reader.durableParts).toHaveBeenCalledTimes(4);
+    expect(f.reader.durableParts.mock.calls.every(call=>call[3]==='both')).toBe(true);
+    const insert=f.query.mock.calls.find(([sql])=>sql.startsWith('INSERT IGNORE'));
+    const mark=f.query.mock.calls.find(([sql])=>sql.includes('$.linkPassCompleted'));
+    expect(mark[2]).toBe(insert[2]);
+    expect(mark[1]).toEqual(['run','both','empty']);
+    expect(insert[1]).toEqual(expect.arrayContaining(['link:test','root.0','malformed']));
+    expect(f.query.mock.calls.some(([,args])=>args?.[0]==='READ' && args.includes('malformed'))).toBe(true);
+    expect(f.links.download).not.toHaveBeenCalled();
+  });
+
+  it('stops at attachments without link discovery when the requested boundary excludes links', async () => {
+    const f = fixture(1);
+    f.integrations.findOwnedByIdOrThrow.mockResolvedValue({status:'ACTIVE',provider:'GOOGLE'});
+    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'ATTACHMENTS',sources:'both'};
+    f.query.mockResolvedValueOnce([{id:'message',message_id:'m'}]);
+    await f.service.step(f.run);
+    expect(f.reader.durableParts).toHaveBeenCalledWith(expect.anything(),'m',undefined,'attachments');
+  });
+
+  it('preserves attachment-first discovery outside Gmail', async () => {
     const f = fixture(1);
     f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'both'};
     f.query.mockResolvedValueOnce([{id:'message',message_id:'m'}]);
@@ -336,10 +368,96 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[4,'PAUSED','run','lease']);
   });
 
+  it('downloads extracted PDFs directly over HTTPS and rejects revoked access before any supplier request', async () => {
+    const { LinkDownloader } = await import('./links/link-downloader.service');
+    const { GmailReaderService } = await import('../integrations/services/gmail-reader.service');
+    const { ConnectedEmailProvider } = await import('../integrations/providers/connected-email.provider');
+    const { ComposioGmailProvider } = await import('../integrations/providers/composio-gmail.provider');
+    const { EmailProviderError } = await import('../integrations/providers/email-provider.error');
+    const f = fixture(4);
+    const account: any = { id:1, provider:'GOOGLE', status:'ACTIVE', connectionBackend:'COMPOSIO',
+      connectedAccountId:'ca', firebaseId:f.run.owner };
+    const db: any = {
+      isEmailDocumentSearchAuthorized: jest.fn().mockResolvedValue(true),
+      findByConnectedAccountId: jest.fn().mockResolvedValue(account),
+      expireConnectedAccount: jest.fn(),
+    };
+    const url = 'https://docs.example.org/invoice.pdf';
+    const client: any = { assertAccount: jest.fn().mockResolvedValue(true), execute: jest.fn() };
+    const gmail = new ComposioGmailProvider(client, db, {} as any);
+    const reader = new GmailReaderService(db, new ConnectedEmailProvider(gmail, {} as any, db));
+    const bytes = Buffer.from('%PDF-test');
+    const network = { get: jest.fn().mockResolvedValue({ status:200, bytes }) };
+    const downloader = new LinkDownloader(network as any, {} as any, f.pdf);
+    const service = new EmailPipelineService(f.store, reader, db, f.routing, f.storage, f.intake, f.ai, f.pdf, downloader);
+    const trace = {runId:f.run.id, stage:'LINKS' as const, record:jest.fn()};
+    await pipelineTrace.run(trace, async () => {
+      const [part] = await reader.durableParts(account, 'm', {
+        id:'m', payload:{mimeType:'text/html', headers:[{name:'From',value:'supplier@example.org'}],
+          body:{data:Buffer.from('<a href="'+url+'">Download invoice</a>').toString('base64url')}},
+      }, 'links');
+      const run = (id: string) => (service as any).downloadRows(f.run, account, 'LINKS', [
+        {id, message_id:'m', part_path:part.path},
+      ]);
+      f.query.mockImplementation(async sql => sql.startsWith('SELECT COALESCE(SUM') ? [{bytes:0}] : []);
+      await run('allowed');
+      expect(client.assertAccount).toHaveBeenCalledTimes(1);
+      expect(network.get).toHaveBeenCalledWith(url, expect.any(AbortSignal));
+      expect(f.pdf.inspect).toHaveBeenCalledWith(bytes);
+      expect(f.query.mock.calls.filter(([sql]) => sql.includes("state='DOWNLOADED'"))).toHaveLength(1);
+
+      client.assertAccount.mockRejectedValueOnce(new EmailProviderError('AUTH'));
+      await run('revoked');
+      expect(db.expireConnectedAccount).toHaveBeenCalledWith('ca', f.run.owner);
+      expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET state=?'), ['FAILED','revoked',f.run.id]);
+      expect(network.get).toHaveBeenCalledTimes(1);
+      expect(f.pdf.inspect).toHaveBeenCalledTimes(1);
+      expect(client.execute).not.toHaveBeenCalled();
+      expect(client.assertAccount).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('refills across SELECT pages while a browser job runs and waits for its final write', async () => {
+    const f = fixture(4);
+    const rows = Array.from({length: 29}, (_, i) => ({id: String(i), message_id: String(i), part_path:'link:x'}));
+    const saved = new Set<string>();
+    let release!: () => void, signalLast!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const last = new Promise<void>(resolve => { signalLast = resolve; });
+    f.query.mockImplementation(async (sql, params) => {
+      if (sql.startsWith('SELECT id,message_id,part_path') && params[1] === 'SELECTED')
+        return rows.filter(row => !saved.has(row.id)).slice(0, 20);
+      if (sql.includes("state='DOWNLOADED'")) saved.add(params[3]);
+      if (sql.startsWith('SELECT COALESCE(SUM')) return [{bytes:0}];
+      return [];
+    });
+    f.reader.assertLinkedSource.mockImplementation(async (_, id) => id);
+    f.links.download.mockImplementation(async (id, context) => {
+      if (id === '0') {
+        await context.onBrowserFallback(new AbortController().signal);
+        await gate;
+      }
+      if (id === '28') signalLast();
+      return {bytes:Buffer.from('%PDF-fixture')};
+    });
+    const running = (f.service as any).processLinkPass(f.run, {status:'ACTIVE'}, new AbortController());
+    try {
+      await last;
+      expect(saved.has('0')).toBe(false);
+      expect(f.query.mock.calls.some(([sql]) => sql.includes('SET stage_index=?'))).toBe(false);
+    } finally {
+      release();
+      await running;
+    }
+    expect(saved.size).toBe(29);
+    expect(f.links.download).toHaveBeenCalledTimes(29);
+    expect(f.query.mock.calls.some(([sql]) => sql.includes('SET stage_index=?'))).toBe(true);
+  });
+
   it('releases direct download slots as soon as a link enters the Chrome lane', async () => {
     const f = fixture(4);
     const rows = Array.from({length: 5}, (_, i) => ({id: String(i), message_id: String(i), part_path:'link:x'}));
-    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id,part_path') ? rows
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id,part_path') ? rows.splice(0, 20)
       : sql.startsWith('SELECT COALESCE(SUM') ? [{bytes:0}] : []);
     let releaseBrowser!: () => void;
     const browser = new Promise<void>(resolve => { releaseBrowser = resolve; });
@@ -351,7 +469,7 @@ describe('staged email boundaries (offline)',()=>{
       await browser;
       return {bytes:Buffer.from('%PDF-fixture')};
     });
-    const running = (f.service as any).downloadBatch(f.run, {status:'ACTIVE'}, 'LINKS', 4);
+    const running = (f.service as any).processLinkPass(f.run, {status:'ACTIVE'}, new AbortController());
     try {
       await fifth;
       expect(f.links.download).toHaveBeenCalledTimes(5);
@@ -492,6 +610,24 @@ describe('staged email boundaries (offline)',()=>{
     });
     expect(f.query.mock.calls.some(([sql,params]) => sql.startsWith('UPDATE email_pipeline_artifacts SET state=') && params[0]==='FAILED')).toBe(false);
   });
+  it('uses one immediate source check, then rechecks every subsequent action including revocation', async () => {
+    const f=fixture(4);
+    f.run.options_json.sources='links';
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id') ? [{id:'a',message_id:'m',part_path:'link:x'}] : []);
+    const calls: number[]=[];
+    f.reader.assertLinkedSource.mockResolvedValueOnce('https://docs.example.org/a').mockRejectedValue(Error('revoked'));
+    f.links.download.mockImplementation(async (_url,context)=>{
+      await context.assertAllowed();
+      calls.push(f.reader.assertLinkedSource.mock.calls.length);
+      await context.assertAllowed();
+      calls.push(-1);
+    });
+    await f.service.step(f.run);
+    expect(calls).toEqual([1]);
+    expect(f.reader.assertLinkedSource).toHaveBeenCalledTimes(2);
+    expect(f.query.mock.calls.some(([sql])=>sql.includes("state='DOWNLOADED'"))).toBe(false);
+  });
+
   it('reserves preflight before reading and fences a browser action before it can run', async () => {
     const f=fixture(4);
     f.run.options_json.sources='links';

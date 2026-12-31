@@ -1,4 +1,5 @@
 import { EmailIntakeRunsService } from './email-intake-runs.service';
+import { EmailProviderError } from '../integrations/providers/email-provider.error';
 import { EmailRulesChangedError } from './email-routing.policy';
 
 it('restarts pagination on changed rules while retaining durable source identities',async()=>{
@@ -44,8 +45,16 @@ function simulation() {
         run.integration_finalized_at = new Date();
         return { affectedRows: 1 };
       }
+      if (sql.startsWith('UPDATE email_import_runs SET pull_state=?,attempts=')) {
+        run.pull_state=args[0];
+        return {affectedRows:1};
+      }
       throw new Error('Unexpected SQL');
     }),
+    seedMessages: async (_r: any, _t: string, ids: string[]) => {
+      await store.savePage(_r, _t, ids, undefined);
+      run.scan_state = 'READY';
+    },
     savePage: async (_r: any, _t: string, ids: string[], next: string) => {
       for (const id of ids)
         if (
@@ -151,6 +160,7 @@ function simulation() {
       status: 'ACTIVE',
     }),
     markSyncSuccess: jest.fn(),
+    markSyncError: jest.fn(),
     finishManualSync: jest.fn(),
   };
   const create = () =>
@@ -398,4 +408,126 @@ it('fetches the next Gmail group while its sibling still authorizes cached messa
     expect(reads.sort()).toEqual(ids);
     expect(t.run.pull_state).toBe('COMPLETE');
   } finally { clock.mockRestore(); }
+});
+
+function prioritySimulation() {
+  const t = simulation();
+  t.run.sync_type = 'INITIAL';
+  t.run.query_text = 'after:1 before:2';
+  t.integrations.findOwnedByIdOrThrow = async () => ({status:'ACTIVE',provider:'GOOGLE'});
+  t.reader.initialAttachmentBatch = jest.fn(async (_:unknown, group:string[]) =>
+    new Map([[group[0],[]]]));
+  t.reader.durableMessageBatch = async (_: unknown, group: string[]) => new Map(group.map(id => [id, {}]));
+  return t;
+}
+
+it('prioritizes PDF and attachment IDs without advancing or replacing the full cursor, using idle file capacity', async () => {
+  const t = prioritySimulation();
+  // Cross the 100-item lease admission cap so the next lease can
+  // redistribute slots based on the absence of an attachment backlog.
+  t.reader.initialAttachmentBatch.mockImplementation(async (_:unknown, group:string[]) =>
+    new Map(group.map(id=>[id,[]])));
+  const normal = Array.from({length:118},(_,i)=>String(i));
+  t.reader.durablePage.mockResolvedValueOnce({ids:['pdf'],nextPageToken:'ignore1'})
+    .mockResolvedValueOnce({ids:['file','pdf'],nextPageToken:'ignore2'})
+    .mockResolvedValueOnce({ids:[...normal,'pdf'],nextPageToken:'normal'})
+    .mockResolvedValueOnce({ids:['file','inline']});
+  const seen:string[] = [];
+  let peak=0, active=0;
+  // Count the common operation for both fresh groups and individual reads.
+  t.reader.durableParts = jest.fn(async () => []);
+  const record=t.store.recordParts;
+  t.store.recordParts=async (...args:any[])=>{
+    seen.push(args[2].message_id);
+    peak=Math.max(peak,++active);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    return record(...args);
+  };
+  const worker=t.create();
+  for(let i=0;i<5 && t.run.pull_state!=='COMPLETE';i++) await worker.step(t.run,4);
+  expect(t.run.pull_state).toBe('COMPLETE');
+  expect(t.reader.durablePage.mock.calls.map((args:any[])=>args.slice(1))).toEqual([
+    ['after:1 before:2 filename:pdf',undefined], ['after:1 before:2 has:attachment',undefined],
+    ['after:1 before:2',undefined], ['after:1 before:2','normal'],
+  ]);
+  expect(t.reader.initialAttachmentBatch).toHaveBeenCalled();
+  expect(seen.slice(0,2)).toEqual(['pdf','file']);
+  expect(seen.sort()).toEqual([...normal,'pdf','file','inline'].sort());
+  expect(peak).toBe(3);
+});
+
+it('keeps full coverage on unsupported priority search, and never falls through on access failure', async () => {
+  for (const category of ['CONTRACT','ACCESS','AUTH','RATE_LIMIT'] as const) {
+    const t=prioritySimulation();
+    t.reader.durablePage.mockRejectedValueOnce(new EmailProviderError(category)).mockResolvedValue({ids:['1']});
+    await t.create().step(t.run,4);
+    expect(t.reader.durablePage).toHaveBeenCalledTimes(category==='CONTRACT'?2:1);
+    expect(t.rows.some(r=>r.message_id==='1')).toBe(category==='CONTRACT');
+    expect(t.run.pull_state).toBe(category==='CONTRACT'?'COMPLETE':category==='RATE_LIMIT'?'RETRY':'PARTIAL');
+  }
+});
+
+it('lends a reader to an old file backlog without duplicate work or exceeding the slot cap', async () => {
+  const t=prioritySimulation();
+  t.reader.durablePage.mockResolvedValueOnce({ids:['first','second']}).mockResolvedValue({ids:[]});
+  t.reader.initialAttachmentBatch.mockImplementation(async (_:unknown, group:string[]) =>
+    new Map(group.map(id=>[id,Array.from({length:24},(_,i)=>({
+      path:'root.'+i,filename:'test.pdf',mimeType:'application/pdf',
+    }))])));
+  t.reader.durableParts=jest.fn();
+  let active=0,peak=0;
+  t.reader.durableDownload=jest.fn(async (_:unknown,id:string,path:string)=>{
+    peak=Math.max(peak,++active);
+    await new Promise(resolve=>setImmediate(resolve));
+    active--;
+    return Buffer.from(id+path);
+  });
+  const worker=t.create();
+  await worker.step(t.run,4);
+  expect(t.run.pull_state).toBe('COMPLETE');
+  expect(t.reader.durableDownload).toHaveBeenCalledTimes(48);
+  expect(t.reader.durableParts).not.toHaveBeenCalled();
+  expect(t.hashes.size).toBe(48);
+  expect(peak).toBeGreaterThan(2);
+  expect(peak).toBeLessThanOrEqual(4);
+});
+
+it('falls back individually only for missing replies from an initial attachment group',async()=>{
+  const t=prioritySimulation();
+  t.reader.durablePage.mockResolvedValueOnce({ids:['a','b','c']}).mockResolvedValue({ids:[]});
+  t.reader.durableParts=jest.fn(async()=>[]);
+  await t.create().step(t.run,4);
+  expect(t.run.pull_state).toBe('COMPLETE');
+  expect(t.reader.durableParts.mock.calls.map(call=>call[1]).sort()).toEqual(['b','c']);
+  expect(t.rows.filter(row=>row.state==='SCANNED')).toHaveLength(3);
+});
+
+it('uses the full page behind priority hits when downloads are busy, then finishes both ends once',async()=>{
+  const t=prioritySimulation();
+  const worker=t.create();
+  const {InitialGmailReads}=await import('../integrations/providers/gmail-initial-scan');
+  const reads=new InitialGmailReads(t.run.id);
+  reads.priorityPages=1;
+  (worker as any).gmailReads.set(t.run.id,reads);
+  await t.store.seedMessages(t.run,'lease',['early']);
+  for(let i=0;i<15;i++) t.rows.push({
+    id:'p'+i,message_id:String(i),state:'DISCOVERED',part_path:'root.0',mime_type:'application/pdf',
+  });
+  t.reader.durablePage.mockResolvedValueOnce({ids:['early','file'],nextPageToken:'ignore'})
+    .mockResolvedValueOnce({ids:['early','file','ordinary'],nextPageToken:'next'})
+    .mockResolvedValueOnce({ids:['ordinary','rest']});
+  const get=t.store.items;
+  t.store.items=async (...args:any[])=>{
+    const found=await get(...args);
+    return args[4] ? found.reverse() : found;
+  };
+  t.reader.initialAttachmentBatch.mockImplementation(async (_:unknown,ids:string[])=>new Map(ids.map(id=>[id,[]])));
+  t.reader.durableParts=async()=>[];
+  await worker.step(t.run,4);
+  expect(t.reader.initialAttachmentBatch.mock.calls[0][1][0]).toBe('ordinary');
+  expect(t.reader.durablePage.mock.calls.map(args=>args[2])).toEqual([undefined,undefined,'next']);
+  expect(t.rows.filter(r=>r.state==='SCANNED')).toHaveLength(4);
+  expect(t.hashes.size).toBe(15);
+  expect(t.run.pull_state).toBe('COMPLETE');
 });

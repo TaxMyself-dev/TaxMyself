@@ -34,5 +34,6 @@ export abstract class EmailProvider {
     return new Map();
   }
   abstract getMessage(account: EmailAccountContext, messageId: string, options?: { fresh?: boolean }): Promise<EmailMessage>;
+  assertCachedAccess?(account: EmailAccountContext): Promise<void>;
   abstract downloadAttachment(account: EmailAccountContext, messageId: string, attachmentId: string, filename: string): Promise<Buffer>;
 }
