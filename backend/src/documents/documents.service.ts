@@ -3669,7 +3669,15 @@ export class DocumentsService {
     if(!this.analysisQueue)return items;
     const result=[...items];
     for(const job of await this.queueStore().pendingForBusiness(owner,business)){
-      if(job.error_code==='MANUAL_REVIEW')continue;
+      if(job.error_code==='MANUAL_REVIEW'){
+        // Reopen the scoped manual flow without returning draft values in the archive list.
+        if(job.purpose==='DOCUMENT' && job.result_json && canManage){
+          const pending=result.find(item=>item.itemType==='DOCUMENT' && item.canResolve &&
+            item.driveFileId===job.drive_file_id && Number(item.id)===Number(job.claim_id));
+          if(pending)pending.manualReviewRequired=true;
+        }
+        continue;
+      }
       const active=['READY','UPLOADING','PREPARING','IN_FLIGHT','RESULT_SAVED','COMPLETING'].includes(job.state);
       const issue=job.error_code==='PDF_LIMIT'||job.error_code==='CONTENT_CHANGED_OR_TOO_LARGE'?'LIMIT_EXCEEDED':job.error_code==='INVALID_PDF'||job.error_code==='UNSUPPORTED_DOCUMENT'?'INVALID_FILE':'ANALYSIS_FAILED';
       const review=reviewOf(job);

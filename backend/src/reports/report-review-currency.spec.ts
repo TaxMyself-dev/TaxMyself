@@ -105,3 +105,10 @@ describe('ReportReviewService pending-document currency edits', () => {
     expect(result.fxRateToIls).toBeNull();
   });
 });
+
+it('requires an explicit currency for an empty unidentified manual claim',()=>{
+  const service:any=Object.create(ReportReviewService.prototype);
+  const doc={documentKind:'UNIDENTIFIED',amount:null,currency:null};
+  expect(()=>service.buildExpenseAmountFromDoc(doc,{amount:80})).toThrow(/מטבע/);
+  expect(service.buildExpenseAmountFromDoc(doc,{amount:80,currency:'ILS'}).sum).toBe(80);
+});

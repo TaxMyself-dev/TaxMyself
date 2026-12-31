@@ -140,3 +140,13 @@ it('returns eligible controls without diagnostics or unverified values', async (
   expect(rows[0]).toMatchObject({freshAnalysis:true,manualReviewRequired:true,canRetryProcessing:true});
   expect(JSON.stringify(rows)).not.toMatch(/PrivateVendor|analysisReason|analysisCategory|reviewFields|CURRENCY_UNRESOLVED/);
 });
+
+it('keeps the manual draft available after closing without exposing it on the list', async () => {
+  const { service, docs } = fixture();
+  docs.push({id:8,driveFileId:'file',status:ExtractedDocStatus.PENDING_REVIEW});
+  service.analysisQueue={pendingForBusiness:async()=>[{drive_file_id:'file',claim_id:8,purpose:'DOCUMENT',
+    error_code:'MANUAL_REVIEW',state:'BLOCKED',result_json:{rawResponse:'private'}}]};
+  const rows=await service.getArchivedForUser('owner','business');
+  expect(rows[0]).toMatchObject({id:8,manualReviewRequired:true,canResolve:true});
+  expect(JSON.stringify(rows)).not.toContain('private');
+});

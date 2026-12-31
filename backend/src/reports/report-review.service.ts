@@ -1894,6 +1894,11 @@ export class ReportReviewService {
     const values = this.documentVatBreakdown(doc, overrides);
     const amount = Number(overrides.amount ?? doc.amount ?? expense.originalSum ?? expense.sum);
     return {
+      ...(doc.documentKind === DocumentKind.UNIDENTIFIED && {
+        ...(overrides.supplier !== undefined && {supplier:overrides.supplier}),
+        ...(overrides.supplierId !== undefined && {supplierId:overrides.supplierId}),
+        ...(overrides.invoiceNumber !== undefined && {invoiceNumber:overrides.invoiceNumber}),
+      }),
       amount: String(amount),
       currency: overrides.currency ?? doc.currency,
       ...(overrides.date !== undefined ? { date: overrides.date } : {}),
@@ -1929,6 +1934,10 @@ export class ReportReviewService {
     originalCurrency: string | null;
     originalSum: number | null;
   } {
+    if (doc.documentKind === DocumentKind.UNIDENTIFIED && doc.currency == null && doc.amount == null &&
+        !/^[A-Z]{3}$/.test(overrides.currency ?? '')) {
+      throw new BadRequestException('יש לבחור מטבע לפני האישור');
+    }
     const candidate=overrides.amount ?? doc.amount;
     if(candidate==null||String(candidate).trim()===''||!Number.isFinite(Number(candidate)))throw new BadRequestException('יש להשלים סכום לפני האישור');
     const rawAmount = Number(candidate);

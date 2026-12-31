@@ -563,3 +563,42 @@ describe('read-only retry progress outcomes',()=>{
  it('supports stable standalone job IDs with owner and business fences',async()=>{const t=reader({state:'COMPLETED'}),id='12345678-1234-1234-1234-123456789012';expect((await t.service.retryStatuses(owner,business,[{jobId:id}]))[0].outcome).toBe('COMPLETED');expect(t.query).toHaveBeenLastCalledWith(expect.stringContaining("purpose<>'FORM_FILL'"),[id,owner,business]);});
  it.each([[],[{importId:-1}],[{importId:1,jobId:'id'}],[{jobId:'invalid'}],Array(101).fill({importId:1})].map(batch=>[batch]))('rejects invalid identity batches',async batch=>{const t=reader(null);await expect(t.service.retryStatuses(owner,business,batch)).rejects.toBeInstanceOf(BadRequestException);expect(t.query).not.toHaveBeenCalled();});
 });
+
+describe('isolated manual drafts', () => {
+  const invoice = { document_type:'invoice', supplier:'Sample', supplier_id:'001', invoice_number:'A1',
+    amount:118, vat:18, currency:null, date:'2026-06-01', recipient_email:'private@example.org' };
+  function pending(invoices=[invoice],code='DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED') {
+    const f=fixture();
+    f.work.email_work_state='LEGACY';
+    f.work.content_hash=createHash('sha256').update('retained-document').digest('hex');
+    f.claims.push({id:8,user_id:7,business_number:'business',status:'error'});
+    f.jobs.push({claim_id:8,content_hash:f.work.content_hash,purpose:'DOCUMENT',state:'BLOCKED',
+      error_code:'INVALID_AI_RESPONSE',result_json:JSON.stringify({invoices:null,technicalCode:code,
+        rawResponse:JSON.stringify({decision:'accounting',invoices})})});
+    return f;
+  }
+  it('retains editable fields without creating matching candidates or posting',async()=>{
+    const f=pending();
+    const result=await f.service.prepareManualReview('owner','business','file');
+    expect(result.draft).toMatchObject({documentId:8,supplier:'Sample',supplierId:'001',invoiceNumber:'A1',
+      currency:null,date:'2026-06-01',amount:118,documentVatAmount:18});
+    expect(JSON.stringify(result)).not.toMatch(/private|technicalCode|rawResponse/);
+    const writes=f.execute.mock.calls.filter(([sql])=>/^(INSERT|UPDATE)/.test(sql));
+    expect(writes.some(([sql])=>/result_json|amount=|supplier=|transaction|expense|journal/i.test(sql))).toBe(false);
+    expect(writes.find(([sql])=>sql.startsWith('UPDATE extracted_document'))?.[1]).toEqual([1,8,7,'business']);
+  });
+  it('reopens a retained draft while withholding disputed totals',async()=>{
+    const f=pending([invoice],'DOCUMENT_ANALYSIS_RATE_MISMATCH');
+    f.claims[0].status='pending_review';
+    f.jobs[0].error_code='MANUAL_REVIEW';
+    expect((await f.service.prepareManualReview('owner','business','file')).draft)
+      .toMatchObject({amount:null,documentVatAmount:null,supplier:'Sample'});
+  });
+  it('does not mix invoices or seed another claim',async()=>{
+    const f=pending([invoice,invoice]);
+    expect((await f.service.prepareManualReview('owner','business','file')).draft).toBeUndefined();
+    const other=pending();
+    other.jobs[0].claim_id=2;
+    expect((await other.service.prepareManualReview('owner','business','file')).draft).toBeUndefined();
+  });
+});

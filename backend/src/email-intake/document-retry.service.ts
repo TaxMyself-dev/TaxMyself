@@ -1,3 +1,4 @@
+import { manualReviewDraft } from '../document-ai/manual-review-draft';
 import { reviewOf } from '../document-ai/invalid-response-diagnostic';
 import { DocumentAiStore } from '../document-ai/document-ai.store';
 import { analysisContext } from '../document-ai/document-ai.types';
@@ -281,6 +282,8 @@ export class DocumentRetryService {
         )
       )
         throw new BadRequestException('Document was already handled');
+      const draft = claims.length === 1 && jobs.length === 1 && ['error','pending_review'].includes(claims[0].status)
+        ? manualReviewDraft(jobs[0],Number(claims[0].id)) : undefined;
       let id = claims[0]?.id;
       if (!id) {
         const result = await query(
@@ -299,8 +302,8 @@ export class DocumentRetryService {
         id = result.insertId;
       } else
         await query(
-          "UPDATE extracted_document SET status='pending_review',document_kind=COALESCE(document_kind,'UNIDENTIFIED') WHERE id=? AND user_id=? AND business_number=?",
-          [id, user.index, businessNumber],
+          "UPDATE extracted_document SET status='pending_review',document_kind=IF(?=1,'UNIDENTIFIED',COALESCE(document_kind,'UNIDENTIFIED')) WHERE id=? AND user_id=? AND business_number=?",
+          [draft ? 1 : 0, id, user.index, businessNumber],
         );
       if (jobs.length)
         await query(
@@ -313,7 +316,7 @@ export class DocumentRetryService {
           [id, work.id, owner, businessNumber],
         );
       await runner.commitTransaction();
-      return { documentId: Number(id) };
+      return { documentId: Number(id), ...(draft && {draft}) };
     } finally {
       try {
         if (runner.isTransactionActive) await runner.rollbackTransaction();
