@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subscription, timeout } from 'rxjs';
 import { environment } from 'src/environments/environment';
+import { HomeCacheService } from './home-cache.service';
 import { MyAgentService } from '../components/my-agent/my-agent.service';
 import { SetupCollectionService } from '../pages/agent-setup/setup-collection.service';
 
@@ -62,6 +63,7 @@ export function summarizeActivity(
 
 @Injectable({ providedIn: 'root' })
 export class AutomationActivityService {
+  private readonly home = inject(HomeCacheService);
   private readonly http = inject(HttpClient);
   private readonly sync = inject(SyncStatusService);
   private readonly agent = inject(MyAgentService);
@@ -133,6 +135,8 @@ export class AutomationActivityService {
                 timers.set(id, setTimeout(() => this.expired.update(keys => [...keys, id]), 6000));
               }
             }
+            // Keep off-page completions from resurrecting an old [] cache key.
+            if (JSON.stringify(this.snapshot()) !== JSON.stringify(data)) this.home.clearOverview();
             this.snapshot.set(data);
             timer = setTimeout(poll, running || first || this.mail() ? 3000 : 15000);
             first = false;

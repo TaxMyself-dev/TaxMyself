@@ -389,6 +389,84 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  function revisit() {
+    const page = TestBed.createComponent(HomeBetaComponent);
+    page.componentRef.setInput('owner', 'demo');
+    page.componentRef.setInput('bankConnected', true);
+    page.detectChanges();
+    return page;
+  }
+
+  it('shows an immediate warm return, then revalidates old rows without dropping them', fakeAsync(() => {
+    const {f,http,overview,view} = setup();
+    overview.flush(view);
+    f.destroy();
+    const warm = revisit();
+    expect(warm.componentInstance.data()?.version).toBe('1');
+    http.expectNone(r => r.url.endsWith('/overview'));
+    warm.destroy();
+    tick(30_001);
+    const stale = revisit();
+    expect(stale.componentInstance.data()?.version).toBe('1');
+    http.expectOne(r => r.url.endsWith('/overview')).flush({...view,version:'2'});
+    expect(stale.componentInstance.data()?.version).toBe('2');
+    stale.destroy();
+    http.verify();
+  }));
+
+  it('clears stale data on denied revalidation and makes the next visit check again',fakeAsync(()=>{
+    const {f,overview,http,view}=setup();
+    overview.flush(view); f.destroy(); tick(30_001);
+    const stale=revisit();
+    expect(stale.componentInstance.data()?.version).toBe('1');
+    stale.componentInstance.preview.set(7);
+    stale.componentInstance.documentDetail.set({id:7,name:'invoice'} as any);
+    http.expectOne(r=>r.url.endsWith('/overview')).flush({}, {status:403,statusText:'denied'});
+    expect(stale.componentInstance.data()).toBeNull();
+    expect(stale.componentInstance.documentDetail()).toBeNull();
+    expect(stale.componentInstance.preview()).toBeNull();
+    stale.destroy();
+    const next=revisit();
+    expect(next.componentInstance.data()).toBeNull();
+    http.expectOne(r=>r.url.endsWith('/overview')).flush({...view,version:'2'});
+    next.destroy(); http.verify();
+  }));
+
+  it('tracks automatic progress and retries a transient completion failure without repeat reads', fakeAsync(() => {
+    const {f,http,overview,view} = setup();
+    overview.flush(view); f.detectChanges();
+    const stop = TestBed.inject(AutomationActivityService).connect('demo');
+    const report = (state:string, completed:number) => {
+      http.expectOne(r => r.url.endsWith('/automation-activity')).flush({
+        events:[{id:8,business:'123',kind:'classify',state,total:3,completed}],questions:[]
+      });
+      f.detectChanges();
+    };
+    const next = () => http.expectOne(r => r.url.endsWith('/overview'));
+    report('running',1); next().flush({...view, version:'2'});
+    tick(3000); report('running',1); http.expectNone(r => r.url.endsWith('/overview'));
+    tick(3000); report('running',2); next().flush({...view,version:'3'});
+    tick(3000); report('done',3); next().flush({}, {status:503,statusText:'unavailable'});
+    tick(1500); next().flush({...view,version:'4'});
+    expect(f.componentInstance.data()?.version).toBe('4');
+    stop(); f.destroy(); http.verify();
+  }));
+
+  it('invalidates the warm return even when a classification finished and expired off page',fakeAsync(() => {
+    const {f,http,overview,view}=setup();
+    overview.flush(view); f.destroy();
+    const stop = TestBed.inject(AutomationActivityService).connect('demo');
+    http.expectOne(r => r.url.endsWith('/automation-activity')).flush({
+      events:[{id:1,business:'123',kind:'classify',state:'done',total:1,completed:1}],questions:[]
+    });
+    tick(3000); http.expectOne(r => r.url.endsWith('/automation-activity')).flush({events:[],questions:[]});
+    const warm = revisit();
+    expect(warm.componentInstance.data()).toBeNull();
+    http.expectOne(r => r.url.endsWith('/overview')).flush({...view,version:'2'});
+    expect(warm.componentInstance.data()?.version).toBe('2');
+    stop(); warm.destroy(); http.verify();
+  }));
+
   function setup(multiple = false, businessType = 'LICENSED', arrival = false) {
     const { f, http, files, collection } = fixture(true, multiple, businessType, arrival);
     http.expectNone(r => r.method !== 'GET');
@@ -1043,6 +1121,8 @@ describe('Home beta', () => {
     f.componentRef.setInput('canConnect', false);
     f.detectChanges();
     expect(root.querySelector('.rematch')).toBeNull();
+    expect(f.componentInstance.data()).toBeNull();
+    http.expectOne(r => r.url.endsWith('/overview')).flush(view);
     f.componentInstance.rematch();
     http.expectNone(r => r.url.endsWith('/rematch'));
     http.verify();
@@ -1273,6 +1353,7 @@ describe('Home beta', () => {
       ]}};
     http.expectOne(r=>r.params.get('period')==='intro').flush(terminal);
     f.detectChanges();
+    http.expectNone(r=>r.url.endsWith('/overview'));
     expect(root.querySelector('.hero')).not.toBeNull();
     expect(root.querySelector('app-onboarding-ai-stack')?.textContent).toContain('הסתיימה בהצלחה');
     expect(root.querySelector('.new-match')).not.toBeNull();
@@ -1440,6 +1521,24 @@ describe('Home beta', () => {
     expect(f.nativeElement.querySelector('.mail-import')).toBeNull();
     f.destroy();
   });
+  it('uses durable mail progress, bounds silent periods and refreshes immediately on settlement',fakeAsync(()=>{
+    const {f,http,overview,view,collection}=setup();
+    overview.flush(view);
+    const job:SetupCollectionJob={kind:'mail',key:'mail:1',label:'Gmail',state:'running',runId:'r',startedAt:'now',
+      mailActivity:{phase:'ACTIVE',lastProgressAt:'one',idleSeconds:0,canRetry:false,canCancel:true}};
+    collection.jobs.set([job]); collection.mailActive.set(true); f.detectChanges();
+    const read=()=>http.expectOne(r=>r.url.endsWith('/overview'));
+    read().flush(view); f.detectChanges();
+    tick(8000); http.expectNone(r=>r.url.endsWith('/overview'));
+    tick(4000); read().flush({...view,version:'2'}); f.detectChanges();
+    collection.jobs.set([{...job,mailActivity:{...job.mailActivity,lastProgressAt:'two'}}]);
+    f.detectChanges(); tick(4000); read().flush({...view,version:'3'}); f.detectChanges();
+    collection.jobs.set([{...job,state:'success'}]); collection.mailActive.set(false); f.detectChanges();
+    read().flush({...view,version:'4'}); f.detectChanges();
+    expect(f.componentInstance.data()?.version).toBe('4');
+    tick(8000); f.destroy(); http.verify();
+  }));
+
   it('shows documents as mail arrives and refreshes the first match without clearing the filter', fakeAsync(() => {
     const { f, http, overview, view, collection } = setup();
     const root: HTMLElement = f.nativeElement;
@@ -1553,7 +1652,8 @@ describe('Home beta', () => {
       page.componentRef.setInput('owner', 'demo');
       page.componentRef.setInput('bankConnected', true);
       page.detectChanges();
-      http.expectOne(r => r.url.endsWith('/overview') && r.params.get('mailRuns') === runId).flush(runView);
+      http.expectNone(r => r.url.endsWith('/overview'));
+      expect(page.componentInstance.data()?.mailRun?.ids).toEqual([runId]);
       page.detectChanges();
       return page;
     };
@@ -2039,6 +2139,8 @@ describe('Home beta', () => {
     f.componentRef.setInput('canConnect', false);
     f.detectChanges();
     expect(f.nativeElement.querySelector('.invitation app-p-button')).toBeNull();
+    expect(f.componentInstance.data()).toBeNull();
+    http.expectOne(r => r.url.endsWith('/overview')).flush({...view, banking:false, connected:false, rows:[]});
     http.verify();
   });
   it('keeps bank sync time and export without refresh or approval controls in any mode', () => {

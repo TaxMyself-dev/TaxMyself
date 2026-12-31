@@ -14,7 +14,7 @@ import { providePrimeNG } from 'primeng/config';
 import { computed, signal } from '@angular/core';
 import { TransactionsService } from '../../pages/transactions/transactions.page.service';
 import { TransactionCacheService } from '../../services/transaction-cache.service';
-import { BehaviorSubject, ReplaySubject, Subject } from 'rxjs';
+import { BehaviorSubject, Subject } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { ClientPanelService } from '../../services/clients-panel.service';
 import { MyAccountPage } from '../../pages/my-account/my-account.page';
@@ -86,11 +86,11 @@ describe('Quick classification', () => {
       genericService: { addComma: String, businessSelectItems: businesses },
     };
     const home = Object.assign(Object.create(MyAccountPage.prototype), common, {
-      transactionRows: new ReplaySubject(1), isLoadingDataTable: signal(false),
+      home: signal({loading: signal(false), reload: jasmine.createSpy().and.callFake(() => home.home().loading.set(true))}),
       userData: { businessNumber: '111', businessName: 'נגרות', spouseBusinessName: 'צילום' },
     });
     const cash = Object.assign(Object.create(TransactionsPage.prototype), common, {
-      reportingPeriodType: { DATE_RANGE: 'range' }, dateService: { getStartAndEndDates: () => ({ startDate: '2026-12-01', endDate: '2026-12-31' }) },
+      reportStart: signal(null), reportingPeriodType: { DATE_RANGE: 'range' }, dateService: { getStartAndEndDates: () => ({ startDate: '2026-12-01', endDate: '2026-12-31' }) },
       visibleClassifyTran: signal(false), leftPanelData: signal(null), incomeMode: signal(false), filterData: signal(null),
       authService: { setActiveBusinessNumber: jasmine.createSpy(), getCurrentAuthUser: () => ({ uid: 'owner' }), getActiveBusinessNumber: () => '111' },
       clientPanel: TestBed.inject(ClientPanelService), disconnectedReads$: new Subject(),
@@ -98,11 +98,9 @@ describe('Quick classification', () => {
       incomeSnapshotReady: signal(false), expenseSnapshotReady: signal(false), incomeLoading: signal(false),
       expenseLoading: signal(false), incomeLoadFailed: signal(false), expenseLoadFailed: signal(false),
     });
-    fixture.componentRef.setInput('listLoading', origin === MyAccountPage ? home.isLoadingDataTable :
+    fixture.componentRef.setInput('listLoading', origin === MyAccountPage ? home.home().loading :
       computed(() => cash.incomeLoading() || cash.expenseLoading()));
-    let homeRows: any[];
-    home.transactionRows.subscribe(rows => homeRows = rows);
-    (origin === MyAccountPage ? component : other.componentInstance).changed.subscribe(() => home.getTransToClassify());
+    (origin === MyAccountPage ? component : other.componentInstance).changed.subscribe(() => home.refreshOverview());
     (origin === TransactionsPage ? component : other.componentInstance).changed.subscribe(() => cash.getTransactions(null));
     return {
       cash,
@@ -112,10 +110,11 @@ describe('Quick classification', () => {
         paint();
         expect(component.loadingFor(row)).toBeTrue();
         http.expectOne(r => r.url.endsWith('/get-expenses')).flush([item]);
-        http.expectOne(r => r.url.endsWith('/get-trans-to-classify')).flush(category ? [] : [item]);
+        http.expectNone(r => r.url.endsWith('/get-trans-to-classify'));
+        expect(home.home().reload).toHaveBeenCalledTimes(1);
+        home.home().loading.set(false);
         expect(cash.filteredExpensesData()[0].category).toBe(category ?? 'טרם סווג');
         expect(cash.filteredExpensesData()[0].__businessNumberRaw).toBe(businessNumber);
-        expect(homeRows.map(r => r.__businessNumberRaw)).toEqual(category ? [] : [businessNumber]);
       },
       destroy: () => other.destroy(),
     };

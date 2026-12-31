@@ -2,6 +2,7 @@ import { Component, DestroyRef, Injectable, effect, inject, input, output, signa
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DialogModule } from 'primeng/dialog';
 import { ButtonModule } from 'primeng/button';
+import { HomeCacheService } from '../../services/home-cache.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { CashflowPreferences, TransactionsService } from 'src/app/pages/transactions/transactions.page.service';
 
@@ -59,6 +60,7 @@ export class DirectCardNoticeComponent {
   readonly excluded = signal(false);
   readonly saving = signal(false);
   readonly error = signal('');
+  private readonly cache = inject(HomeCacheService);
   private readonly auth = inject(AuthService);
   private readonly api = inject(TransactionsService);
   private readonly session = inject(DirectCardNoticeSession);
@@ -75,7 +77,8 @@ export class DirectCardNoticeComponent {
       this.visible.set(false);
       this.saving.set(false);
       if (!active || blocked || !uid || this.auth.isViewingAsClient()) return;
-      const sub = this.api.getCashflowPreferences().subscribe({
+      const sub = this.cache.read('direct:' + uid, () => this.api.getCashflowPreferences(),
+        this.refresh() > 0, 300_000, false).subscribe({
         next: value => {
           if (!this.isOwner(uid)) return;
           this.uid = uid;

@@ -33,7 +33,7 @@ describe('banking readiness diagnostic logging',()=>{
     const log=spyOn(console,'info');const p=page({status:'pending'});
     const apply=jasmine.createSpy('applyTerminalDialogState');
     Object.assign(p,{syncProcessStatus:signal('running'),syncSourceResults:signal([]),waitingForSyncStart:signal(false),
-      restartPolling$:new Subject<void>(),transToClassify:{},getTransToClassify:jasmine.createSpy(),
+      restartPolling$:new Subject<void>(),refreshOverview:jasmine.createSpy(),
       applyTerminalDialogState:apply,
       syncStatusService:{getSyncStageStream:()=>of({stageState:{processStatus:'completed',runId:'run-test',
         resultStatus:'success',finishedAt:new Date().toISOString(),rowsWritten:793},sourceResults:[]})}});

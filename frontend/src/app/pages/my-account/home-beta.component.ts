@@ -1,6 +1,7 @@
 import { OnboardingAiStackComponent, OnboardingStackState } from './onboarding-ai-stack.component';
 import { paymentProviderLabel } from '../../shared/payment-identity';
 import { isWebinarOwner } from '../onboarding-demo-provider/onboarding-demo-connector.service';
+import { HomeCacheService } from '../../services/home-cache.service';
 import { AutomationActivityService } from '../../services/automation-activity.service';
 import { WorkActivityComponent } from '../../components/work-activity/work-activity.component';
 import { ContinuationComponent } from './continuation.component';
@@ -17,7 +18,7 @@ import { isExemptBusinessType } from '../../shared/enums';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
-import { catchError, EMPTY, finalize, map, Subject, switchMap, takeUntil } from 'rxjs';
+import { catchError, EMPTY, finalize, map, retry, Subject, switchMap, takeUntil, throwError, timer } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
@@ -522,8 +523,11 @@ export class HomeBetaComponent {
   readonly onboardingArrival = computed(() => this.onboardingMailArrival() && !this.webinar() &&
     this.canReadOverview() && this.agent.onboardingContext() === this.owner() &&
     !!this.onboardingBusiness() && this.onboardingBusiness() === this.business()?.businessNumber);
-  readonly savingOnArrival = computed(() => {
-    if (this.intro() && !this.webinar()) return !!this.intro()?.saving;
+  // Only a local save transition needs an extra read. When the backend
+  // announces that a save finished, its overview already has the new rows.
+  readonly savingOnArrival = computed(() =>
+    this.intro() && !this.webinar() ? !!this.intro()?.saving : this.localSave());
+  private readonly localSave = computed(() => {
     if (!this.onboardingArrival() && !(this.webinar() && (this.intro() || this.onboardingMailArrival()))) return false;
     const scope = this.collection.savingForHome();
     return scope?.owner === this.owner() && scope.business === (this.intro()?.business ?? this.onboardingBusiness());
@@ -1101,7 +1105,19 @@ export class HomeBetaComponent {
       action: () => this.selected.set(b.businessNumber),
     }))
   );
-  private reads = new Subject<'refresh' | 'load' | 'conflict'>();
+  private readonly cache = inject(HomeCacheService);
+  private reads = new Subject<'entry' | 'refresh' | 'load' | 'conflict' | 'poll'>();
+  private lastFullRead = 0;
+  private lastMailProgress = '';
+  private readonly mailProgress = computed(() => {
+    const jobs = this.mailJobs().filter(job => job.state === 'running' || job.state === 'pending');
+    if (!jobs.length || jobs.some(job => !job.runId || !job.mailActivity?.lastProgressAt)) return '';
+    return JSON.stringify(jobs.map(job => [job.runId, job.mailPhase, job.mailActivity.phase, job.mailActivity.lastProgressAt]));
+  });
+  private readonly activityRevision = computed(() => JSON.stringify(
+    this.activity.current().events.filter(e => e.business === this.business()?.businessNumber)
+      .map(e => [e.id, e.state, e.completed])
+  ));
   private writes = new Subject<{
     path: string;
     body: object;
@@ -1124,16 +1140,52 @@ export class HomeBetaComponent {
     this.reads
       .pipe(
         switchMap((mode) => {
-          const background = mode !== 'load';
+          const background = mode !== 'load' && mode !== 'entry';
           if (!this.canReadOverview() || !this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
-          this.backgroundRead.set(mode === 'refresh' && !!this.data());
+          this.backgroundRead.set((mode === 'refresh' || mode === 'poll') && !!this.data());
           this.loading.set(true);
           if (!background) this.error.set('');
           const mailRuns = this.mailRunIds().join(',');
           const params = { ...this.params(), ...(mailRuns ? { mailRuns } : {}),
             ...(this.webinarStart() ? { webinarStart: '1' } : {}) };
-          return this.http.get<Overview>(this.base + 'overview', { params }).pipe(
-            catchError(() => {
+          const owner = this.owner();
+          const key = JSON.stringify(['overview', owner, params, this.activityRevision()]);
+          const active = this.activity.current().events.some(event =>
+            event.business === params.business && event.state === 'running');
+          const eligible = !active && this.canConnect() && this.agent.setupOwnerContext() === owner &&
+            !this.webinar() && !this.onboardingMailArrival() && !this.mailImportActive() &&
+            !this.savingOnArrival() && params.period !== 'intro';
+          const progressAtStart = this.mailProgress();
+          const full = () => this.http.get<Overview>(this.base + 'overview', { params }).pipe(
+            map(value => {
+              this.lastMailProgress = progressAtStart;
+              return value;
+            })
+          );
+          const read = eligible
+            ? this.cache.read(key, full, mode !== 'entry', 30_000, true, value =>
+                !value.mailRun?.active && !value.onboardingBusiness &&
+                (!value.onboarding || (value.onboarding.acknowledged && value.onboarding.state !== 'running')))
+            : full();
+          return read.pipe(
+            // A terminal activity event can disappear before the next poll.
+            // Retry one transient background failure; never retry a rejected operation.
+            retry({count: 1, delay: err => {
+              const transient = err.status === 0 || err.status >= 500;
+              return transient && (mode === 'poll' || mode === 'refresh' || (mode === 'entry' && this.data()))
+                ? timer(1500) : throwError(() => err);
+            }}),
+            takeUntil(this.cache.sessionEnded),
+            catchError(err => {
+              if (err.status === 401 || err.status === 403) {
+                this.cache.clear();
+                this.data.set(null);
+                this.introScope.set(null);
+                this.documentDetail.set(null);
+                this.closeDocumentPreview();
+                this.closeDetail();
+                this.closeRecommendation();
+              }
               if (!background || !this.data())
                 this.error.set('לא ניתן לטעון את נתוני התקופה. אפשר לנסות שוב.');
               return EMPTY;
@@ -1149,6 +1201,7 @@ export class HomeBetaComponent {
         takeUntilDestroyed()
       )
       .subscribe((value) => {
+        this.lastFullRead = Date.now();
         if (this.readIntro(value)) return;
         if (this.webinarStart()) {
           this.webinarStart.set(false);
@@ -1181,6 +1234,7 @@ export class HomeBetaComponent {
         switchMap((job) => {
           const context = this.context;
           this.busy.set(true);
+          this.cache.clear();
           this.error.set('');
           return this.http.post<HomeWriteResult>(this.base + job.path, job.body).pipe(
             switchMap((response) => {
@@ -1266,14 +1320,16 @@ export class HomeBetaComponent {
     let wasSaving = false;
     effect(() => {
       const business = this.business()?.businessNumber;
-      const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected(), this.canReadOverview()]);
+      const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected(),
+        this.canReadOverview(), this.canConnect(), this.agent.setupOwnerContext()]);
       this.refreshKey();
       this.mailRunIds();
-      this.savingOnArrival();
+      this.localSave();
       untracked(() => {
-        const saving = this.savingOnArrival();
+        const saving = this.localSave();
         if (wasSaving && !saving && !this.intro()) this.data.set(null);
         wasSaving = saving;
+        const first = !this.context;
         const changed = this.context !== next;
         if (changed) {
           this.context = next;
@@ -1296,7 +1352,8 @@ export class HomeBetaComponent {
           this.query.set('');
           this.select('all');
         }
-        this.reload();
+        if (!this.canReadOverview() || !this.bankConnected()) this.cache.clear();
+        this.reads.next(first ? 'entry' : 'load');
       });
     });
     effect(() => {
@@ -1310,14 +1367,16 @@ export class HomeBetaComponent {
         });
       }
     });
-    let previousResult = '';
+    let previousResult: string | undefined;
     effect(() => {
-      const key = this.activity.current().events.filter(e => e.business === this.business()?.businessNumber &&
-        e.state === 'done').map(e => e.id).join(',');
-      if (key && key !== previousResult && this.data() && !this.busy() && !this.loading()) {
-        previousResult = key;
-        untracked(() => this.reads.next('refresh'));
-      }
+      const key = this.activityRevision();
+      if (previousResult === undefined) previousResult = key;
+      if (key === previousResult || !this.data() || this.busy() || this.loading()) return;
+      previousResult = key;
+      if (key !== '[]') untracked(() => {
+        this.cache.clearOverview();
+        this.reads.next('refresh');
+      });
     });
     // Synthetic mail is committed in small batches. Refresh on the batch boundary
     // as well as the ordinary poll so the active stack sees intermediate matches.
@@ -1332,13 +1391,32 @@ export class HomeBetaComponent {
     let wasActive = false;
     effect((onCleanup) => {
       if (!this.mailImportActive()) {
-        if (wasActive) untracked(() => this.refreshMailOverview(true));
+        // A terminal server snapshot is authoritative. A local job settling first
+        // still needs its final read (including during an earlier background poll).
+        const finalIntro = this.data()?.onboarding;
+        if (wasActive && !(finalIntro && !finalIntro.saving &&
+          ['completed', 'failed'].includes(finalIntro.state) && !this.data()?.mailRun?.active)) {
+          untracked(() => this.refreshMailOverview(true));
+        }
         wasActive = false;
         return;
       }
       wasActive = true;
-      const timer = setInterval(() => this.refreshMailOverview(), 4000);
-      onCleanup(() => clearInterval(timer));
+      const poll = () => {
+        if (document.hidden || this.busy() || this.loading()) return;
+        // Reuse SetupCollection's existing 4s status checks. Never wait for a
+        // local signal on a resumed server-only session or a final save.
+        const progress = this.mailProgress();
+        if (progress && progress === this.lastMailProgress && !this.savingOnArrival() &&
+            !this.intro()?.saving && Date.now() - this.lastFullRead < 12_000) return;
+        this.reads.next('poll');
+      };
+      const timer = setInterval(poll, 4000);
+      document.addEventListener('visibilitychange', poll);
+      onCleanup(() => {
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', poll);
+      });
     });
 
   }

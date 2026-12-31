@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": {
+    "types": [
+      "jasmine",
+      "node"
+    ]
+  },
+  "include": [
+    "src/app/pages/my-account/home-beta.component.spec.ts",
+    "src/app/pages/my-account/continuation.component.spec.ts",
+    "src/app/pages/my-account/banking-flow-diagnostics.spec.ts",
+    "src/app/pages/my-account/my-account-profile-refresh.spec.ts",
+    "src/app/services/home-cache.service.spec.ts",
+    "src/app/services/sync-status.reliability.spec.ts",
+    "src/app/interceptors/transaction-cache.interceptor.spec.ts",
+    "src/app/components/direct-card-notice/direct-card-notice.component.spec.ts",
+    "src/app/components/quick-classification/quick-classification.component.spec.ts",
+    "src/app/components/account-association-dialog/account-association-dialog.component.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}
