@@ -25,6 +25,8 @@ export interface Campaign {
   slug: string;
   title: string;
   id: string;
+  videoId?: string;
+  flyerId?: string;
 }
 const original: Campaign = {
   slug: ORIGINAL,
@@ -81,40 +83,74 @@ export class CampaignsService {
     return video;
   }
 
-  // The dedicated object takes precedence over either original source.
-  // One conditional storage write switches playback without touching the flyer.
-  private replacement() {
-    return this.asset(ORIGINAL, 'video.mp4');
-  }
-
-  private async replacementVersion() {
+  // Stage changed media under fresh names. One generation-guarded write
+  // publishes all changes without moving the counter or the public slug.
+  async edit(
+    slug: string,
+    version: string,
+    title: string | undefined,
+    files: Upload,
+  ) {
+    if (
+      !validSlug(slug) ||
+      typeof version !== 'string' ||
+      !/^(0|[1-9][0-9]{0,19})$/.test(version)
+    )
+      throw new BadRequestException('גרסה או כתובת לא תקינה');
+    if (
+      title !== undefined &&
+      (typeof title !== 'string' || !title.trim() || title.length > 100)
+    )
+      throw new BadRequestException('כותרת לא תקינה');
+    const current = await this.find(slug);
+    const next = { ...current, title: title?.trim() ?? current.title };
+    const video = files?.video?.length ? this.checkedVideo(files).buffer : null;
+    const png = slug === ORIGINAL;
+    const flyer = files?.flyer?.length
+      ? await this.image(files.flyer[0], png)
+      : null;
+    if (!video && !flyer && next.title === current.title)
+      throw new BadRequestException('לא נבחר שינוי');
+    const id = randomUUID();
+    const staged: ReturnType<CampaignsService['asset']>[] = [];
+    let committing = false;
     try {
-      const [metadata] = await this.replacement().getMetadata();
-      return String(metadata.generation);
-    } catch (e) {
-      if (e.code === 404) return '0';
-      throw e;
-    }
-  }
-
-  async replaceOriginal(version: string, files: Upload) {
-    if (typeof version !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(version))
-      throw new BadRequestException('יש לרענן את הרשימה לפני ההחלפה');
-    const video = this.checkedVideo(files);
-    try {
-      await this.replacement().save(video.buffer, {
+      if (video) {
+        next.videoId = id;
+        const file = this.asset(id, 'video.mp4');
+        staged.push(file);
+        await file.save(video, {
+          resumable: false,
+          metadata: { contentType: 'video/mp4' },
+        });
+      }
+      if (flyer) {
+        next.flyerId = id;
+        const file = this.asset(id, png ? 'flyer.png' : 'flyer.jpg');
+        staged.push(file);
+        await file.save(flyer, {
+          resumable: false,
+          metadata: { contentType: png ? 'image/png' : 'image/jpeg' },
+        });
+      }
+      committing = true;
+      await this.record(slug).save(JSON.stringify(next), {
         resumable: false,
         preconditionOpts: { ifGenerationMatch: version === '0' ? 0 : version },
-        metadata: {
-          contentType: 'video/mp4',
-          cacheControl: 'private, no-store',
-        },
+        metadata: { contentType: 'application/json' },
       });
     } catch (e) {
+      // A retry after a lost acknowledgement can yield 412 for our own write.
+      // Never delete files that an active manifest may already reference.
+      let cleanup = !committing;
+      if (committing && e.code === 412 && staged.length) {
+        const live = await this.find(slug).catch(() => null);
+        if (live?.videoId === id || live?.flyerId === id) return;
+        cleanup = !!live;
+      }
+      if (cleanup) await Promise.allSettled(staged.map((f) => f.delete()));
       if (e.code === 412)
-        throw new ConflictException(
-          'הסרטון השתנה. רעננו את הרשימה לפני החלפה נוספת.',
-        );
+        throw new ConflictException('הסרטון השתנה. רעננו את הרשימה.');
       throw e;
     }
   }
@@ -129,10 +165,14 @@ export class CampaignsService {
     )
       throw new BadRequestException('כתובת או כותרת לא תקינה');
     const video = this.checkedVideo(files);
-    const flyer = files?.flyer?.[0];
+    const jpeg = await this.image(files?.flyer?.[0], false);
+    return this.store(slug, title, video.buffer, jpeg);
+  }
+
+  private async image(flyer: Upload['flyer'][number], png: boolean) {
     if (!flyer?.buffer?.length || flyer.buffer.length > MAX_FLYER)
       throw new BadRequestException('יש לבחור תמונה עד 5MB');
-    let jpeg: Buffer;
+
     try {
       const image = sharp(flyer.buffer, { limitInputPixels: 16000000 });
       const meta = await image.metadata();
@@ -141,17 +181,18 @@ export class CampaignsService {
         (meta.pages ?? 1) !== 1
       )
         throw new Error();
-      jpeg = await image
+      const resized = image
         .rotate()
-        .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 86 })
-        .toBuffer();
+        .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true });
+      return await (png
+        ? resized.png()
+        : resized.jpeg({ quality: 86 })
+      ).toBuffer();
     } catch {
       throw new BadRequestException(
         'יש לבחור פלייר תקין מסוג PNG, JPG או WebP',
       );
     }
-    return this.store(slug, title, video.buffer, jpeg);
   }
 
   // Only fetch the two fixed, versioned originals. Never follow redirects or
@@ -187,11 +228,7 @@ export class CampaignsService {
   }
 
   async importOriginal() {
-    if (
-      (await this.replacementVersion()) !== '0' ||
-      (await this.find(ORIGINAL)).id
-    )
-      return;
+    if ((await this.details(ORIGINAL)).version !== '0') return;
     const video = await this.source(
       'expenses-v13.mp4',
       '120ee6114a6d1b1824503689cb294272b91e1b4ae739fade5508732603dd4ab4',
@@ -266,7 +303,8 @@ export class CampaignsService {
   }
 
   async flyer(slug: string) {
-    const { id } = await this.find(slug);
+    const campaign = await this.find(slug);
+    const id = campaign.flyerId ?? campaign.id;
     if (!id) return null;
     return (
       await this.asset(
@@ -277,16 +315,8 @@ export class CampaignsService {
   }
 
   async videoUrl(slug: string) {
-    if (slug === ORIGINAL && (await this.replacementVersion()) !== '0') {
-      return (
-        await this.replacement().getSignedUrl({
-          version: 'v4',
-          action: 'read',
-          expires: Date.now() + 3600000,
-        })
-      )[0];
-    }
-    const { id } = await this.find(slug);
+    const campaign = await this.find(slug);
+    const id = campaign.videoId ?? campaign.id;
     if (!id) return 'https://keepintax.co.il/media/watch/expenses-v13.mp4';
     return (
       await this.asset(id, 'video.mp4').getSignedUrl({
@@ -295,6 +325,28 @@ export class CampaignsService {
         expires: Date.now() + 3600000,
       })
     )[0];
+  }
+
+  async details(slug: string, views = 0) {
+    let version = '0',
+      updatedAt: string | null = null;
+    try {
+      const [meta] = await this.record(slug).getMetadata();
+      version = String(meta.generation);
+      updatedAt = meta.updated ? new Date(meta.updated).toISOString() : null;
+    } catch (e) {
+      if (e.code !== 404 || slug !== ORIGINAL) throw e;
+    }
+    const { title } = await this.find(slug);
+    return {
+      slug,
+      title,
+      version,
+      updatedAt,
+      needsImport: slug === ORIGINAL && version === '0',
+      views,
+      path: slug === ORIGINAL ? '/watch' : '/watch/' + slug,
+    };
   }
 
   async list() {
@@ -308,19 +360,13 @@ export class CampaignsService {
         (totals.get(slug) || 0) + Number(f.metadata.metadata?.views || 0),
       );
     }
-    const version = await this.replacementVersion();
-    const result = [await this.find(ORIGINAL)];
-    for (const file of records)
-      if (file.name !== RECORDS + ORIGINAL)
-        result.push(await this.find(file.name.slice(RECORDS.length)));
-    return result.map(({ slug, title, id }) => ({
-      needsImport: !id && version === '0',
-      version: slug === ORIGINAL ? version : undefined,
-      slug,
-      title,
-      views: totals.get(slug) || 0,
-      path: slug === ORIGINAL ? '/watch' : '/watch/' + slug,
-    }));
+    const result = [await this.details(ORIGINAL, totals.get(ORIGINAL))];
+    for (const file of records) {
+      const slug = file.name.slice(RECORDS.length);
+      if (slug !== ORIGINAL && validSlug(slug))
+        result.push(await this.details(slug, totals.get(slug)));
+    }
+    return result;
   }
 
   // Shard concurrent plays. Conditional updates prevent lost increments across instances.

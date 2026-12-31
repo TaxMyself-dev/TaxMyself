@@ -1,3 +1,4 @@
+import { CommonModule } from '@angular/common';
 import { Component, NgModule, OnInit } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
@@ -8,7 +9,7 @@ import { FormTypes } from '../../shared/enums';
 import { ButtonComponent } from '../../components/button/button.component';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
 
-interface Campaign { version?: string; needsImport?: boolean; title: string; slug: string; path: string; views: number }
+interface Campaign { updatedAt?: string | null; version?: string; needsImport?: boolean; title: string; slug: string; path: string; views: number }
 
 @Component({
   selector: 'app-admin-videos',
@@ -26,8 +27,14 @@ export class AdminVideosComponent implements OnInit {
     video: new FormControl(''),
     flyer: new FormControl(''),
   });
-  readonly replacementForm = new FormGroup({ file: new FormControl('') });
-  replacing = false;
+  readonly replacementForm = new FormGroup({
+    title: new FormControl('', {nonNullable:true, validators:[Validators.required,Validators.maxLength(100)]}),
+    file: new FormControl(''),
+    poster: new FormControl(''),
+  });
+  editing?: Campaign;
+  replacementFlyer?: File;
+  private readonly invalidFiles = new Set<string>();
   replacement?: File;
   rows: Campaign[] = [];
   expanded = false;
@@ -53,16 +60,19 @@ export class AdminVideosComponent implements OnInit {
   get slug() { return this.form.controls.slug.value; }
   get taken() { return this.slug === 'expenses' || this.rows.some(r=>r.slug===this.slug); }
 
-  select(kind:'video'|'flyer'|'replacement', event:unknown) {
+  select(kind:'video'|'flyer'|'replacement'|'replacementFlyer', event:unknown) {
     const file = (event as { target: HTMLInputElement }).target.files?.[0];
     this[kind] = undefined;
     this.error = this.message = '';
+    const image = kind === 'flyer' || kind === 'replacementFlyer';
+    this.invalidFiles.delete(kind);
     if (!file) return;
-    if (kind !== 'flyer' && (!file.size || file.type !== 'video/mp4' || file.size > 24*1024*1024)) {
+    if (!image && (!file.size || file.type !== 'video/mp4' || file.size > 24*1024*1024)) {
       this.error = 'בחרו סרטון MP4 עד 24 מ״ב';
-    } else if (kind === 'flyer' && (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 5*1024*1024)) {
+    } else if (image && (!file.size || !['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 5*1024*1024)) {
       this.error = 'בחרו פלייר JPG, PNG או WebP עד 5 מ״ב';
     } else this[kind] = file;
+    if (this.error) this.invalidFiles.add(kind);
   }
 
   get ready() {
@@ -95,42 +105,54 @@ export class AdminVideosComponent implements OnInit {
     });
   }
 
-  toggleReplacement() {
+  edit(row?: Campaign) {
     if (this.loading || this.publishing) return;
-    this.replacing = !this.replacing;
-    this.replacement = undefined;
-    this.replacementForm.reset();
+    this.editing = row;
+    this.replacement = this.replacementFlyer = undefined;
+    this.invalidFiles.clear();
+    this.replacementForm.reset({title: row?.title ?? ''});
     this.error = this.message = '';
     this.expanded = false;
   }
 
-  replaceOriginal(row: Campaign) {
-    if (row.path !== '/watch' || !row.version || !this.replacing ||
-        !this.replacement || this.publishing || this.loading) return;
+  get canSave() {
+    const title = this.replacementForm.controls.title.value.trim();
+    return !!this.editing?.version && !this.publishing && !this.loading &&
+      this.replacementForm.valid && !!title && !this.invalidFiles.size &&
+      (!!this.replacement || !!this.replacementFlyer || title !== this.editing.title);
+  }
+
+  saveEdit(row: Campaign) {
+    if (this.editing !== row || !row.version || !this.canSave) return;
     const data = new FormData();
-    data.set('video', this.replacement);
+    const title = this.replacementForm.controls.title.value.trim();
+    if (title !== row.title) data.set('title', title);
+    if (this.replacement) data.set('video', this.replacement);
+    if (this.replacementFlyer) data.set('flyer', this.replacementFlyer);
     data.set('version', row.version);
     this.publishing = true;
     this.error = '';
-    this.message = 'מעלה את הסרטון החדש…';
-    this.http.post<void>(this.endpoint + '/replace-original', data).subscribe({
+    this.message = 'שומר שינויים…';
+    this.http.post<void>(this.endpoint + '/' + row.slug + '/edit', data).subscribe({
       next: () => {
         this.publishing = false;
-        this.toggleReplacement();
+        this.edit();
+        row.title = title;
         row.needsImport = false;
         row.version = undefined;
-        this.message = 'הסרטון הראשי הוחלף. הקישור, הפלייר והצפיות נשמרו.';
+        this.message = 'השינויים נשמרו. הקישור ומספר הצפיות נשמרו.';
         this.refresh();
       },
       error: (err: HttpErrorResponse) => {
         this.publishing = false;
         this.message = '';
         if (err.status === 409) {
-          this.toggleReplacement();
-          this.error = 'הסרטון השתנה מאז פתיחת הרשימה. רעננו את הצפיות ובדקו את הסרטון לפני החלפה נוספת.';
+          this.edit();
+          this.refresh();
+          this.error = 'הסרטון השתנה. בדקו את הגרסה העדכנית לפני עריכה נוספת.';
         } else {
-          this.error = err.status === 400 ? 'בחרו סרטון MP4 בקידוד H.264 עד 24 מ״ב' :
-            'לא התקבל אישור להחלפה. בדקו את הסרטון הראשי לפני ניסיון נוסף.';
+          this.error = err.status === 400 && typeof err.error?.message === 'string' ?
+            err.error.message : 'לא התקבל אישור לשמירה. בדקו את הסרטון לפני ניסיון נוסף.';
         }
       },
     });
@@ -146,6 +168,9 @@ export class AdminVideosComponent implements OnInit {
     ).subscribe({
       next: () => {
         row.needsImport = false;
+        row.version = undefined;
+        this.publishing = false;
+        this.refresh();
         this.message = 'הסרטון והפלייר הועברו. הקישור ומספר הצפיות נשמרו.';
       },
       error: () => {
@@ -166,7 +191,7 @@ export class AdminVideosComponent implements OnInit {
 
 @NgModule({
   declarations: [AdminVideosComponent],
-  imports: [SharedModule, ButtonComponent, InputTextComponent],
+  imports: [CommonModule, SharedModule, ButtonComponent, InputTextComponent],
   exports: [AdminVideosComponent],
 })
 export class AdminVideosModule {}

@@ -158,9 +158,10 @@ guarded POST admin/videos/import-original triggers it. Opening the admin list
 or playing the video must never trigger a transfer. Preserve /watch, the
 expenses counter key and the original versioned fallback files.
 
-The primary /watch row also supports a direct MP4 replacement. This is independent
-of the import. Send only video and the current version from the guarded list to
-POST admin/videos/replace-original after explicit confirmation. A conflict requires
-a refresh and review. The new object takes precedence over the original video,
-while the existing flyer source, title, URL and cumulative counter stay unchanged.
-Once a replacement exists, suppress the one-time import action.
+Every row has an edit form. Submit the row version and only changed title,
+video and/or flyer fields to POST admin/videos/:slug/edit. Save explicitly,
+refresh on success or conflict and preserve the public URL and cumulative plays.
+The timestamp comes from the published storage record, displayed in local time.
+The original shows no date before its first edit or import. Once edited it
+no longer offers the legacy import. Keep the original static files for any
+unmodified media. The server renders both /watch and named pages.

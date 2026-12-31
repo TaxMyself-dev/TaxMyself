@@ -14,6 +14,7 @@ import { AdminGuard } from '../guards/admin.guard';
 
 function storage() {
   const files = new Map<string, any>();
+  const faults = { lostAck: false };
   const missing = () => {
     throw { code: 404 };
   };
@@ -32,9 +33,16 @@ function storage() {
         meta: {
           ...opts.metadata,
           generation: String(Number(current) + 1),
+          updated: new Date(
+            1700000000000 + Number(current) * 1000,
+          ).toISOString(),
           metageneration: 1,
         },
       });
+      if (faults.lostAck && name.includes('/published/')) {
+        faults.lostAck = false;
+        throw { code: 412 };
+      }
     },
     async download() {
       return [files.get(name)?.data ?? missing()];
@@ -58,6 +66,7 @@ function storage() {
   return {
     file,
     files,
+    faults,
     async getFiles({ prefix }) {
       return [[...files.keys()].filter((k) => k.startsWith(prefix)).map(file)];
     },
@@ -107,7 +116,7 @@ describe('video publishing', () => {
     api().post('/admin/videos/import-original').set('Authorization', 'admin');
   const replace = (version = '0', data = video, role = 'admin') =>
     api()
-      .post('/admin/videos/replace-original')
+      .post('/admin/videos/expenses/edit')
       .set('Authorization', role)
       .field('version', version)
       .attach('video', data, 'new.mp4');
@@ -132,11 +141,11 @@ describe('video publishing', () => {
     await replace('0').expect(409);
     await replace(row.version).expect(204);
     expect((await list()).body[0].version).toBe('2');
-    expect(bucket.files.size).toBe(1);
+    expect(bucket.files.size).toBe(3);
     await api()
       .get('/watch/expenses/video.mp4')
       .expect(302)
-      .expect('Location', /assets\/expenses\/video.mp4/);
+      .expect('Location', /assets\/[a-f0-9-]{36}\/video.mp4/);
   });
   it('preserves imported PNG, title, views and other videos on replacement', async () => {
     jest
@@ -154,9 +163,9 @@ describe('video publishing', () => {
       video,
       Buffer.from([0, 0, 0, 8, 102, 114, 101, 101]),
     ]);
-    await replace('0', next).expect(204);
+    await replace(before[0].version, next).expect(204);
     expect((await list()).body).toEqual([
-      { ...before[0], version: '1' },
+      { ...before[0], version: '2', updatedAt: expect.any(String) },
       before[1],
     ]);
     expect(before[0].views).toBe(1);
@@ -174,6 +183,103 @@ describe('video publishing', () => {
       .get('/watch/summer/video.mp4')
       .expect(302)
       .expect('Location', /assets\/[a-f0-9-]{36}\/video.mp4/);
+  });
+  it('serves the original title and versioned PNG directly on /watch', async () => {
+    const initial = (await api().get('/watch/').expect(200)).text;
+    expect(initial).toContain('data-campaign="expenses"');
+    expect(initial).toContain('src="/watch/expenses/video.mp4"');
+    expect(initial).toContain(
+      'https://keepintax.co.il/watch/expenses/flyer.png',
+    );
+    for (const expected of [
+      'tel:+972545401296',
+      'https://wa.me/972552610838',
+      'https://app.keepintax.co.il/register',
+      '/media/watch/plays.js',
+    ])
+      expect(initial).toContain(expected);
+    expect(initial).not.toMatch(
+      /tinyurl|chatgpt\.site|http-equiv="refresh"|<iframe/i,
+    );
+    await api()
+      .post('/admin/videos/expenses/edit')
+      .set('Authorization', 'admin')
+      .field('version', '0')
+      .field('title', 'חדש')
+      .attach('flyer', flyer, 'test.png')
+      .expect(204);
+    const html = (await api().get('/watch').expect(200)).text;
+    expect(html).toContain('<h1>חדש</h1>');
+    expect(html).toContain(
+      'property="og:url" content="https://keepintax.co.il/watch"',
+    );
+    expect(html).toContain('flyer.png?v=');
+    await api()
+      .get('/watch/expenses/flyer.png')
+      .expect('Content-Type', /png/)
+      .expect(200);
+    await api()
+      .get('/watch/expenses/video.mp4')
+      .expect('Location', /expenses-v13.mp4/);
+  });
+  it('edits each field independently, rejects stale or invalid edits and preserves the slug and plays', async () => {
+    const row = (await publish().expect(201)).body;
+    const edit = (v: string) =>
+      api()
+        .post('/admin/videos/summer/edit')
+        .set('Authorization', 'admin')
+        .field('version', v);
+    const mp4 = async () =>
+      (await api().get('/watch/summer/video.mp4').expect(302)).headers.location;
+    const first = await mp4();
+    await api()
+      .post('/watch/summer/plays')
+      .send({ play: 'f'.repeat(32) })
+      .expect(204);
+    await edit(row.version).field('title', '<hello>').expect(204);
+    const second = (await list()).body[1];
+    expect(second.updatedAt > row.updatedAt).toBe(true);
+    expect(second).toMatchObject({
+      path: row.path,
+      views: 1,
+      title: '<hello>',
+    });
+    await edit(row.version).field('title', 'old').expect(409);
+    await edit(second.version)
+      .field('title', 'bad')
+      .attach('flyer', Buffer.from('wrong'), 'x.png')
+      .expect(400);
+    expect((await list()).body[1]).toEqual(second);
+    await edit(second.version).attach('flyer', flyer, 'a.png').expect(204);
+    expect(await mp4()).toBe(first);
+    const html = (await api().get(row.path).expect(200)).text;
+    expect(html).toContain('&lt;hello&gt;');
+    expect(html).toContain('/watch/summer/flyer.jpg?v=');
+    const third = (await list()).body[1];
+    await edit(third.version).attach('video', video, 'a.mp4').expect(204);
+    expect(await mp4()).not.toBe(first);
+    expect((await api().get(row.path)).text).toEqual(html);
+    expect((await list()).body[1]).toMatchObject({
+      path: row.path,
+      views: 1,
+      title: '<hello>',
+    });
+  });
+  it('keeps both new assets after a lost commit acknowledgement', async () => {
+    const row = (await publish()).body;
+    bucket.faults.lostAck = true;
+    await api()
+      .post('/admin/videos/summer/edit')
+      .set('Authorization', 'admin')
+      .field('version', row.version)
+      .field('title', 'עדכון')
+      .attach('video', video, 'new.mp4')
+      .attach('flyer', flyer, 'new.png')
+      .expect(204);
+    expect((await list()).body[1].title).toBe('עדכון');
+    const url = (await api().get('/watch/summer/video.mp4')).headers.location;
+    expect(bucket.files.has(new URL(url).pathname.slice(1))).toBe(true);
+    await api().get('/watch/summer/flyer.jpg').expect(200);
   });
   it('keeps the same URL, original bytes and counter across concurrent imports', async () => {
     const mock = jest

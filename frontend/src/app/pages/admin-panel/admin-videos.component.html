@@ -1,8 +1,8 @@
 <section aria-labelledby="videos-title">
   <header>
     <h2 id="videos-title">סרטונים לשיתוף</h2>
-    <app-p-button buttonText="רענון צפיות" variant="text" [disabled]="loading || publishing || replacing" (onButtonClicked)="refresh()" />
-    <app-p-button [buttonText]="expanded ? 'סגירה' : 'סרטון חדש'" [disabled]="publishing || replacing" (onButtonClicked)="expanded = !expanded" />
+    <app-p-button buttonText="רענון צפיות" variant="text" [disabled]="loading || publishing || !!editing" (onButtonClicked)="refresh()" />
+    <app-p-button [buttonText]="expanded ? 'סגירה' : 'סרטון חדש'" [disabled]="publishing || !!editing" (onButtonClicked)="expanded = !expanded" />
   </header>
   <div [hidden]="!expanded">
     <fieldset [disabled]="publishing">
@@ -30,27 +30,36 @@
   <p>צפייה נספרת בתחילת הניגון, פעם אחת בכל טעינת עמוד. המספר אינו מייצג צופים ייחודיים.</p>
   @for (row of rows; track row.path) {
     <article>
-      <div><strong>{{row.title}}</strong><a [href]="domain + row.path" target="_blank" rel="noopener" dir="ltr">{{domain + row.path}}</a></div>
-      @if (row.path === '/watch' && row.version !== undefined && !replacing) {
-        <app-p-button buttonText="החלפת סרטון" [disabled]="loading || publishing" (onButtonClicked)="toggleReplacement()" />
+      <div><strong>{{row.title}}</strong><a [href]="domain + row.path" target="_blank" rel="noopener" dir="ltr">{{domain + row.path}}</a>
+        <small>@if (row.updatedAt) { עדכון אחרון <bdi dir="ltr">{{ row.updatedAt | date:'dd/MM/yyyy HH:mm' }}</bdi> } @else { טרם עודכן }</small>
+      </div>
+      @if (row.version !== undefined && !editing) {
+        <app-p-button buttonText="עריכה" [disabled]="loading || publishing" (onButtonClicked)="edit(row)" />
       }
-      @if (row.needsImport && !replacing) {
+      @if (row.needsImport && !editing) {
         <app-p-button buttonText="העברת הסרטון והפלייר לאחסון" [disabled]="loading || publishing" (onButtonClicked)="importOriginal(row)" />
       }
       <span><b>{{row.views}}</b> צפיות</span>
       <app-p-button buttonText="העתקת קישור" variant="outlined" (onButtonClicked)="copy(row)" />
     </article>
-    @if (row.path === '/watch' && replacing) {
+    @if (editing === row) {
       <fieldset [disabled]="publishing">
-        <legend>החלפת הסרטון הראשי</legend>
-        <p>לאחר האישור הסרטון החדש יופיע לכל מי שיפתח את הקישור הקיים. הפלייר, הכותרת ומספר הצפיות יישמרו.</p>
-        <label>סרטון MP4 בקידוד H.264 עד 24 מ״ב
+        <legend>עריכת סרטון</legend>
+        <p>הקישור והצפיות יישמרו. בחרו קובץ רק אם ברצונכם להחליף אותו.</p>
+        <app-input-text [parentForm]="replacementForm" controlName="title" labelText="כותרת הסרטון" errorText="נדרשת כותרת עד 100 תווים" />
+        <div class="fields">
+        <label>החלפת סרטון MP4 בקידוד H.264 עד 24 מ״ב
           <app-generic-input [parentForm]="replacementForm" controlName="file" [inputType]="fileType"
             title="בחירת סרטון חלופי" fileTypes="video/mp4" (onInputChange)="select('replacement',$event)" />
         </label>
+        <label>החלפת פלייר · JPG, PNG או WebP עד 5 מ״ב
+          <app-generic-input [parentForm]="replacementForm" controlName="poster" [inputType]="fileType"
+            title="בחירת פלייר חלופי" fileTypes="image/jpeg,image/png,image/webp" (onInputChange)="select('replacementFlyer',$event)" />
+        </label>
+        </div>
         <div class="replacement-actions">
-          <app-p-button buttonText="אישור החלפה" [disabled]="!replacement || publishing || loading" (onButtonClicked)="replaceOriginal(row)" />
-          <app-p-button buttonText="ביטול" variant="text" [disabled]="publishing" (onButtonClicked)="toggleReplacement()" />
+          <app-p-button buttonText="שמירת שינויים" [disabled]="!canSave" (onButtonClicked)="saveEdit(row)" />
+          <app-p-button buttonText="ביטול" variant="text" [disabled]="publishing" (onButtonClicked)="edit()" />
         </div>
       </fieldset>
     }
