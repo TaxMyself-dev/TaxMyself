@@ -89,7 +89,9 @@ export class MatchingService {
         ],
         order: { transactionDate: 'ASC', id: 'ASC' },
       });
-      if (!candidates.length) continue;
+      const stats = {event:'document_match_candidates',documentId:document.id,candidates:candidates.length,
+        unavailable:0,dismissed:0,insufficient:0,changed:0,result:'no_match'};
+      if (!candidates.length) { this.logger?.debug?.(JSON.stringify(stats)); continue; }
       const existing = await this.slimRepo.find({
         where: {
           userId: owner,
@@ -112,14 +114,16 @@ export class MatchingService {
       for (const tier of [preferred, remaining]) {
         const ranked = tier.filter(c => {
           const s = byExternal.get(c.externalTransactionId);
-          return availableForMatch(c,s) && (!s || !dismissed.has(pairKey(s.id,document.id)));
+          if(!availableForMatch(c,s)){stats.unavailable++;return false;}
+          if(s && dismissed.has(pairKey(s.id,document.id))){stats.dismissed++;return false;}
+          return true;
         }).map(candidate => ({ candidate, strength: this.intakeStrength(document, candidate, scorer,
           byExternal.get(candidate.externalTransactionId)?.businessNumber ?? document.businessNumber) }))
-          .filter(({ strength }) => strength > 0)
+          .filter(({ strength }) => { if(strength>0)return true;stats.insufficient++;return false; })
           .sort((left, right) => right.strength - left.strength);
         let linked: boolean | null = false;
         for (const [index, { candidate, strength }] of ranked.entries()) {
-          if (ranked[index + 1]?.strength === strength) { linked = null; break; }
+          if (ranked[index + 1]?.strength === strength) { stats.result='tie'; linked = null; break; }
           const business = byExternal.get(candidate.externalTransactionId)?.businessNumber ?? document.businessNumber;
           const fit = assessEvidence(document,candidate,scorer,business);
           const rivals = ranked.slice(index+1).map(r => assessEvidence(document,r.candidate,scorer,
@@ -130,20 +134,24 @@ export class MatchingService {
                 !dismissed.has(pairKey(slimId,other.id))) rivals.push(assessEvidence(other,candidate,scorer,business));
           }
           if (!fit || !decideEvidence(fit,rivals.filter(Boolean))) {
+            stats.result='conflicting_evidence';
             linked = null;
             break;
           }
           // Out-of-period rivals still count, but never authorize a scoped Home write.
-          if (home && !home.payments.has(candidate.externalTransactionId)) { linked = null; break; }
+          if (home && !home.payments.has(candidate.externalTransactionId)) { stats.result='outside_scope'; linked = null; break; }
           linked = await this.linkIntakeCandidate(owner, document, candidate, scorer, strength, business, !!home);
-          if (linked === null) break;
+          if (linked === null) {stats.result='review';break;}
+          if (!linked)stats.changed++;
           if (linked) {
+            stats.result='linked';
             onPair(document.businessNumber);
             break;
           }
         }
         if (linked !== false) break;
       }
+      this.logger?.debug?.(JSON.stringify(stats));
     }
   }
 
