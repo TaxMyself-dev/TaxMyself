@@ -67,6 +67,9 @@ describe('scoped manual evidence', () => {
     const score = await snapshot();
     expect(score('A', 'North Star Ltd', 'ns-billing')).toBe(4);
     expect(score('B', 'North Star', 'NS billing')).toBe(0);
+    expect(score.conflicts('A','Other brand','NS billing')).toBe(true);
+    expect(score.conflicts('B','Other brand','NS billing')).toBe(false);
+    expect(score.conflicts('A',null,'NS billing')).toBe(false);
     expect((await snapshot('OWNER'))('A', 'North Star', 'NS billing')).toBe(0);
     db.exec("UPDATE extracted_document SET status='approved'");
     expect((await snapshot())('A', 'North Star', 'NS billing')).toBe(4);

@@ -252,3 +252,37 @@ describe('automatic intake matching', () => {
     expect(docs.update).not.toHaveBeenCalled();
   });
 });
+
+it('does not auto-link the sole same-day construction charge to Ituran',async()=>{
+  const {matcher,docs,cache}=fixture(false);
+  const [invoice]=await docs.find();
+  Object.assign(invoice,{supplier:'Ituran',amount:'58.15',documentType:'invoice'});
+  const [charge]=await cache.find();
+  Object.assign(charge,{amount:-58.15,merchantName:'חומרי בניין'});
+  expect(await matcher.matchPendingDocuments('owner')).toBe(0);
+  expect(docs.update).not.toHaveBeenCalled();
+  charge.merchantName='איתוראן';
+  expect(await matcher.matchPendingDocuments('owner')).toBe(1);
+});
+
+it('dispatches a sync delta even with no open documents, then skips unchanged cache replacement',async()=>{
+  const {matcher,docs,db}=fixture(false);
+  docs.find.mockResolvedValue([]);
+  let version;
+  const scans=jest.fn();
+  db.query.mockImplementation(async (sql,args)=>{
+    if(sql.startsWith('SELECT input_key'))return version?[version]:[];
+    if(sql.startsWith('INSERT INTO evidence_input_versions')){
+      const [[,input_key,version_key]]=args[0];
+      version={input_key,version_key};
+    }
+    if(sql.includes('JOIN extracted_document'))scans(args[2]);
+    return [];
+  });
+  const sync=(id:number)=>matcher.matchPendingDocuments('owner',{payments:[{
+    externalTransactionId:'ituran',merchantName:'איתוראן',amount:-58.15,transactionDate:new Date('2026-11-26'),id,
+  }]});
+  await sync(1);
+  await sync(88);
+  expect(scans.mock.calls).toEqual([[['ituran']]]);
+});

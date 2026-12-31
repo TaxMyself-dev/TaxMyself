@@ -11,12 +11,11 @@ import { sharedInvoices } from '../transactions/installment-evidence';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
 import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity';
 import { FullTransactionCache as Cache } from '../transactions/full-transaction-cache.entity';
-import { assessEvidence, maxEvidenceDays, NameScore } from './evidence-rank';
+import { evidenceTypes, assessEvidence, maxEvidenceDays, NameScore } from './evidence-rank';
 import { loadMerchantScorer } from './merchant-score';
 import { dismissedPairs, pairKey, recordDecision } from './evidence-decisions';
 import type { HomePayment, summarizeHome } from './home-beta.model';
 
-const types = [Type.INVOICE, Type.RECEIPT, Type.TAX_INVOICE_RECEIPT, Type.INVOICE_RECEIPT_PAIR];
 const day = (date: Date | string) => new Date(date).toISOString().slice(0,10);
 type Row = ReturnType<typeof summarizeHome>['rows'][number];
 export interface RecommendationAction extends MatchFeedback {
@@ -32,7 +31,7 @@ export function recommendation(doc: Doc, payment: HomePayment, business: string,
   const s = payment.slim;
   if (!availableForMatch(payment,s) || (s?.businessNumber ?? payment.businessNumber ?? payment.homeBill?.businessNumber) !== business ||
       doc.businessNumber !== business || doc.documentKind !== DocumentKind.EXPENSE_INVOICE ||
-      !types.includes(doc.documentType) || doc.status !== Status.PENDING_REVIEW || !doc.driveFileId ||
+      !evidenceTypes.has(doc.documentType) || doc.status !== Status.PENDING_REVIEW || !doc.driveFileId ||
       doc.deletedAt || doc.matchedTransactionId || doc.confirmedExpenseId || doc.matchStatus) return null;
   if ((doc.documentType === Type.INVOICE_RECEIPT_PAIR) !== !!doc.pairedWithDocumentId) return null;
   const fit = assessEvidence(doc, payment, scorer, business);

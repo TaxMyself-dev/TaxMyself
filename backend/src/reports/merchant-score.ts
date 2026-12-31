@@ -6,6 +6,7 @@ type Name = string | null | undefined;
 type Identity = { supplierId?: Name; merchantTaxId?: Name };
 export interface MerchantScorer {
   (business: Name, supplier: Name, merchant: Name, identity?: Identity): number;
+  conflicts?(business: Name, supplier: Name, merchant: Name): boolean;
   needsReview?(business: Name, supplier: Name, merchant: Name,
     details: { days: number; gap: number; installment: boolean }): boolean;
 }
@@ -54,6 +55,16 @@ function scoreNames(a: string, b: string): number {
   if (a === b && a.replace(/ /g, '').length >= 3) return 3;
   if (brands.has(a) && brands.get(a) === brands.get(b)) return 2;
   return phonetic(a, b) || phonetic(b, a) ? 1 : 0;
+}
+
+// Never infer a contradiction from transliteration failure or an unknown processor.
+// Only distinct identified brands or an unambiguous trade label vs a known brand.
+export function conflictingMerchants(supplier: Name, merchant: Name): boolean {
+  const a = label(supplier), b = label(merchant);
+  const left = brands.get(a), right = brands.get(b);
+  if (left && right) return left !== right;
+  const trade = /^(?:חומרי בניי?ן|תחנת דלק|building materials|gas station)$/;
+  return !!((left && trade.test(b)) || (right && trade.test(a)));
 }
 
 /** Positive ranking signal only. A missing or unrelated name is neutral. */
@@ -136,6 +147,12 @@ export async function loadMerchantScorer(db: Pick<DataSource, 'query'>, owner: s
     if (learned.size && business && a && b &&
         learned.get(fingerprint(owner,business,b)) === fingerprint(owner,business,a)) return 4;
     return scoreNames(a, b);
+  };
+  score.conflicts = (business,supplier,merchant) => {
+    if (!learned.size) return false;
+    const known = learned.get(merchantKey(owner,business,merchant));
+    const supplied = known && merchantKey(owner,business,supplier);
+    return !!supplied && known !== supplied && !merchantScore(supplier,merchant);
   };
   score.needsReview = (business,supplier,merchant,details) => {
     if (!feedback.size) return false;

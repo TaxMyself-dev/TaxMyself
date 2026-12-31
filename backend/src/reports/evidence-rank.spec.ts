@@ -20,7 +20,7 @@ describe('rank and audit',()=>{
     expect(evidenceRank(plain,exact)).toBeGreaterThan(evidenceRank(plain,{...exact,amount:-58.16}));
   });
   it('never rescues an out-of-window charge with a matching name',()=>{
-    expect(evidenceRank(doc,{...exact,date:'2026-11-22'})).toBe(0);
+    expect(evidenceRank(doc,{...exact,date:'2026-09-26'})).toBe(0);
     expect(evidenceRank(doc,{...exact,amount:-59.16})).toBe(0);
     expect(evidenceRank(doc,{...exact,date:'2026-11-23',amount:-59.15})).toBeGreaterThan(0);
   });

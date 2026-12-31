@@ -220,3 +220,8 @@ expenses and locked payments. Leave ordinary and automatic rule scopes unchanged
 ### Home beta classification
 
 ClassifiedTransactions.privateOverride stores an explicit private decision separately from isRecognized. A private rule keeps the category and zeros recognition on the current payment, eligible prior rows and future matches. Default false retains legacy semantics. Scope the history query to the source business, not the destination. Recompute the report period for a move to another business. The same merchant and bill are required for a recurring rule.
+
+### Evidence matching after sync
+Pass the saved cache batch to matchPendingDocuments. The evidence_input_versions table holds
+owner-scoped digests only. Preserve it across nightly and administrator cache eviction.
+Transient row ids, classification overlays and fetch timestamps must never trigger correction.

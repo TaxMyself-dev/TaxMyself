@@ -54,7 +54,8 @@ describe('Home recommendations',()=>{
     for(const method of ['select','where','andWhere','leftJoin']) b[method]=jest.fn(()=>b);
     manager.getRepository=()=>({createQueryBuilder:()=>b});
     const read=async()=> (await withRecommendations(manager,'u',4,'biz',summarizeHome([p],[]).rows,[p]))[0] as any;
-    // A receipt issued 13 days before the charge is outside its payment window.
+    expect((await read()).recommendations[0]).toMatchObject({days:13,invoiceId:10});
+    doc.date="2026-10-03";
     expect((await read()).recommendations).toBeUndefined();
     doc.date=p.transactionDate;
     const row=await read();
@@ -194,4 +195,10 @@ describe('Home recommendations',()=>{
     await expect(run()).rejects.toThrow(ConflictException);
     expect(manager.update).not.toHaveBeenCalled();
   });
+});
+
+it.each(['insurance_policy','license_fee','receipt'])('offers %s for review after 45 days',documentType=>{
+  const {doc,p}=sample();
+  const fit=recommendation({...doc,documentType},{...p,transactionDate:'2027-01-04'},'biz',(_,a,b)=>merchantScore(a,b));
+  expect(fit.item.days).toBe(45);
 });

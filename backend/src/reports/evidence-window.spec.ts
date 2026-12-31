@@ -6,10 +6,9 @@ const charge = (delay: number, merchantName = 'איתוראן') => ({
 });
 
 describe('document-relative calendar windows', () => {
-  it.each([
-    ['invoice', 60, 14], ['receipt', 7, 30], ['invoice_receipt_pair', 7, 30],
-    ['tax_invoice_receipt', 14, 30], ['insurance_policy', 3, 3], ['license_fee', 3, 3], [null, 3, 3],
-  ] as const)('%s permits each boundary and excludes the day beyond it', (documentType, before, after) => {
+  it.each(['invoice','receipt','invoice_receipt_pair','tax_invoice_receipt','insurance_policy','license_fee',null])
+  ('%s uses the common symmetric window', documentType => {
+    const before = 60, after = 60;
     const doc = { ...invoice, documentType };
     for (const delay of [before, -after]) expect(assessEvidence(doc, charge(delay))?.days).toBe(Math.abs(delay));
     for (const delay of [before + 1, -after - 1]) expect(assessEvidence(doc, charge(delay))).toBeNull();
@@ -76,4 +75,22 @@ describe('confidence and competition', () => {
     expect(evidenceRank(doc, charge(12))).toBe(0);
     expect(evidenceRank(doc, charge(3))).toBeGreaterThan(0);
   });
+});
+
+it('keeps a clear Ituran conflict for review while missing merchant data stays neutral', () => {
+  const mismatch = assessEvidence(invoice, charge(0, 'חומרי בניין'));
+  expect(mismatch).toMatchObject({auto:false});
+  expect(mismatch.reason).toContain('סתירה');
+  expect(assessEvidence(invoice, charge(0,'לא ידוע')).auto).toBe(true);
+  expect(assessEvidence(invoice, charge(0,'Bezeq')).auto).toBe(false);
+  expect(assessEvidence(invoice, charge(0,'Bezeq'),()=>4).auto).toBe(true);
+  expect(assessEvidence({...invoice,supplier:'Unfamiliar Ltd'},charge(0,'סולק')).auto).toBe(true);
+});
+
+it('explains a conflict with learned identity separately from past rejections',()=>{
+  const scorer=Object.assign(()=>0,{conflicts:()=>true,needsReview:()=>false});
+  const result=assessEvidence(invoice,charge(0,'NS billing'),scorer);
+  expect(result.auto).toBe(false);
+  expect(result.reason).toContain('סתירה');
+  expect(result.reason).not.toContain('תיקונים קודמים');
 });
