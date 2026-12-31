@@ -250,8 +250,11 @@ describe("document analysis evidence", () => {
 
 describe("invoice evidence v3", () => {
   const basic = { vat_taxable_base: null, vat_exempt_amount: null };
-  const check = (values: object) =>
+
+  const check = (values: Partial<DocumentAnalysis["invoices"][number]>) => {
     validateDocumentAnalysis(result({ ...basic, ...values }), 1, "2026-12-30");
+  };
+
   const rounded = {
     amount_before_vat: 4109.14,
     vat: 739.65,
@@ -260,84 +263,100 @@ describe("invoice evidence v3", () => {
     rounding_amount: 0.21,
     rounding_evidence: "עיגול סכומים הנחה -0.21",
   };
+
   it("reconciles an explicit inverted discount and preserves copied amounts", () => {
-    expect(() => check(rounded)).not.toThrow();
-    expect(() =>
+    expect(() => {
+      check(rounded);
+    }).not.toThrow();
+    expect(() => {
       check({
         ...rounded,
         amount: 4848.58,
         rounding_amount: -0.21,
         rounding_evidence: "עיגול -0.21",
-      })
-    ).not.toThrow();
-    expect(() => check({ ...rounded, rounding_amount: null })).toThrow(
-      /VAT_MISMATCH/u
-    );
-    expect(() =>
-      check({ ...rounded, rounding_evidence: "total 0.21" })
-    ).toThrow(/ROUNDING/u);
-    expect(() =>
-      check({ ...rounded, rounding_evidence: "עיגול 0.31" })
-    ).toThrow(/ROUNDING/u);
-    expect(() =>
-      check({ ...rounded, rounding_evidence: "עיגול -0.21" })
-    ).toThrow(/ROUNDING/u);
+      });
+    }).not.toThrow();
   });
+
+  it("rejects unsupported rounding", () => {
+    expect(() => {
+      check({ ...rounded, rounding_amount: null });
+    }).toThrow(/VAT_MISMATCH/u);
+    expect(() => {
+      check({ ...rounded, rounding_evidence: "total 0.21" });
+    }).toThrow(/ROUNDING/u);
+    expect(() => {
+      check({ ...rounded, rounding_evidence: "עיגול 0.31" });
+    }).toThrow(/ROUNDING/u);
+    expect(() => {
+      check({ ...rounded, rounding_evidence: "עיגול -0.21" });
+    }).toThrow(/ROUNDING/u);
+  });
+
   it("rejects a consistent but misread cents column and respects mixed tax", () => {
-    expect(() =>
+    expect(() => {
       check({
         amount: 442,
         amount_before_vat: 375,
         vat: 67,
         printed_vat_rate: 18,
-      })
-    ).toThrow(/RATE_MISMATCH/u);
-    expect(() =>
+      });
+    }).toThrow(/RATE_MISMATCH/u);
+    expect(() => {
       check({
         amount: 442.5,
         amount_before_vat: 375,
         vat: 67.5,
         printed_vat_rate: 18,
-      })
-    ).not.toThrow();
-    expect(() =>
-      validateDocumentAnalysis(result({ printed_vat_rate: 18 }), 1)
-    ).not.toThrow();
+      });
+    }).not.toThrow();
+    expect(() => {
+      validateDocumentAnalysis(result({ printed_vat_rate: 18 }), 1);
+    }).not.toThrow();
   });
+
   it("flags date evidence without guessing a replacement", () => {
     for (const date of ["2023-12-14", "2013-10-26", "2027-02-14"]) {
       const record = result({ date });
-      expect(() => validateDocumentAnalysis(record, 1, "2026-12-30")).toThrow(
-        /DATE_REVIEW/u
-      );
+      expect(() => {
+        validateDocumentAnalysis(record, 1, "2026-12-30");
+      }).toThrow(/DATE_REVIEW/u);
       expect(record.invoices[0]?.date).toBe(date);
     }
-    expect(() =>
-      validateDocumentAnalysis(result({ date_uncertain: true }), 1)
-    ).toThrow(/DATE_UNCERTAIN/u);
-    expect(() =>
+
+    expect(() => {
+      validateDocumentAnalysis(result({ date_uncertain: true }), 1);
+    }).toThrow(/DATE_UNCERTAIN/u);
+    expect(() => {
       validateDocumentAnalysis(
         result({ date: "2025-01-12", document_type: "credit_invoice" }),
         1,
         "2026-12-30"
-      )
-    ).not.toThrow();
-    expect(() => validateDocumentAnalysis(result({ date: null }), 1)).toThrow(
-      /MISSING_FIELDS/u
-    );
+      );
+    }).not.toThrow();
+    expect(() => {
+      validateDocumentAnalysis(result({ date: null }), 1);
+    }).toThrow(/MISSING_FIELDS/u);
   });
+
   it("keeps an unresolved currency for review without silently using ILS", async () => {
     const output = await analyzeDocument(
       input,
       modelFor(result({ currency: null }))
     );
+
     expect(output.technicalCode).toBe("DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED");
-    expect(JSON.parse(output.rawResponse).invoices[0]).toMatchObject({
+    expect(
+      Schema.decodeUnknownSync(documentAnalysisSchema)(
+        JSON.parse(output.rawResponse)
+      ).invoices[0]
+    ).toMatchObject({
       currency: null,
       amount: 168,
     });
     expect(output.invoices).toBeNull();
   });
+
   it("retains buyer evidence for email and discards invalid card identifiers", async () => {
     const output = await analyzeDocument(
       { ...input, gmailPolicy: true },
@@ -348,10 +367,51 @@ describe("invoice evidence v3", () => {
         })
       )
     );
+
     expect(output.invoices?.[0]).toMatchObject({
       recipient_identity_evidence: "לכבוד לקוח",
       payment_card_last4: null,
     });
     expect(output.rawResponse).not.toContain("12345678");
+  });
+
+  it("accepts an explicitly printed negative rounding discount only at the exact cent", () => {
+    const sample = result({
+      amount: 119,
+      vat: 18,
+      amount_before_vat: 100.8,
+      vat_taxable_base: null,
+      vat_exempt_amount: null,
+      rounding_amount: -0.2,
+      rounding_evidence: "עיגול סכומים -0.20",
+    });
+
+    expect(() => {
+      validateDocumentAnalysis(sample, 1);
+    }).not.toThrow();
+    expect(sample.invoices[0]?.rounding_amount).toBeCloseTo(-0.2);
+    expect(() => {
+      validateDocumentAnalysis(
+        result({ ...sample.invoices[0], amount: 119.01 }),
+        1
+      );
+    }).toThrow(/VAT_MISMATCH/u);
+  });
+
+  it("sends all raster pages once instead of including the original PDF", async () => {
+    const model = modelFor(result());
+    await analyzeDocument(
+      {
+        ...input,
+        mimeType: "application/pdf",
+        images: 2,
+        renderedPages: [new Uint8Array([1]), new Uint8Array([2])],
+      },
+      model
+    );
+    const prompt = JSON.stringify(model.doGenerateCalls[0]?.prompt);
+    expect(prompt.match(/image\/png/gu)).toHaveLength(2);
+    expect(prompt).not.toContain("application/pdf");
+    expect(model.doGenerateCalls).toHaveLength(1);
   });
 });

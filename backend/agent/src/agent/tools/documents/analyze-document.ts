@@ -102,7 +102,8 @@ export const analyzeDocument = async (
               ])
             ),
           },
-          ...(input.renderedPages?.length
+          ...(input.renderedPages !== undefined &&
+          input.renderedPages.length > 0
             ? input.renderedPages.map((image) => ({
                 type: "image" as const,
                 image,
@@ -143,6 +144,7 @@ export const analyzeDocument = async (
         : null,
     })),
   };
+
   try {
     validateDocumentAnalysis(result, catalog.length, input.uploadedAt);
 
