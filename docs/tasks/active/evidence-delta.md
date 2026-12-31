@@ -41,3 +41,14 @@ After implementation the replay test replaces 1,500 cache ids without discovery 
 correction, then selects only the two changed payments. Both arrival orders, conflicts,
 ties, stale and protected links and retry after failure are covered. git diff --check clean.
 No server, demo, manual hold or main integration.
+
+## Local main integration
+
+Shmuel authorized integration of 8b53c9c3a on b4e3b830e. Integration commit
+03e64969e passed the exact backend Jest command above, 214/214 tests in
+9 suites in 52.254 s with the SQLite experimental warning. git diff --check
+main HEAD passed. No frontend, access policy or external contract changes.
+Main start-local.js --print-config, backend PORT and live listeners confirmed
+4200 and 3000 with http://localhost:3000/ before integration.
+The migration remains unapplied by this integration. No live MySQL, release
+build, deployment or push. Manual main verification remains pending.

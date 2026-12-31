@@ -1205,3 +1205,9 @@ KT-133 — PUSHED and CLOSED. Main and remote verified dd447e73a. W3 released an
 Shmuel approved local main integration of 5ba13bf1b on a84924850. The
 ordinary scanner remains attachment-only. See [verification](../tasks/active/gmail-stage1-main.md).
 Personal main verification and separate push approval are pending.
+
+## Evidence delta
+
+Shmuel approved local main integration on b4e3b830e. See
+[verification](../tasks/active/evidence-delta.md). Manual main testing and
+push approval are pending.

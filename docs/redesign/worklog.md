@@ -2940,3 +2940,9 @@ Integrated 7ea6bacde from codex/reminder-contrast. Dark mode uses the panel surf
 Combined initial attachment scheduling and shared account checks with
 separate staged link diagnostics. Ordinary pulls still exclude links.
 See docs/tasks/active/gmail-stage1-main.md for release and DEV scope.
+
+## Evidence matching corrections
+
+Integrated 8b53c9c3a with Gmail stage one. Changed inputs can trigger
+reassessment of weak automatic links. Apply docs/features/evidence-delta.sql
+before deployment. See docs/tasks/active/evidence-delta.md for verification.
