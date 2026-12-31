@@ -37,11 +37,12 @@ export class DocumentsController {
     return this.documentRetry.prepareManualReview(user.firebaseId,body?.businessNumber,body?.fileId);
   }
   @Post('me/retry-processing')
-  async retryProcessing(@Req() request: AuthenticatedRequest, @Body() body: { businessNumber?: string; fileIds?: unknown }) {
+  async retryProcessing(@Req() request: AuthenticatedRequest, @Body() body: { businessNumber?: string; fileIds?: unknown; freshAnalysis?: boolean }) {
     const user=request.user;
     if (!user?.firebaseId || request.isDelegatedAccess || request.isAdminImpersonation ||
         (user.actorFirebaseId && user.actorFirebaseId!==user.firebaseId)) throw new ForbiddenException('Only the document owner can retry processing');
     if (!this.documentRetry) throw new BadRequestException('Document retry unavailable');
+    if(body?.freshAnalysis===true) return this.documentRetry.retryFiles(user.firebaseId,body.businessNumber,body.fileIds,true);
     return this.documentRetry.retryFiles(user.firebaseId,body?.businessNumber,body?.fileIds);
   }
 

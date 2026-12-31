@@ -115,3 +115,20 @@ it.each(['BLOCKED','UNKNOWN','FAILED'])('exposes explicit analysis failure %s as
  const rows=await service.getArchivedForUser('owner','business');
  expect(rows).toHaveLength(1);expect(rows[0]).toMatchObject({status:'ERROR',driveFileId:'retained-pdf',processingIssue:'ANALYSIS_FAILED',processingBlocked:true,analysisActive:false,manualReviewRequired:true,canResolve:true,canRetryProcessing:true});
 });
+
+it('uses only scoped, active card suffixes as advisory evidence', async () => {
+  const { service, docs } = fixture();
+  const find = jest.fn().mockResolvedValue([{sourceName:'4321-USD'}]);
+  service.dataSource = {getRepository:()=>({find})};
+  const rawResponse=JSON.stringify({invoices:[
+    {payment_card_last4:'4321'}, {payment_card_last4:'0123'}, {payment_card_last4:'not-a-suffix'},
+  ]});
+  for(let i=0;i<3;i++) docs.push({id:i+1,status:ExtractedDocStatus.PENDING_REVIEW,
+    driveFileId:'file',subIndex:i,rawResponse:i===0?rawResponse:null});
+  const rows=await service.getArchivedForUser('owner','business');
+  expect(find).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({
+    userId:'owner',sourceType:'CREDIT_CARD',providerDeletedAt:expect.anything(),
+  })}));
+  expect(rows.filter(r=>r.missingCardLast4)).toEqual([expect.objectContaining({id:2,missingCardLast4:'0123'})]);
+  expect(JSON.stringify(rows)).not.toContain('payment_card_last4');
+});

@@ -1,3 +1,4 @@
+import { invalidResponseDiagnostic, reviewOf } from './invalid-response-diagnostic';
 import { safePipelineError } from '../email-intake/email-pipeline.policy';
 import { documentAiFailure } from './document-ai.failure';
 import { emailAccessErrorFields, emailAccessScope, recordEmailAccess, traceEmailStage } from '../integrations/services/email-access-audit';
@@ -532,6 +533,14 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
             return;
           }
           providerRequestId = outcome.providerRequestId;
+          const invalid = outcome.invoices===null;
+          const review = invalid ? reviewOf({...job,error_code:'INVALID_AI_RESPONSE',result_json:outcome}) : undefined;
+          this.logger?.debug?.(JSON.stringify({event:'document_analysis',jobId:job.id,documentId:job.claim_id,
+            queuedAt:job.created_at,source:job.source,mime:job.mime_type,bytes:job.size,pages:input.images,
+            attempt:job.attempts,model:job.model,prompt:outcome.analysisVersion,ms:Date.now()-aiStart,
+            inputTokens:outcome.usage?.input,outputTokens:outcome.usage?.output,
+            validation:review?.category ?? (invalid?'technical':'ready'),missing:review?.missing,
+            cause:invalid?invalidResponseDiagnostic(job,outcome).cause:undefined}));
           if (lostLease) throw new Error('Paid outcome lease lost');
           const memory = process.memoryUsage(),
             usedCpu = process.cpuUsage(cpu);

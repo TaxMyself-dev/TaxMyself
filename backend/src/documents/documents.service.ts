@@ -12,7 +12,9 @@ import { EmailRoutingService } from '../email-intake/email-routing.service';
 import { emailRoutingNote, EmailRoutingDecision, resolveAiBusiness } from '../email-intake/email-routing.policy';
 import { isDeepStrictEqual } from 'util';
 import { DocumentAiStore } from '../document-ai/document-ai.store';
-import { invalidResponseDiagnostic } from '../document-ai/invalid-response-diagnostic';
+import { Source } from '../transactions/source.entity';
+import { SourceType } from '../enum';
+import { invalidResponseDiagnostic, reviewOf, receiptRows } from '../document-ai/invalid-response-diagnostic';
 import { AnalysisInput, AnalysisInputError, AnalysisJob, AnalysisOutcome, AnalysisPurpose, AnalysisReceipt, analysisContext } from '../document-ai/document-ai.types';
 import { CapacityProfile, capacityProfile } from '../document-ai/document-ai.capacity';
 import { GMAIL_POLICY_VERSION } from './gmail-document-policy';
@@ -2977,11 +2979,12 @@ export class DocumentsService {
     }
   }
 
-  private async tryMatchReadyDocuments(owner: string, businessNumber: string, driveFileId?: string): Promise<void> {
+  private async tryMatchReadyDocuments(owner: string, businessNumber: string, driveFileId?: string,jobId?:string): Promise<void> {
     try {
-      await this.queuedMatching?.matchPendingDocuments(owner, { businessNumber, ...(driveFileId ? { driveFileId } : {}) });
-    } catch (error) {
-      this.logger.warn('Could not match ready documents', error);
+      const linked=await this.queuedMatching?.matchPendingDocuments(owner, { businessNumber, ...(driveFileId ? { driveFileId } : {}) });
+      this.logger?.debug?.(JSON.stringify({event:'document_match',jobId,enabled:!!this.queuedMatching,linked}));
+    } catch {
+      this.logger.warn(JSON.stringify({event:'document_match_failed',jobId}));
     }
   }
 
@@ -3567,7 +3570,7 @@ export class DocumentsService {
       try{await this.queuedMatching.linkQueuedDocToTx(job.owner,user.index,job.business,claim.id,Number(context.transactionId),context.homeEvidenceOnly === true);}
       catch{throw new AnalysisInputError('TRANSACTION_LINK_TARGET_CHANGED');}
     } else {
-      await this.tryMatchReadyDocuments(job.owner, job.business, job.drive_file_id);
+      await this.tryMatchReadyDocuments(job.owner, job.business, job.drive_file_id,job.id);
     }
     return {
       ok: true,
@@ -3671,7 +3674,11 @@ export class DocumentsService {
       if(job.error_code==='MANUAL_REVIEW')continue;
       const active=['READY','UPLOADING','PREPARING','IN_FLIGHT','RESULT_SAVED','COMPLETING'].includes(job.state);
       const issue=job.error_code==='PDF_LIMIT'||job.error_code==='CONTENT_CHANGED_OR_TOO_LARGE'?'LIMIT_EXCEEDED':job.error_code==='INVALID_PDF'||job.error_code==='UNSUPPORTED_DOCUMENT'?'INVALID_FILE':'ANALYSIS_FAILED';
-      const extras={analysisActive:active,processingIssue:issue,processingBlocked:!active,canRetryProcessing:canManage&&!active&&issue==='ANALYSIS_FAILED',manualReviewRequired:canManage&&!active&&issue!=='INVALID_FILE',canResolve:canManage&&!active&&issue!=='INVALID_FILE'};
+      const review=reviewOf(job);
+      const extras={...(review && {analysisReason:review.analysisReason,analysisCategory:review.category,
+        reviewFields:canManage?review.reviewFields:undefined,freshAnalysis:review.freshAnalysis}),
+        analysisActive:active,processingIssue:issue,processingBlocked:!active,
+        canRetryProcessing:!active && issue==='ANALYSIS_FAILED' && (review ? review.freshAnalysis : canManage),manualReviewRequired:canManage&&!active&&issue!=='INVALID_FILE',canResolve:canManage&&!active&&issue!=='INVALID_FILE'};
       const represented=result.filter(item=>item.driveFileId===job.drive_file_id);
       if(represented.length){if(job.state!=='PASSWORD_REQUIRED')represented.forEach(item=>Object.assign(item,extras));continue;}
       if(!job.drive_file_id||job.state==='PASSWORD_REQUIRED')continue;
@@ -4716,8 +4723,21 @@ export class DocumentsService {
       linkedExpenses.map(e => [e.id, e.annualReportingYear ?? null]),
     );
 
+    // Suffixes are hints only. They never authorize a match or change the source.
+    const receipts = new Map(docs.filter(d => !d.deletedAt && d.rawResponse?.includes('payment_card_last4'))
+      .map(d => [d.driveFileId,receiptRows(d.rawResponse)]));
+    const cards = receipts.size ? await this.dataSource.getRepository(Source).find({
+      where:{userId:firebaseId,sourceType:SourceType.CREDIT_CARD,providerDeletedAt:IsNull()},select:['sourceName'],
+    }) : [];
+    const missingCard = (doc:ExtractedDocument) => {
+      if(doc.deletedAt || doc.matchedTransactionId || doc.confirmedExpenseId)return;
+      const suffix=receipts.get(doc.driveFileId)?.[doc.subIndex ?? 0]?.payment_card_last4;
+      if(typeof suffix==='string' && /^\d{4}$/.test(suffix) &&
+        !cards.some(c=>c.sourceName.match(/(\d{4})\D*$/)?.[1]===suffix))return suffix;
+    };
     const docItems: ArchivedItem[] = docs.filter(d => d.status !== ExtractedDocStatus.PROCESSING && this.archiveRejectionReasonForDocument(d) !== 'קובץ כפול').map(d => ({
       id: d.id,
+      missingCardLast4: missingCard(d),
       itemType: 'DOCUMENT',
       documentType: d.documentType,
       documentKind: d.documentKind,

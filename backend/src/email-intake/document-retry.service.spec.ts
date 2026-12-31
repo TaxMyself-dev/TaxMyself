@@ -149,6 +149,30 @@ describe('scoped and serialized retry requests', () => {
         ipm:10,headroomPercent:0,tokenRule:'max_input_output'}]),
     });
   }
+  function failedDocument(){
+    useOpenAi();
+    const f=fixture();
+    f.work.email_work_state='LEGACY';
+    f.claims.push({id:9,status:'error',drive_file_md5:'md5'});
+    f.jobs.push({id:'job',state:'BLOCKED',drive_file_id:'file',purpose:'DOCUMENT',content_hash:'hash',
+      claim_id:9,error_code:'INVALID_AI_RESPONSE',provider:'openai',model:'gpt-test',capacity_key:'test-openai',
+      result_json:{invoices:null,technicalCode:'DOCUMENT_ANALYSIS_UNCERTAIN',decisionReason:'unreadable'}});
+    return f;
+  }
+  it('requires explicit fresh consent and archives the previous saved outcome',async()=>{
+    const f=failedDocument();
+    expect((await f.service.retryFiles('owner','business',['file'])).retried).toBe(0);
+    expect((await f.service.retryFiles('owner','business',['file'],true)).retried).toBe(1);
+    expect(f.execute.mock.calls.find(([sql])=>sql.includes('$.previousResult'))?.[1][0]).toBe('true');
+    await expect(f.service.retryFiles('owner','business',['file','two'],true)).rejects.toBeInstanceOf(BadRequestException);
+  });
+  it.each([{context_json:{freshAnalysis:true}},{state:'UNKNOWN'},{claim_id:11},{live_lease:1},
+    {result_json:{invoices:null,technicalCode:'AI_UNKNOWN_OUTCOME'}}])('blocks unsafe fresh retry %j',async change=>{
+    const f=failedDocument();
+    Object.assign(f.jobs[0],change);
+    expect((await f.service.retryFiles('owner','business',['file'],true)).retried).toBe(0);
+    expect(f.execute.mock.calls.some(([sql])=>sql.startsWith('UPDATE'))).toBe(false);
+  });
   it('retries with only OpenAI credentials and a matching frozen job',async()=>{
     useOpenAi();
     const f=fixture();
