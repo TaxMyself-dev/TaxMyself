@@ -1,3 +1,4 @@
+import { orientedImage, renderForRetry } from '../document-ai/document-media';
 import { savedEmailPipelineState } from '../email-intake/email-pipeline.policy';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
 import { webinarZipDownload } from '../demo-data/onboarding/webinar-zip';
@@ -3495,7 +3496,8 @@ export class DocumentsService {
       if(inspection.kind!=='readable')throw new AnalysisInputError(inspection.kind==='password_required'?'PASSWORD_REQUIRED':inspection.kind==='limit'?'PDF_LIMIT':'INVALID_PDF');
       pages=inspection.pages;
     }
-    let cached:AnalysisOutcome|undefined=(await this.queueStore().reusableResult(job))||undefined;
+    const retry = analysisContext(job.context_json).freshAnalysis === true;
+    let cached:AnalysisOutcome|undefined=retry ? undefined : (await this.queueStore().reusableResult(job))||undefined;
     if(job.purpose!=='FORM_FILL')await this.dataSource.transaction(async manager=>{
       const current=await this.queueStore().get(job.id,job.owner,job.business,manager);
       if(current.lease_token!==job.lease_token)throw new Error('Analysis preparation lease changed');
@@ -3512,7 +3514,12 @@ export class DocumentsService {
     });
     const catalog=cached?[]:await this.buildExtractionCatalog(job.owner,job.business);
     const beforeAnalyze=job.purpose==='GMAIL'&&this.emailRouting?()=>this.emailRouting.assertImportedAllowed(job.owner,Number(analysisContext(job.context_json).importId)):undefined;
-    return {bytes,mimeType:job.mime_type,catalog,gmailPolicy:job.source==='GMAIL',cached,beforeAnalyze,images:job.mime_type==='application/pdf'?pages:1,estimatedInput:Math.max(1,this.documentProcessor.estimatePromptTokens(catalog,job.source==='GMAIL')+(job.mime_type==='application/pdf'?pages*profile.pdfPageTokens:profile.imageTokens)),maxOutputTokens:profile.maxOutputTokens};
+    const media = !cached && job.provider === 'openai' ? await orientedImage(bytes,job.mime_type) : {bytes,mimeType:job.mime_type};
+    const render = retry && !cached && job.provider==='openai' && job.mime_type==='application/pdf'
+      && analysisContext(job.context_json).renderPdf === true;
+    const renderedPages = render ? await renderForRetry(bytes,pages) : undefined;
+    const uploadedAt = job.created_at ? new Date(job.created_at).toISOString() : undefined;
+    return {...media,uploadedAt,renderedPages,catalog,gmailPolicy:job.source==='GMAIL',cached,beforeAnalyze,images:job.mime_type==='application/pdf'?pages:1,estimatedInput:Math.max(1,this.documentProcessor.estimatePromptTokens(catalog,job.source==='GMAIL')+(job.mime_type==='application/pdf'?pages*(render?Math.max(profile.pdfPageTokens,profile.imageTokens):profile.pdfPageTokens):profile.imageTokens)),maxOutputTokens:profile.maxOutputTokens};
   }
   async completeQueuedAnalysis(job:AnalysisJob,outcome:AnalysisOutcome):Promise<Record<string,any>>{
     const {user,business}=await this.analysisBusiness(job.owner,job.business),context=analysisContext(job.context_json);

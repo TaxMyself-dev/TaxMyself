@@ -37,6 +37,8 @@ export class ProviderUnknownError extends Error {
   }
 }
 export interface AnalysisOutcome {
+  analysisVersion?: string;
+  decisionReason?: string;
   providerRequestId?: string;
   invoices: any[] | null;
   rawResponse: string;
@@ -81,6 +83,8 @@ export interface AnalysisJob {
   expires_at: Date | null;
 }
 export interface AnalysisInput {
+  uploadedAt?: string;
+  renderedPages?: Buffer[];
   onCostUsage?: (usage: AnalysisUsage) => void;
   /** Re-read current source rules immediately before a paid provider call. */
   beforeAnalyze?: () => Promise<void>;

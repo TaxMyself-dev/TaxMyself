@@ -7,7 +7,7 @@ ARG CHROMIUM_VERSION=158.0.8127.107-r0
 FROM node:22.22.3-alpine As development
 
 ARG CHROMIUM_VERSION
-RUN apk add --no-cache "chromium=${CHROMIUM_VERSION}" "chromium-swiftshader=${CHROMIUM_VERSION}"
+RUN apk add --no-cache poppler-utils "chromium=${CHROMIUM_VERSION}" "chromium-swiftshader=${CHROMIUM_VERSION}"
 
 # Create app directory
 WORKDIR /usr/src/app
@@ -100,7 +100,7 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 FROM node:22.22.3-alpine As production
 
 ARG CHROMIUM_VERSION
-RUN apk add --no-cache "chromium=${CHROMIUM_VERSION}" "chromium-swiftshader=${CHROMIUM_VERSION}" su-exec \
+RUN apk add --no-cache poppler-utils "chromium=${CHROMIUM_VERSION}" "chromium-swiftshader=${CHROMIUM_VERSION}" su-exec \
     && test -r /usr/lib/chromium/libvk_swiftshader.so \
     && test -r /usr/lib/chromium/vk_swiftshader_icd.json
 COPY scripts/link-browser.sh /usr/local/bin/keepintax-link-browser

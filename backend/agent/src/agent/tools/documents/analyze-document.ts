@@ -30,6 +30,7 @@ export interface DocumentAnalysisInput {
   /** PDF page/image count supplied by scoped preparation, also used for IPM admission. */
   images: number;
   uploadedAt?: string;
+  renderedPages?: readonly Uint8Array[];
   beforeAnalyze?: () => Promise<void>;
   bytes: Uint8Array;
   mimeType: string;
@@ -101,7 +102,19 @@ export const analyzeDocument = async (
               ])
             ),
           },
-          { type: "file", data: input.bytes, mediaType: input.mimeType },
+          ...(input.renderedPages?.length
+            ? input.renderedPages.map((image) => ({
+                type: "image" as const,
+                image,
+                mediaType: "image/png",
+              }))
+            : [
+                {
+                  type: "file" as const,
+                  data: input.bytes,
+                  mediaType: input.mimeType,
+                },
+              ]),
         ],
       },
     ],
