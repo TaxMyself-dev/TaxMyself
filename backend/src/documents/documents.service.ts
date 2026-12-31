@@ -3673,8 +3673,7 @@ export class DocumentsService {
       const active=['READY','UPLOADING','PREPARING','IN_FLIGHT','RESULT_SAVED','COMPLETING'].includes(job.state);
       const issue=job.error_code==='PDF_LIMIT'||job.error_code==='CONTENT_CHANGED_OR_TOO_LARGE'?'LIMIT_EXCEEDED':job.error_code==='INVALID_PDF'||job.error_code==='UNSUPPORTED_DOCUMENT'?'INVALID_FILE':'ANALYSIS_FAILED';
       const review=reviewOf(job);
-      const extras={...(review && {analysisReason:review.analysisReason,analysisCategory:review.category,
-        reviewFields:canManage?review.reviewFields:undefined,freshAnalysis:review.freshAnalysis}),
+      const extras={...(review && {freshAnalysis:review.freshAnalysis}),
         analysisActive:active,processingIssue:issue,processingBlocked:!active,
         canRetryProcessing:!active && issue==='ANALYSIS_FAILED' && (review ? review.freshAnalysis : canManage),manualReviewRequired:canManage&&!active&&issue!=='INVALID_FILE',canResolve:canManage&&!active&&issue!=='INVALID_FILE'};
       const represented=result.filter(item=>item.driveFileId===job.drive_file_id);

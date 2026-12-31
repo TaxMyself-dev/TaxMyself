@@ -49,18 +49,11 @@ export function reviewOf(job: AnalysisJob) {
   const {cause,decisionReason} = invalidResponseDiagnostic(job,outcome);
   const rows = receiptRows(outcome.rawResponse);
   const row = rows.length === 1 ? rows[0] : undefined;
-  const reviewFields = row ? Object.fromEntries(
-    ['supplier','invoice_number','date','currency','amount','vat','amount_before_vat'].flatMap<[string,string|number]>(key => {
-      const v = row[key];
-      return typeof v === 'string' && v.trim() ? [[key,v.slice(0,100)]] :
-        typeof v === 'number' && Number.isFinite(v) ? [[key,v]] : [];
-    })
-  ) : undefined;
   const missing = row ? ['date','amount','currency'].filter(key=>row[key]==null) : [];
   const category = /MISSING_FIELDS|CURRENCY_UNRESOLVED|INCOMPLETE_VAT_SPLIT/.test(cause)
     ? 'partial' : rows.length ? 'contradiction' : 'technical';
   const freshAnalysis = job.state==='BLOCKED' && job.purpose==='DOCUMENT' && !!job.claim_id &&
     job.provider==='openai' && cause!=='UNSPECIFIED' && cause!=='PROVIDER_REFUSAL' &&
     !object(job.context_json).freshAnalysis;
-  return {analysisReason:decisionReason ?? cause,category,reviewFields,missing,freshAnalysis};
+  return {analysisReason:decisionReason ?? cause,category,missing,freshAnalysis};
 }

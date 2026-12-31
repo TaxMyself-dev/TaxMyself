@@ -86,13 +86,11 @@ export interface ArchivedItem {
   sourceItemId?:string;
   sourceIsLink?:boolean;
   sourceReason?:string;
+  analysisActive?: boolean;
   processingIssue?:'DOWNLOAD_REQUIRED'|'ANALYSIS_FAILED'|'INVALID_FILE'|'LIMIT_EXCEEDED';
   manualReviewRequired?:boolean;
   canRetryProcessing?: boolean;
   freshAnalysis?: boolean;
-  analysisReason?: string;
-  analysisCategory?: 'partial'|'contradiction'|'technical';
-  reviewFields?: Record<string,string|number>;
   processingBlocked?: boolean;
   routingNote?: string | null;
   protectedDocumentId?: number;

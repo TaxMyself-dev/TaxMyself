@@ -52,21 +52,22 @@ describe("archive single and selected retry controls", () => {
     page.onApproveClicked(row as any);
     expect((page.approvalDialogItem() as any).reviewDate).toBe('2025-12-01T12:00:00Z');
   });
-  it('keeps the analysis reason visible even with a legacy wallet suffix', () => {
+  it('hides diagnostics, partial fields and legacy wallet suffixes', () => {
     page.rawItems.set([{ id: 7, itemType: 'DOCUMENT', driveFileId: 'file', source: 'DRIVE',
-      name: 'test.pdf', status: 'ERROR', missingCardLast4: '0123',
+      name: 'test.pdf', status: 'ERROR', processingIssue:'ANALYSIS_FAILED', missingCardLast4: '0123',
       analysisReason: 'DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED',
       reviewFields: { supplier: 'Example', date: '2026-01-03', amount: 12 } }] as any);
     expect(page.filteredItems()[0].statusDetail)
-      .toBe('המטבע חסר או לא ברור. לבדיקה בלבד — Example · 2026-01-03 · 12');
+      .toBe('לא הצלחנו לפענח את המסמך במלואו.');
   });
   it('requires explicit owner confirmation outside bulk and explains review',()=>{
     const row:any={id:9,itemType:'DOCUMENT',driveFileId:'file',name:'file.pdf',source:'DRIVE',status:'ERROR',
-      analysisReason:'DOCUMENT_ANALYSIS_DATE_REVIEW',canRetryProcessing:true,freshAnalysis:true};
+      processingIssue:'ANALYSIS_FAILED',canRetryProcessing:true,freshAnalysis:true};
     page.rawItems.set([row]);
     (page as any).setFileActions();
     const action=page.fileActions().find(a=>a.name==='fresh-processing')!;
-    expect(page.filteredItems()[0].statusDetail).toContain('התאריך חריג');
+    expect(page.filteredItems()[0].statusDetail).toBe('לא הצלחנו לפענח את המסמך במלואו.');
+    expect(action.title).toBe('ניסיון נוסף');
     expect(action.showWhen!(row)).toBe(true);
     expect(page.fileActions().find(a=>a.name==='retry-processing')!.showWhen!(row)).toBe(false);
     page.selectRetryRows([row]);
@@ -90,9 +91,9 @@ describe("archive single and selected retry controls", () => {
       driveFileId: "file",
       itemType: "DOCUMENT",
     };
-    expect(action.desktopDisplay).toBe("icon");
+    expect(action.desktopDisplay).toBe("label");
     expect(action.icon).toBe("pi pi-refresh");
-    expect(action.title).toBe("ניסיון ניתוח חוזר");
+    expect(action.title).toBe("ניסיון נוסף");
     expect(action.showWhen!(row)).toBe(true);
     action.action({} as any, row);
     action.action({} as any, row);
@@ -150,12 +151,18 @@ describe("archive single and selected retry controls", () => {
   it('offers manual review and retry for analysis failure, and only review for a limit',()=>{
     (page as any).setFileActions();const actions=page.fileActions();
     const failed:any={id:-1,itemType:'DOCUMENT',processingIssue:'ANALYSIS_FAILED',canResolve:true,canRetryProcessing:true,manualReviewRequired:true,driveFileId:'file'};
-    expect(actions.find(a=>a.name==='approve-expense')!.showWhen!(failed)).toBe(true);
+    const manual=actions.find(a=>a.name==='manual-completion')!;
+    expect(manual.title).toBe('השלמה ידנית');
+    expect(manual.showWhen!(failed)).toBe(true);
+    expect(actions.find(a=>a.name==='approve-expense')!.showWhen!(failed)).toBe(false);
+    viewing=true;
+    expect(manual.showWhen!(failed)).toBe(false);
+    viewing=false;
     expect(actions.find(a=>a.name==='retry-processing')!.showWhen!(failed)).toBe(true);
     const limit={...failed,processingIssue:'LIMIT_EXCEEDED',canRetryProcessing:false};
-    expect(actions.find(a=>a.name==='approve-expense')!.showWhen!(limit)).toBe(true);
+    expect(manual.showWhen!(limit)).toBe(true);
     expect(actions.find(a=>a.name==='retry-processing')!.showWhen!(limit)).toBe(false);
-    page.onApproveClicked(limit);expect(page.approvalDialogItem()?.id).toBe(91);
+    manual.action({} as any,limit);expect(page.approvalDialogItem()?.id).toBe(91);
   });
   it('analysis-failed filter excludes download, invalid-file and limit issues',()=>{
     page.rawItems.set([

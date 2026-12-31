@@ -92,27 +92,6 @@ export class ArchivedDocumentsPage implements OnInit {
   selectRetryRows(rows:IRowDataTable[]):void {
     this.selectedRetryFiles.set(rows.filter(row=>!row['freshAnalysis'] && row['canRetryProcessing'] && typeof row['driveFileId']==='string').map(row=>String(row['driveFileId'])));
   }
-  private analysisDetail(item:ArchivedItem):string {
-    if(!item.analysisReason)return '';
-    const reasons:Record<string,string>={
-      unreadable:'לא הצלחנו לקרוא את המסמך.',ambiguous:'לא ניתן לזהות את המסמך בוודאות.',
-      DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED:'המטבע חסר או לא ברור.',
-      DOCUMENT_ANALYSIS_INCOMPLETE_VAT_SPLIT:'חסר פירוט הסכומים החייבים והפטורים.',
-      DOCUMENT_ANALYSIS_MISSING_FIELDS:'חסר סכום או תאריך.',
-      DOCUMENT_ANALYSIS_INVALID_DATE:'התאריך אינו תקין.',
-      DOCUMENT_ANALYSIS_DATE_UNCERTAIN:'תאריך המסמך אינו ברור.',
-      DOCUMENT_ANALYSIS_DATE_REVIEW:'התאריך חריג ביחס למועד ההעלאה.',
-      DOCUMENT_ANALYSIS_VAT_MISMATCH:'הסכום לפני מע״מ והמע״מ אינם מסתכמים לסכום לתשלום.',
-      DOCUMENT_ANALYSIS_RATE_MISMATCH:'סכום המע״מ אינו תואם לשיעור המודפס.',
-      DOCUMENT_ANALYSIS_ROUNDING_UNVERIFIED:'לא ניתן לאמת את סכום העיגול.',
-      DOCUMENT_ANALYSIS_INVALID_AMOUNT:'סכום לא תקין.',
-    };
-    const f=item.reviewFields;
-    const values=f?[f['supplier'],f['date'],f['amount'],f['currency']].filter(x=>x!=null).join(' · '):'';
-    return [reasons[item.analysisReason]||'הפענוח דורש בדיקה ידנית.',values && 'לבדיקה בלבד — '+values,
-      item.freshAnalysis&&!this.canRetryDocuments()?'רק בעל החשבון יכול להפעיל פענוח חדש.':''].filter(Boolean).join(' ');
-  }
-
   retryProcessing(fileIds:string[],freshAnalysis=false):void {
     if(this.retryBusy() || !this.canRetryDocuments() || !fileIds.length)return;
     fileIds=fileIds.filter(id=>!this.retryMonitor.rows(this.selectedBusinessNumber()).some(r=>r.fileId===id));
@@ -349,7 +328,7 @@ export class ArchivedDocumentsPage implements OnInit {
         sourceIconClass: sourceIcon?.iconClass ?? null,
         sourceIconUrl: sourceIcon?.iconUrl ?? null,
         statusLabel: retryInProgress ? 'ניתוח חוזר בתהליך' : item.processingIssue ? ({DOWNLOAD_REQUIRED:'לא ניתן להוריד את המסמך',ANALYSIS_FAILED:'ניתוח נכשל',INVALID_FILE:'קובץ לא תקין',LIMIT_EXCEEDED:'המסמך חורג מהמגבלה'}[item.processingIssue]) : this.archiveStatusLabels[item.status] ?? item.status,
-        statusDetail: retryInProgress ? (this.retryMonitor.unavailable().includes(this.selectedBusinessNumber()) ? 'לא ניתן לעדכן כרגע את מצב הניתוח. נמשיך לבדוק אוטומטית.' : 'בסיום תוצג הודעה עם תוצאת הניתוח.') : item.analysisReason ? this.analysisDetail(item) : item.processingIssue==='DOWNLOAD_REQUIRED' ? (EMAIL_LINK_REASONS[item.sourceReason||'']||'הקובץ לא נקלט. ניתן לפתוח את המקור ולהעלות PDF ידנית.') : item.processingIssue==='LIMIT_EXCEEDED' ? 'המסמך נשמר. אפשר לצפות בו ולמלא פרטים לאישור ידני.' : item.processingIssue==='INVALID_FILE' ? 'לא ניתן לקרוא את הקובץ. אפשר להעלות קובץ חלופי.' : item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
+        statusDetail: retryInProgress ? (this.retryMonitor.unavailable().includes(this.selectedBusinessNumber()) ? 'לא ניתן לעדכן כרגע את מצב הניתוח. נמשיך לבדוק אוטומטית.' : 'בסיום תוצג הודעה עם תוצאת הניתוח.') : (item.processingIssue==='ANALYSIS_FAILED' && !item.analysisActive) || (!item.processingIssue && item.status==='ERROR') ? 'לא הצלחנו לפענח את המסמך במלואו.' : item.processingIssue==='DOWNLOAD_REQUIRED' ? (EMAIL_LINK_REASONS[item.sourceReason||'']||'הקובץ לא נקלט. ניתן לפתוח את המקור ולהעלות PDF ידנית.') : item.processingIssue==='LIMIT_EXCEEDED' ? 'המסמך נשמר. אפשר לצפות בו ולמלא פרטים לאישור ידני.' : item.processingIssue==='INVALID_FILE' ? 'לא ניתן לקרוא את הקובץ. אפשר להעלות קובץ חלופי.' : item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
           ? 'העיבוד הסתיים ללא מסמך חשבונאי מזוהה. המסמך נשמר לבדיקה; זו אינה שגיאה טכנית.'
           : item.status === 'PASSWORD_REQUIRED'
           ? 'נדרש עותק PDF שניתן לפתוח ללא סיסמה. המקור נשמר.'
@@ -552,7 +531,7 @@ export class ArchivedDocumentsPage implements OnInit {
       {name:'retry-in-progress',desktopDisplay:'icon',icon:'pi pi-spin pi-spinner',title:'ניתוח חוזר בתהליך',showWhen:row=>!!row['retryInProgress'],action:()=>{}},
       {name:'open-email-source',desktopDisplay:'icon',icon:'pi pi-external-link',title:'פתח מקור',showWhen:row=>!!row['sourceItemId']&&this.canRetryDocuments(),action:(_event,row)=>this.openEmailSource(row as unknown as ArchivedItem)},
       {name:'upload-email-source',desktopDisplay:'icon',icon:'pi pi-upload',title:'העלה מסמך',showWhen:row=>!row['retryInProgress']&&!!row['sourceItemId']&&!!row['processingIssue']&&this.canRetryDocuments(),action:(_event,row)=>this.openSourceUpload(row as unknown as ArchivedItem)},
-      { name:'fresh-processing',desktopDisplay:'icon',icon:'pi pi-refresh',title:'פענוח חדש',
+      { name:'fresh-processing',desktopDisplay:'label',icon:'pi pi-refresh',title:'ניסיון נוסף',
         showWhen:row=>!!row['freshAnalysis'] && !!row['canRetryProcessing'] && this.canRetryDocuments(),
         action:(_event,row)=>{
           const business=this.selectedBusinessNumber(),owner=this.retryMonitor.owner();
@@ -561,7 +540,7 @@ export class ArchivedDocumentsPage implements OnInit {
               if(business===this.selectedBusinessNumber()&&owner===this.retryMonitor.owner())this.retryProcessing([String(row['driveFileId'])],true);
             }});
         }},
-      { name:'retry-processing',desktopDisplay:'icon',icon:'pi pi-refresh',title:'ניסיון ניתוח חוזר',
+      { name:'retry-processing',desktopDisplay:'label',icon:'pi pi-refresh',title:'ניסיון נוסף',
         showWhen:row=>!row['freshAnalysis'] && !!row['canRetryProcessing'] && this.canRetryDocuments(),
         action:(_event,row)=>this.retryProcessing([String(row['driveFileId'])]) },
       { name: 'upload-open-copy', desktopDisplay: 'icon', icon: 'pi pi-lock-open', title: 'העלה עותק ללא הגנה',
@@ -574,13 +553,22 @@ export class ArchivedDocumentsPage implements OnInit {
         showWhen: row => !!(row as any).canRetryDelivery,
         action: (_event, row) => this.retryProtectedDelivery(row as unknown as ArchivedItem) },
       {
+        name: 'manual-completion',
+        desktopDisplay: 'label',
+        icon: 'pi pi-pencil',
+        title: 'השלמה ידנית',
+        showWhen: row => row['itemType'] === 'DOCUMENT' && !!row['manualReviewRequired']
+          && !!row['canResolve'] && row['documentKind'] !== 'ANNUAL_DOCUMENT' && this.canRetryDocuments(),
+        action: (_event, row) => this.onApproveClicked(row),
+      },
+      {
         name: 'approve-expense',
         desktopDisplay: 'icon',
         icon: 'pi pi-check-circle',
         title: 'בדיקה ואישור',
         showWhen: (row: IRowDataTable) =>
           ['DOCUMENT', 'EXPENSE', 'TRANSACTION'].includes((row as any).itemType)
-          && !!(row as any).canResolve
+          && !row['manualReviewRequired'] && !!(row as any).canResolve
           && (row as any).documentKind !== 'ANNUAL_DOCUMENT',
         action: (_event: any, row: IRowDataTable) => this.onApproveClicked(row),
       },

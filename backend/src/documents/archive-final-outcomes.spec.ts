@@ -127,3 +127,16 @@ it('does not check connected cards or expose a wallet suffix in archive rows', a
   expect(rows[0]).not.toHaveProperty('missingCardLast4');
   expect(JSON.stringify(rows)).not.toContain('0123');
 });
+
+it('returns eligible controls without diagnostics or unverified values', async () => {
+  const { service } = fixture();
+  service.analysisQueue = { pendingForBusiness: async () => [{
+    sequence: 3, state: 'BLOCKED', purpose: 'DOCUMENT', provider: 'openai', claim_id: 4,
+    error_code: 'INVALID_AI_RESPONSE', drive_file_id: 'file', filename: 'test.pdf',
+    result_json: { invoices: null, technicalCode: 'DOCUMENT_ANALYSIS_CURRENCY_UNRESOLVED',
+      rawResponse: JSON.stringify({ invoices: [{ supplier: 'PrivateVendor', amount: 12 }] }) },
+  }] };
+  const rows = await service.getArchivedForUser('owner', 'business');
+  expect(rows[0]).toMatchObject({freshAnalysis:true,manualReviewRequired:true,canRetryProcessing:true});
+  expect(JSON.stringify(rows)).not.toMatch(/PrivateVendor|analysisReason|analysisCategory|reviewFields|CURRENCY_UNRESOLVED/);
+});

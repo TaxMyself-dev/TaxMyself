@@ -8,11 +8,11 @@ describe('retained document evidence', () => {
   it('offers limited review without treating partial results as accepted',()=>{
     const review=reviewOf(job);
     expect(review).toMatchObject({category:'partial',freshAnalysis:true,missing:['currency']});
-    expect(review.reviewFields).toEqual({supplier:'Example',date:'2026-01-02',amount:12});
+    expect(JSON.stringify(review)).not.toMatch(/private|secret|Example/);
     expect(JSON.stringify(invalidResponseDiagnostic(job,job.result_json))).not.toMatch(/private|secret|Example/);
   });
   it('does not combine multiple invoices or trust a free-form error',()=>{
     const result_json={invoices:null,technicalCode:'private',rawResponse:'{"invoices":[{},{}]}'};
-    expect(reviewOf({...job,result_json})).toMatchObject({reviewFields:undefined,analysisReason:'UNSPECIFIED',freshAnalysis:false});
+    expect(reviewOf({...job,result_json})).toMatchObject({analysisReason:'UNSPECIFIED',freshAnalysis:false});
   });
 });
