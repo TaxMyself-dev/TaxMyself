@@ -110,7 +110,10 @@ export class DocSuccessDialogComponent {
     loading.set(true);
     this.downloadError.set('');
     try {
-      await this.filesService.downloadFirebaseFile(file);
+      await this.filesService.downloadFirebaseFile(file, {
+        docType: this.docType,
+        recipientName: this.config.data?.recipientName,
+      });
     } catch {
       this.downloadError.set('לא ניתן להוריד את הקובץ. אפשר לנסות שוב.');
     } finally {

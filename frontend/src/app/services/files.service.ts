@@ -52,10 +52,15 @@ export class FilesService {
 
   constructor(private http: HttpClient, private genericService: GenericService) { }
 
-  async downloadFirebaseFile(urlFile: string) {
-    const orginalNameFile = this.extractFileName(urlFile);
+  async downloadFirebaseFile(urlFile: string, issued?: { docType: string; recipientName?: string }) {
+    // Issued PDFs have a separate ID folder. Only uploads prefix the filename with a nanoid.
+    const fileName = issued
+      ? [issued.docType || 'מסמך', issued.recipientName]
+          .map(part => part?.replace(/[<>:"/\\|?*\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, '_').trim())
+          .filter(Boolean).join(' - ') + '.pdf'
+      : this.extractFileName(urlFile);
     const file = await this.getFirebaseUrlFile(urlFile);
-    this.downloadFile(orginalNameFile, file.blob);
+    this.downloadFile(fileName, file.blob);
   }
 
 

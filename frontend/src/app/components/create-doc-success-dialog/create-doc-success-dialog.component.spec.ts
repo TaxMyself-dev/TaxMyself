@@ -17,7 +17,7 @@ describe('document download loading', () => {
       provideRouter([]),provideNoopAnimations(),
       {provide:FilesService,useValue:files},
       {provide:DynamicDialogRef,useValue:{close:jasmine.createSpy()}},
-      {provide:DynamicDialogConfig,useValue:{data:{file:'original.pdf',copyFile:'copy.pdf',docNumber:'40002',docType:'חשבון עסקה'}}},
+      {provide:DynamicDialogConfig,useValue:{data:{file:'original.pdf',copyFile:'copy.pdf',docNumber:'40002',docType:'חשבון עסקה',recipientName:'דנה לוי'}}},
     ]}).compileComponents();
     fixture=TestBed.createComponent(DocSuccessDialogComponent);component=fixture.componentInstance;
   });
@@ -66,7 +66,7 @@ describe('document download loading', () => {
       files.downloadFirebaseFile.and.resolveTo();
       for (const [index, path] of ['original.pdf', 'copy.pdf'].entries()) {
         buttons()[2 * index].click();
-        expect(files.downloadFirebaseFile).toHaveBeenCalledWith(path);
+        expect(files.downloadFirebaseFile).toHaveBeenCalledWith(path, {docType:'חשבון עסקה', recipientName:'דנה לוי'});
         buttons()[2 * index + 1].click();
         expect(share.calls.count()).toBe(index + 1);
         const pdf: File = share.calls.mostRecent().args[0].files[0];
@@ -121,7 +121,7 @@ describe('document download loading', () => {
     expect(buttons[0].componentInstance.disabled()).toBeTrue();
     expect(fixture.nativeElement.querySelector('.p-button-loading-icon')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('[role=status]').textContent).toContain('מוריד');
-    expect(files.downloadFirebaseFile).toHaveBeenCalledOnceWith('original.pdf');
+    expect(files.downloadFirebaseFile).toHaveBeenCalledOnceWith('original.pdf', {docType:'חשבון עסקה', recipientName:'דנה לוי'});
     finish();await pending;fixture.detectChanges();
     expect(component.downloadingOriginal()).toBeFalse();
     expect(fixture.nativeElement.querySelector('.p-button-loading-icon')).toBeNull();
@@ -135,6 +135,7 @@ describe('document download loading', () => {
     files.downloadFirebaseFile.and.resolveTo();await component.downloadCopy();fixture.detectChanges();
     expect(component.downloadError()).toBe('');
     expect(files.downloadFirebaseFile).toHaveBeenCalledTimes(2);
+    expect(files.downloadFirebaseFile).toHaveBeenCalledWith('copy.pdf', {docType:'חשבון עסקה', recipientName:'דנה לוי'});
   });
   it('keeps original and copy loading independent', async () => {
     let originalDone!:()=>void;let copyDone!:()=>void;

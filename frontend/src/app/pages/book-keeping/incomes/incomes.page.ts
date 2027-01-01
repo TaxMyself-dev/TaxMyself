@@ -607,6 +607,7 @@ export class IncomesPage implements OnInit {
           docNumber: response.docNumber,
           file: response.file,
           copyFile: response.copyFile,
+          recipientName: row.recipientName,
           docType: (row as any).docType,
         },
       });
@@ -737,6 +738,7 @@ export class IncomesPage implements OnInit {
               docNumber: response.docNumber,
               file: response.file,
               copyFile: response.copyFile,
+              recipientName: row.recipientName,
               docType: DocTypeDisplayName[response.docType as DocumentType] ?? response.docType,
             },
           });
@@ -766,7 +768,10 @@ export class IncomesPage implements OnInit {
       return;
     }
 
-    this.filesService.downloadFirebaseFile(row.file as string);
+    this.filesService.downloadFirebaseFile(row.file as string, {
+      docType: String(row.docType ?? ''),
+      recipientName: String(row.recipientName ?? ''),
+    });
     this.showMiniMenu.set(false);
   }
 
@@ -780,7 +785,10 @@ export class IncomesPage implements OnInit {
       return;
     }
 
-    this.filesService.downloadFirebaseFile(row.copyFile as string);
+    this.filesService.downloadFirebaseFile(row.copyFile as string, {
+      docType: String(row.docType ?? ''),
+      recipientName: String(row.recipientName ?? ''),
+    });
     this.showMiniMenu.set(false);
   }
 

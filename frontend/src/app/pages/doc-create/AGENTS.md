@@ -18,6 +18,8 @@ UI states, not retry prompts.
 
 ## Main flows
 
+- Original and copy downloads from issuance and incomes use `<Hebrew document type> - <recipient name>.pdf`. Omit the separator and recipient when blank. Storage paths and uploaded-file naming stay unchanged.
+
 - SHAAM draft restoration requires the callback's explicit continue-document
   action and scopes browser-session context to the effective user's businesses.
   A dedicated `:shaam-return` snapshot freezes the exact editor before OAuth,
