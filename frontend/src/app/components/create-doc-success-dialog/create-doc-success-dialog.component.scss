@@ -30,10 +30,12 @@
     gap: 15px;
     margin-bottom: 20px;
 
-    button {
-      width: 100%;
-      padding: 12px;
-      font-size: 16px;
+    .file-actions {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
     }
   }
 
@@ -58,3 +60,7 @@
   }
 }
 .download-error { color: var(--night-red, #a12626); }
+
+@media (max-width: 480px) {
+  .success-dialog { padding-inline: 0; }
+}
