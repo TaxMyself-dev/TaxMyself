@@ -116,7 +116,10 @@ The existing canonical text fields store the exact trimmed custom text with an O
 
 ## AI-only onboarding host — 2026-12-05
 
-The global app shell mounts SetupHostComponent, which creates the onboarding component only when MyAgentService.context() confirms current-owner AI-module access. Missing/loading AI entitlement, sign-out and represented-client contexts do not instantiate onboarding or its timers/dialogs. Revoking AI destroys the component and runs its existing teardown; granting access can create it normally. This uses the existing AccessService/BillingState permission source, not the automation-enabled flag or an admin-role bypass. Existing AI route/settings guards and server AgentAiGuard remain in place.
+The global setup host uses the signed-in owner context. Owners without AI may
+save their introduction. AI stages require module access. Represented clients
+and signed-out users cannot open the host.
+
 
 ## Dashboard reminder and saved position
 
@@ -140,19 +143,14 @@ Required supplemental questions (2026-12-08): paid business premises, business t
 ## Explicit clarification corrections and narrative — 2026-12-09
 Understanding emits evidence-backed questionnaire patches only for explicit clarification replies. The signed ready confirmation applies these patches and approved summary/facts in one canonical proposal/transaction with existing history and version checks; preview/cancel writes nothing. Preset and Other values use existing questionnaire projection; independent paid premises and workplace are not conflated. The existing post-accept reload shows saved answers. Original free narrative and unrelated answers are preserved. Summary prose now tells the business story in second person from supplied evidence, without requiring every negative answer in prose. The complete dry facts and their rendering are unchanged. No schema migration.
 
-## Temporary onboarding rollout — 2026-12-09
+## AI owner access across environments
 
-Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
-role or registered demo identity. The server reads persisted role/email and uses
-isDemoEmail's exact registry; client flags and demo-looking email patterns grant
-no API access. Represented-client/delegated/admin-impersonated contexts are refused.
-The setup host, reminders, AI/settings/preview links and both new/legacy routes
-use MyAgentService.onboardingContext. Missing/stale-owner profiles fail closed.
-Setup/profile APIs, onboarding chat access and onboarding-only automation handlers
-share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
-retain their existing AI policy. No schema or existing automation-state change.
-This supersedes the earlier all-AI-owners onboarding rollout.
-
+The legacy profile editor, AI setup link, classification preview link, activity
+notice, Home introduction period, live panel and refresh all use the owner's
+AI module grant. Home reloads the overview on grant changes even without local
+run IDs. The server session provides the pinned dates and progress across visits.
+The direct setup route remains available for the basic introduction. Demo
+connection simulation is still restricted to the intended webinar owners.
 
 ## Immediate provider discovery updates — 2026-12-10
 

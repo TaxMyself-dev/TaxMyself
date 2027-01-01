@@ -37,18 +37,8 @@ export class MyAgentService {
   return !this.client() && !this.auth.isViewingAsClient() ? this.auth.currentUser()?.uid ?? null : null;
  }
  context() { return this.canAccessAi() ? this.setupOwnerContext() : null; }
- /** Chat is available to entitled owners independently of the setup rollout. */
- chatContext(): string | null {
-  const status = this.billing.effectiveStatus();
-  return status === 'TRIAL' || status === 'ACTIVE' ? this.context() : null;
- }
- /** Onboarding rollout only; ordinary AI access remains independent. */
- onboardingContext(): string | null {
-  const owner=this.context();
-  if(!owner || environment.enableAiOnboardingForAllEntitledOwners)return owner;
-  const profile=this.auth.getRealUserDataFromLocalStorage();
-  return profile?.firebaseId===owner && (profile.role?.includes('ADMIN') || profile.isDemo===true) ? owner : null;
- }
+ chatContext(): string | null { return this.context(); }
+ onboardingContext(): string | null { return this.context(); }
  beginSetup(businessNumber: string) {
    return firstValueFrom(this.http.post<{state: 'setup'|'running'|'completed'|'failed'; business: string}>(
      environment.apiUrl.replace(/\/?$/, '/')+'api/agent-setup/begin', {businessNumber}));

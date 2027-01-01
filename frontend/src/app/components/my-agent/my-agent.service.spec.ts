@@ -18,21 +18,25 @@ describe('My Agent identity and access',()=>{
  it('allows a regular owner with AI and hides it immediately on revocation',()=>{const f=setup();expect(f.api.context()).toBe('owner');f.allowed.set(false);expect(f.api.canAccessAi()).toBeFalse();expect(f.api.context()).toBeNull();});
  it('does not let the admin role bypass missing AI access',()=>{const f=setup();f.profile.next({role:['ADMIN']});f.allowed.set(false);expect(f.api.context()).toBeNull();});
 
- it('allows chat only for trial and active owners with AI access', () => {
+ it('uses the AI module for chat and onboarding even when the billing status alone does not imply access', () => {
   const f = setup();
-  for (const status of [null, 'SUBSCRIPTION_MISSING', 'TRIAL_EXPIRED', 'PAST_DUE', 'CANCELED'] as const) {
+  for (const status of ['TRIAL_EXPIRED', 'TRIAL', 'ACTIVE'] as const) {
    f.status.set(status);
-   expect(f.api.chatContext()).withContext(String(status)).toBeNull();
-  }
-  for (const status of ['TRIAL', 'ACTIVE'] as const) {
-   f.status.set(status);
+   // Complimentary full access can grant every module independently of subscription status.
    f.allowed.set(true);
    expect(f.api.chatContext()).toBe('owner');
+   expect(f.api.onboardingContext()).toBe('owner');
    f.allowed.set(false);
    expect(f.api.chatContext()).toBeNull();
+   expect(f.api.onboardingContext()).toBeNull();
   }
   f.allowed.set(true);
   f.selected.next('client');
   expect(f.api.chatContext()).toBeNull();
+  expect(f.api.onboardingContext()).toBeNull();
+  f.selected.next(null);
+  f.uid.set(null);
+  expect(f.api.chatContext()).toBeNull();
+  expect(f.api.onboardingContext()).toBeNull();
  });
 });

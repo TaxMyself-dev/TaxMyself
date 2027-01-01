@@ -1,3 +1,7 @@
+import { AuthService } from '../../services/auth.service';
+import { BillingStateService } from '../../services/billing-state.service';
+import { ClientPanelService } from '../../services/clients-panel.service';
+import { ModuleName } from '../../shared/access-control';
 import { SyncStatusService } from '../../services/sync-status.service';
 import { WorkActivityComponent } from '../../components/work-activity/work-activity.component';
 import { AutomationActivityService, Run } from '../../services/automation-activity.service';
@@ -263,7 +267,7 @@ describe('Home beta', () => {
     page.authService.canAdminOperateViewingDemoUser = () => true;
     expect(MyAccountPage.prototype.canReadHomeOverview.call(page)).toBeTrue();
   });
-  function fixture(bankConnected = true, multipleBusinesses = false, businessType = 'LICENSED', arrival = false) {
+  function fixture(bankConnected = true, multipleBusinesses = false, businessType = 'LICENSED', arrival = false, entitled?: () => boolean) {
     const files = { downloadFile: jasmine.createSpy() };
     const collection = { savingForHome: signal<{owner:string;business:string}|null>(null), retainedMailRunIds: signal<string[]>([]), awaitingMailRun: signal(false), mailActive: signal(false), mailStartFailureMessage: signal<string | null>(null), jobs: signal<SetupCollectionJob[]>([]) };
     TestBed.configureTestingModule({
@@ -274,7 +278,15 @@ describe('Home beta', () => {
           queryParamMap: of(convertToParamMap({onboarding: 'documents', businessNumber: '123'})),
         }}] : []),
         { provide: SetupCollectionService, useValue: collection },
-        { provide: MyAgentService, useValue: { context: () => 'demo', onboardingContext: () => 'demo', setupOwnerContext: () => 'demo' } },
+        ...(entitled ? [
+          MyAgentService,
+          { provide: AuthService, useValue: {
+            currentUser: () => ({uid: 'regular'}), isViewingAsClient: () => false,
+            getRealUserDataFromLocalStorage: () => ({firebaseId:'regular', role:['REGULAR'], isDemo:false}),
+          }},
+          { provide: ClientPanelService, useValue: {selectedClientId$: of(null)} },
+          { provide: BillingStateService, useValue: {hasModuleAccess: (module: ModuleName) => module === ModuleName.AI && entitled()} },
+        ] : [{ provide: MyAgentService, useValue: { context: () => 'demo', onboardingContext: () => 'demo', setupOwnerContext: () => 'demo' } }]),
         provideHttpClient(withInterceptors([(request, next) => request.url.endsWith('/agent-automation/continuation')
           ? of(new HttpResponse({body:{count:0,batch:null}})) : next(request)])),
         provideHttpClientTesting(),
@@ -291,7 +303,7 @@ describe('Home beta', () => {
     });
     const http = TestBed.inject(HttpTestingController);
     const f = TestBed.createComponent(HomeBetaComponent);
-    f.componentRef.setInput('owner', 'demo');
+    f.componentRef.setInput('owner', entitled ? 'regular' : 'demo');
     f.componentRef.setInput('bankConnected', bankConnected);
     f.detectChanges();
     return { f, http, files, collection };
@@ -389,8 +401,8 @@ describe('Home beta', () => {
     http.verify();
   });
 
-  function setup(multiple = false, businessType = 'LICENSED', arrival = false) {
-    const { f, http, files, collection } = fixture(true, multiple, businessType, arrival);
+  function setup(multiple = false, businessType = 'LICENSED', arrival = false, entitled?: () => boolean) {
+    const { f, http, files, collection } = fixture(true, multiple, businessType, arrival, entitled);
     http.expectNone(r => r.method !== 'GET');
     const overview = http.expectOne((r) => r.url.endsWith('/overview') && r.params.get('business') === '123');
     const view = {
@@ -1248,6 +1260,65 @@ describe('Home beta', () => {
     expect(f.nativeElement.textContent).not.toContain('מחפשים מסמכים במייל');
     f.destroy();
   });
+  for (const quick of [true, false]) {
+    it('restores a regular AI owner with ' + (quick ? 'an already finished scan' : 'a long scan and a second visit'), fakeAsync(() => {
+      const entitled = signal(quick);
+      const {f, http, overview, view} = setup(false, 'LICENSED', true, entitled);
+      const session = {key:'regular-run', business:'123', startDate:'2026-10-01', endDate:'2026-12-31',
+        state:'running', saving:false, acknowledged:false};
+      const running = {...view, onboarding:session, mailRun:{ids:['run'], active:true, scanning:true, documents:[]}};
+      const done = {...view, onboarding:{...session, state:'completed'}, mailRun:{ids:['run'], active:false, documents:[]}};
+      const intro = () => http.expectOne(r => r.url.endsWith('/overview') && r.params.get('period') === 'intro');
+      const panel = () => page.nativeElement.querySelector('app-onboarding-ai-stack');
+      let page = f;
+      overview.flush(quick ? done : running);
+      page.detectChanges();
+      if (!quick) {
+        expect(panel()).toBeNull();
+        expect(page.componentInstance.introPeriod()).toBeNull();
+        entitled.set(true);
+        page.detectChanges();
+        http.expectOne(r => r.url.endsWith('/overview')).flush(running);
+        page.detectChanges();
+        intro().flush(running);
+        page.detectChanges();
+        expect(panel()).not.toBeNull();
+        tick(4000);
+        intro().flush(running);
+        page.detectChanges();
+        page.destroy();
+        http.expectNone(r => r.method !== 'GET');
+        tick(45 * 60 * 1000);
+        http.expectNone(r => r.url.endsWith('/overview'));
+        page = TestBed.createComponent(HomeBetaComponent);
+        page.componentRef.setInput('owner', 'regular');
+        page.componentRef.setInput('bankConnected', true);
+        page.detectChanges();
+        http.expectOne(r => r.url.endsWith('/overview')).flush(running);
+        page.detectChanges();
+        intro().flush(running);
+        page.detectChanges();
+        expect(panel()).not.toBeNull();
+        tick(4000);
+      }
+      intro().flush(done);
+      page.detectChanges();
+      if (!quick) {
+        // One last refresh settles the active-to-completed transition.
+        intro().flush(done);
+        page.detectChanges();
+        tick(8000);
+        http.expectNone(r => r.url.endsWith('/overview'));
+      }
+      expect(page.componentInstance.period().key).toBe('intro');
+      expect(page.componentInstance.introPeriod()?.label).toContain('01.10.2026');
+      expect(panel()?.textContent).toContain('הסתיימה בהצלחה');
+      page.destroy();
+      http.expectOne(r => r.url.endsWith('/onboarding/acknowledge')).flush({ok:true});
+      http.verify();
+    }));
+  }
+
   it('resumes the server session on another device and releases the summary only on a saved snapshot', fakeAsync(() => {
     const { f, http, overview, view } = setup();
     const session = {key:'session',business:'123',startDate:'2026-10-01',endDate:'2026-12-27',

@@ -2,7 +2,7 @@ import { computed, effect, inject, Injectable, signal } from '@angular/core';
 import { MyAgentService } from '../my-agent/my-agent.service';
 import { AiChatWarmupService } from './ai-chat-warmup.service';
 
-/** Panel state and entry warmup. Chat eligibility is independent of the onboarding rollout. */
+/** Panel state and entry warmup. Chat requires owner AI module access. */
 @Injectable({providedIn: 'root'})
 export class AiChatService {
   private readonly access = inject(MyAgentService);

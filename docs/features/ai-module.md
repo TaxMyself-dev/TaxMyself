@@ -1,9 +1,9 @@
 # AI module
 
 AI uses the existing subscription module mechanism (`ModuleName.AI`), independent
-of the ADMIN role. `/ai` is the ordinary application's entry point, visible to
-an entitled signed-in owner in the main navigation. It links to chat
-(`/agent/chat`), onboarding (`/agent/onboarding`) and agent management
+of the ADMIN role. `/ai` is the ordinary application's entry point, available to
+an entitled signed-in owner via its protected route. The main menu has no standalone AI tab. It links to chat
+(`/agent/chat`), onboarding (`/agent/setup`) and agent management
 (`/agent/automation`: standing consent, classification progress and notifications).
 Chat and onboarding no longer appear as admin-panel tabs. Each screen returns
 to AI; notification deep links and existing personal-settings links remain valid.
@@ -16,8 +16,7 @@ background. It warms the agent without mounting a chat, creating a conversation 
 calling a model. The request runs outside Angular's stability tracking, is bounded
 to 15 seconds and is aborted when eligibility/identity is lost. Its failure does
 not block login or show a dialog; opening chat retains its normal setup/retry.
-No client/business headers or cross-identity session data are cached. This follows
-the panel's current rollout and does not widen access or change server scaling.
+No client/business headers or cross-identity session data are cached.
 
 The top-navigation “עוזר ה-AI” button opens the existing streaming chat in a
 right panel (421px by default) that pushes the routed page into the remaining
@@ -36,10 +35,8 @@ the panel and its session. Normal mode keeps both panes in the layout, with a
 when the viewport cannot fit both minimums, the workspace scrolls horizontally.
 Only the explicit expanded mode hides the page, retaining its component state.
 
-This entry follows the existing main-menu rollout (AI-entitled owners who are
-admins or registered demos), through MyAgentService.onboardingContext(). It does
-not widen access or change direct-route/backend authorization. The ordinary chat,
-diagnostic chat and onboarding routes retain their existing behavior.
+Chat, warmup and AI onboarding surfaces all use the signed-in owner's AI
+module access. The server authorizes each protected request separately.
 
 Figma references: side panel 3174:82887 and expanded panel 3183:69459 in
 [Keep-In-Tax](https://www.figma.com/design/E6ehoDZ8fwDpKd1eSbbGB6/Keep-In-Tax?node-id=3174-82887).
@@ -115,12 +112,12 @@ connection, explicit consent, complete onboarding and source/business ownership
 requirements remain independent. Revoked access pauses background processing
 with AI_MODULE_REQUIRED. No accounting/classification semantics change.
 
-## Development access
+## Owner access across environments
 
-Development builds show the AI menu, chat button and setup to all signed-in
-owners with the AI module. The server allows the same setup access on
-`keepintax-dev`. Owner and module checks also apply to direct requests.
-Production keeps its administrator and registered-demo rollout.
+All builds use the same owner and AI module checks. Role, demo registration and
+subscription status alone never substitute for the module grant. Basic setup
+remains available to an owner without AI. Operator tools and webinar simulations
+keep their own restrictions.
 
 ## Granting access
 

@@ -1195,6 +1195,34 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.warning()).toBeTrue();
     expect(consent).not.toHaveBeenCalled();
   });
+  it('keeps a connected mailbox staged for an hour until the owner asks to find documents', async () => {
+    await load();
+    const mail = {accounts:[{provider:'GOOGLE', connected:true}]} as any;
+    component.state.set(assigned());
+    component.step.set(2);
+    expect(component.hasAiAccess()).toBeTrue();
+    component.mailStatus.set(mail);
+    spyOn(TestBed.inject(IntegrationsService), 'getGmailSyncStatus').and.returnValue(of(mail));
+    spyOn<any>(component, 'saveProfile').and.resolveTo();
+    const start = spyOn(component.collection, 'start').and.returnValue(new Promise(() => {}));
+    spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+    fakeAsync(() => {
+      (component as any).startPolling();
+      tick(60 * 60 * 1000);
+      (component as any).stopPolling();
+    })();
+    expect(start).not.toHaveBeenCalled();
+    http.expectNone(r => r.method !== 'GET');
+    const finish = component.next();
+    await fixture.whenStable();
+    const authorize = http.expectOne(r => r.url.endsWith('/onboarding/authorize'));
+    expect(authorize.request.body).toEqual({businessNumber:'biz', findDocuments:true});
+    expect(start).not.toHaveBeenCalled();
+    authorize.flush({});
+    await finish;
+    expect(start).toHaveBeenCalledOnceWith('owner', false, false, true);
+    fixture.destroy();
+  });
   it("opens the new home for the onboarded business while mail collection runs", async () => {
     await load();
     component.state.set(assigned());
