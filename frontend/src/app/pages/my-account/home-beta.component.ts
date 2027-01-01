@@ -310,7 +310,8 @@ export class HomeBetaComponent {
     this.periodScope();
     return null as HomeIntroduction | null;
   });
-  readonly intro = computed(() => this.canReadOverview() && this.agent.onboardingContext() === this.owner() &&
+  private readonly aiOwner = computed(() => !!this.owner() && this.agent.onboardingContext() === this.owner());
+  readonly intro = computed(() => this.canReadOverview() && this.aiOwner() &&
     this.introScope()?.business === this.business()?.businessNumber ? this.introScope() : null);
   readonly introPeriod = computed(() => {
     const session = this.intro();
@@ -365,7 +366,7 @@ export class HomeBetaComponent {
     return !!(row.documentId && ids.has(row.documentId)) || !!row.documentIds?.some(id => ids.has(id));
   }
   private readIntro(value: Overview): boolean {
-    if (this.agent.onboardingContext() !== this.owner()) return false;
+    if (!this.aiOwner()) return false;
     if (!this.selected() && !this.requestedQuestions() && value.onboardingBusiness &&
         value.onboardingBusiness !== this.business()?.businessNumber &&
         this.businesses().some(b => b.businessNumber === value.onboardingBusiness)) {
@@ -442,7 +443,7 @@ export class HomeBetaComponent {
 
   private readonly mailJobs = computed(() => this.collection.jobs().filter(job => job.kind === 'mail'));
   private readonly mailRunIds = computed(() => {
-    if (this.agent.onboardingContext() !== this.owner()) return [];
+    if (!this.aiOwner()) return [];
     const jobs = this.mailJobs();
     if (jobs.length) return [...new Set(jobs.flatMap(job => job.runId ? [job.runId] : []))].sort();
     return this.collection.mailActive() ? [] : [...this.collection.retainedMailRunIds()].sort();
@@ -453,7 +454,7 @@ export class HomeBetaComponent {
     return run?.ids.slice().sort().join(',') === this.mailRunIds().join(',') ? run : null;
   });
   readonly mailImportActive = computed(() => {
-    if(this.agent.onboardingContext()!==this.owner())return false;
+    if(!this.aiOwner())return false;
     if (this.intro()) return this.introActive();
     const jobs=this.mailJobs();
     if(jobs.length && jobs.every(job=>job.mailActivity && ['STOPPED','CANCELLED','COMPLETE'].includes(job.mailActivity.phase) && !['running','pending'].includes(job.state)))return false;
@@ -469,15 +470,15 @@ export class HomeBetaComponent {
   private readonly onboardingMailArrival = toSignal(this.route.queryParamMap.pipe(
     map(params => params.get('onboarding') === 'documents')
   ), { initialValue: false });
-  private readonly showMailOutcome = computed(() => this.agent.onboardingContext() === this.owner() &&
+  private readonly showMailOutcome = computed(() => this.aiOwner() &&
     (this.onboardingMailArrival() || this.mailJobs().length > 0 || !!this.mailRun()));
-  readonly webinar = computed(() => isWebinarOwner(this.owner()) && this.agent.onboardingContext() === this.owner());
+  readonly webinar = computed(() => isWebinarOwner(this.owner()) && this.aiOwner());
   readonly demoMail = computed(() => this.webinar() ? this.mailJobs().find(j => !!j.demoAttemptId && j.state === 'running')
     ?? this.mailJobs().find(j => !!j.demoAttemptId) : undefined);
   private readonly demoInterrupted = computed(() => this.intro()?.state === 'running' &&
     this.demoMail()?.demoAttemptId === this.intro()?.key && this.demoMail()?.state === 'failed');
   readonly mailImportStatus = computed(() => {
-    if (this.agent.onboardingContext() !== this.owner()) return null;
+    if (!this.aiOwner()) return null;
     if (this.intro() || this.demoLaunching()) return null;
     if (!this.showMailOutcome() && !this.mailImportActive()) return null;
     if (this.webinar()) {
@@ -521,7 +522,7 @@ export class HomeBetaComponent {
     return null;
   });
   readonly onboardingArrival = computed(() => this.onboardingMailArrival() && !this.webinar() &&
-    this.canReadOverview() && this.agent.onboardingContext() === this.owner() &&
+    this.canReadOverview() && this.aiOwner() &&
     !!this.onboardingBusiness() && this.onboardingBusiness() === this.business()?.businessNumber);
   // Only a local save transition needs an extra read. When the backend
   // announces that a save finished, its overview already has the new rows.
@@ -1323,6 +1324,8 @@ export class HomeBetaComponent {
       const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected(),
         this.canReadOverview(), this.canConnect(), this.agent.setupOwnerContext()]);
       this.refreshKey();
+      // Billing may resolve after the first overview, even without local mail run IDs.
+      this.aiOwner();
       this.mailRunIds();
       this.localSave();
       untracked(() => {
@@ -1422,7 +1425,7 @@ export class HomeBetaComponent {
   }
 
   private refreshMailOverview(settled = false) {
-    if (this.agent.onboardingContext() === this.owner() && !this.busy() &&
+    if (this.aiOwner() && !this.busy() &&
         (!this.loading() || (settled && this.backgroundRead()))) {
       this.reads.next('refresh');
     }

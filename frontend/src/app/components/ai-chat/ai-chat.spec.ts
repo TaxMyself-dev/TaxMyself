@@ -52,7 +52,7 @@ describe('AI chat panel',()=>{
       this.chat.set({id:'conversation',messages:[],status:'ready',stop:async()=>{}} as any);
     });
   });
-  it('opens from navigation for an eligible owner outside the onboarding rollout',()=>{
+  it('opens from navigation for an eligible owner independently of the onboarding screen',()=>{
     owner.set('regular-owner');
     const state=TestBed.inject(AiChatService),f=TestBed.createComponent(TopNavComponent);
     const navigate=spyOn(TestBed.inject(Router),'navigate');f.detectChanges();

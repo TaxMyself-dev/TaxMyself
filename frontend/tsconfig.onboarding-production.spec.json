@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.ai-chat-panel.spec.json",
+  "compilerOptions": { "types": ["jasmine", "node"] },
+  "include": [
+    "src/app/components/my-agent/my-agent.service.spec.ts",
+    "src/app/components/ai-chat/ai-chat.spec.ts",
+    "src/app/components/ai-chat/ai-chat-warmup.service.spec.ts",
+    "src/app/pages/agent-setup/setup-host.component.spec.ts",
+    "src/app/pages/agent-setup/setup.component.spec.ts",
+    "src/app/pages/ai/ai-menu.spec.ts",
+    "src/app/pages/my-account/home-beta.component.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Owner AI access and Home cache — 2027-01-01
+
+Shmuel authorized local integration of 59e6ec2c5 into 611577d41. [Verification](../tasks/active/onboarding-entitlement-jan01.md) passed with 280 Angular tests, 86 Jest tests and the production build. Manual main verification and GitHub approval pending.
+
 ## Watch campaign — local integration
 
 Shmuel approved local main integration of 0e1f041d0 on 013920fe0. [Checks](../tasks/active/watch-campaign.md) passed. Manual main verification and push approval pending.

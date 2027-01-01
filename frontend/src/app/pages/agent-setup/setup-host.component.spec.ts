@@ -2,7 +2,6 @@ import { setupRoute } from './setup.route';
 import { GenericService } from '../../services/generic.service';
 import { AuthGuard } from '../../shared/guard/auth.guard';
 import { BillingGuard } from '../../shared/guard/billing.guard';
-import { environment } from 'src/environments/environment';
 import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { Component, OnDestroy, signal } from '@angular/core';
@@ -35,10 +34,7 @@ describe('owner onboarding host', () => {
   let uid: ReturnType<typeof signal<{uid:string}|null>>;
   let client: BehaviorSubject<string|null>;
   let profile: ReturnType<typeof signal<any>>;
-  const originalRollout = environment.enableAiOnboardingForAllEntitledOwners;
-  afterEach(() => { environment.enableAiOnboardingForAllEntitledOwners = originalRollout; });
   beforeEach(() => {
-    environment.enableAiOnboardingForAllEntitledOwners = false;
     created=destroyed=0;
     loadBusinesses.calls.reset();
     allowed=signal(false);
@@ -89,13 +85,6 @@ describe('owner onboarding host', () => {
     expect(router.url).toBe('/my-account');
     expect(loadBusinesses).not.toHaveBeenCalled();
   });
-  it('opens setup for ordinary AI owners when the wider rollout is enabled', () => {
-    environment.enableAiOnboardingForAllEntitledOwners = true;
-    profile.set({firebaseId:'owner',role:['REGULAR'],isDemo:false});
-    allowed.set(true); fixture.detectChanges();
-    expect(mounted()).toBeTrue();
-    expect(routeAllowed()).toBeTrue();
-  });
   const mounted=()=>!!fixture.nativeElement.querySelector('app-owner-setup');
   const routeAllowed=()=>TestBed.runInInjectionContext(()=>onboardingAccessGuard({} as any,{} as any));
   it('opens onboarding and direct links for an ordinary AI owner',()=>{
@@ -114,13 +103,13 @@ describe('owner onboarding host', () => {
     allowed.set(true);profile.set(null);fixture.detectChanges();expect(mounted()).toBeTrue();
     profile.set({firebaseId:'previous-owner',role:['ADMIN'],isDemo:true});fixture.detectChanges();expect(mounted()).toBeTrue();
   });
-  it('hides the AI landing setup entry for ordinary owners and shows it for eligible owners',()=>{
+  it('shows the setup link to regular AI owners and removes it on revocation',()=>{
     allowed.set(true);profile.set({firebaseId:'owner',role:['REGULAR']});
     const page=TestBed.createComponent(AiPage);page.detectChanges();
-    expect(page.nativeElement.querySelector('[href="/agent/setup"]')).toBeNull();
+    expect(page.nativeElement.querySelector('[href="/agent/setup"]')).not.toBeNull();
     expect(page.nativeElement.querySelector('[href="/agent/chat"]')).not.toBeNull();
-    profile.set({firebaseId:'owner',role:['ADMIN']});page.detectChanges();
-    expect(page.nativeElement.querySelector('[href="/agent/setup"]')).not.toBeNull();page.destroy();
+    allowed.set(false);page.detectChanges();
+    expect(page.nativeElement.querySelector('[href="/agent/setup"]')).toBeNull();page.destroy();
   });
   it('mounts onboarding and opens the setup route without AI access',async()=>{
     expect(mounted()).toBeTrue();expect(created).toBe(1);

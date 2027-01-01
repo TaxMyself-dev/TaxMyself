@@ -33,24 +33,9 @@ account owner independently of AI entitlement. Owners can read and save the
 introduction and defer/resume. AI-enabled owners, including active trial users,
 continue through the existing banking, classification and mailbox flow. Billing
 checkout recovery takes priority over direct setup navigation. The legacy profile
-editor and AI menu retain their existing frontend rollout behavior.
-
-## Previous onboarding rollout — 2026-12-09
-
-Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
-role or registered demo identity. The server reads persisted role/email and uses
-isDemoEmail's exact registry; client flags and demo-looking email patterns grant
-no API access. Represented-client/delegated/admin-impersonated contexts are refused.
-The setup host, reminders, AI/settings/preview links and both new/legacy routes
-use MyAgentService.onboardingContext. Missing/stale-owner profiles fail closed.
-Setup/profile APIs, onboarding chat access and onboarding-only automation handlers
-share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
-retain their existing AI policy. No schema or existing automation-state change.
-This supersedes the earlier all-AI-owners onboarding rollout.
-
-The desktop and mobile AI assistant and its session warmup use
-MyAgentService.chatContext. They require the account owner, TRIAL or ACTIVE
-status and AI module access. The onboarding rollout still controls setup links.
+editor, AI landing link, Home progress panel, chat and warmup require owner AI
+module access in every environment. Role, demo identity and subscription status
+are not additional gates. Preserve the webinar-specific identity checks.
 
 Progressive classification continues to use the existing owner/business-scoped result poll (1s active,4s idle) and transaction-cache invalidation, not SSE/model streaming. Prioritize
 saved-result reads before metadata refresh, coalesce same-context in-flight reads,

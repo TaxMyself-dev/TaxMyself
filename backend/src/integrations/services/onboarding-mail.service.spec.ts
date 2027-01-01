@@ -61,7 +61,7 @@ function fixture() {
     start: jest.fn(async (a) => {
       const r = row(a.id, { processing_state: 'RUNNING' });
       work.push(r);
-      session.run_ids.push(r.id);
+      session.run_ids = [...session.run_ids, r.id];
       return r.id;
     }),
     lifecycle: { inspect: jest.fn() },
@@ -264,4 +264,35 @@ it('registers the exact run during creation and reuses that ID on double click',
       sql.startsWith('INSERT INTO email_import_runs'),
     ),
   ).toHaveLength(1);
+});
+
+it('keeps a completed pull isolated across a long pause and restarts its inactivity clock only on click', async () => {
+  jest.useFakeTimers();
+  try {
+    jest.setSystemTime(new Date('2026-12-31T20:27:10Z'));
+    const x = fixture();
+    await x.service.prefetch('owner', 7);
+    expect(x.work[0].pull_state).toBe('COMPLETE');
+    jest.setSystemTime(new Date('2026-12-31T21:27:10Z'));
+    const resumed = x.build();
+    await resumed.recover();
+    expect(x.session.state).toBe('setup');
+    expect(x.session.launched_at).toBeUndefined();
+    expect(x.accounts.authorizeEmailDocumentSearch).not.toHaveBeenCalled();
+    expect(x.runs.start).toHaveBeenCalledTimes(1);
+    expect(x.query.mock.calls.some(([sql]) => sql.includes("'resume'"))).toBe(false);
+
+    await resumed.launch('owner', 'biz');
+    const click = '2026-12-31T21:27:10.000Z';
+    expect(x.session.launched_at).toBe(click);
+    expect(x.session.state).toBe('running');
+    expect(x.accounts.authorizeEmailDocumentSearch).toHaveBeenCalledTimes(1);
+    expect(x.query).toHaveBeenCalledWith(
+      expect.stringContaining("'signature','resume','lastProgressAt'"),
+      [click, 'owner', ['run-7']],
+    );
+    expect(x.work.map((r) => r.id)).toEqual(['run-7', 'run-9']);
+  } finally {
+    jest.useRealTimers();
+  }
 });
