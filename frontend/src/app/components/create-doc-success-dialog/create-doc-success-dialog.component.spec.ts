@@ -17,7 +17,7 @@ describe('document download loading', () => {
       provideRouter([]),provideNoopAnimations(),
       {provide:FilesService,useValue:files},
       {provide:DynamicDialogRef,useValue:{close:jasmine.createSpy()}},
-      {provide:DynamicDialogConfig,useValue:{data:{file:'original.pdf',copyFile:'copy.pdf',docNumber:'40002',docType:'חשבון עסקה'}}},
+      {provide:DynamicDialogConfig,useValue:{data:{file:'original.pdf',copyFile:'copy.pdf',docNumber:'40002',docType:'חשבון עסקה',recipientName:'דנה לוי'}}},
     ]}).compileComponents();
     fixture=TestBed.createComponent(DocSuccessDialogComponent);component=fixture.componentInstance;fixture.detectChanges();
   });
@@ -29,7 +29,7 @@ describe('document download loading', () => {
     expect(buttons[0].componentInstance.disabled()).toBeTrue();
     expect(fixture.nativeElement.querySelector('.p-button-loading-icon')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('[role=status]').textContent).toContain('מוריד');
-    expect(files.downloadFirebaseFile).toHaveBeenCalledOnceWith('original.pdf');
+    expect(files.downloadFirebaseFile).toHaveBeenCalledOnceWith('original.pdf', {docType:'חשבון עסקה', recipientName:'דנה לוי'});
     finish();await pending;fixture.detectChanges();
     expect(component.downloadingOriginal()).toBeFalse();
     expect(fixture.nativeElement.querySelector('.p-button-loading-icon')).toBeNull();
@@ -43,6 +43,7 @@ describe('document download loading', () => {
     files.downloadFirebaseFile.and.resolveTo();await component.downloadCopy();fixture.detectChanges();
     expect(component.downloadError()).toBe('');
     expect(files.downloadFirebaseFile).toHaveBeenCalledTimes(2);
+    expect(files.downloadFirebaseFile).toHaveBeenCalledWith('copy.pdf', {docType:'חשבון עסקה', recipientName:'דנה לוי'});
   });
   it('keeps original and copy loading independent', async () => {
     let originalDone!:()=>void;let copyDone!:()=>void;

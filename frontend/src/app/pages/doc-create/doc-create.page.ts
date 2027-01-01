@@ -1315,12 +1315,14 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     if (this.documentRequestBusy()) return;
     this.createPDFIsLoading.set(true);
 
+    let recipientName: string;
     defer(() => {
       const payload = this.buildDocPayload();
 
       // Ensure docStatus is not DRAFT when creating actual document
       // Remove any DRAFT status that might have been set from draft restoration
       const docData = (payload as any).docData;
+      recipientName = docData?.recipientName;
       if (docData && docData.docStatus === 'DRAFT') {
         console.log('⚠️ Removing DRAFT status from payload before document creation');
         delete docData.docStatus;
@@ -1420,6 +1422,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
               docNumber: response.docNumber,
               file: response.file,
               copyFile: response.copyFile,
+              recipientName,
               docType: this.getHebrewNameDoc(response.docType)
             }
           });
@@ -3040,6 +3043,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
           String(payload.docData.issuerBusinessNumber),
           String(response.docNumber),
           payload.docData.docType,
+          payload.docData.recipientName,
         );
         return;
       }
@@ -3119,6 +3123,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     businessNumber: string,
     docNumber: string,
     docType: DocumentType,
+    recipientName: string,
   ): void {
     this.allocationNumberLoading.set(true);
     this.shaamService.requestInvoiceAllocation(businessNumber, docNumber, docType)
@@ -3149,7 +3154,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       )
       .subscribe((response: any) => {
         if (response?.success && response?.docNumber) {
-          this.showAllocationDocumentSuccess(response);
+          this.showAllocationDocumentSuccess(response, recipientName);
           return;
         }
         this.messageService.add({
@@ -3164,7 +3169,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       });
   }
 
-  private showAllocationDocumentSuccess(response: any): void {
+  private showAllocationDocumentSuccess(response: any, recipientName: string): void {
     this.messageService.add({
       severity: 'success',
       summary: 'המסמך הופק בהצלחה',
@@ -3182,6 +3187,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         docNumber: response.docNumber,
         file: response.file,
         copyFile: response.copyFile,
+        recipientName,
         docType: this.getHebrewNameDoc(response.docType),
       },
     });

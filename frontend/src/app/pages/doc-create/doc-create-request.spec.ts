@@ -112,11 +112,13 @@ describe('document preview and create request coordination', () => {
 
   it('releases creation after success and keeps normal success handling', () => {
     page.dialogService = {open: jasmine.createSpy().and.returnValue({})};
+    page.buildDocPayload.and.returnValue({docData: {recipientName: 'דנה לוי'}});
     page.getHebrewNameDoc = () => 'קבלה';
     page.resetDocFormsAndDrafts = jasmine.createSpy();
     page.proceedWithDocumentCreation();
     request.next({success: true, docNumber: '10', docType: 'RECEIPT'} as any);
     request.complete();
+    expect(page.dialogService.open.calls.mostRecent().args[1].data.recipientName).toBe('דנה לוי');
     expect(page.resetDocFormsAndDrafts).toHaveBeenCalled();
     expect(page.showCreateDocErrorDialog()).toBeFalse();
     expect(page.documentRequestBusy()).toBeFalse();
@@ -275,6 +277,7 @@ describe('voluntary SHAAM allocation', () => {
     const payload: any = {
       docData: {
         issuerBusinessNumber: '123456789',
+        recipientName: 'דנה לוי',
         docType: DocumentType.TAX_INVOICE,
       },
     };
@@ -300,6 +303,7 @@ describe('voluntary SHAAM allocation', () => {
       '123456789',
       '20001',
       DocumentType.TAX_INVOICE,
+      'דנה לוי',
     );
   });
 

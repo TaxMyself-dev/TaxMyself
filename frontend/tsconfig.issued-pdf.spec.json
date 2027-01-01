@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": {
+    "skipLibCheck": true,
+    "types": [
+      "jasmine",
+      "node"
+    ]
+  },
+  "include": [
+    "src/app/services/files.service.spec.ts",
+    "src/app/components/create-doc-success-dialog/create-doc-success-dialog.component.spec.ts",
+    "src/app/pages/doc-create/doc-create-request.spec.ts",
+    "src/app/pages/book-keeping/incomes/incomes-shaam-confirmation.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}
