@@ -33,9 +33,12 @@ changed inputs, corrupt records, failures or Rebuild force execution. Dependency
 installation uses npm ci --no-audit --no-fund; this does not change dependencies
 or the release tests. Dependency vulnerability auditing is not repeated by npm ci.
 
-Operator sequence from the repository root:
-`scripts\verify-release` then `scripts\deploy` without changing source/configuration
-between them. Use the same target (`backend` or `frontend`) for scoped releases.
+Follow [focused release verification](../docs/coordination/QUALITY_GATES.md#focused-release-verification)
+by default. The authorized operator follows the [focused deployment procedure](../docs/operations/production-smoke.md#focused-deployment)
+after review. The bare deploy command still runs the broad local suites.
+For full verification use scripts/verify-release then scripts/deploy with
+the same target and unchanged inputs.
+
 Run verification once per release candidate, not after each small development edit.
 The normal deploy command still performs missing/invalid local checks automatically.
 The verification/cache fixtures run offline; do not launch the full application

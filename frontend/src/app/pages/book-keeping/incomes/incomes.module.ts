@@ -1,3 +1,4 @@
+import { InputTextComponent } from 'src/app/components/input-text/input-text.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
@@ -17,7 +18,7 @@ import { ButtonComponent } from 'src/app/components/button/button.component';
 
 @NgModule({
   imports: [
-    CommonModule,
+    CommonModule, InputTextComponent,
     FormsModule,
     ReactiveFormsModule,
     IncomesPageRoutingModule,

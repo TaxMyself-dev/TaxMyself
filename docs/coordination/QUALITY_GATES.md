@@ -58,12 +58,31 @@ risk. Explain the trigger. Exact tested-tree fast-forwards and documentation-onl
 follow-ups do not trigger another build. This rule also governs WORKFLOW.md's
 references to required package builds.
 
-Before release, scripts/verify-release runs the same full local tests and production
-build stages as deploy, with successful evidence reused only for matching inputs.
-This is a release gate, not a per-feature development step. It checks agent Docker
-source dependencies but does not claim a container build, cloud readiness or live
-smoke passed; those remain deployment gates. Never label focused development tests
-as proof that the whole release suite passed.
+## Focused release verification
+
+1. The manager records the candidate, diff against the delivery base, affected
+   consumers, selected checks, failures and exclusions. Apply the matrix above
+   during development and again to the integrated result. Reuse passing evidence
+   when relevant source, dependencies, configuration and environment match.
+   A change elsewhere does not invalidate independent evidence.
+2. Cover critical behavior at risk. For invoicing, include owner and tenant
+   checks, numbering, duplicate prevention, failure recovery, posting and
+   transaction rollback where affected. Verify concurrent database writes in
+   isolation when correctness depends on locks. Include applicable schema and
+   external-contract checks. Never discard an unresolved relevant failure.
+3. Build affected packages for release. If deployment scripts, smoke settings
+   or their inputs changed, run the applicable local configuration tests
+   separately before using the focused operator path. Record the results.
+4. Expand only when a dependency, shared change, failure or uncertain impact
+   warrants it. Use scripts/verify-release for full local verification when
+   isolation is unreliable or a full run is explicitly requested. No nightly
+   runs. An interrupted run is incomplete. Record any unrelated failure and
+   evidence of isolation separately, without claiming a full pass.
+5. After the required review and approvals, an authorized operator can use
+   the [focused deployment procedure](../operations/production-smoke.md#focused-deployment)
+   to avoid repeating local suites. Preserve deployment builds, Docker source
+   checks, readiness, live smoke, rollback and all production restrictions.
+   Report local results separately from Docker, cloud and live verification.
 
 ## Backend changes
 

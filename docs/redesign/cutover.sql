@@ -3725,3 +3725,13 @@ CREATE TABLE IF NOT EXISTS evidence_input_versions (
   PRIMARY KEY(owner_index,input_key),
   FOREIGN KEY (owner_index) REFERENCES `user`(`index`) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- KT-137. Apply once before deploying. Existing attempts keep NULL correction fields.
+ALTER TABLE shaam_invoice_allocation_attempt
+  ADD COLUMN corrected_attempt_id INT NULL,
+  ADD COLUMN previous_recipient_id VARCHAR(255) NULL,
+  ADD COLUMN previous_recipient_name VARCHAR(255) NULL,
+  ADD COLUMN portal_rejection_confirmed TINYINT(1) NULL,
+  ADD UNIQUE KEY ux_shaam_corrected_attempt (corrected_attempt_id),
+  ADD CONSTRAINT fk_shaam_corrected_attempt FOREIGN KEY (corrected_attempt_id)
+    REFERENCES shaam_invoice_allocation_attempt(id) ON DELETE RESTRICT;

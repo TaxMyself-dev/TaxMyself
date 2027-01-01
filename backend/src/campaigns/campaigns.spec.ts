@@ -94,8 +94,14 @@ describe('video publishing', () => {
       })
       .overrideGuard(AdminGuard)
       .useValue({
-        canActivate: (ctx) =>
-          ctx.switchToHttp().getRequest().headers.authorization === 'admin',
+        canActivate: async (ctx) => {
+          const req = ctx.switchToHttp().getRequest();
+          if (req.headers.authorization === 'admin') return true;
+          // Drain the local multipart upload before the test server returns 403.
+          // Otherwise Windows can reset the socket while Supertest is still writing.
+          for await (const _chunk of req) { /* discard without buffering */ }
+          return false;
+        },
       })
       .compile();
     Object.defineProperty(module.get(CampaignsService), 'bucket', {

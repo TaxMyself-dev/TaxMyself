@@ -9,12 +9,45 @@ export const SHAAM_TSANDBOX_BUSINESS_NOT_ALLOWED =
 export type ShaamOAuthOrigin = 'document' | 'settings' | 'uniform-file';
 export const SHAAM_OAUTH_ORIGIN_STORAGE_KEY = 'shaam_oauth_origin';
 
-export interface ShaamAllocationStatus {
+export interface RecipientCorrection {
+  rejectedRequestId: string;
+  recipientId: string;
+  recipientName?: string;
+  confirmed: true;
+}
+
+export interface AllocationSummary {
+  canCorrectRecipient?: boolean;
   state: string;
+  code?: string | null;
+  field?: string | null;
+  localAmountMismatch?: boolean;
+  providerValidation?: boolean;
+  submittedAt?: string | null;
+  requestId: string | null;
+}
+
+export interface AllocationDraft {
+  draftId: number;
+  version: number;
+  businessNumber: string;
+  docType: string;
+  recipientName?: string;
+  amount: number;
+  docDate: string;
+  editable: boolean;
+  allocation: AllocationSummary;
+  manual?: Record<string, any>;
+}
+
+export const incompleteNotice = 'המסמך טרם הופק. יש להשלים את ההפקה. המסמך אינו כלול בדוחות העסק.';
+export const receiptNotice = 'גם הקבלה טרם הופקה. אם התקבל תשלום, יש לתעד אותו במועד הנדרש.';
+
+export interface ShaamAllocationStatus extends AllocationSummary {
+  history?: AllocationSummary[];
   canRequest: boolean;
   canFinalizeLocally: boolean;
   requiresAdminResolution: boolean;
-  requestId: string | null;
   updatedAt: string | null;
 }
 
@@ -157,13 +190,24 @@ export class ShaamService {
 
   /** Request allocation for an already-persisted invoice. The backend builds
    * every fiscal field from the stored record and finalizes that same record. */
+  allocationDrafts(businessNumber: string) {
+    return this.http.get<AllocationDraft[]>(environment.apiUrl + 'shaam/invoices/drafts', {params: {businessNumber}});
+  }
+
+  handleDraft(row: AllocationDraft, action: 'request' | 'approved' | 'manual' | 'without', allocationNumber?: string) {
+    return this.http.post<any>(environment.apiUrl + 'shaam/invoices/drafts',
+      {draftId: row.draftId, version: row.version, action, allocationNumber},
+      {params: {businessNumber: row.businessNumber}});
+  }
+
   requestInvoiceAllocation(
     businessNumber: string,
     docNumber: string,
     docType: string,
+    correction?: RecipientCorrection,
   ): Observable<any> {
     const url = `${environment.apiUrl}shaam/invoices/allocation?businessNumber=${encodeURIComponent(businessNumber)}`;
-    return this.http.post(url, { docNumber, docType });
+    return this.http.post(url, { docNumber, docType, ...(correction ? { correction } : {}) });
   }
 
   getInvoiceAllocationStatus(

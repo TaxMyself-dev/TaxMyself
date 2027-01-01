@@ -112,10 +112,11 @@ Shared analysis queue: inbound AI entry points register durable work in `documen
 - `GET /documents/get-docs` returns issued and pending-allocation documents but
   excludes OAuth recovery drafts; drafts are restored only through the draft
   endpoint and never appear in "documents I issued".
-- Allocation-required issuance first persists the header/lines/final running
-  number with `PENDING_ALLOCATION` and posts the journal entry in the same
-  transaction, so the numbered document participates in accounting reports
-  while its PDF waits for allocation. SHAAM saves `allocationNum`
+- New tax invoices and combined tax invoice receipts requesting allocation
+  use document_draft ALLOC_WAIT or ALLOC_HELD. No document, journal, payment,
+  parent closure or final number until issuance. Retain the series hold on
+  ambiguous outcomes. See docs/features/shaam-allocation-state-machine.md.
+  For legacy numbered documents and credits SHAAM saves `allocationNum`
   independently before `finalizeAllocation` generates PDFs and changes the
   status. Finalization reuses the existing journal link and creates one only
   for legacy pending rows that do not have it. It never clears an already
@@ -219,7 +220,7 @@ boot/deployment; see `docs/features/document-bank-details.md` from repository ro
 
 ## Explicit saved drafts (2026-11-25)
 
-DocumentDraftsService/Controller use a separate document_draft table for partial, multiple drafts. All operations verify effective-user business ownership; writes use existing DOCUMENTS_WRITE authority. Updates and deletes require the exact version. create-doc accepts paired draftId/draftVersion, locks before counters and consumes the exact source within the same transaction, including PENDING_ALLOCATION. Rollback preserves the source draft. Official identities are never saved in mutable draft payloads. The exported service is the future agent boundary; no agent tools are implemented. Apply docs/features/document-drafts.sql manually before boot; no DB writes are part of code verification. See docs/features/document-drafts.md.
+DocumentDraftsService/Controller use a separate document_draft table for partial, multiple drafts. All operations verify effective-user business ownership. Updates and deletes require the exact version. create-doc accepts paired draftId/draftVersion, locks before counters and consumes the exact source only on final issuance. Rollback preserves the source draft. Official identities are never saved in mutable draft payloads. Apply docs/features/document-drafts.sql manually before boot. See docs/features/document-drafts.md.
 
 ## Business-owned transfer defaults (2026-11-25)
 Supported new document forms fill the selected business's saved transferDetails;
@@ -273,3 +274,10 @@ The existing `GET /documents/get-setting-doc-by-type/:typeDoc` response includes
 `canEditInitialIndex` for supported types in direct-owner sessions when requested
 by the controller. This is advisory; the save transaction rechecks the counter
 under the issuance lock.
+
+Pending allocation PDF completion locks and rechecks recipient details, journal
+link, status and allocation before rendering, to serialize with SHAAM corrections.
+
+For pending allocation, validate the original date and totals before conversion,
+then the transformed invoice and lines before starting issuance. Check both
+locked series before numbering. Keep draft, preview and ordinary issuance separate.

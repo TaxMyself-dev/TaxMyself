@@ -4,6 +4,7 @@ import { ICreateDocSectionData, IDocCreateFieldData, ILineItemColumn, ISummaryIt
 import { FormArray, FormControl, FormGroup, Validators } from "@angular/forms";
 import { DocTypeDisplayName, DocCreateFields, bankOptionsList, DocumentTotals, DocumentSummary } from "./doc-cerate.enum";
 import { ISelectItem } from "src/app/shared/interface";
+import { isValidIsraeliId } from 'src/app/shared/israeli-id';
 import { ISRAELI_PHONE_ERROR, israeliPhoneValidator } from "src/app/shared/israeli-phone";
 
 const CardCompanyHebrewLabels: Record<CardCompany, string> = {
@@ -284,7 +285,10 @@ export class DocCreateBuilderService {
             initialValue: '',
             enumValues: [],
             editFormBasedOnValue: {},
-            validators: [Validators.pattern(/^\d{9}$/)]
+            validators: [({ value }) =>
+                value == null || value === '' || isValidIsraeliId(String(value)) ? null : { israeliId: true }
+            ],
+            errorText: 'יש להזין תעודת זהות או ח.פ. עם 9 ספרות, כולל אפסים מובילים וספרת ביקורת תקינה'
         },
         [FieldsCreateDocValue.RECIPIENT_PHONE]: {
             //name: FieldsCreateDocName.recipientPhone,

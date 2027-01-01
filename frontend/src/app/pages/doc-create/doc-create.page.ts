@@ -1,3 +1,5 @@
+import { isValidIsraeliId } from 'src/app/shared/israeli-id';
+import { allocationFeedback, allocationError } from 'src/app/services/allocation-feedback';
 import { draftLineReady, draftPaymentReady } from './document-draft-readiness';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { MenuButtonItem } from '../../components/menu-button/menu-button.model';
@@ -18,7 +20,7 @@ import { DocumentsService } from 'src/app/services/documents.service';
 import { FilesService } from 'src/app/services/files.service';
 import { GenericService } from 'src/app/services/generic.service';
 import {
-  ShaamService,
+  ShaamService, AllocationDraft, incompleteNotice, receiptNotice,
   SHAAM_TSANDBOX_BUSINESS_NOT_ALLOWED,
 } from 'src/app/services/shaam.service';
 import { BusinessStatus, BusinessType, fieldLineDocName, fieldLineDocValue, FieldsCreateDocName, FieldsCreateDocValue, FormTypes, getAllocationNumberThreshold, inputsSize, isExemptBusinessType, paymentMethodOptions, vatOptions, VatType } from 'src/app/shared/enums';
@@ -30,9 +32,37 @@ import { DocCreateService } from './doc-create.service';
 
 
 interface DocPayload {
-  docData: any[];
+  docData: {issuerBusinessNumber: string; [field: string]: any};
   linesData: any[];
   paymentData: any[];
+}
+
+// Check the automatic request before reserving an invoice number or consuming a draft.
+// The server still builds the actual request from the persisted document.
+function allocationPreflightIssue(data: {
+  issuerBusinessNumber: string; recipientId: string; docDate: string;
+  totalVatApplicable: number; totalWithoutVat: number; totalDiscount: number; totalVat: number;
+}): string | null {
+  const validNumber = (value: string) => /^\d{9}$/.test(String(value ?? '').trim()) && Number(value) >= 10;
+  if (!isValidIsraeliId(String(data.recipientId)) || !validNumber(data.recipientId)) {
+    return 'בפרטי הלקוח יש להזין מספר תעודת זהות או ח.פ. תקין בן 9 ספרות.';
+  }
+  if (!isValidIsraeliId(String(data.issuerBusinessNumber)) || !validNumber(data.issuerBusinessNumber)) {
+    return 'יש לבדוק את מספר העוסק של העסק המפיק בהגדרות העסק.';
+  }
+  const date = Date.parse(data.docDate);
+  if (!Number.isFinite(date) || new Date(date).toISOString().slice(0, 10) !== data.docDate) {
+    return 'יש לבחור תאריך חשבונית תקין בפרטים הכלליים.';
+  }
+  const beforeDiscount = data.totalVatApplicable + data.totalWithoutVat;
+  const net = beforeDiscount - data.totalDiscount;
+  const amounts = [beforeDiscount, data.totalDiscount, net, data.totalVat, net + data.totalVat];
+  const maxAmountInAgorot = 9_999_999_999;
+  if (amounts.some(value => !Number.isFinite(value) || Math.round(value * 100) < 0
+    || Math.round(value * 100) > maxAmountInAgorot)) {
+    return 'יש לבדוק את סכומי הפריטים, ההנחה והמע״מ. הסכומים בבקשת ההקצאה צריכים להיות בטווח 0 עד 99,999,999.99.';
+  }
+  return null;
 }
 
 interface PaymentFieldConfig {
@@ -120,6 +150,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   private workspaceEmpty = false;
   private workspaceIdentity = '';
   private entryIntent: DocumentEntryIntent;
+  allocationDraftOpen = false;
   savedDraftId: number | undefined;
   savedDraftVersion: number | undefined;
   savingDraft = signal(false);
@@ -512,6 +543,9 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     });
 
     this.userDetailsForm.statusChanges.subscribe(() => {
+      // A client selection or a restored draft can populate an invalid ID without typing.
+      const recipient = this.userDetailsForm.get(FieldsCreateDocValue.RECIPIENT_ID);
+      if (recipient?.pristine && recipient.hasError('israeliId')) recipient.markAsTouched();
       this.userFormIsValidSignal.set(this.userDetailsForm.valid);
     });
 
@@ -734,11 +768,13 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   private clearWorkspaceState(): void {
     this.workspaceStore?.clear(this.workspaceKey);
     this.workspaceEmpty = true;
+    this.allocationDraftOpen = false;
     this.savedDraftId = undefined;
     this.savedDraftVersion = undefined;
     this.draftConflict = false;
     sessionStorage.removeItem('draft_businessNumber');
     sessionStorage.removeItem('draft_docType');
+    sessionStorage.removeItem('allocation_draft_id');
   }
 
   saveDocumentDraft(): Promise<boolean> {
@@ -757,8 +793,16 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       payload: {docData, linesData: state.lines, paymentData: state.payments},
       editorState: state, version: this.savedDraftVersion};
     const identity = this.workspaceIdentity;
+    if (this.allocationDraftOpen && !this.createDocIsValid()) {
+      this.messageService.add({key: 'br', severity: 'warn', summary: 'יש להשלים את פרטי המסמך לפני שמירת התיקון'});
+      return Promise.resolve(false);
+    }
     this.savingDraft.set(true);
-    const request = this.savedDraftId ? this.docCreateService.updateDocumentDraft(this.savedDraftId, body)
+    const request = this.allocationDraftOpen ? defer(() => {
+      const data = this.buildDocPayload();
+      return this.docCreateService.createDoc({...data, draftId: this.savedDraftId, draftVersion: this.savedDraftVersion,
+        docData: {...data.docData, allocationNum: null, docStatus: 'PENDING_ALLOCATION'}});
+    }) : this.savedDraftId ? this.docCreateService.updateDocumentDraft(this.savedDraftId, body)
       : this.docCreateService.createDocumentDraft(body);
     return new Promise<boolean>(resolve => {
       request.pipe(finalize(() => this.savingDraft.set(false))).subscribe({
@@ -788,6 +832,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
   saveAsSeparateDraft(): void {
     if (this.documentRequestBusy()) return;
+    this.allocationDraftOpen = false;
     this.savedDraftId = undefined;
     this.savedDraftVersion = undefined;
     this.draftConflict = false;
@@ -926,6 +971,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
             parentDocNumber: payload.docData.parentDocNumber, docSubtitle: payload.docData.docSubtitle};
           this.resetDocFormsAndDrafts();
           if (this.restoreWorkspace(state)) {
+            this.allocationDraftOpen = draft.status === 'ALLOC_WAIT';
+            if (this.allocationDraftOpen) this.requestAllocationVoluntarily.set(true);
             this.markDocumentClean();
             this.draftsVisible = false;
             this.persistWorkspace();
@@ -1256,7 +1303,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       if (!hasAllocNumber) {
         // Let the user choose the automatic SHAAM flow, defer the document, or
         // explicitly issue without an allocation number.
-        if (requiresAlloc) {
+        if (requiresAlloc || this.allocationDraftOpen) {
           this.showAllocationNumberDialog();
         } else {
           this.showVoluntaryAllocationConfirmation();
@@ -2920,10 +2967,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.showAllocationDecisionDialog.set(true);
   }
 
-  /**
-   * Defer allocation-number completion while recording the final numbered
-   * document and its journal entry. PDF issuance waits for the later choice.
-   */
+  /** Save an unissued allocation draft for later. */
   onDeferAllocationDecision(): void {
     this.showAllocationDecisionDialog.set(false);
     this.createPendingAllocationDoc({ requestAllocation: false });
@@ -2935,7 +2979,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.openShaamDialog();
   }
 
-  /** Persist the pending document, then open the existing populated manual flow. */
+  /** Reserve the reference for the explicit portal flow without posting the invoice. */
   onCreateWithManualAllocation(): void {
     this.showAllocationDecisionDialog.set(false);
     this.createPendingAllocationDoc({
@@ -2972,12 +3016,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     }, 150);
   }
 
-  /**
-   * Sends the doc to the backend with docStatus=PENDING_ALLOCATION so the
-   * server records the journal entry but skips PDF generation. After success, navigates to
-   * the incomes page, or immediately asks the backend to allocate and finalize
-   * that exact persisted document.
-   */
+  /** Invoices return a versioned draft. Legacy credit notes still return a document. */
   private createPendingAllocationDoc(opts: {
     requestAllocation: boolean;
     openManualAllocation?: boolean;
@@ -2988,7 +3027,18 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     let payload: any;
     defer(() => {
       payload = this.buildDocPayload();
+      const issue = allocationPreflightIssue(payload.docData);
+      if (issue) {
+        if (opts.requestAllocation) this.allocationFlowLoading.set(false);
+        this.messageService.add({
+          severity: 'warn', summary: 'יש לתקן את הפרטים לפני בקשת ההקצאה',
+          detail: issue + ' לאחר התיקון אפשר לבקש הקצאה שוב מהטופס.',
+          life: 12000, key: 'br',
+        });
+        return EMPTY;
+      }
       payload.docData.docStatus = 'PENDING_ALLOCATION';
+      if (opts.openManualAllocation) payload.docData.manualReservation = true;
       payload.docData.allocationNum = null;
       if (this.savedDraftId) {
         (payload as any).draftId = this.savedDraftId;
@@ -2997,21 +3047,38 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       return this.docCreateService.createDoc(payload);
     }).pipe(
       finalize(() => this.createPDFIsLoading.set(false)),
-      catchError((err) => {
+      catchError((error) => {
+        const issue = error?.error?.code === 'ALLOCATION_PREFLIGHT' && typeof error.error.message === 'string'
+          ? error.error.message : null;
         if (opts.requestAllocation) {
           this.allocationFlowLoading.set(false);
         }
-        console.error('Error saving pending-allocation doc:', err);
         this.messageService.add({
           severity: 'error',
-          summary: 'שגיאה',
-          detail: 'שמירת המסמך נכשלה. נסה שנית.',
-          life: 5000,
+          summary: issue ? 'המסמך לא הופק ולא הוקצה מספר חשבונית' : 'שגיאה',
+          detail: issue || 'שמירת המסמך נכשלה. נסה שנית.',
+          life: issue ? 12000 : 5000,
           key: 'br',
         });
         return EMPTY;
       }),
     ).subscribe((response) => {
+      if (response?.draftId) {
+        const draft = response as AllocationDraft;
+        this.clearWorkspaceState();
+        this.resetDocFormsAndDrafts();
+        this.refreshSavedDraftAvailability();
+        if (opts.requestAllocation) {
+          this.requestAllocationForPersistedDocument(draft.businessNumber, '', draft.docType as DocumentType, payload.docData.recipientName, draft);
+          return;
+        }
+        this.messageService.add({severity: 'warn', summary: incompleteNotice,
+          detail: draft.docType === DocumentType.TAX_INVOICE_RECEIPT ? receiptNotice : 'הטיוטה זמינה במסמכים שהפקתי.',
+          life: 12000, key: 'br'});
+        this.router.navigate(['/book-keeping/incomes'], {queryParams: {businessNumber: draft.businessNumber}, state: draft.manual
+          ? {autoOpenAllocationFor: {...draft.manual, allocationDraft: draft}} : {}});
+        return;
+      }
       if (!response?.docNumber) {
         if (opts.requestAllocation) {
           this.allocationFlowLoading.set(false);
@@ -3093,8 +3160,6 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         this.showShaamConnectionRequiredDialog();
         return;
       }
-      // Reserve the final invoice number and persist the exact invoice before
-      // any approval request is sent to SHAAM.
       this.createPendingAllocationDoc({ requestAllocation: true });
     }).catch((error) => {
       this.allocationConnectionCheckLoading.set(false);
@@ -3124,31 +3189,30 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     docNumber: string,
     docType: DocumentType,
     recipientName: string,
+    draft?: AllocationDraft,
   ): void {
     this.allocationNumberLoading.set(true);
-    this.shaamService.requestInvoiceAllocation(businessNumber, docNumber, docType)
+    const returnToList = () => draft
+      ? this.router.navigate(['/book-keeping/incomes'], {queryParams: {businessNumber}})
+      : this.router.navigate(['/book-keeping/incomes']);
+    const submission = draft ? this.shaamService.handleDraft(draft, 'request')
+      : this.shaamService.requestInvoiceAllocation(businessNumber, docNumber, docType);
+    submission
       .pipe(
         finalize(() => {
           this.allocationNumberLoading.set(false);
           this.allocationFlowLoading.set(false);
         }),
         catchError((error) => {
-          const code = error?.error?.code;
-          const isBlocked = code === 'ALLOCATION_OUTCOME_UNKNOWN'
-            || code === 'ALLOCATION_REQUEST_IN_PROGRESS';
           this.messageService.add({
             severity: 'error',
-            summary: 'המסמך נשמר אך ההקצאה לא הושלמה',
-            detail: isBlocked
-              ? (code === 'ALLOCATION_OUTCOME_UNKNOWN'
-                ? 'לא התקבלה תשובה ודאית משע״מ. אין לבקש מספר נוסף; נדרש בירור מנהל מול רשות המסים.'
-                : 'בקשת ההקצאה עדיין מתבצעת. אין לשלוח בקשה נוספת; יש להמתין.')
-              : (error.error?.message || error.message || 'בקשת ההקצאה נכשלה.'),
-            life: 8000,
+            summary: draft ? 'יש לבדוק את מצב ההפקה במסמכים שהפקתי' : 'המסמך נשמר אך ההקצאה לא הושלמה',
+            detail: error?.error?.code === 'ALLOCATION_SERIES_HELD' ? error.error.message : allocationError(error),
+            life: 15000,
             key: 'br'
           });
           this.resetDocFormsAndDrafts();
-          this.router.navigate(['/book-keeping/incomes']);
+          returnToList();
           return EMPTY;
         })
       )
@@ -3159,13 +3223,13 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         }
         this.messageService.add({
           severity: 'warn',
-          summary: 'החשבונית לא אושרה',
-          detail: response?.message || 'החשבונית נשמרה וממתינה להמשך טיפול.',
+          summary: draft ? incompleteNotice : 'החשבונית לא אושרה',
+          detail: allocationFeedback(response?.allocation),
           life: 6000,
           key: 'br'
         });
         this.resetDocFormsAndDrafts();
-        this.router.navigate(['/book-keeping/incomes']);
+        returnToList();
       });
   }
 
@@ -3203,32 +3267,35 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         header: 'התחברות נדרשת',
         icon: 'pi pi-info-circle',
         acceptLabel: 'מעבר לאתר רשות המיסים',
-        rejectLabel: 'ביטול',
+        rejectLabel: 'שמירה להשלמה מאוחר יותר',
         acceptVisible: true,
         rejectVisible: true,
         accept: () => {
-          // Save draft to database before redirecting
-          console.log('=== FRONTEND: Saving draft before SHAAM redirect ===');
-          console.log('Business Number:', this.selectedBusinessNumber);
-          console.log('Document Type:', this.fileSelected());
-          console.log('Lines Count:', this.lineItemsDraft().length);
-          console.log('Payments Count:', this.paymentsDraft().length);
-
+          if (this.documentRequestBusy()) return;
           const draftPayload = this.buildDocPayload();
           const returnWorkspace = this.captureWorkspace();
           const identity = this.workspaceIdentity;
-          console.log('Draft payload built, sending to backend...');
-          console.log('Payload issuerBusinessNumber:', (draftPayload as any).docData?.issuerBusinessNumber);
-          console.log('Current selectedBusinessNumber:', this.selectedBusinessNumber);
-
-          // Keep the return context tied to the document saved by this request.
-          const businessNumberToSave = (draftPayload as any).docData?.issuerBusinessNumber || this.selectedBusinessNumber;
+          const businessNumberToSave = draftPayload.docData.issuerBusinessNumber || this.selectedBusinessNumber;
           const docTypeToSave = this.fileSelected();
-
-          this.docCreateService.saveDraft(draftPayload).subscribe({
+          const invoice = docTypeToSave === DocumentType.TAX_INVOICE || docTypeToSave === DocumentType.TAX_INVOICE_RECEIPT;
+          const save = invoice ? this.docCreateService.createDoc({
+            ...draftPayload, draftId: this.savedDraftId, draftVersion: this.savedDraftVersion,
+            docData: {...draftPayload.docData, docStatus: 'PENDING_ALLOCATION', allocationNum: null},
+          }) : this.docCreateService.saveDraft(draftPayload);
+          this.createPDFIsLoading.set(true);
+          save.pipe(finalize(() => this.createPDFIsLoading.set(false))).subscribe({
             next: (response) => {
               if (!this.workspaceReady || identity !== this.currentWorkspaceIdentity()) return;
-              console.log('✅ FRONTEND: Draft saved successfully!', response);
+              if (invoice) {
+                if (!response?.draftId || !response.version) {
+                  this.messageService.add({key: 'br', severity: 'warn', summary: 'יש לבדוק את מצב ההפקה במסמכים שהפקתי'});
+                  return;
+                }
+                returnWorkspace.draftId = this.savedDraftId = response.draftId;
+                returnWorkspace.draftVersion = this.savedDraftVersion = response.version;
+                this.allocationDraftOpen = true;
+                sessionStorage.setItem('allocation_draft_id', String(response.draftId));
+              } else sessionStorage.removeItem('allocation_draft_id');
               // Freeze the exact editor that is leaving for OAuth. Normal
               // autosaves/other document entries must not replace this snapshot.
               const storedReturn = this.workspaceStore.write(this.shaamReturnWorkspaceKey, returnWorkspace);
@@ -3244,15 +3311,14 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
                 },
               );
             },
-            error: (error) => {
-              console.error('❌ FRONTEND: Error saving draft:', error);
+            error: () => {
               this.messageService.add({key: 'br', severity: 'error', summary: 'לא ניתן לשמור לפני המעבר לרשות המסים',
                 detail: 'המסמך נשאר במסך. נסה שוב.'});
             }
           });
         },
         reject: () => {
-          // User cancelled, do nothing
+          this.createPendingAllocationDoc({requestAllocation: false});
         }
       });
     }, 150);
@@ -3266,6 +3332,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     // Try to get businessNumber from sessionStorage first (saved before SHAAM redirect)
     const savedBusinessNumber = sessionStorage.getItem('draft_businessNumber');
     const savedDocType = sessionStorage.getItem('draft_docType') as DocumentType | null;
+    const stagedId = Number(sessionStorage.getItem('allocation_draft_id'));
+    sessionStorage.removeItem('allocation_draft_id');
     const availableBusinesses = this.gs.businesses();
     const savedBusinessIsAvailable = !!savedBusinessNumber
       && availableBusinesses.some(business => business.businessNumber === savedBusinessNumber);
@@ -3280,10 +3348,24 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
     const returnWorkspace = this.workspaceStore.read(this.shaamReturnWorkspaceKey);
     if (returnWorkspace?.businessNumber === savedBusinessNumber && returnWorkspace.docType === savedDocType
+      && (!stagedId || returnWorkspace.draftId === stagedId)
       && this.restoreWorkspace(returnWorkspace)) {
+      if (stagedId) {
+        this.allocationDraftOpen = true;
+        this.requestAllocationVoluntarily.set(true);
+      }
       this.workspaceStore.clear(this.shaamReturnWorkspaceKey);
       sessionStorage.removeItem('draft_businessNumber');
       sessionStorage.removeItem('draft_docType');
+      return;
+    }
+
+    if (stagedId) {
+      this.workspaceStore.clear(this.shaamReturnWorkspaceKey);
+      sessionStorage.removeItem('draft_businessNumber');
+      sessionStorage.removeItem('draft_docType');
+      this.draftBusinessNumber = savedBusinessNumber;
+      this.openDocumentDraft({id: stagedId});
       return;
     }
 

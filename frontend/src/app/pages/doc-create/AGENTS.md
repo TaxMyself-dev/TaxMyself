@@ -3,7 +3,7 @@ Page for creating and managing SHAAM-compliant business documents (receipts, tax
 
 ## Allocation requests
 
-Persist the document as `PENDING_ALLOCATION` before supplier Approval.
+Submit `PENDING_ALLOCATION` to stage an invoice before supplier Approval.
 `ALLOCATION_REQUEST_IN_PROGRESS` and `ALLOCATION_OUTCOME_UNKNOWN` are blocking
 UI states, not retry prompts.
 
@@ -19,26 +19,37 @@ UI states, not retry prompts.
 ## Main flows
 
 - Original and copy downloads from issuance and incomes use `<Hebrew document type> - <recipient name>.pdf`. Omit the separator and recipient when blank. Storage paths and uploaded-file naming stay unchanged.
-
+- The optional recipient ID field checks nine digits and the Israeli check digit during entry and on prefill. Allocation preflight repeats the check. This does not verify identity or VAT registration.
 - SHAAM draft restoration requires the callback's explicit continue-document
   action and scopes browser-session context to the effective user's businesses.
   A dedicated `:shaam-return` snapshot freezes the exact editor before OAuth,
-  independently of ordinary workspace autosaves. It is consumed on continuation;
+  independently of ordinary workspace autosaves. Both invoice types stage
+  the same versioned allocation draft before leaving, so it also remains in
+  the incomplete list if OAuth is abandoned. Continuation uses its new version,
+  or loads that exact ID if the snapshot is missing. For older continuations,
   legacy server recovery queries only that business/type, never other drafts.
   Stale or missing context leaves the editor empty. Persisted
   payment rows are normalized from the database's `paymentAmount` field to the
   frontend's `paymentSum` field, retain sequential line numbers, and immediately
   recalculate the payment total before the restored document can be issued.
-- An allocation request is never sent for a mutable draft. The page first
-  creates a `PENDING_ALLOCATION` document and receives its reserved final
-  number and journal entry; it then sends only that persisted identity to the
-  backend. The backend saves the allocation before completing PDF issuance.
-  Choosing "הפק מספר הקצאה מאוחר יותר" records that pending document and
-journal now, without generating a PDF. White actions in the allocation decision
+- Immediate automatic allocation checks the outgoing invoice date, issuer and
+  recipient number formats and amount ranges before creating the pending
+  document. Local failures leave the editor and draft intact. Manual and
+  deferred issuance continue to use their existing validation paths.
+- On allocation failure after persistence, use the shared allocation-feedback
+  formatter for guidance and support metadata. Never display raw provider text.
+  Continue to the incomes page where the pending warning reads durable status.
+- For tax invoices and combined invoice receipts, the page first receives
+  draftId/version. Approval takes the locked draft identity only. Deferral
+  leaves a visible unissued draft with no number, journal or PDF. Display the
+  unfinished status and reporting exclusion in a compact editor notice.
+  Combined invoices also warn that the receipt is unissued and that any
+  payment received must be recorded on time.
+  White actions in the allocation decision
 dialog use the shared `WHITE_BORDER` variant and therefore have a black outline.
   The dialog's X updates its visibility via `visibleChange` and returns to
   editing the same document without starting issuance or requesting allocation.
-  Choosing "הפק מספר הקצאה באופן ידני" persists the same pending document,
+  Choosing "הפק מספר הקצאה באופן ידני" holds the reference on the draft,
   then navigates to the incomes page with `autoOpenAllocationFor` so the existing
   populated manual dialog opens immediately.
   Automatic allocation immediately shows a continuous loading dialog. Its
@@ -81,8 +92,8 @@ dialog use the shared `WHITE_BORDER` variant and therefore have a black outline.
   --ts-config=tsconfig.doc-preview.spec.json
   --include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false`.
 - Manage allocation numbers: the above-threshold decision dialog starts SHAAM
-  OAuth when needed. With a valid connection it persists the final pending
-  invoice, requests allocation, and finalizes it as one user-visible action.
+  OAuth when needed. With a valid connection it stages the invoice,
+  requests allocation, and finalizes it as one user-visible action.
   Deferring leaves the same pending record resumable from the incomes page.
   Tax invoices and tax invoice-receipts at or below the applicable threshold
   may request the same flow voluntarily. This choice is off by default, requires
@@ -234,3 +245,6 @@ Use the application's shared app-p-button for desktop draft actions.
 
 ## Chat draft entry
 Authenticated links with draftId/businessNumber require confirmation before any full draft load, including on a blank page or after refresh. Explicit selection in Saved Drafts opens directly on a blank editor and confirms replacement when work exists. Payload-only drafts restore email preference and expand fields needed to retain currency/address/withholding values. Customer lookup uses the selected issuing business and clears suggestions on business changes. See docs/features/agent-document-drafts.md.
+
+Validate pending allocation before automatic, deferred and manual creation.
+Keep the draft and display the server's ALLOCATION_PREFLIGHT guidance on failure.

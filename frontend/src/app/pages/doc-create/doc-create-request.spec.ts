@@ -271,15 +271,78 @@ describe('voluntary SHAAM allocation', () => {
     expect(page.openShaamDialog).toHaveBeenCalled();
   });
 
+  const validAllocationData = {
+    recipientId: '012345674', docDate: '2026-01-01', issuerBusinessNumber: '123456782',
+    totalVatApplicable: 100, totalWithoutVat: 0, totalDiscount: 0, totalVat: 18,
+    docType: DocumentType.TAX_INVOICE,
+  };
+
+  it('keeps the draft editable until all automatic allocation checks pass', () => {
+    const page = Object.create(DocCreatePage.prototype) as any;
+    page.documentRequestBusy = () => false;
+    page.createPDFIsLoading = signal(false);
+    page.allocationFlowLoading = signal(true);
+    page.savedDraftId = 7;
+    page.savedDraftVersion = 2;
+    page.messageService = { add: jasmine.createSpy() };
+    page.docCreateService = { createDoc: jasmine.createSpy().and.returnValue(of(null)) };
+    page.requestAllocationForPersistedDocument = jasmine.createSpy();
+    page.resetDocFormsAndDrafts = jasmine.createSpy();
+    const docData = { ...validAllocationData };
+    page.buildDocPayload = () => ({ docData });
+    for (const invalid of [{ recipientId: '012345675' }, { recipientId: '000000000' }, { issuerBusinessNumber: '' }, { issuerBusinessNumber: '123456789' },
+        { docDate: '2026-02-30' }, { totalDiscount: 101 }, { totalVat: NaN }]) {
+      Object.assign(docData, validAllocationData, invalid);
+      page.allocationFlowLoading.set(true);
+      page.createPendingAllocationDoc({ requestAllocation: true });
+      expect(page.createPDFIsLoading()).toBeFalse();
+      expect(page.allocationFlowLoading()).toBeFalse();
+      expect(page.messageService.add.calls.mostRecent().args[0].detail).toContain('לאחר התיקון');
+    }
+    expect(page.docCreateService.createDoc).not.toHaveBeenCalled();
+    expect(page.requestAllocationForPersistedDocument).not.toHaveBeenCalled();
+    expect(page.resetDocFormsAndDrafts).not.toHaveBeenCalled();
+    Object.assign(docData, validAllocationData);
+    page.createPendingAllocationDoc({ requestAllocation: true });
+    expect(page.docCreateService.createDoc).toHaveBeenCalledOnceWith(
+      jasmine.objectContaining({ draftId: 7, draftVersion: 2 }));
+  });
+
+  it('blocks invalid recipient before deferred numbering', () => {
+    const page = Object.create(DocCreatePage.prototype) as any;
+    page.documentRequestBusy = () => false;
+    page.createPDFIsLoading = signal(false);
+    page.messageService = { add: jasmine.createSpy() };
+    page.buildDocPayload = () => ({ docData: { ...validAllocationData, recipientId: '000000000' } });
+    page.docCreateService = { createDoc: jasmine.createSpy().and.returnValue(of(null)) };
+    page.createPendingAllocationDoc({ requestAllocation: false });
+    expect(page.docCreateService.createDoc).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft and reports a server preflight failure without requesting approval', () => {
+    const page = Object.create(DocCreatePage.prototype) as any;
+    page.documentRequestBusy = () => false;
+    page.createPDFIsLoading = signal(false);
+    page.allocationFlowLoading = signal(true);
+    page.savedDraftId = 7;
+    page.messageService = { add: jasmine.createSpy() };
+    page.buildDocPayload = () => ({ docData: { ...validAllocationData } });
+    page.docCreateService = { createDoc: () => throwError(() => ({
+      error: { code: 'ALLOCATION_PREFLIGHT', message: 'יש לתקן את התאריך' },
+    })) };
+    page.requestAllocationForPersistedDocument = jasmine.createSpy();
+    page.createPendingAllocationDoc({ requestAllocation: true });
+    expect(page.requestAllocationForPersistedDocument).not.toHaveBeenCalled();
+    expect(page.savedDraftId).toBe(7);
+    expect(page.allocationFlowLoading()).toBeFalse();
+    expect(page.messageService.add).toHaveBeenCalledWith(jasmine.objectContaining({ detail: 'יש לתקן את התאריך' }));
+  });
+
   it('persists a pending invoice before requesting its allocation', () => {
     const page = Object.create(DocCreatePage.prototype) as any;
     page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     const payload: any = {
-      docData: {
-        issuerBusinessNumber: '123456789',
-        recipientName: 'דנה לוי',
-        docType: DocumentType.TAX_INVOICE,
-      },
+      docData: { ...validAllocationData, recipientName: 'דנה לוי' },
     };
     page.documentRequestBusy = () => false;
     page.createPDFIsLoading = signal(false);
@@ -300,17 +363,34 @@ describe('voluntary SHAAM allocation', () => {
     expect(payload.docData.docStatus).toBe('PENDING_ALLOCATION');
     expect(payload.docData.allocationNum).toBeNull();
     expect(page.requestAllocationForPersistedDocument).toHaveBeenCalledWith(
-      '123456789',
+      '123456782',
       '20001',
       DocumentType.TAX_INVOICE,
       'דנה לוי',
     );
   });
 
+  it('shows safe allocation guidance on creation instead of the raw response', () => {
+    const page = Object.create(DocCreatePage.prototype) as any;
+    page.allocationNumberLoading = signal(false);
+    page.allocationFlowLoading = signal(false);
+    page.shaamService = { requestInvoiceAllocation: () => throwError(() => ({ status: 400, error: {
+      message: 'PrivateMarker', allocation: { state: 'VALIDATION_FAILED', code: '434', field: 'invoice_date' },
+    } })) };
+    page.messageService = { add: jasmine.createSpy() };
+    page.resetDocFormsAndDrafts = jasmine.createSpy();
+    page.router = { navigate: jasmine.createSpy() };
+    page.requestAllocationForPersistedDocument('123456789', '1', DocumentType.TAX_INVOICE);
+    const detail = page.messageService.add.calls.mostRecent().args[0].detail;
+    expect(detail).toContain('תאריך החשבונית');
+    expect(detail).not.toContain('PrivateMarker');
+  });
+
   it('does not repeat an Approval request after an unknown outcome', () => {
     const page = Object.create(DocCreatePage.prototype) as any;
     page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.allocationNumberLoading = signal(false);
+    page.allocationFlowLoading = signal(false);
     page.shaamService = {
       requestInvoiceAllocation: jasmine.createSpy().and.returnValue(
         throwError(() => ({status: 409, error: {code: 'ALLOCATION_OUTCOME_UNKNOWN'}})),

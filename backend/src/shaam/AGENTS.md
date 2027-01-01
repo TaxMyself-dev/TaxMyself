@@ -113,6 +113,15 @@ normal tsandbox flow is therefore treated as no recovery and proceeds to the
 Approval test, while manual recovery still fails without writing. Network,
 authentication and ambiguous details errors always block Approval.
 
+Allocation status resolves the authorized business and document before reading
+attempts. Only an admin actor (same UsersService check as AdminGuard) receives
+up to five summaries for that document, newest first. Approval failures retain
+only the first recognized issue from errors or message.errors. The existing
+provider_error_code holds an allowlisted code and optional colon-separated field.
+Revalidate historical values on read. Local preflight failures have no attempt
+ID or timestamp. Local amount mismatches retain the existing terminal validation
+state. Never infer a retry from a diagnostic or from missing history.
+
 The low-level invoice client emits one structured outcome log per external
 Approval, confirmation-recovery or allocation-details call. These events are
 safe for production operations: they include only the operation, environment,
@@ -136,7 +145,12 @@ sandbox issuers are needed. The guard covers connection status, OAuth
 initiation, Approval and recovery; it never applies in production.
 
 Invoice allocation must never accept totals, dates, VAT numbers,
-`invoice_reference_number` or `INVOICE_ID` from the browser. `INVOICE_ID` is
+`invoice_reference_number` or `INVOICE_ID` directly from the browser.
+New tax invoice and combined invoice/receipt requests use an owner-scoped
+versioned draft. Reserve the next series value before submission. The request
+UUID identifies the attempt. Persist approval on the held draft before posting,
+never repeat an ambiguous request, and retry a failed local completion locally.
+See docs/features/shaam-allocation-state-machine.md. For legacy rows `INVOICE_ID` is
 stable (`KT-{issuerBusinessNumber}-{generalDocIndex}`), and a returned
 allocation number is committed to `Documents.allocationNum` before PDF/journal
 finalization. A retry with a stored number finalizes the same document without
@@ -187,3 +201,13 @@ both Invoice Information endpoints must be v2.
 
 ## Related topics
 Depends on: business ownership, Firebase/delegation guard, documents invoice-allocation flow, and reports uniform-file generation.
+
+## Recipient corrections
+See docs/features/shaam-allocation-state-machine.md for the narrow owner-confirmed
+exception to the payload freeze. The new attempt references its rejected
+predecessor through corrected_attempt_id. Keep previous_recipient_id and
+previous_recipient_name excluded from default reads, status and logs. Never replay ambiguous requests.
+
+utils/approval-preflight.ts contains the local checks for new pending invoices
+and the software number shared with the Approval payload builder. Check the
+InvoiceRequest schema and the date-window FAQ in the allocation state machine.

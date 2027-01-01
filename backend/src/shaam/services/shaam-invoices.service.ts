@@ -1,3 +1,4 @@
+import { allocationIssue } from '../utils/allocation-issue';
 import {
   Injectable,
   Logger,
@@ -49,11 +50,7 @@ export class ShaamInvoicesService {
     const difference = Math.abs(paymentAmountIncludingVat - expected);
 
     if (difference > 0.01) {
-      throw new BadRequestException(
-        `payment_amount_including_vat (${paymentAmountIncludingVat}) must equal payment_amount (${paymentAmount}) + vat_amount (${vatAmount}). Difference: ${difference.toFixed(
-          2,
-        )}`,
-      );
+      throw new BadRequestException({ code: 'LOCAL_AMOUNT_MISMATCH' });
     }
 
     const approvalUrl = this.urls.invoicesApproval;
@@ -76,7 +73,7 @@ export class ShaamInvoicesService {
       );
 
       this.logSuccess('approval', approvalUrl, startedAt, response.status, {
-        approved: response.data?.approved,
+        approved: response.data?.approved === true,
         confirmationReturned: Boolean(response.data?.confirmation_number),
       });
 
@@ -87,7 +84,10 @@ export class ShaamInvoicesService {
     } catch (error: any) {
       this.logFailure('approval', approvalUrl, startedAt, error);
 
-      throw this.handleError(error);
+      const status = this.safeHttpStatus(error?.response?.status) ?? HttpStatus.REQUEST_TIMEOUT;
+      const issue = allocationIssue(error?.response?.data);
+      const failure = new HttpException({ errors: [issue], statusCode: status }, status);
+      throw status === 401 || status === 403 ? markShaamAuthorizationRejection(failure) : failure;
     }
   }
 
@@ -227,9 +227,7 @@ export class ShaamInvoicesService {
       httpStatus: this.safeHttpStatus(error?.response?.status),
       durationMs: Date.now() - startedAt,
       errorCategory: this.errorCategory(error),
-      providerErrorId: this.safeProviderErrorId(
-        error?.response?.data?.error_id,
-      ),
+      providerErrorId: allocationIssue(error?.response?.data).code,
       providerReason: this.providerReason(error),
     });
   }
@@ -260,14 +258,6 @@ export class ShaamInvoicesService {
     const code = String(error?.code || '').toUpperCase();
     if (code === 'ECONNABORTED' || code === 'ETIMEDOUT') return 'timeout';
     return 'network_or_unknown';
-  }
-
-  private safeProviderErrorId(value: unknown): string | null {
-    if (typeof value !== 'string') return null;
-    const normalized = value.trim();
-    return /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/.test(normalized)
-      ? normalized
-      : null;
   }
 
   private providerReason(error: any): string {

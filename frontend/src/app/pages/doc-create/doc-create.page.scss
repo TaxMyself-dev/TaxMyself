@@ -8,6 +8,22 @@
   padding-right: 20px;
 }
 
+.allocation-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: .625rem;
+  padding: .75rem 1rem;
+  margin-block-end: 1rem;
+  background: var(--kit-sand);
+  color: var(--kit-amber);
+  border-radius: .625rem;
+  line-height: 1.45;
+
+  svg { flex: none; margin-block-start: .1rem; }
+  strong, span { display: block; }
+  span { font-size: .9375rem; text-wrap: pretty; }
+}
+
 .withholding-tax-container {
   margin-top: 1rem;
   margin-bottom: 1rem;

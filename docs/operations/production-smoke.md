@@ -98,13 +98,22 @@ release uses the same guarded flow:
 .\scripts\deploy frontend
 ```
 
-For a faster release after the local suites have already passed on the exact
-commit, `-SkipLocalTests` skips only the backend Jest suite and the smoke
-configuration unit tests. It can be combined with any target:
+### Focused deployment
+
+The authorized operator first confirms the reviewed revision has passed the
+[focused release gates](../coordination/QUALITY_GATES.md#focused-release-verification)
+and has all required approvals. The following option skips both backend Jest
+and local smoke configuration tests. It does not select or run focused tests.
+Record those results beforehand, including separate smoke configuration
+checks when affected. Never use this option to bypass a relevant failure.
+For a single target add backend or frontend before the option.
 
 ```powershell
 .\scripts\deploy -SkipLocalTests
 ```
+
+Without this option deploy runs the full local suites. The optional
+scripts/verify-release command always requires full local checks.
 
 There is intentionally no unverified direct-promotion mode. Dependency
 installation, production builds, candidate readiness, preview browser smoke,
