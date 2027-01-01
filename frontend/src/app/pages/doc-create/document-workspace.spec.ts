@@ -254,6 +254,7 @@ describe('complete partial document route round trip', () => {
     history.replaceState(previousHistoryState, '');
     sessionStorage.removeItem('draft_businessNumber');
     sessionStorage.removeItem('draft_docType');
+    sessionStorage.removeItem('allocation_draft_id');
     Object.keys(sessionStorage).filter(k => k.startsWith(DocumentWorkspaceStore.prefix))
       .forEach(k => sessionStorage.removeItem(k));
   });
@@ -528,13 +529,15 @@ describe('complete partial document route round trip', () => {
     original.parentDocNumber = '5001';
     original.savedDraftId = 7; original.savedDraftVersion = 2;
     spyOn(original, 'buildDocPayload').and.returnValue({docData: {issuerBusinessNumber: 'b2'}});
-    api.saveDraft = jasmine.createSpy().and.returnValue(of({success: true}));
+    api.createDoc = jasmine.createSpy().and.returnValue(of({draftId: 7, version: 3}));
     const shaam: any = TestBed.inject(ShaamService);
     shaam.initiateOAuthFlow = jasmine.createSpy();
     original.showShaamConnectionRequiredDialog();
     tick(150);
     const confirmation = TestBed.inject(ConfirmationService).confirm as jasmine.Spy;
     confirmation.calls.mostRecent().args[0].accept();
+    expect(api.createDoc).toHaveBeenCalledWith(jasmine.objectContaining({draftId: 7, draftVersion: 2,
+      docData: jasmine.objectContaining({docStatus: 'PENDING_ALLOCATION'})}));
     expect(shaam.initiateOAuthFlow).toHaveBeenCalledWith('b2', jasmine.any(Function));
     const another = create();
     expect(another.parentDocNumber).toBeNull();
@@ -549,11 +552,26 @@ describe('complete partial document route round trip', () => {
     expect(returned.lineItemsDraft()[0].description).toBe('Service');
     expect(returned.transferDetailsForm.get('accountNumber').value).toBe('0099');
     expect(returned.parentDocNumber).toBe('5001');
-    expect(returned.savedDraftId).toBe(7); expect(returned.savedDraftVersion).toBe(2);
+    expect(returned.savedDraftId).toBe(7); expect(returned.savedDraftVersion).toBe(3);
+    expect(returned.allocationDraftOpen).toBeTrue();
+    expect(returned.requestAllocationVoluntarily()).toBeTrue();
     expect(api.loadDraft).not.toHaveBeenCalled();
     expect(sessionStorage.getItem('draft_businessNumber')).toBeNull();
     expect(store.read(returned.shaamReturnWorkspaceKey)).toBeNull();
   }));
+  it('recovers a staged invoice receipt by exact ID after OAuth when the editor snapshot is gone', () => {
+    sessionStorage.setItem('draft_businessNumber', 'b2');
+    sessionStorage.setItem('draft_docType', DocumentType.TAX_INVOICE_RECEIPT);
+    sessionStorage.setItem('allocation_draft_id', '17');
+    api.getDocumentDraft.and.returnValue(of({id:17, version:4, status:'ALLOC_WAIT', businessNumber:'b2',
+      docType:DocumentType.TAX_INVOICE_RECEIPT, payload:{docData:{recipientName:'Customer'},linesData:[],paymentData:[]}}));
+    const page = create({extras: {info: {resumeShaamDraft: true}}});
+    expect(api.getDocumentDraft).toHaveBeenCalledOnceWith(17, 'b2');
+    expect(api.loadDraft).not.toHaveBeenCalled();
+    expect(page.savedDraftVersion).toBe(4);
+    expect(page.allocationDraftOpen).toBeTrue();
+    expect(sessionStorage.getItem('allocation_draft_id')).toBeNull();
+  });
   it('restores the selected OAuth document only after the continue action', () => {
     sessionStorage.setItem('draft_businessNumber', 'b2');
     sessionStorage.setItem('draft_docType', DocumentType.TAX_INVOICE);

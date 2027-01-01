@@ -1,4 +1,6 @@
-import { IsEnum, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsIsraeliId } from '../../shared/israeli-id';
+import { IsInt, Min, IsIn, Equals, IsObject, IsUUID, ValidateNested, IsEnum, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { DocumentType } from '../../enum';
 import { ShaamInvoiceAllocationResolutionAction } from '../entities/shaam.enums';
 
@@ -9,6 +11,19 @@ export class ShaamDocumentAllocationDto {
 
   @IsEnum(DocumentType)
   docType: DocumentType;
+}
+
+export class RecipientCorrectionDto {
+  @IsUUID('4') rejectedRequestId: string;
+  @IsIsraeliId() recipientId: string;
+  @IsOptional() @IsString() @MaxLength(255) @Matches(/^[^<>\x00-\x1f]+$/)
+  recipientName?: string;
+  @Equals(true) confirmed: boolean;
+}
+
+export class SubmitAllocationDto extends ShaamDocumentAllocationDto {
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => RecipientCorrectionDto)
+  correction?: RecipientCorrectionDto;
 }
 
 export class ShaamAllocationResolutionDto {
@@ -52,4 +67,11 @@ export interface ShaamInvoiceDetailsDto {
 export interface ShaamInvoiceDetailsResponseDto {
   status?: number;
   message?: ShaamInvoiceDetailsDto | string | null;
+}
+
+export class DraftAllocationDto {
+  @IsInt() @Min(1) draftId: number;
+  @IsInt() @Min(1) version: number;
+  @IsIn(['request','approved','manual','without']) action: 'request' | 'approved' | 'manual' | 'without';
+  @IsOptional() @IsString() @Matches(/^\d{9,50}$/) allocationNumber?: string;
 }

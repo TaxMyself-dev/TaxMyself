@@ -1,3 +1,4 @@
+import { BillingModule } from '../billing/billing.module';
 import { Module } from '@nestjs/common';
 import { HttpModule } from '@nestjs/axios';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -49,6 +50,7 @@ import { UniformFileSubmissionService } from './services/uniform-file-submission
       Documents,
       ShaamInvoiceAllocationAttempt,
     ]),
+    BillingModule,
     BusinessModule,
     DocumentsModule,
     UsersModule,

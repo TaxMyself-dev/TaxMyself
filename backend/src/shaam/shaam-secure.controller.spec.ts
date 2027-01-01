@@ -45,7 +45,12 @@ describe('ShaamSecureController', () => {
       buildAuthorizeUrl: jest.fn(),
       exchangeCodeForDailyToken: jest.fn(),
     };
+    const users = { isAdmin: jest.fn().mockResolvedValue(false) };
     const documentAllocation = {
+      outstanding: jest.fn(),
+      finishDraft: jest.fn(),
+      requestDraft: jest.fn(),
+      getStatus: jest.fn(),
       requestAndFinalize: jest.fn().mockResolvedValue({ success: true }),
       recoverAndFinalize: jest.fn().mockResolvedValue({ success: true }),
     };
@@ -63,9 +68,10 @@ describe('ShaamSecureController', () => {
       documentAllocation as any,
       uniformSubmissions as any,
       { enabled: false, environment: ShaamEnvironment.TSANDBOX } as any,
+      users as any,
     );
     return {
-      controller,
+      controller, users,
       businessService,
       states,
       connections,
@@ -79,6 +85,50 @@ describe('ShaamSecureController', () => {
   const request = {
     user: { firebaseId: 'effective-owner', actorFirebaseId: 'effective-owner' },
   };
+
+  it('requires the authorized owner for draft issuance and never contacts the provider for local completion', async () => {
+    const {controller, documentAllocation, connections} = setup();
+    const dto = {action: 'without' as const, draftId: 3, version: 4};
+    await expect(controller.draftAllocation({...request, isDelegatedAccess: true}, 'business', dto))
+      .rejects.toThrow(ForbiddenException);
+    await controller.draftAllocation(request, 'business', dto);
+    expect(documentAllocation.finishDraft).toHaveBeenCalledTimes(1);
+    expect(connections.getValidAccessToken).not.toHaveBeenCalled();
+    expect(documentAllocation.requestDraft).not.toHaveBeenCalled();
+  });
+
+  it('does not send or expose drafts for an unauthorized business', async () => {
+    const {controller, documentAllocation} = setup(null);
+    await expect(controller.outstanding(request,'other')).rejects.toThrow();
+    await expect(controller.draftAllocation(request,'other',{action:'request',draftId:1,version:2})).rejects.toThrow();
+    expect(documentAllocation.outstanding).not.toHaveBeenCalled();
+    expect(documentAllocation.requestDraft).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('uses the actual actor for history, admin=%s', async admin => {
+    const { controller, users, documentAllocation } = setup();
+    users.isAdmin.mockResolvedValue(admin);
+    await controller.allocationStatus({ user: { firebaseId: 'owner', actorFirebaseId: 'actor' } },
+      'business', { docNumber: '1', docType: 'TAX_INVOICE' } as any);
+    expect(users.isAdmin).toHaveBeenCalledWith('actor');
+    expect(documentAllocation.getStatus).toHaveBeenCalledWith(
+      DEFAULT_SHAAM_TSANDBOX_INVOICE_BUSINESS_NUMBER, '1', 'TAX_INVOICE', admin);
+  });
+
+  it('only offers correction to a direct owner', async () => {
+    const { controller, documentAllocation } = setup();
+    documentAllocation.getStatus.mockResolvedValue({ canCorrectRecipient: true });
+    const dto = { docNumber: '1', docType: 'TAX_INVOICE' } as any;
+    expect((await controller.allocationStatus(request, 'business', dto)).canCorrectRecipient).toBe(true);
+    expect((await controller.allocationStatus({ ...request, isDelegatedAccess: true }, 'business', dto))
+      .canCorrectRecipient).toBe(false);
+  });
+
+  it('does not query history outside the authorized business', async () => {
+    const { controller, documentAllocation } = setup(null);
+    await expect(controller.allocationStatus(request, 'other', {} as any)).rejects.toThrow();
+    expect(documentAllocation.getStatus).not.toHaveBeenCalled();
+  });
 
   it('scopes OAuth initiation to the owner and records the real actor', async () => {
     const { controller, businessService, states } = setup();
@@ -182,7 +232,17 @@ describe('ShaamSecureController', () => {
       DEFAULT_SHAAM_TSANDBOX_INVOICE_BUSINESS_NUMBER,
       '20000',
       'TAX_INVOICE',
+      undefined,
     );
+  });
+
+  it('passes only the correction alongside the existing invoice identity for an owner', async () => {
+    const { controller, documentAllocation } = setup();
+    const correction = { confirmed: true, recipientId: '012345674', rejectedRequestId: '00000000-0000-4000-8000-000000000001' };
+    await controller.submitApproval(request, DEFAULT_SHAAM_TSANDBOX_INVOICE_BUSINESS_NUMBER,
+      { docNumber: '20000', docType: 'TAX_INVOICE_RECEIPT', correction } as any);
+    expect(documentAllocation.requestAndFinalize).toHaveBeenCalledWith('server-token', 'effective-owner',
+      'effective-owner', DEFAULT_SHAAM_TSANDBOX_INVOICE_BUSINESS_NUMBER, '20000', 'TAX_INVOICE_RECEIPT', correction);
   });
 
   it('requires reconnection without exposing a token', async () => {

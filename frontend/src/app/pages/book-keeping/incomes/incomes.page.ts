@@ -1,8 +1,12 @@
+import { allocationFeedback, allocationError, draftFeedback } from 'src/app/services/allocation-feedback';
+import { israeliIdValidator } from 'src/app/shared/israeli-id';
+import type { RecipientCorrection, ShaamAllocationStatus } from 'src/app/services/shaam.service';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
-import { Component, OnInit, signal, inject } from '@angular/core';
-import { EMPTY, of, throwError } from 'rxjs';
+import { Component, OnInit, signal, inject, ViewChild, TemplateRef } from '@angular/core';
+import { EMPTY, forkJoin, of, throwError } from 'rxjs';
 import { catchError, finalize, map, switchMap, take } from 'rxjs/operators';
 import { DocumentsService } from 'src/app/services/documents.service';
+import { DateService } from 'src/app/services/date.service';
 import { GenericService } from 'src/app/services/generic.service';
 import { IColumnDataTable, IMobileCardConfig, IRowDataTable, IUserData } from 'src/app/shared/interface';
 import {
@@ -18,7 +22,7 @@ import { AuthService } from 'src/app/services/auth.service';
 import { FilesService } from 'src/app/services/files.service';
 import { DocTypeDisplayName, DocumentType } from '../../doc-create/doc-cerate.enum';
 import { FilterField } from 'src/app/components/filter-tab/filter-fields-model.component';
-import { FormBuilder, FormGroup } from '@angular/forms';
+import { FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { Router } from '@angular/router';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
@@ -26,7 +30,7 @@ import { DialogService } from 'primeng/dynamicdialog';
 import { DocSuccessDialogComponent } from 'src/app/components/create-doc-success-dialog/create-doc-success-dialog.component';
 import {
   SHAAM_TSANDBOX_BUSINESS_NOT_ALLOWED,
-  ShaamService,
+  ShaamService, AllocationDraft, incompleteNotice,
 } from 'src/app/services/shaam.service';
 
 // Israeli Tax Authority page where the user manually requests an allocation number.
@@ -55,6 +59,90 @@ export class IncomesPage implements OnInit {
   private router = inject(Router);
   private dialogService = inject(DialogService);
   private shaamService = inject(ShaamService);
+
+  private readonly dates = inject(DateService);
+  readonly selectedDraft = signal<AllocationDraft | null>(null);
+  readonly issuedLoadFailed = signal(false);
+  readonly draftAction = signal<number | null>(null);
+  readonly draftLoadFailed = signal(false);
+  readonly draftFeedback = draftFeedback;
+  readonly receiptType = DocumentType.TAX_INVOICE_RECEIPT;
+  private draftRequest = 0;
+
+  // Only the server's allocation queue can add an unnumbered row to this view.
+  private allocationRows(drafts: AllocationDraft[], business: string, start?: string, end?: string, type?: string) {
+    const from = start && this.dates.toIsoDate(start);
+    const until = end && this.dates.toIsoDate(end);
+    return drafts.filter(draft => {
+      if (draft.businessNumber !== business || !draft.allocation?.state ||
+          (draft.docType !== DocumentType.TAX_INVOICE && draft.docType !== this.receiptType) ||
+          (type && draft.docType !== type)) return false;
+      const day = this.dates.toIsoDate(draft.docDate);
+      return (!from || day >= from) && (!until || day <= until);
+    }).map(draft => ({
+      id: 'allocation-' + draft.draftId,
+      allocationDraft: draft,
+      docType: DocTypeDisplayName[draft.docType as DocumentType],
+      docDate: draft.docDate,
+      docNumber: '—',
+      recipientName: draft.recipientName,
+      sumAftDisWithVAT: this.gs.addComma(draft.amount),
+      docStatus: draft.allocation.state === 'APPROVED'
+        ? 'הקצאה התקבלה · השלמת הפקה' : 'ממתין להשלמת הפקה',
+    }));
+  }
+
+  editIncomplete(row: AllocationDraft) {
+    if (!row.editable || this.draftAction()) return;
+    this.router.navigate(['/doc-create'], {queryParams: {draftId: row.draftId, businessNumber: row.businessNumber}});
+  }
+
+  continueManual(row: AllocationDraft) {
+    this.pendingFinalizeRow.set({...row.manual, allocationDraft: row} as any);
+    this.allocationInputValue = '';
+    this.manualAllocationItemDescription.set(row.manual?.['description'] ?? '');
+    this.showAllocationInputDialog.set(true);
+  }
+
+  withoutAllocation(row: AllocationDraft) {
+    if (!row.editable || this.draftAction()) return;
+    this.confirmationService.confirm({
+      header: 'הפקה ללא מספר הקצאה',
+      message: 'המסמך יופק סופית ויירשם בספרים. אם נדרשת הקצאה, הלקוח לא יוכל לנכות מס תשומות ללא מספר תקף. לאחר ההפקה לא ניתן יהיה לערוך את המסמך.',
+      acceptLabel: 'הפק ללא מספר הקצאה', rejectLabel: 'חזרה',
+      accept: () => this.completeDraft(row, 'without'),
+    });
+  }
+
+  completeDraft(row: AllocationDraft, action: 'request' | 'approved' | 'manual' | 'without', number?: string) {
+    if (this.draftAction() || row.businessNumber !== this.selectedBusinessNumber()) return;
+    if ((action === 'request' || action === 'without') && !row.editable) return;
+    if (action === 'approved' && row.allocation.state !== 'APPROVED') return;
+    if (action === 'manual' && !row.manual) return;
+    this.draftAction.set(row.draftId);
+    this.shaamService.handleDraft(row, action, number).pipe(take(1),
+      finalize(() => {
+        this.draftAction.set(null);
+        if (row.businessNumber === this.selectedBusinessNumber())
+          this.fetchDocuments(row.businessNumber, this.startDate, this.endDate, this.form?.value?.docType);
+      })).subscribe({
+      next: result => {
+        if (row.businessNumber !== this.selectedBusinessNumber()) return;
+        if (result?.success && result.docNumber) {
+          this.dialogService.open(DocSuccessDialogComponent, {header: '', width: '400px', rtl: true,
+            data: {docNumber: result.docNumber, file: result.file, copyFile: result.copyFile,
+              docType: DocTypeDisplayName[row.docType as DocumentType]}});
+        } else this.messageService.add({severity: 'warn', summary: incompleteNotice,
+          detail: allocationFeedback(result?.allocation), life: 12000});
+      },
+      error: err => {
+        if (row.businessNumber !== this.selectedBusinessNumber()) return;
+        this.messageService.add({severity: 'warn', summary: 'יש לבדוק את מצב ההפקה',
+          detail: err?.error?.code === 'ALLOCATION_SERIES_HELD' ? err.error.message :
+            action === 'manual' ? 'בדקו את מספר ההקצאה ואת מצב המסמך ברשימה.' : allocationError(err), life: 12000});
+      },
+    });
+  }
 
   // For the allocation-number entry dialog
   readonly buttonSize = ButtonSize;
@@ -89,10 +177,21 @@ export class IncomesPage implements OnInit {
   myDocuments: any;
   fileActions = signal<IGenericTableAction[]>([]);
 
+  @ViewChild('statusCell', { static: true }) statusCell!: TemplateRef<any>;
+  readonly correctionForm = this.fb.nonNullable.group({
+    recipientId: ['', [Validators.required, israeliIdValidator]],
+    recipientName: ['', [Validators.maxLength(255), Validators.pattern(/^[^<>\x00-\x1f]+$/)]],
+  });
+  readonly correcting = signal(false);
+  readonly allocationFeedback = allocationFeedback;
+  readonly allocationStatus = signal<ShaamAllocationStatus | null | undefined>(undefined);
+
   mobileCardConfig: IMobileCardConfig = {
+    useCellTemplates: true,
     primaryFields: [DocumentsTableColumns.DOC_TYPE],
     highlightedField: DocumentsTableColumns.DOC_SUM,
     dateField: DocumentsTableColumns.DOC_DATE,
+    summaryFields: [DocumentsTableColumns.DOC_NUMBER, DocumentsTableColumns.RECIPIENT_NAME, DocumentsTableColumns.DOC_STATUS],
     hiddenFields: [],
   };
 
@@ -145,14 +244,17 @@ export class IncomesPage implements OnInit {
   // Init
   // ===========================
   async ngOnInit() {
+    this.documentsTableFields.find(column => column.name === DocumentsTableColumns.DOC_STATUS)!.cellTemplate = this.statusCell;
 
     this.setFileActions();
 
     this.userData = this.authService.getUserDataFromLocalStorage();
     this.businessStatus = this.userData.businessStatus;
     const businesses = this.gs.businesses();
-    this.selectedBusinessNumber.set(businesses[0].businessNumber);
-    this.selectedBusinessName.set(businesses[0].businessName);
+    const requested = this.router.parseUrl?.(this.router.url)?.queryParams?.['businessNumber'];
+    const selected = businesses.find(b => b.businessNumber === requested) ?? businesses[0];
+    this.selectedBusinessNumber.set(selected.businessNumber);
+    this.selectedBusinessName.set(selected.businessName);
 
     // Create the form with essential controls early
     this.form = this.fb.group({
@@ -219,6 +321,7 @@ export class IncomesPage implements OnInit {
     const autoOpenRow = nav?.extras?.state?.['autoOpenAllocationFor'] ?? fromHistory.autoOpenAllocationFor;
     if (autoOpenRow) {
       this.pendingFinalizeRow.set(autoOpenRow as IRowDataTable);
+      this.manualAllocationItemDescription.set(autoOpenRow.description ?? '');
       this.allocationInputValue = '';
       this.showAllocationInputDialog.set(true);
       // Clear it so a normal refresh of this page doesn't reopen the dialog.
@@ -257,15 +360,24 @@ export class IncomesPage implements OnInit {
     docType?: string
   ): void {
 
-    console.log("fetchDocuments →", { businessNumber, startDate, endDate, docType });
-
+    const request = ++this.draftRequest;
+    this.selectedDraft.set(null);
+    this.draftLoadFailed.set(false);
+    this.issuedLoadFailed.set(false);
     this.isLoadingDataTable.set(true);
 
-    this.myDocuments = this.documentsService
+    const pending = businessNumber ? this.shaamService.allocationDrafts(businessNumber).pipe(
+      map(drafts => this.allocationRows(drafts, businessNumber, startDate, endDate, docType)),
+      catchError(() => {
+        if (request === this.draftRequest) this.draftLoadFailed.set(true);
+        return of([]);
+      }),
+    ) : of([]);
+
+    const issued = this.documentsService
   .getDocuments(businessNumber, startDate, endDate, docType)
   .pipe(
     map((rows: any[]) => {
-      console.log("📄 Documents fetched:", rows); // 👈 REAL PRINT HERE
       return rows.map(row => {
         // Format parent document: type + number (if exists)
         // Use HTML with <br> for multi-line display
@@ -303,30 +415,18 @@ export class IncomesPage implements OnInit {
         };
       });
     }),
-    catchError(err => {
-      console.error("Error fetching documents:", err);
-      return EMPTY;
+    catchError(() => {
+      if (request === this.draftRequest) this.issuedLoadFailed.set(true);
+      return of([]);
     }),
-    finalize(() => this.isLoadingDataTable.set(false))
   );
 
-
-    // this.myDocuments = this.documentsService
-    //   .getDocuments(businessNumber, startDate, endDate, docType)
-    //   .pipe(
-    //     catchError(err => {
-    //       console.error('Error fetching documents:', err);
-    //       return EMPTY;
-    //     }),
-    //     finalize(() => this.isLoadingDataTable.set(false)),
-    //     map((rows: any[]) =>
-    //       rows.map(row => ({
-    //         ...row,
-    //         sum: this.gs.addComma(Math.abs(row.sum as number)),
-    //       }))
-    //     )
-    //   )
-
+    this.myDocuments = forkJoin({ pending, issued }).pipe(
+      map(rows => [...rows.pending, ...rows.issued]),
+      finalize(() => {
+        if (request === this.draftRequest) this.isLoadingDataTable.set(false);
+      }),
+    );
   }
 
 
@@ -486,6 +586,23 @@ export class IncomesPage implements OnInit {
     this.pendingFinalizeRow.set(row);
     this.allocationInputValue = '';
     this.showAllocationMethodDialog.set(true);
+    this.correcting.set(false);
+    this.correctionForm.reset();
+    this.allocationStatus.set(undefined);
+    const type = this.resolveDocType(row);
+    const business = (row as any).issuerBusinessNumber || this.selectedBusinessNumber();
+    if (!type || !business) {
+      this.allocationStatus.set(null);
+      return;
+    }
+    this.shaamService.getInvoiceAllocationStatus(business, docNumber, type).pipe(
+      take(1), catchError(() => of(null)),
+    ).subscribe(status => {
+      if (this.pendingFinalizeRow() !== row) return;
+      this.allocationStatus.set(status ? {
+        ...status, history: status.history?.filter(attempt => attempt.requestId !== status.requestId),
+      } : null);
+    });
   }
 
   cancelAllocationMethodDialog(): void {
@@ -502,6 +619,29 @@ export class IncomesPage implements OnInit {
     if (!row) return;
     this.showAllocationMethodDialog.set(false);
     this.getAllocationFromTaxAuthority(row);
+  }
+
+  confirmRecipientCorrection(): void {
+    const row = this.pendingFinalizeRow();
+    const status = this.allocationStatus();
+    if (!row || !status?.canCorrectRecipient || !status.requestId || this.correctionForm.invalid) return;
+    const { recipientId, recipientName } = this.correctionForm.getRawValue();
+    const correction: RecipientCorrection = {
+      recipientId, recipientName: recipientName.trim() || undefined,
+      rejectedRequestId: status.requestId, confirmed: true,
+    };
+    this.confirmationService.confirm({
+      header: 'אישור תיקון ושליחה מחדש',
+      message: 'בדקתי באתר רשות המסים שהבקשה נדחתה בגלל פרטי המקבל ושאין מספר הקצאה. המסמך טרם נמסר ולא דווח. התיקון יישמר במסמך הקיים גם אם הבקשה תידחה שוב.',
+      acceptLabel: 'אישור ושליחה לשע״מ', rejectLabel: 'חזרה', rejectVisible: true,
+      accept: () => {
+        if (this.pendingFinalizeRow() !== row || this.allocationStatus() !== status || !this.correcting()) return;
+        this.correcting.set(false);
+        this.correctionForm.reset();
+        this.showAllocationMethodDialog.set(false);
+        this.resumeAutomaticAllocation(row, correction);
+      },
+    });
   }
 
   chooseAutomaticAllocation(): void {
@@ -550,7 +690,7 @@ export class IncomesPage implements OnInit {
     });
   }
 
-  private resumeAutomaticAllocation(row: IRowDataTable): void {
+  private resumeAutomaticAllocation(row: IRowDataTable, correction?: RecipientCorrection): void {
     const businessNumber = ((row as any).issuerBusinessNumber as string) || this.selectedBusinessNumber();
     const docNumber = ((row as any).docNumber ?? (row as any).doc_number)?.toString();
     const docType = this.resolveDocType(row);
@@ -564,27 +704,25 @@ export class IncomesPage implements OnInit {
 
     this.shaamService.getInvoiceAllocationStatus(businessNumber, docNumber, docType).pipe(
       switchMap((status) => {
+        if (correction) {
+          if (status.canCorrectRecipient && status.requestId === correction.rejectedRequestId) {
+            return this.shaamService.requestInvoiceAllocation(businessNumber, docNumber, docType, correction);
+          }
+          return throwError(() => ({ status: 409, error: { allocation: status } }));
+        }
         if (status.canRequest || status.canFinalizeLocally) {
           return this.shaamService.requestInvoiceAllocation(businessNumber, docNumber, docType);
         }
-        const detail = status.requiresAdminResolution
-          ? 'תוצאת הבקשה הקודמת אינה ידועה. אין לשלוח שוב לפני בירור מנהל מול רשות המסים.'
-          : status.state === 'PROCESSING'
-            ? 'בקשת ההקצאה עדיין מתבצעת. יש להמתין ולא לשלוח בקשה נוספת.'
-            : 'לא ניתן לשלוח בקשת הקצאה נוספת במצב הנוכחי.';
-        return throwError(() => ({ status: 409, error: { code: status.state, message: detail } }));
+        return throwError(() => ({ status: 409, error: { allocation: status } }));
       }),
       take(1),
       finalize(() => this.gs.dismissLoader()),
       catchError((error) => {
-        console.error('resumeAutomaticAllocation failed', error);
         this.messageService.add({
           severity: 'error',
           summary: 'ההקצאה לא הושלמה',
-          detail: error?.status === 428
-            ? 'נדרשת התחברות מחדש לשע״מ.'
-            : (error?.error?.message || 'לא התקבלה תשובה ודאית. המסמך נשאר שמור וממתין להמשך טיפול.'),
-          life: 7000,
+          detail: allocationError(error),
+          life: 15000,
           key: 'br',
         });
         return EMPTY;
@@ -594,7 +732,7 @@ export class IncomesPage implements OnInit {
         this.messageService.add({
           severity: 'warn',
           summary: 'החשבונית לא אושרה',
-          detail: response?.message || 'המסמך נשאר שמור וממתין להמשך טיפול.',
+          detail: allocationFeedback(response?.allocation),
           life: 6000,
           key: 'br',
         });
@@ -639,6 +777,10 @@ export class IncomesPage implements OnInit {
     const row = this.pendingFinalizeRow();
     if (!value || !row) return;
     this.showAllocationInputDialog.set(false);
+    if ((row as any).allocationDraft) {
+      this.completeDraft((row as any).allocationDraft, 'manual', value);
+      return;
+    }
     this.callFinalize(row, value);
   }
 

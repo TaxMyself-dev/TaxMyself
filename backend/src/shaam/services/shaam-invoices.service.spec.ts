@@ -348,4 +348,24 @@ describe('ShaamInvoicesService', () => {
       'Invalid production SHAAM URL: invoiceDetails',
     );
   });
+  it.each([true, false])('sanitizes HTTP 400 errors, nested=%s', async nested => {
+    process.env.SHAAM_ENV = 'tsandbox';
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const errors = [{ code: 'PrivateMarker', param: 'PrivateMarker' },
+      { code: 434, param: 'invoice_date', message: 'PrivateMarker' }];
+    const data = nested ? { message: { errors } } : { errors };
+    const service = new ShaamInvoicesService({ post: () => throwError(() => ({
+      response: { status: 400, data: { ...data, error_id: 'PrivateMarker' } },
+    })) } as any);
+    const failure = await service.submitApproval('synthetic', {} as any).catch(error => error);
+    expect(failure.getResponse()).toEqual({ statusCode: 400, errors: [{ code: '434', field: 'invoice_date' }] });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('PrivateMarker');
+  });
+  it('does not include amounts in local validation failures', async () => {
+    const post = jest.fn();
+    const service = new ShaamInvoicesService({ post } as any);
+    await expect(service.submitApproval('synthetic', { payment_amount: 1 } as any))
+      .rejects.toMatchObject({ response: { code: 'LOCAL_AMOUNT_MISMATCH' } });
+    expect(post).not.toHaveBeenCalled();
+  });
 });

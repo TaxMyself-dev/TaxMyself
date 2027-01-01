@@ -63,6 +63,9 @@ describe('document bank transfer instructions', () => {
       generalDocIndex: '1', docDate: '2026-11-24', docStatus: DocumentStatusType.PENDING_ALLOCATION,
       allocationNum: null, journalEntryId: 1, transferDetails: details,
     })};
+    Object.assign(runner.manager, {
+      findOne: jest.fn().mockResolvedValueOnce(await service.documentsRepo.findOne()).mockResolvedValue(null),
+    });
     service.shaamAllocationAttemptRepo = {findOne: jest.fn().mockResolvedValue(null)};
     service.docLinesRepo = service.docPaymentsRepo = {find: jest.fn().mockResolvedValue([])};
     service.dataSource = {createQueryRunner: () => runner};

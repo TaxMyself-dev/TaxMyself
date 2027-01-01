@@ -127,3 +127,52 @@
   }
 }
 
+
+.allocation-feedback {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  line-height: 1.6;
+  li { margin-block: .5rem; }
+}
+
+.unissued {
+  display: grid;
+  gap: .75rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+
+  p { margin: 0; text-wrap: pretty; }
+  summary { cursor: pointer; }
+  details { font-size: .9rem; }
+  details div { white-space: pre-line; margin-block-start: .4rem; }
+  .draft-feedback {
+    border-inline-start: 3px solid var(--kit-amber);
+    background: var(--kit-sand);
+    color: var(--kit-amber);
+    padding: .625rem .75rem;
+    border-radius: .4rem;
+    text-wrap: pretty;
+  }
+}
+
+.unissued-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+:host ::ng-deep {
+  .table-row:has(.allocation-status) > td,
+  .mrc:has(.allocation-status) {
+    background-color: var(--kit-sand);
+  }
+
+  .allocation-status .pi-exclamation-triangle {
+    color: var(--kit-amber);
+  }
+
+  @media (max-width: 768px) {
+    .unissued-actions { flex-direction: column; }
+    .unissued-actions .p-button { width: 100%; }
+  }
+}

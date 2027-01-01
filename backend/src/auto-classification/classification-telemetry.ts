@@ -103,7 +103,7 @@ function sink() {
     env: { NODE_ENV: 'development', DB_DATABASE: 'keepintax-dev',
       ...(process.env.LOCALAPPDATA ? {LOCALAPPDATA: process.env.LOCALAPPDATA} : {}),
       ...(process.env.HOME ? {HOME: process.env.HOME} : {}),
-      ...(ts ? {TS_NODE_PROJECT: join(__dirname, '../../tsconfig.json')} : {}) },
+      ...(ts ? {DISABLE_V8_COMPILE_CACHE: '1', TS_NODE_PROJECT: join(__dirname, '../../tsconfig.json')} : {}) },
   });
   writer = thread;
   writerRoot = root;

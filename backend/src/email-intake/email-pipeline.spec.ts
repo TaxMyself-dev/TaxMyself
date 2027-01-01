@@ -27,15 +27,18 @@ function fixture(stage = 0) {
   return {service,store,reader,integrations,routing,storage,intake,ai,pdf,links,run,query};
 }
 describe('staged email boundaries (offline)',()=>{
+  // The pipeline accepts only the current Jerusalem calendar year.
+  const yearStart = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: 'Asia/Jerusalem' })
+    .format(new Date()) + '-01-01';
   it('never resets a previous trial implicitly when starting another',async()=>{
     const f=fixture();f.query.mockImplementation(async sql=>sql.includes("state<>'RESET'")?[{id:'previous'}]:[]);
-    await expect(f.service.start('owner',1,{fromDate:'2026-01-01',toDate:'2026-01-01',options:{stopAfter:'READ',sources:'attachments',concurrency:2}})).rejects.toThrow('RESET_PREVIOUS_TEST_REQUIRED');
+    await expect(f.service.start('owner',1,{fromDate:yearStart,toDate:yearStart,options:{stopAfter:'READ',sources:'attachments',concurrency:2}})).rejects.toThrow('RESET_PREVIOUS_TEST_REQUIRED');
     expect(f.query.mock.calls.some(([sql])=>/^(INSERT|UPDATE|DELETE)/.test(sql))).toBe(false);
     expect(f.reader.durablePage).not.toHaveBeenCalled();
   });
   it('creates a fresh trial with exactly the manually selected boundary',async()=>{
     const f=fixture();const options={stopAfter:'READ',sources:'attachments',concurrency:2};
-    const result=await f.service.start('owner',1,{fromDate:'2026-01-01',toDate:'2026-01-01',options});
+    const result=await f.service.start('owner',1,{fromDate:yearStart,toDate:yearStart,options});
     expect(result.id).not.toBe('run');const insert=f.query.mock.calls.find(([sql])=>sql.startsWith('INSERT INTO email_pipeline_runs'))!;
     expect(JSON.parse(insert[1][5])).toEqual(options);expect(insert[0]).not.toContain('stage_index');
     expect(f.query.mock.calls.some(([sql])=>sql.startsWith('DELETE'))).toBe(false);

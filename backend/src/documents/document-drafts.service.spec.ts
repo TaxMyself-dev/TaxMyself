@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
+import { In } from 'typeorm';
 import { validate } from 'class-validator';
 import { DocumentType } from '../enum';
 import { DocumentDraft } from './document-draft.entity';
@@ -87,7 +88,12 @@ describe('DocumentDraftsService', () => {
     repo.findOne.mockResolvedValue(null);
     await expect(service.get('owner', 'business', 15)).rejects.toBeInstanceOf(NotFoundException);
     expect(repo.findOne).toHaveBeenCalledWith({where: {
-      id: 15, ownerFirebaseId: 'owner', businessNumber: 'business', status: 'ACTIVE'}});
+      id: 15, ownerFirebaseId: 'owner', businessNumber: 'business', status: In(['ACTIVE','ALLOC_WAIT'])}});
+  });
+
+  it('never exposes server-owned issuance state to the editor', async () => {
+    repo.findOne.mockResolvedValue({...active(), status: 'ALLOC_WAIT', editorState: {last: {actor: 'private'}}});
+    expect((await service.get('owner','business',1)).editorState).toBeNull();
   });
 
   it('updates exactly the requested draft under a row lock with version increment', async () => {

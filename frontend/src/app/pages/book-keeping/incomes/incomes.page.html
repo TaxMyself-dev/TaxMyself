@@ -1,12 +1,78 @@
 <div class="table-block">
     <h2 class="table-title">מסמכים שהפקתי</h2>
 
+    @if (draftLoadFailed()) {
+      <p role="alert">לא ניתן לטעון את המסמכים הממתינים. יש לרענן את הרשימה לפני ניסיון הפקה נוסף.</p>
+    }
+    @if (issuedLoadFailed()) {
+      <p role="alert">לא ניתן לטעון את המסמכים שהופקו. יש לרענן את הרשימה.</p>
+    }
+    <p-dialog header="השלמת הפקה" [visible]="!!selectedDraft()" (visibleChange)="!$event && selectedDraft.set(null)"
+        [modal]="true" [rtl]="true" [draggable]="false" [resizable]="false"
+        [style]="{ width: '510px', maxWidth: '94vw' }" closeAriaLabel="סגירה">
+      @if (selectedDraft(); as draft) {
+          <article class="unissued" dir="rtl">
+            @let feedback = draftFeedback(draft.allocation);
+            <div>{{ draft.recipientName }} · {{ draft.docDate | date:'dd/MM/yyyy' }} · {{ draft.amount | number:'1.2-2' }} ₪</div>
+            @if (feedback.reason) {
+              <strong class="draft-feedback">{{ feedback.reason }}</strong>
+            }
+            <p>
+              @if (draft.docType === receiptType) {
+                החשבונית והקבלה טרם הופקו ואינן כלולות בדוחות.
+                <br>אם התקבל תשלום, יש לתעד אותו במועד.
+              } @else {
+                החשבונית טרם הופקה ואינה כלולה בדוחות.
+              }
+            </p>
+            @if (feedback.support) {
+              <details>
+                <summary>פרטים לתמיכה</summary>
+                <div>{{ feedback.support }}</div>
+              </details>
+            }
+            <div class="unissued-actions">
+              @if (draft.editable) {
+                <app-p-button buttonText="עריכה והמשך" [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.BLACK" [disabled]="!!draftAction()"
+                  (onButtonClicked)="selectedDraft.set(null); editIncomplete(draft)" />
+                @if (draft.allocation.state !== 'VALIDATION_FAILED') {
+                  <app-p-button buttonText="בקשת הקצאה" [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER" [disabled]="!!draftAction()"
+                    (onButtonClicked)="selectedDraft.set(null); completeDraft(draft, 'request')" />
+                }
+                <app-p-button buttonText="הפקה ללא מספר הקצאה" [buttonSize]="buttonSize.AUTO"
+                  [buttonColor]="buttonColor.WHITE_BORDER" [disabled]="!!draftAction()" (onButtonClicked)="selectedDraft.set(null); withoutAllocation(draft)" />
+              } @else if (draft.manual) {
+                <app-p-button buttonText="המשך הזנת מספר הקצאה" [buttonSize]="buttonSize.AUTO"
+                  [buttonColor]="buttonColor.BLACK" [disabled]="!!draftAction()" (onButtonClicked)="selectedDraft.set(null); continueManual(draft)" />
+              } @else if (draft.allocation.state === 'APPROVED') {
+                <app-p-button buttonText="השלמת הפקה" [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.BLACK" [disabled]="!!draftAction()"
+                  (onButtonClicked)="selectedDraft.set(null); completeDraft(draft, 'approved')" />
+              }
+              @if (draftAction() === draft.draftId) { <span role="status">הפעולה בטיפול…</span> }
+            </div>
+          </article>
+      }
+    </p-dialog>
     <ng-template #filters>
         <app-filter-tab [mobileSheet]="true"
             [config]="filterConfig"
             [parentForm]="form"
             (apply)="onSubmit($event)">
         </app-filter-tab>
+    </ng-template>
+
+    <ng-template #statusCell let-row>
+      @if (row.allocationDraft; as draft) {
+        <app-p-button class="allocation-status" [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
+            icon="pi pi-exclamation-triangle" iconPosition="right"
+            [buttonText]="draftAction() === draft.draftId ? 'הפעולה בטיפול…' : row.docStatus"
+            [disabled]="!!draftAction()" (onButtonClicked)="selectedDraft.set(draft)" />
+      } @else if (row.docStatusOriginal?.toUpperCase() === 'PENDING_ALLOCATION') {
+        <app-p-button [buttonText]="row.docStatus" [buttonSize]="buttonSize.SMALL" variant="text"
+            [buttonColor]="buttonColor.BLACK" (onButtonClicked)="openAllocationMethodDialog(row)" />
+      } @else {
+        {{ row.docStatus }}
+      }
     </ng-template>
 
     <!-- DOCUMENTS TABLE -->
@@ -26,27 +92,64 @@
 </div>
 
 <!-- Allocation method choice (for PENDING_ALLOCATION rows). -->
-<p-dialog header="הפקת מספר הקצאה" [visible]="showAllocationMethodDialog()" [modal]="true" [rtl]="true"
-    [style]="{ width: '460px' }" (onHide)="cancelAllocationMethodDialog()" [closable]="true">
+<p-dialog header="הפקת מספר הקצאה" [(visible)]="showAllocationMethodDialog" [modal]="true" [rtl]="true"
+    [style]="{ width: '460px', maxWidth: '94vw' }" (onHide)="cancelAllocationMethodDialog()" [closable]="true">
     <div class="p-fluid">
         @if (pendingFinalizeRow(); as row) {
-          <p style="margin: 0 0 1rem 0;">
-            כיצד ברצונך להפיק מספר הקצאה עבור מסמך מספר {{ row.docNumber }}?
-          </p>
+          <strong>מסמך מספר {{ row.docNumber }}</strong>
         }
+        @let status = allocationStatus();
+        <section class="allocation-feedback" aria-live="polite">
+          @if (status === undefined) {
+            <p>בודקים את מצב ההקצאה…</p>
+          } @else if (status) {
+            <p>{{ allocationFeedback(status) }}</p>
+            @if (status.history?.length) {
+              <strong>ניסיונות קודמים · למנהל</strong>
+              <ol>
+                @for (attempt of status.history; track attempt.requestId) {
+                  <li>{{ allocationFeedback(attempt) }}</li>
+                }
+              </ol>
+            }
+          } @else {
+            <p>לא ניתן לבדוק את המצב. יש לסגור את החלון ולבדוק שוב לפני בקשה נוספת.</p>
+          }
+        </section>
         <div style="display: flex; flex-direction: column; gap: 0.75rem;">
-            <app-p-button [buttonText]="'קבל מספר הקצאה מרשות המסים'" [buttonSize]="buttonSize.AUTO"
+          @if (status?.canCorrectRecipient && status?.requestId) {
+            @if (correcting()) {
+              <p>התיקון חל רק על מסמך זה. מספר המסמך, התקבול ופקודת היומן יישארו כפי שהם.</p>
+              <app-input-text [parentForm]="correctionForm" controlName="recipientId"
+                labelText="תעודת זהות או ח״פ מתוקנים" autocomplete="off"
+                errorText="יש להזין 9 ספרות עם ספרת ביקורת תקינה" />
+              <app-input-text [parentForm]="correctionForm" controlName="recipientName"
+                labelText="שם הלקוח (רק אם נדרש תיקון)" autocomplete="off"
+                errorText="יש להזין שם תקין עד 255 תווים" />
+              <app-p-button buttonText="שליחה מחדש לשע״מ" [disabled]="correctionForm.invalid"
+                [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.BLACK"
+                (onButtonClicked)="confirmRecipientCorrection()" />
+            } @else {
+              <app-p-button buttonText="תיקון פרטי הלקוח" [buttonSize]="buttonSize.AUTO"
+                [buttonColor]="buttonColor.BLACK" (onButtonClicked)="correcting.set(true)" />
+            }
+          }
+          @if (status?.canRequest || status?.canFinalizeLocally) {
+            <app-p-button [buttonText]="status?.canFinalizeLocally ? 'השלמת הפקת המסמך' : 'קבל מספר הקצאה מרשות המסים'" [buttonSize]="buttonSize.AUTO"
                 [buttonColor]="buttonColor.BLACK" (onButtonClicked)="chooseAutomaticAllocation()">
             </app-p-button>
+          }
+          @if (status?.state === 'NEVER_SENT' && status.canRequest && !status.field && !status.code) {
             <app-p-button [buttonText]="'הפק מספר הקצאה באופן ידני'" [buttonSize]="buttonSize.AUTO"
                 [buttonColor]="buttonColor.WHITE_BORDER" (onButtonClicked)="chooseManualAllocation()">
             </app-p-button>
+          }
         </div>
     </div>
 </p-dialog>
 
 <!-- Manual allocation-number entry dialog. -->
-<p-dialog header="הזנת מספר הקצאה" [visible]="showAllocationInputDialog()" [modal]="true" [rtl]="true"
+<p-dialog header="הזנת מספר הקצאה" [(visible)]="showAllocationInputDialog" [modal]="true" [rtl]="true"
     [style]="{ width: '720px', maxWidth: '95vw' }" (onHide)="cancelAllocationInputDialog()" [closable]="true">
     <div class="p-fluid">
         <!-- Step 1: prominent link to the Tax Authority site (top of dialog). -->
@@ -68,7 +171,7 @@
             <div class="manual-allocation-details__grid">
               <label class="manual-allocation-detail">
                 <span>בקשת מספר הקצאה עבור</span>
-                <input class="p-inputtext p-component" type="text" value="חשבונית מס" readonly>
+                <input class="p-inputtext p-component" type="text" [value]="$any(row).docType === receiptType ? 'חשבונית מס/קבלה' : 'חשבונית מס'" readonly>
               </label>
               <label class="manual-allocation-detail">
                 <span>מספר אסמכתה</span>

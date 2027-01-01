@@ -1,3 +1,5 @@
+import { DocumentDraft } from './document-draft.entity';
+import { checkCompletion, guardSeries, lockedDraft, reserve, summary, usesAllocationDraft, work } from './allocation-draft';
 import { savedEmailPipelineState } from '../email-intake/email-pipeline.policy';
 import { onboardingDemoKey } from '../demo-data/onboarding/access';
 import { webinarZipDownload } from '../demo-data/onboarding/webinar-zip';
@@ -22,6 +24,7 @@ import { forwardRef, Inject, Injectable, HttpException, HttpStatus, Logger, NotF
 import { ProtectedPdfService } from '../protected-pdf/protected-pdf.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository, In, Not, IsNull } from 'typeorm';
+import { checkAllocationNumbers, checkAllocationInput, checkPendingInvoice } from '../shaam/utils/approval-preflight';
 import { SettingDocuments } from './settingDocuments.entity';
 import { Documents } from './documents.entity';
 import { DocLines } from './doc-lines.entity';
@@ -693,6 +696,7 @@ export class DocumentsService {
       for (const docType of types.filter(type => requested.has(type)).sort()) {
         const where = { userId, issuerBusinessNumber, docType };
         const setting = await counters.findOne({ where, lock: { mode: 'pessimistic_write' } });
+        await guardSeries(manager, userId, issuerBusinessNumber, docType);
         if (!await this.canSetInitialNumber(issuerBusinessNumber, docType, setting, documents)) {
           throw new ConflictException('Initial document number is no longer editable');
         }
@@ -1142,12 +1146,14 @@ export class DocumentsService {
   }
 
 
-  async transformDocumentData(dto: CreateDocDto, firebaseId?: string): Promise<any> {
+  async transformDocumentData(dto: CreateDocDto, firebaseId?: string, allocationAsOf?: Date): Promise<any> {
 
     // ============================================================================
     // 1. TRANSFORM DOCDATA (Documents entity fields)
     // ============================================================================
     const docData = dto.docData;
+    // Reject impossible dates before Date normalizes e.g. February 30 into March.
+    if (docData.docStatus === DocumentStatusType.PENDING_ALLOCATION) checkAllocationInput(docData, allocationAsOf);
     console.log('📧 [transformDocumentData] sendEmailToRecipient from DTO:', docData.sendEmailToRecipient);
     console.log('📧 [transformDocumentData] withholdingTaxAmount from DTO:', docData.withholdingTaxAmount, 'type:', typeof docData.withholdingTaxAmount);
 
@@ -1342,7 +1348,59 @@ export class DocumentsService {
   }
 
 
-  async createDoc(data: any, userId: string, generatePdf: boolean = true): Promise<any> {
+  /** Holds only a validated form, never an issued Documents row, payment or journal. */
+  async stageAllocation(dto: CreateDocDto, data: any, owner: string, actor: string) {
+    const {docType, issuerBusinessNumber: businessNumber, docNumber} = data.docData;
+    if (!usesAllocationDraft(docType) || owner !== actor) throw new ForbiddenException();
+    checkPendingInvoice(data.docData, data.linesData);
+    const payload = {docData: {...dto.docData}, linesData: dto.linesData, paymentData: dto.paymentData ?? []};
+    delete payload.docData.manualReservation;
+    delete payload.docData.docStatus;
+    delete payload.docData.allocationNum;
+    delete payload.docData.generalDocIndex;
+    delete payload.docData.docNumber;
+    if (Buffer.byteLength(JSON.stringify(payload)) > 512 * 1024) throw new BadRequestException('Draft is too large');
+    return this.dataSource.transaction(async manager => {
+      const row = dto.draftId !== undefined
+        ? await this.drafts.lockForIssuance(manager, owner, businessNumber, dto.draftId, dto.draftVersion, docType)
+        : await this.drafts.create(owner, actor, {businessNumber, docType, payload}, 'USER', manager);
+      const previous = row.status === 'ALLOC_WAIT' ? work(row) : undefined;
+      row.payload = payload;
+      const history = previous?.last.requestId ? [...previous.history.slice(-18), previous.last] : previous?.history ?? [];
+      row.editorState = {initial: Number(docNumber), last: {state: 'NEVER_SENT'}, history};
+      row.status = 'ALLOC_WAIT';
+      row.version++;
+      row.updatedBy = actor;
+      await manager.getRepository(DocumentDraft).save(row);
+      if (dto.docData.manualReservation) await reserve(manager, row, true);
+      return summary(row);
+    });
+  }
+
+  async completeAllocationDraft(owner: string, business: string, id: number, version: number,
+    mode: 'approved' | 'without' | 'manual', value?: string) {
+    // Only server-staged, DTO-validated payloads can enter this path.
+    const row = await this.dataSource.getRepository(DocumentDraft).findOne({
+      where: {id, ownerFirebaseId: owner, businessNumber: business},
+    });
+    if (!row || row.version !== version) throw new ConflictException('Draft changed or already issued');
+    const allocationNum = checkCompletion(row, mode, value);
+    // A local retry validates the same approved invoice against its original
+    // submission window. Never take this clock from the client or change docDate.
+    const allocationAsOf = mode === 'approved' ? new Date(work(row).last.submittedAt) : undefined;
+    const data = await this.transformDocumentData({
+      ...row.payload, docData: {...row.payload.docData, docNumber: String(work(row).initial),
+        generalDocIndex: '0', docStatus: DocumentStatusType.PENDING_ALLOCATION},
+    } as CreateDocDto, owner, allocationAsOf);
+    checkPendingInvoice(data.docData, data.linesData, allocationAsOf);
+    delete data.docData.docStatus;
+    data.docData.allocationNum = allocationNum;
+    const result = await this.createDoc({...data, draftId: id, draftVersion: version}, owner, true, mode);
+    return {...result, allocationNum};
+  }
+
+  async createDoc(data: any, userId: string, generatePdf: boolean = true,
+    completion?: 'approved' | 'without' | 'manual'): Promise<any> {
 
     const pdfTimings = createPdfTimings('pdf_create_stages');
     // Ensure docStatus is not DRAFT when creating actual document
@@ -1352,11 +1410,11 @@ export class DocumentsService {
       delete data.docData.docStatus;
     }
 
-    // PENDING_ALLOCATION: client explicitly chose to defer PDF (no allocation number yet).
-    // We persist the doc (so it shows up in "המסמכים שהפקתי" with a needs-action indicator),
-    // but skip PDF generation, Firebase upload, and recipient email.
+    // Legacy pending issuance (including credits). The invoice form stages both
+    // tax invoice types before this method and enters here only to finalize.
     const isPendingAllocation = data.docData?.docStatus === DocumentStatusType.PENDING_ALLOCATION;
     if (isPendingAllocation) {
+      checkPendingInvoice(data.docData, data.linesData);
       generatePdf = false;
     }
 
@@ -1369,10 +1427,33 @@ export class DocumentsService {
     try {
 
       // Lock this exact draft before counters; rollback preserves it on any issuance failure.
-      const workingDraft = data.draftId !== undefined
+      const workingDraft = completion
+        ? await lockedDraft(queryRunner.manager, userId, data.docData.issuerBusinessNumber, data.draftId, data.draftVersion)
+        : data.draftId !== undefined
         ? await this.drafts.lockForIssuance(queryRunner.manager, userId, data.docData.issuerBusinessNumber,
             data.draftId, data.draftVersion, data.docData.docType)
         : null;
+
+      if (completion) {
+        const expected = checkCompletion(workingDraft, completion, data.docData.allocationNum);
+        if (expected !== data.docData.allocationNum || workingDraft.docType !== data.docData.docType)
+          throw new ConflictException('Draft approval changed');
+      } else if (workingDraft?.status === 'ALLOC_WAIT') {
+        checkPendingInvoice(data.docData, data.linesData);
+      }
+
+      if (isPendingAllocation) {
+        // Use the same lock order as issuance. A browser's number is only a hint for a new series.
+        const { issuerBusinessNumber, docType, docNumber } = data.docData;
+        const counters = queryRunner.manager.getRepository(SettingDocuments);
+        const current = (type: DocumentType) => counters.findOne({
+          where: { userId, issuerBusinessNumber, docType: type }, lock: { mode: 'pessimistic_write' },
+        });
+        const general = await current(DocumentType.GENERAL);
+        const series = await current(docType);
+        checkAllocationNumbers(issuerBusinessNumber, (general?.currentIndex ?? 1000001) + 1,
+          series?.currentIndex ?? docNumber);
+      }
 
       // 1. Increment general index (use manager for DB operation)
       const updatedGeneralIndex = await this.incrementGeneralIndex(userId, data.docData.issuerBusinessNumber, queryRunner.manager);
@@ -1408,6 +1489,12 @@ export class DocumentsService {
       // this call actually reserved, so that — not the caller-supplied value —
       // is the only safe source of truth for the document being saved.
       data.docData.docNumber = String(docDetails.currentIndex - 1);
+      await guardSeries(queryRunner.manager, userId, data.docData.issuerBusinessNumber,
+        data.docData.docType, completion ? workingDraft.id : undefined);
+      if (completion && completion !== 'without' && work(workingDraft).last.reference !== data.docData.docNumber)
+        throw new ConflictException('Reserved reference mismatch');
+      if (isPendingAllocation || completion || workingDraft?.status === 'ALLOC_WAIT') checkAllocationNumbers(data.docData.issuerBusinessNumber,
+        updatedGeneralIndex.currentIndex, data.docData.docNumber);
       console.log(new Date().toLocaleTimeString(), 'Step 2 complete - Document number reserved');
       pdfTimings.mark('RESERVE_DOCUMENT_NUMBER');
 
@@ -1778,6 +1865,27 @@ export class DocumentsService {
     let copyFilePath: string | null = null;
 
     try {
+      if (wasPending) {
+        // Serialize PDF creation with recipient correction, including a manual
+        // finalization that read the document just before the retry began.
+        const current = await queryRunner.manager.findOne(Documents, {
+          where: { id: doc.id }, lock: { mode: 'pessimistic_write' },
+        });
+        if (!current || current.docStatus !== doc.docStatus || current.allocationNum !== doc.allocationNum ||
+            current.recipientId !== doc.recipientId || current.recipientName !== doc.recipientName ||
+            current.journalEntryId !== doc.journalEntryId) {
+          throw new ConflictException('Pending document changed before finalization');
+        }
+        if (!current.allocationNum) {
+          const active = await queryRunner.manager.findOne(ShaamInvoiceAllocationAttempt, {
+            where: { documentId: doc.id }, order: { attemptNumber: 'DESC' }, lock: { mode: 'pessimistic_read' },
+          });
+          if (active && [ShaamInvoiceAllocationAttemptState.PROCESSING,
+            ShaamInvoiceAllocationAttemptState.UNKNOWN_OUTCOME].includes(active.state)) {
+            throw new ConflictException('Allocation is unresolved');
+          }
+        }
+      }
       const pair = await this.generatePdfPair(dataForPdf);
       originalFilePath = pair.originalFilePath;
       copyFilePath = pair.copyFilePath;

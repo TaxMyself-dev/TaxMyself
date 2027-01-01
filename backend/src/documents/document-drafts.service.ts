@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { DocumentType } from '../enum';
 import { BusinessService } from '../business/business.service';
 import { DocumentDraft, DocumentDraftPayload } from './document-draft.entity';
@@ -70,8 +70,9 @@ export class DocumentDraftsService {
 
   async get(owner: string, business: string, id: number) {
     await this.authorize(owner, business);
-    const row = await this.repo.findOne({where: {id, ownerFirebaseId: owner, businessNumber: business, status: 'ACTIVE'}});
+    const row = await this.repo.findOne({where: {id, ownerFirebaseId: owner, businessNumber: business, status: In(['ACTIVE', 'ALLOC_WAIT'])}});
     if (!row) throw new NotFoundException('Draft not found');
+    if (row.status === 'ALLOC_WAIT') row.editorState = null;
     return row;
   }
 
@@ -111,7 +112,7 @@ export class DocumentDraftsService {
     if (!Number.isInteger(id) || !Number.isInteger(version) || version < 1) throw new BadRequestException('Draft identity required');
     const row = await manager.getRepository(DocumentDraft).findOne({
       where: {id, ownerFirebaseId: owner, businessNumber: business}, lock: {mode: 'pessimistic_write'}});
-    this.assertVersion(row, version);
+    if (row?.status !== 'ALLOC_WAIT' || row.version !== version) this.assertVersion(row, version);
     if (row.docType !== docType) throw new BadRequestException('Draft document type mismatch');
     return row;
   }

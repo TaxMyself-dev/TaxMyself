@@ -27,6 +27,9 @@ export class DocDataDto {
   transferDetails?: TransferDetailsDto;
 
 
+  @IsOptional() @IsBoolean()
+  manualReservation?: boolean;
+
   // Document details
 
   @IsNotEmpty()

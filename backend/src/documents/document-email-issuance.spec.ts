@@ -8,7 +8,7 @@ describe('recipient email issuance transaction', () => {
   beforeEach(() => {
     jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.spyOn(console, 'error').mockImplementation(() => {});
-    const repo = { save: jest.fn(async (row) => row), update: jest.fn() };
+    const repo = { findOne: jest.fn().mockResolvedValue(null), save: jest.fn(async (row) => row), update: jest.fn() };
     runner = {
       manager: { getRepository: () => repo },
       connect: jest.fn(),
@@ -158,8 +158,17 @@ describe('recipient email issuance transaction', () => {
       if (reason === 'not-selected')
         payload.docData.sendEmailToRecipient = false;
       if (reason === 'no-recipient') payload.docData.recipientEmail = null;
-      if (reason === 'pending-allocation')
-        payload.docData.docStatus = DocumentStatusType.PENDING_ALLOCATION;
+      if (reason === 'pending-allocation') {
+        Object.assign(payload.docData, {
+          issuerBusinessNumber: '777777715', docType: DocumentType.TAX_INVOICE, docNumber: '19',
+          docStatus: DocumentStatusType.PENDING_ALLOCATION, recipientId: '012345674', docDate: new Date().toISOString().slice(0, 10),
+        sumBefDisBefVat: 100, disSum: 0, sumAftDisBefVAT: 100, vatSum: 18, sumAftDisWithVAT: 118,
+        });
+        payload.linesData = [{ unitQuantity: 1, sumBefVatPerUnit: 100, disBefVatPerLine: 0,
+        sumAftDisBefVatPerLine: 100, vatPerLine: 18, sumAftDisWithVat: 118, vatOpts: 'EXCLUDE', vatRate: 18 }];
+        service.sharedService = { normalizeToMySqlDate: jest.fn(), buildReportPeriodLabel: jest.fn() };
+        service.bookkeepingService = { createJournalEntry: jest.fn().mockResolvedValue({id: 1, entryNumber: 1}) };
+      }
       await service.createDoc(payload, 'owner');
       expect(service.documentEmailQueue.enqueue).not.toHaveBeenCalled();
       expect(service.documentEmailQueue.kick).not.toHaveBeenCalled();

@@ -29,7 +29,7 @@ describe('DocumentsService draft issuance', () => {
   it('removes the saved draft transactionally before inserting the reserved document number', async () => {
     const updateDocument = jest.fn().mockResolvedValue(undefined);
     const manager = {
-      getRepository: jest.fn(() => ({ update: updateDocument })),
+      getRepository: jest.fn(() => ({ update: updateDocument, findOne: jest.fn().mockResolvedValue(null) })),
     };
     const queryRunner = {
       manager,
@@ -72,12 +72,12 @@ describe('DocumentsService draft issuance', () => {
         docNumber: '20002',
         docStatus: DocumentStatusType.PENDING_ALLOCATION,
         allocationNum: null,
-        docDate: '2026-11-17',
         recipientName: 'Pending customer',
-        sumAftDisBefVAT: 100,
-        vatSum: 18,
+        recipientId: '012345674', docDate: new Date().toISOString().slice(0, 10),
+        sumBefDisBefVat: 100, disSum: 0, sumAftDisBefVAT: 100, vatSum: 18, sumAftDisWithVAT: 118,
       },
-      linesData: [],
+      linesData: [{ unitQuantity: 1, sumBefVatPerUnit: 100, disBefVatPerLine: 0,
+        sumAftDisBefVatPerLine: 100, vatPerLine: 18, sumAftDisWithVat: 118, vatOpts: 'EXCLUDE', vatRate: 18 }],
       paymentData: [],
     };
 
@@ -138,6 +138,9 @@ describe('DocumentsService draft issuance', () => {
         vatSum: 18,
       }),
     };
+    Object.assign(queryRunner.manager, {
+      findOne: jest.fn().mockResolvedValueOnce(await service.documentsRepo.findOne()).mockResolvedValue(null),
+    });
     service.shaamAllocationAttemptRepo = { findOne: jest.fn().mockResolvedValue(null) };
     service.docLinesRepo = { find: jest.fn().mockResolvedValue([]) };
     service.docPaymentsRepo = { find: jest.fn().mockResolvedValue([]) };

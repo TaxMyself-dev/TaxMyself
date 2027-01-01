@@ -1,3 +1,4 @@
+import { usesAllocationDraft } from './allocation-draft';
 import { DocumentRetryService } from '../email-intake/document-retry.service';
 import { measurePdfStage } from './pdf/pdf-diagnostics';
 import { ProtectedPdfService } from '../protected-pdf/protected-pdf.service';
@@ -258,6 +259,11 @@ export class DocumentsController {
   async createDoc(@Body() createDocDto: CreateDocDto, @Req() request: AuthenticatedRequest) {
     const userId = request.user?.firebaseId;
     const transformedData = await measurePdfStage('DTO_TRANSFORM', () => this.documentsService.transformDocumentData(createDocDto, userId));
+    if (createDocDto.docData.docStatus === DocumentStatusType.PENDING_ALLOCATION &&
+        usesAllocationDraft(createDocDto.docData.docType)) {
+      return this.documentsService.stageAllocation(createDocDto, transformedData, userId,
+        request.user.actorFirebaseId ?? userId);
+    }
     const result = await this.documentsService.createDoc(transformedData, userId);
     return result;
   }

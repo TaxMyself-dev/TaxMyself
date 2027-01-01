@@ -3,6 +3,26 @@ Container page + tab shell for day-to-day bookkeeping: issued documents (incomes
 
 ## Pending allocation documents
 
+Prepend only the selected business's allocation work (ALLOC_WAIT and ALLOC_HELD)
+to the incomes view, respecting applied dates, document type and table search.
+Ordinary drafts stay in the editor. An unissued row has a distinct key, a dash
+instead of a number and no issued file actions. Its status opens the selected
+draft's completion dialog on desktop and mobile. Keep its short reason separate
+from the collapsed support details. Use only allowlisted fields and codes, and
+do not infer an unreported cause. Approved work awaiting local
+completion remains accessible without another submission. This display-only
+combination does not change the issued documents service or reports. Editable
+drafts can resume in the editor or finish without allocation after confirmation.
+Show a separate receipt warning on combined invoices. Held drafts expose only
+the allowed manual or approved local action. The following rules concern
+previously numbered pending documents.
+
+The clickable pending warning uses the same status cell on desktop and mobile.
+Opening it reads local allocation status only. Show Hebrew guidance, available
+attempt time and support ID, and earlier summaries only when the server supplies
+admin history. Offer manual allocation in this dialog only before the first
+request when the server permits it and no local issue is reported. A fresh status check still gates automatic submission.
+
 The incomes page reads the sanitized allocation status before acting. It never
 calls customer-side recovery. `PROCESSING` and `UNKNOWN_OUTCOME` block resend
 and finalization without an allocation; a stored allocation resumes local work.
@@ -16,6 +36,8 @@ white action button in this allocation-completion flow uses the shared
 shows the portal-ready request type, reference number, customer identifier,
 date, pre-VAT amount, VAT amount and line descriptions as selectable read-only
 fields, so the user does not need to open the pending document/PDF.
+Both allocation dialogs bind visibility in both directions so the close button
+and Escape update the corresponding signal before cleanup.
 The method-choice dialog's `onHide` must preserve `pendingFinalizeRow` while
 the manual allocation dialog is open; PrimeNG also emits that event for the
 programmatic hide that occurs during the transition.
@@ -86,3 +108,7 @@ Blocked file rows expose a server-validated retry action; selected retry uses Dr
 
 ## Business customer lists
 The customers tab lists and manages contacts in the chosen business. It defaults to the numbered PRIMARY business or the first numbered business in server order, preserving a valid manual choice. The picker is hidden for a single business. The accountant clients panel is a separate delegation feature. See docs/features/agent-document-drafts.md.
+
+Incomes offers recipient correction only when the server authorizes it. Recheck
+the rejected request ID after owner confirmation. Do not route corrections
+through document creation or manual allocation.

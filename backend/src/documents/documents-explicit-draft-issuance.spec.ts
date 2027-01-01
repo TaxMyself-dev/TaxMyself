@@ -4,7 +4,7 @@ import { DocumentsService } from './documents.service';
 
 describe('DocumentsService explicit saved draft consumption', () => {
   function setup() {
-    const manager = {};
+    const manager = { getRepository: () => ({ findOne: jest.fn().mockResolvedValue(null), update: jest.fn() }) };
     const runner = {manager, connect: jest.fn(), startTransaction: jest.fn(), commitTransaction: jest.fn(),
       rollbackTransaction: jest.fn(), release: jest.fn()};
     const service = Object.create(DocumentsService.prototype) as any;
@@ -17,9 +17,14 @@ describe('DocumentsService explicit saved draft consumption', () => {
     service.saveDocInfo = jest.fn().mockResolvedValue({id: 72});
     service.saveLinesInfo = jest.fn();
     service.savePaymentsInfo = jest.fn();
-    const payload = {draftId: 12, draftVersion: 3, docData: {issuerBusinessNumber: 'business',
-      docType: DocumentType.PRICE_QUOTE, docNumber: '60000', docStatus: DocumentStatusType.PENDING_ALLOCATION},
-      linesData: [], paymentData: []};
+    service.sharedService = { normalizeToMySqlDate: jest.fn(), buildReportPeriodLabel: jest.fn() };
+    service.bookkeepingService = { createJournalEntry: jest.fn().mockResolvedValue({id: 1, entryNumber: 1}) };
+    service.businessService = {getBusinessByNumber: jest.fn().mockResolvedValue({businessType: 'LICENSED'})};
+    const payload = {draftId: 12, draftVersion: 3, docData: {issuerBusinessNumber: '777777715',
+      docType: DocumentType.TAX_INVOICE, recipientId: '012345674', docDate: new Date().toISOString().slice(0, 10),
+        sumBefDisBefVat: 100, disSum: 0, sumAftDisBefVAT: 100, vatSum: 18, sumAftDisWithVAT: 118, docNumber: '60000', docStatus: DocumentStatusType.PENDING_ALLOCATION},
+      linesData: [{ unitQuantity: 1, sumBefVatPerUnit: 100, disBefVatPerLine: 0,
+        sumAftDisBefVatPerLine: 100, vatPerLine: 18, sumAftDisWithVat: 118, vatOpts: 'EXCLUDE', vatRate: 18 }], paymentData: []};
     return {service, runner, payload, draft};
   }
 
@@ -27,8 +32,8 @@ describe('DocumentsService explicit saved draft consumption', () => {
     const {service, runner, payload, draft} = setup();
     const result = await service.createDoc(payload, 'owner');
     expect(result.id).toBe(72);
-    expect(service.drafts.lockForIssuance).toHaveBeenCalledWith(runner.manager, 'owner', 'business',
-      12, 3, DocumentType.PRICE_QUOTE);
+    expect(service.drafts.lockForIssuance).toHaveBeenCalledWith(runner.manager, 'owner', '777777715',
+      12, 3, DocumentType.TAX_INVOICE);
     expect(service.drafts.lockForIssuance.mock.invocationCallOrder[0])
       .toBeLessThan(service.incrementGeneralIndex.mock.invocationCallOrder[0]);
     expect(service.drafts.consume).toHaveBeenCalledWith(runner.manager, draft, 72);

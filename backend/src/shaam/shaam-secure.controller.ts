@@ -1,3 +1,7 @@
+import { SubscriptionGuard } from '../guards/subscription.guard';
+import { RequireModule } from '../decorators/require-module.decorator';
+import { ModuleName } from '../enum';
+import { UsersService } from '../users/users.service';
 import {
   BadRequestException,
   Body,
@@ -24,6 +28,7 @@ import { BusinessService } from '../business/business.service';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import {
   ShaamAllocationResolutionDto,
+  SubmitAllocationDto, DraftAllocationDto,
   ShaamDocumentAllocationDto,
 } from './dto/shaam-document-allocation.dto';
 import {
@@ -60,6 +65,7 @@ export class ShaamSecureController {
     private readonly uniformSubmissions: UniformFileSubmissionService,
     @Inject(UNIFORM_FILE_OAUTH_CONFIG)
     private readonly uniformConfig: UniformFileOauthConfig,
+    private readonly users: UsersService,
   ) {}
 
   @Post('oauth/authorize')
@@ -195,13 +201,41 @@ export class ShaamSecureController {
     return this.connections.status(business.id, product, environment);
   }
 
+  @Get('invoices/drafts')
+  @RequireModule(ModuleName.INVOICES)
+  @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+  async outstanding(@Req() request: any, @Query('businessNumber') businessNumber: string) {
+    this.assertOwnerOnlyShaamOperation(request, 'invoice_allocation');
+    const business = await this.resolveBusiness(request, businessNumber);
+    return this.documentAllocation.outstanding(request.user.firebaseId, business.businessNumber);
+  }
+
+  @Post('invoices/drafts')
+  @RequireModule(ModuleName.INVOICES)
+  @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+  @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
+  async draftAllocation(@Req() request: any, @Query('businessNumber') businessNumber: string,
+    @Body() dto: DraftAllocationDto) {
+    this.assertOwnerOnlyShaamOperation(request, 'invoice_allocation');
+    const business = await this.resolveBusiness(request, businessNumber);
+    const owner = request.user.firebaseId;
+    if (dto.action !== 'request') return this.documentAllocation.finishDraft(owner, business.businessNumber, dto);
+    const product = ShaamProduct.INVOICE_ALLOCATION;
+    const environment = this.environmentFor(product);
+    this.assertSandboxInvoiceBusinessAllowed(business.businessNumber, product, environment);
+    const token = await this.connections.getValidAccessToken(business.id, product, environment);
+    if (!token) throw new HttpException('SHAAM connection is required', HttpStatus.PRECONDITION_REQUIRED);
+    return this.executeWithConnectionState(business.id, product, environment, () =>
+      this.documentAllocation.requestDraft(token, owner, business.businessNumber, dto));
+  }
+
   @Post('invoices/allocation')
   @UseGuards(FirebaseAuthGuard)
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
   async submitApproval(
     @Req() request: any,
     @Query('businessNumber') businessNumber: string,
-    @Body() dto: ShaamDocumentAllocationDto,
+    @Body() dto: SubmitAllocationDto,
   ) {
     this.assertOwnerOnlyShaamOperation(request, 'invoice_allocation');
     const business = await this.resolveBusiness(request, businessNumber);
@@ -234,6 +268,7 @@ export class ShaamSecureController {
           business.businessNumber,
           dto.docNumber,
           dto.docType,
+          dto.correction,
         ),
     );
   }
@@ -247,11 +282,14 @@ export class ShaamSecureController {
     @Query() dto: ShaamDocumentAllocationDto,
   ) {
     const business = await this.resolveBusiness(request, businessNumber);
-    return this.documentAllocation.getStatus(
+    const status = await this.documentAllocation.getStatus(
       business.businessNumber,
       dto.docNumber,
       dto.docType,
+      await this.users.isAdmin(request.user.actorFirebaseId ?? request.user.firebaseId),
     );
+    return status?.canCorrectRecipient && !this.isShaamOwner(request)
+      ? { ...status, canCorrectRecipient: false } : status;
   }
 
   @Post('uniform-file/submissions')
@@ -371,16 +409,13 @@ export class ShaamSecureController {
     }
   }
 
+  private isShaamOwner(request: any): boolean {
+    return Boolean(request.user?.actorFirebaseId && request.user.actorFirebaseId === request.user.firebaseId &&
+      request.isDelegatedAccess !== true && request.isAdminImpersonation !== true);
+  }
+
   private assertOwnerOnlyShaamOperation(request: any, operation: string): void {
-    const actorFirebaseId = request.user?.actorFirebaseId;
-    const effectiveFirebaseId = request.user?.firebaseId;
-    if (
-      !actorFirebaseId ||
-      !effectiveFirebaseId ||
-      actorFirebaseId !== effectiveFirebaseId ||
-      request.isDelegatedAccess === true ||
-      request.isAdminImpersonation === true
-    ) {
+    if (!this.isShaamOwner(request)) {
       this.logSecurityEvent('shaam_owner_only_denied', 'ERROR', { operation });
       throw new ForbiddenException('רק בעל העסק רשאי לבצע פעולות מול שע״מ');
     }

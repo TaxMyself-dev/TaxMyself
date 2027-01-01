@@ -19,7 +19,7 @@ export class DocumentDraft {
   @Column({ type: 'json', nullable: true }) editorState: Record<string, any> | null;
   @Column({ type: 'int', default: 1 }) schemaVersion: number;
   @Column({ type: 'int', default: 1 }) version: number;
-  @Column({ type: 'varchar', length: 16, default: 'ACTIVE' }) status: 'ACTIVE' | 'CONSUMED';
+  @Column({ type: 'varchar', length: 16, default: 'ACTIVE' }) status: 'ACTIVE' | 'CONSUMED' | 'ALLOC_WAIT' | 'ALLOC_HELD';
   @Column({ type: 'varchar', length: 16, default: 'USER' }) source: 'USER' | 'AGENT';
   @Column({ length: 128 }) createdBy: string;
   @Column({ length: 128 }) updatedBy: string;

@@ -17,6 +17,7 @@ import {
 
 @Entity('shaam_invoice_allocation_attempt')
 @Index('ux_shaam_allocation_attempt_number', ['documentId', 'attemptNumber'], { unique: true })
+@Index('ux_shaam_corrected_attempt', ['correctedAttemptId'], { unique: true })
 @Index('ux_shaam_allocation_request_id', ['requestId'], { unique: true })
 @Index('ix_shaam_allocation_document_state', ['documentId', 'state', 'createdAt'])
 @Index('ix_shaam_allocation_state_created', ['state', 'createdAt'])
@@ -44,6 +45,18 @@ export class ShaamInvoiceAllocationAttempt {
   @Column({ name: 'resolution_evidence', type: 'varchar', length: 100, nullable: true, default: null }) resolutionEvidence: string | null;
   @Column({ name: 'resolved_by_firebase_id', type: 'varchar', length: 255, nullable: true, default: null }) resolvedByFirebaseId: string | null;
   @Column({ name: 'resolved_at', type: 'datetime', nullable: true, default: null }) resolvedAt: Date | null;
+  // Only a correction attempt carries a snapshot. Do not load identities on status/history reads.
+  @Column({ name: 'corrected_attempt_id', type: 'int', nullable: true, update: false })
+  correctedAttemptId: number | null;
+  @ManyToOne(() => ShaamInvoiceAllocationAttempt, { nullable: true, onDelete: 'RESTRICT', persistence: false })
+  @JoinColumn({ name: 'corrected_attempt_id', foreignKeyConstraintName: 'fk_shaam_corrected_attempt' })
+  correctedAttempt?: ShaamInvoiceAllocationAttempt;
+  @Column({ name: 'previous_recipient_id', type: 'varchar', length: 255, nullable: true, select: false, update: false })
+  previousRecipientId: string | null;
+  @Column({ name: 'previous_recipient_name', type: 'varchar', length: 255, nullable: true, select: false, update: false })
+  previousRecipientName: string | null;
+  @Column({ name: 'portal_rejection_confirmed', type: 'boolean', nullable: true, update: false })
+  portalRejectionConfirmed: boolean | null;
   @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
   @UpdateDateColumn({ name: 'updated_at' }) updatedAt: Date;
 }

@@ -97,9 +97,26 @@
     <!-- </p-card> -->
 
     <div class="section">
-      @if (documentHeadingNumber; as docNumber) {
+      @if (allocationDraftOpen) {
+        <aside class="allocation-notice" role="status" dir="rtl">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v6m0 4h.01" />
+          </svg>
+          <div>
+            @if (fileSelected() === 'TAX_INVOICE_RECEIPT') {
+              <strong>החשבונית והקבלה טרם הופקו</strong>
+              <span>הן אינן כלולות בדוחות. אם התקבל תשלום, יש לתעד אותו במועד.</span>
+            } @else {
+              <strong>החשבונית טרם הופקה</strong>
+              <span>היא אינה כלולה בדוחות עד להשלמת ההפקה.</span>
+            }
+          </div>
+        </aside>
+      } @else if (documentHeadingNumber) {
         <div class="document-number-heading" dir="rtl">
-          <h2 class="title">{{ getHebrewNameDoc(fileSelected()) }} <bdi dir="ltr">{{ docNumber }}</bdi></h2>
+          <h2 class="title">{{ getHebrewNameDoc(fileSelected()) }} <bdi dir="ltr">{{ documentHeadingNumber }}</bdi></h2>
           @if (docIndexes.canEditInitialIndex) {
             <app-p-button buttonText="עדכון המספור" [variant]="'text'" [severity]="'info'"
               [buttonSize]="buttonSize.AUTO" [disabled]="documentRequestBusy()"
@@ -747,7 +764,7 @@
         <app-p-button [buttonText]="'הפק ללא מספר הקצאה'" [buttonSize]="buttonSize.AUTO"
           [buttonColor]="buttonColor.WHITE_BORDER" (onButtonClicked)="onCreateWithoutAllocation()">
         </app-p-button>
-        <app-p-button [buttonText]="'הפק מספר הקצאה מאוחר יותר'" [buttonSize]="buttonSize.AUTO"
+        <app-p-button [buttonText]="'שמור להשלמת הפקה מאוחר יותר'" [buttonSize]="buttonSize.AUTO"
           [buttonColor]="buttonColor.WHITE_BORDER" (onButtonClicked)="onDeferAllocationDecision()">
         </app-p-button>
       </div>
