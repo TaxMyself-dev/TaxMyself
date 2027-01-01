@@ -1211,3 +1211,9 @@ Personal main verification and separate push approval are pending.
 Shmuel approved local main integration on b4e3b830e. See
 [verification](../tasks/active/evidence-delta.md). Manual main testing and
 push approval are pending.
+
+## Home dashboard cache
+
+Shmuel approved local integration of c750b7894 on 587012d2e.
+See [home cache](../tasks/active/home-live-cache.md). Manual main testing
+and separate push approval are pending.

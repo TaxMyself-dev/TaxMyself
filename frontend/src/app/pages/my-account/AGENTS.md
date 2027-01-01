@@ -24,21 +24,21 @@ when they render no visible content.
   this browser; Never Show Again persists independently on the owner account.
   It starts active on normal Angular initialization; do not rely exclusively on
   ionViewWillEnter, since the app root uses Angular router-outlet.
-- `my-account.page.ts` — standalone component; the largest/most central page component in the app. Aggregates: bank/card sync status polling (`SyncStatusService`), transactions needing classification (`ExpenseDataService`/`TransactionsService`), Feezback consent/pull dialog flow (`FeezbackService`), payment-result banner + polling after checkout redirect (`BillingStateService`), feature-gated navigation to doc-create/transactions (`AccessService`/`AccessHandlerService`/`AppFeature`), modals for add-bill/add-category/classify-transaction/account-association/manual-expense.
+- `my-account.page.ts` — standalone component; the largest/most central page component in the app. Aggregates: bank/card sync status polling (`SyncStatusService`), overview refresh events and account association, Feezback consent/pull dialog flow (`FeezbackService`), payment-result banner + polling after checkout redirect (`BillingStateService`), feature-gated navigation to doc-create/transactions (`AccessService`/`AccessHandlerService`/`AppFeature`), modals for add-bill/add-category/classify-transaction/account-association/manual-expense.
 - No separate service file — page composes many app-wide services directly; no dedicated `.module.ts` (standalone component, `loadComponent` route).
 
 ## Main flows
 
-- The unclassified-transactions table passes `rowActions` through unified
-  `actions`. Mobile inherits account-association/classification predicates
-  automatically, including quick-classification loading state.
+- HomeBetaComponent owns the displayed rows. Loading and retaining the legacy
+  unclassified list here would duplicate that work. Load Bills when opening
+  account association and clear the previous selection list first.
 - KT-053: accepted banking consent routes through /billing/open-banking before
   requesting a Feezback link. Browser consent success no longer writes a local
   connected flag; completed discovery reloads the provider-confirmed user flag.
   CardCom hosted token-only fallback can resume enrollment after verified save.
-- On init: load user data, start sync-status polling for connected bank/card sources, fetch transactions to classify, resume Feezback dialog state or payment-result banner from return-URL query params.
+- On init: load user data, start sync-status polling for connected bank/card sources, request the eligible overview, resume Feezback dialog state or payment-result banner from return-URL query params.
 - Open Banking: connect a new source (with consent confirmation), retry a failed source, associate an unmatched account.
-- Quick classification uses the same confirmation as cash flow. Success refreshes both lists. Classified rows leave the home inbox and can be reclassified in cash flow.
+- Quick classification uses the same confirmation as cash flow. Success refreshes the current overview and any attached cash-flow list.
 - Classify or quick-classify pending transactions; Home "+" (הוספת הוצאה / מסמך) sits at the far left of the active search row, opposite the search field or collapsed mobile search icon. It remains available without a table. It is an `app-menu-button` with Manual Expense (`MannualExpenseComponent`) and Quick Upload to Drive (`QuickUploadDriveDialogComponent` → `DriveDocsService.uploadFilesToInbox`). Also add bill/category via modals.
 - Feezback onboarding: show consent dialog, poll for webhook readiness, trigger transaction pull, handle renew-consent/try-again states; any returned profile refresh is written through `AuthService` to the UID-bound tab cache rather than shared browser storage.
 - Mobile (the shared `isMobile()` breakpoint) additionally offers "צילום והעלאה ל-Drive". A hidden single-image input with `capture="environment"` opens synchronously in the menu action after the existing access/business checks. Cancel sends no request; confirmed capture passes the file to the quick-upload dialog. One business uploads automatically; multiple businesses require selection. Native camera behavior requires Android/iPhone verification.
@@ -72,13 +72,13 @@ Frontend shared: none confirmed (add-bill/add-category/manual-expense/classify-t
 
 Optional spouse source keys end in _spouse; sync result labels render this as בן/בת הזוג, while retries retain the exact internal source key. New connections use the primary identity on /billing/open-banking.
 
-Banking status/error handling (2026-11-01): cached rows are fetched during background synchronization and retained on failure. The table opts into preserveRowsDuringSync. Only a real backend running state shows banking progress; the initial scheduling grace is bounded to ten seconds. A failed post-consent discovery returns its persisted support issue immediately rather than waiting for webhook timeout. Slow status requests are not canceled on every poll tick, and polling is bounded even for stale terminal responses.
+Banking status/error handling (2026-11-01): cached rows are fetched during background synchronization and retained on failure. Only a real backend running state shows banking progress; the initial scheduling grace is bounded to ten seconds. A failed post-consent discovery returns its persisted support issue immediately rather than waiting for webhook timeout. Slow status requests are not canceled on every poll tick, and polling is bounded even for stale terminal responses.
 
-The unclassified table shows its standard loader while empty during the
-scheduling grace, confirmed sync, or a pending transaction read. An empty
-cached response can precede a fresh response and does not settle that read.
-Existing rows stay visible during sync and refresh. A settled empty read shows
-the empty state once sync is no longer pending.
+Connected Home shares concurrent sync status checks by identity. A persisted
+terminal result is already covered by the entry read. A changed run marker,
+observed active sync finishing, or explicit post-consent/login wait triggers a
+new overview. Check the empty-bank-cache recovery endpoint once per successful
+owner session. Failed checks remain retryable on navigation.
 
 The terminal banking dialog prioritizes the aggregate support error over per-source provider-read successes or an empty source list, so failed/partial persistence cannot display a success dialog.
 
@@ -106,6 +106,22 @@ The page wrapper uses its parent's available width (100%), not viewport width
 (100vw), so opening or resizing the AI side panel reflows the page inside the
 routed content area. This is a presentation invariant; accounting, data and
 authorization behavior are unchanged.
+
+## Home memory cache
+
+HomeCacheService retains at most ten in-memory responses in a tab. Cache hits
+are for authorized direct owners only. The key covers owner, business, period,
+mail runs and automation activity. Reuse a settled overview on entry for 30
+seconds. Show prior data while revalidating up to five minutes. Explicit
+actions and conflicts request the server. Login or client switches discard
+pending cached reads. Denied reads clear document details and previews.
+Automation changes also invalidate snapshots off-page. Do not reuse a cached
+response for active automation, onboarding arrival, pending saves, webinar or
+intro months. A completed intro response is authoritative. During real mail
+collection use run and phase progress from SetupCollectionService, including
+lastProgressAt, with a 12-second full-read fallback. Server-only or saving
+sessions still poll every four seconds. Mail and continuation refreshes pause
+while hidden and resume when visible.
 
 ## Default home
 

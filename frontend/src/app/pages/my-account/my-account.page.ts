@@ -8,7 +8,7 @@ import { AccountImageComponent } from 'src/app/components/account-image/account-
 import { BankingSupportError, OpenBankingErrorComponent, bankingRequestError } from 'src/app/components/open-banking-management/open-banking-error.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, DestroyRef, ElementRef, inject, OnInit, signal, ViewChild } from '@angular/core';
+import { Component, computed, effect, DestroyRef, ElementRef, inject, OnInit, signal, ViewChild, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -17,8 +17,8 @@ import { AvatarModule } from 'primeng/avatar';
 import { AvatarGroupModule } from 'primeng/avatargroup';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { DialogService } from 'primeng/dynamicdialog';
-import { isEqual } from 'lodash';
-import { catchError, distinctUntilChanged, EMPTY, filter, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError, timer } from 'rxjs';
+import { HomeCacheService } from '../../services/home-cache.service';
+import { catchError, distinctUntilChanged, EMPTY, finalize, map, of, Subscription, Subject, take, takeUntil, takeWhile, switchMap, throwError, timer } from 'rxjs';
 import { AccountAssociationDialogComponent } from 'src/app/components/account-association-dialog/account-association-dialog.component';
 import { AddBillComponent } from 'src/app/components/add-bill/add-bill.component';
 import { AddCategoryComponent } from 'src/app/components/add-category/add-category.component';
@@ -33,7 +33,7 @@ import { ClientPanelService } from 'src/app/services/clients-panel.service';
 import { ExpenseDataService } from 'src/app/services/expense-data.service';
 import { GenericService } from 'src/app/services/generic.service';
 import { BusinessStatus, TransactionsOutcomesColumns } from 'src/app/shared/enums';
-import { IMobileCardConfig, IItemNavigate, IRowDataTable, ISelectItem, ITransactionData, IUserData } from 'src/app/shared/interface';
+import { IMobileCardConfig, IItemNavigate, IRowDataTable, ISelectItem, IUserData } from 'src/app/shared/interface';
 import { SharedModule } from 'src/app/shared/shared.module';
 import { buildTransactionColumns } from 'src/app/shared/transaction-columns.config';
 import { captureSetupBankReturn, ownerSetupReturn } from '../../services/owner-setup-return';
@@ -74,6 +74,7 @@ export class MyAccountPage implements OnInit {
   // Root uses Angular router-outlet; Ionic entry hooks are not guaranteed.
   readonly directNoticeActive = signal(true);
   readonly betaRefresh = signal(0);
+  private readonly homeCache = inject(HomeCacheService);
 
   canReadHomeOverview(): boolean {
     if (!this.userData?.firebaseId) return false;
@@ -160,7 +161,7 @@ export class MyAccountPage implements OnInit {
   dialogService = inject(DialogService);
   // dialogRef = inject(DynamicDialogRef);
   // dialogConfig = inject(DynamicDialogConfig);
-  isLoadingDataTable = signal<boolean>(false);
+  readonly isLoadingDataTable = computed(() => this.home()?.loading() ?? false);
   /** Passed to generic-table via [processStatus]. null = normal rendering. */
   readonly syncProcessStatus = signal<'running' | 'failed' | null>(null);
   readonly syncSourceResults = signal<SourceResult[]>([]);
@@ -172,17 +173,13 @@ export class MyAccountPage implements OnInit {
   isLoadingFeezback = signal<boolean>(false);
   isLoadingUserAccounts = signal<boolean>(false);
   userData: IUserData;
-  transToClassify: Observable<ITransactionData[]>;
-  private readonly transactionRows = new ReplaySubject<ITransactionData[]>(1);
-  private transactionRead?: Subscription;
-  private lastTransactionRows?: IRowDataTable[];
   readonly waitingForSyncStart = signal(false);
 
   buttonSize = ButtonSize;
   buttonColor = ButtonColor;
   isMobile = computed(() => this.genericService.isMobile());
   readonly moreActions = signal(false);
-  @ViewChild(HomeBetaComponent) private home?: HomeBetaComponent;
+  private readonly home = viewChild(HomeBetaComponent);
 
   warnPartialOverview(): void {
     if (!this.bankingError()) {
@@ -531,7 +528,7 @@ export class MyAccountPage implements OnInit {
 
   private observeClassificationChanges(): void {
     this.transactionService.classificationsChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(owner => {
-      if (!this.isDelegatedClientView() && !this.authService.isViewingAsClient() && this.authService.getCurrentAuthUser()?.uid === owner) this.getTransToClassify();
+      if (!this.isDelegatedClientView() && !this.authService.isViewingAsClient() && this.authService.getCurrentAuthUser()?.uid === owner) this.refreshOverview();
     });
   }
 
@@ -576,6 +573,9 @@ export class MyAccountPage implements OnInit {
   }
 
   private observeOwnerProfile(): void {
+    // BehaviorSubject replays the startup profile synchronously on every remount.
+    // It seeds the inputs for the entry read, but is not a new server event.
+    let subscribing = true;
     this.authService.ownerProfileUpdates$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(profile => {
       if (profile && !this.isDelegatedClientView() && !this.authService.isViewingAsClient() &&
         this.authService.getCurrentAuthUser()?.uid === profile.firebaseId) {
@@ -585,9 +585,10 @@ export class MyAccountPage implements OnInit {
           this.setupOwner = undefined;
           this.setupCheck.set('idle');
         }
-        if (this.transToClassify) this.getTransToClassify();
+        if (!subscribing) this.refreshOverview();
       }
     });
+    subscribing = false;
   }
 
   ionViewWillEnter(): void {
@@ -597,8 +598,10 @@ export class MyAccountPage implements OnInit {
     // Ionic may retain this page while Settings updates the owner's profile.
     const profile = this.authService.getUserDataFromLocalStorage();
     if (profile) { this.userData = profile; this.hasOpenBanking.set(!!profile.hasOpenBanking); }
-    if (returning) this.checkSetupProfile();
-    if (this.transToClassify) this.getTransToClassify();
+    if (returning) {
+      this.checkSetupProfile();
+      this.refreshOverview();
+    }
   }
 
   ionViewWillLeave(): void {
@@ -627,9 +630,12 @@ export class MyAccountPage implements OnInit {
     if (isWebinarOwner(this.userData?.firebaseId) || !this.directNoticeActive() || !this.hasOpenBanking() || !this.canReadHomeOverview() ||
         this.isDelegatedClientView() || this.authService.isViewingAsClient()) return undefined;
 
+    const owner = this.userData?.firebaseId;
+    if (owner && !this.homeCache.needsRecovery(owner)) return undefined;
     return this.syncStatusService.syncIfCacheEmpty().subscribe({
       next: ({ syncing }) => {
-        if (syncing) this.startSyncStatusPolling();
+        if (owner) this.homeCache.recovered(owner);
+        if (syncing && this.syncProcessStatus() !== 'running') this.startSyncStatusPolling();
       },
       error: error => console.warn('[MyAccount] Home cache check failed', error?.status),
     });
@@ -650,7 +656,6 @@ export class MyAccountPage implements OnInit {
 
     this.hasOpenBanking.set(!!this.userData?.hasOpenBanking);
 
-    this.transactionService.getAllBills();
     this.accountsList = this.transactionService.accountsList;
     this.watchSetupReturn();
 
@@ -1149,21 +1154,6 @@ export class MyAccountPage implements OnInit {
   }
 
   /**
-   * Sole gatekeeper for when data may be fetched.
-   *
-   * Reacts immediately to the first emitted status — no seenRunning guard needed
-   * because the backend never returns 'empty' to the frontend.
-   *
-   * running   → show loading state, keep polling
-   * completed → fetch data once, clear loading state, stop polling
-   * failed    → show error state, clear current data, stop polling
-   * error     → treat as failed, stop polling
-   *
-   * hasFetched prevents a duplicate fetch if 'completed' is somehow emitted twice.
-   * takeWhile(..., inclusive=true) ensures the terminal emission is processed before
-   * the stream completes.
-   */
-  /**
    * @param requireRunningFirst  When true (explicit sync trigger / feezback return),
    *   ignore 'completed'/'failed' until we have first seen 'running' — avoids acting
    *   on stale terminal state left over from a previous sync.
@@ -1174,7 +1164,6 @@ export class MyAccountPage implements OnInit {
     // Cancels any previous polling session before starting a new one.
     this.restartPolling$.next();
 
-    let hasFetched = false;
     let seenRunning = false;
     const startGraceMs = 10_000;
     const waitForStartUntil = Date.now() + startGraceMs;
@@ -1186,7 +1175,6 @@ export class MyAccountPage implements OnInit {
         finalize(() => this.waitingForSyncStart.set(false)),
       ).subscribe();
     }
-    if (!this.transToClassify) this.getTransToClassify();
 
     // A terminal state whose finishedAt is within 15 min is considered "this session".
     // This handles the case where the webhook sync completes before the user returns
@@ -1255,12 +1243,17 @@ export class MyAccountPage implements OnInit {
 
         const status = stageState.processStatus;
         this.bankingError.set(stageState.supportError ?? null);
-        console.log(`[MyAccount] poll status=${status} skipReason=${stageState.skipReason} hasFetched=${hasFetched}`);
+        console.log(`[MyAccount] poll status=${status} skipReason=${stageState.skipReason}`);
 
+        const refreshAfterSync = () => {
+          const marker = JSON.stringify([stageState.runId, stageState.finishedAt, stageState.rowsWritten]);
+          const changed = this.homeCache?.changedSync(this.userData?.firebaseId ?? '', marker);
+          // The first persisted terminal response is already covered by the entry read.
+          if (changed || seenRunning || requireRunningFirst) this.refreshOverview();
+        };
         if (status === 'running') {
           this.waitingForSyncStart.set(false);
           seenRunning = true;
-          hasFetched = false; // reset so refetch happens after sync completes
           this.syncProcessStatus.set('running');
           this.syncSourceResults.set([]);
           this.syncRanThisSession.set(true);
@@ -1272,10 +1265,7 @@ export class MyAccountPage implements OnInit {
               (this.feezbackDialogStatus() === 'loading' || this.feezbackDialogStatus() === 'failure')) {
             this.applyTerminalDialogState();
           }
-          if (!hasFetched) {
-            hasFetched = true;
-            this.getTransToClassify();
-          }
+          refreshAfterSync();
           if (stageState.failureReason && !(this.isMobile() && stageState.supportError)) {
             this.messageService.add({
               severity: 'warn',
@@ -1289,6 +1279,7 @@ export class MyAccountPage implements OnInit {
           if (requireRunningFirst && !seenRunning && !isRecentFinish(stageState.finishedAt) && Date.now() < waitForStartUntil) return;
           this.waitingForSyncStart.set(false);
           this.syncProcessStatus.set('failed');
+          if (stageState.rowsWritten > 0) refreshAfterSync();
           // Retain the last readable data while the failed refresh is reported separately.
           if (this.feezbackDialogVisible() && this.feezbackDialogStatus() === 'loading') {
             this.applyTerminalDialogState();
@@ -1302,10 +1293,7 @@ export class MyAccountPage implements OnInit {
           // 'no_access'    → user has no open banking → show empty state.
           this.syncProcessStatus.set(null);
           if (stageState.skipReason === 'no_access') this.waitingForSyncStart.set(false);
-          if (stageState.skipReason === 'cache_exists' && !hasFetched) {
-            hasFetched = true;
-            this.getTransToClassify();
-          }
+          if (stageState.skipReason === 'cache_exists' && seenRunning) this.refreshOverview();
         }
       });
   }
@@ -1364,7 +1352,7 @@ export class MyAccountPage implements OnInit {
           this.applyTerminalDialogState();
         }
         if (result.status === 'success' && !result.error) {
-          this.getTransToClassify();
+          this.refreshOverview();
         }
       });
   }
@@ -1372,6 +1360,10 @@ export class MyAccountPage implements OnInit {
   // ─── Row-action handlers ──────────────────────────────────────────────────
 
   onAssociateAccount(row: IRowDataTable): void {
+    // The service survives login and client switches. Do not show a prior list
+    // while the association dialog waits for the current owner's accounts.
+    this.accountsList.set([]);
+    this.transactionService.getAllBills();
     this.visibleAccountAssociationDialog.set(true);
     this.leftPanelData.set(row);
   }
@@ -1401,7 +1393,7 @@ export class MyAccountPage implements OnInit {
 
   closeAccountAssociation(event: { visible: boolean; data: boolean }): void {
     this.visibleAccountAssociationDialog.set(event.visible);
-    if (event.data) { this.getTransToClassify(); }
+    if (event.data) { this.refreshOverview(); }
   }
 
   openAddBill(event: any): void {
@@ -1414,7 +1406,7 @@ export class MyAccountPage implements OnInit {
 
   closeClassifyTran(event: { visible: boolean; data: boolean }): void {
     this.visibleClassifyTran.set(event.visible);
-    if (event.data) { this.getTransToClassify(); }
+    if (event.data) { this.refreshOverview(); }
   }
 
   readonly categoryRow = signal<IRowDataTable | undefined>(undefined);
@@ -1434,67 +1426,11 @@ export class MyAccountPage implements OnInit {
   }
 
 
-  getTransToClassify(): void {
-    this.betaRefresh?.update(n => n + 1);
-    console.log("Fetching transactions to classify...");
-    if (!this.transToClassify) this.transToClassify = this.transactionRows.asObservable();
-    this.transactionRead?.unsubscribe();
-    if (this.hasOpenBanking() === false) {
-      this.lastTransactionRows = undefined;
-      this.transactionRows.next([]);
-      this.isLoadingDataTable.set(false);
-      return;
-    }
-    this.isLoadingDataTable.set(true);
-    this.transactionRead = this.transactionService
-      .getTransToClassify()
-      .pipe(
-        takeUntilDestroyed(this.destroyRef),
-        tap(rows => {
-          // A cached empty result can precede a fresh response in the same read.
-          if (rows.length) this.isLoadingDataTable.set(false);
-        }),
-        filter(rows => {
-          if (isEqual(this.lastTransactionRows, rows)) return false;
-          this.lastTransactionRows = rows;
-          return true;
-        }),
-        catchError(err => {
-          this.quickClassification?.onRefreshError();
-          console.error('Error in getTransToClassify:', err);
-          return EMPTY;
-        }),
-        finalize(() => this.isLoadingDataTable.set(false)),
-        map(data =>
-          data
-            .map(row => {
-              const n = Number(row.sum);
-              const rawBn = row?.businessNumber;
-              const currencySymbol = this.getCurrencySymbol((row as any).currency);
-              return {
-                ...row,
-                __businessNumberRaw:
-                  rawBn != null && rawBn !== '' ? String(rawBn) : undefined,
-                sum: `${currencySymbol}${this.genericService.addComma(Math.abs(n))}`,
-                __sumNumeric: n,
-                businessNumber:
-                  rawBn === this.userData?.businessNumber
-                    ? this.userData?.businessName
-                    : this.userData?.spouseBusinessName,
-              };
-            }) as unknown as ITransactionData[]
-        )
-      ).subscribe(rows => this.transactionRows.next(rows));
-  }
-
-  private getCurrencySymbol(currency: string | null | undefined): string {
-    switch (currency) {
-      case 'USD': return '$';
-      case 'EUR': return '€';
-      case 'GBP': return '£';
-      case 'ILS':
-      default: return '₪';
-    }
+  refreshOverview(): void {
+    this.homeCache?.clearOverview();
+    const home = this.home?.();
+    if (home) home.reload();
+    else this.betaRefresh?.update(n => n + 1);
   }
 
   openAddExpensesPage(): void {
@@ -1657,7 +1593,8 @@ export class MyAccountPage implements OnInit {
       label: this.isMobile() && this.hasOpenBanking() ? 'העלאת מסמך' : 'העלאה מהירה ל-Drive',
       icon: 'pi pi-cloud-upload',
       action: () => {
-        const business = this.isMobile() && this.home?.data()?.banking ? this.home.business() : null;
+        const home = this.home();
+        const business = this.isMobile() && home?.data()?.banking ? home.business() : null;
         this.openQuickUploadToDrive(undefined, business ? {
           businessNumber: business.businessNumber, businessName: business.businessName,
         } : undefined);

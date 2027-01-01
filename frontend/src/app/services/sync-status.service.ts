@@ -74,6 +74,7 @@ const TERMINAL_STATUSES: ProcessStatus[] = ['completed', 'failed', 'skipped'];
 
 @Injectable({ providedIn: 'root' })
 export class SyncStatusService {
+  private lastActivity = '';
   private readonly syncEvents = new Subject<void>();
   readonly activityChanged = this.syncEvents.asObservable();
   private readonly http = inject(HttpClient);
@@ -200,8 +201,15 @@ export class SyncStatusService {
   getSyncResponse(): Observable<SyncResponse | null> {
     return this.http.get<SyncResponse>(this.url).pipe(
       tap(result => {
-        if (result?.fullSync?.processStatus === 'running' || result?.fullSync?.rowsWritten > 0)
-          this.syncEvents.next();
+        const stage = result?.fullSync;
+        if (stage?.processStatus === 'running' || stage?.rowsWritten > 0) {
+          const key = JSON.stringify([sessionStorage.getItem('tm.authOwnerUid'), stage.runId,
+            stage.processStatus, stage.finishedAt, stage.rowsWritten]);
+          if (this.lastActivity !== key) {
+            this.lastActivity = key;
+            this.syncEvents.next();
+          }
+        }
       }),
       timeout(15_000),
       catchError((err) => {

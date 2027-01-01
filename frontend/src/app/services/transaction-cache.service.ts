@@ -12,13 +12,19 @@ export class TransactionCacheService {
   private sync = new Map<string, { marker: string; running: boolean }>();
   readonly ttl = 5 * 60_000;
 
+  // Home snapshots must expire with transaction state, including logout and client switches.
+  private readonly resets = new Subject<'identity' | 'data'>();
+  readonly invalidations = this.resets.asObservable();
+
   clear(): void {
+    this.resets.next('identity');
     for (const entry of this.entries.values()) entry.cancel.next();
     this.entries.clear();
     this.sync.clear();
   }
 
   invalidate(scope: string): void {
+    this.resets.next('data');
     for (const [key, entry] of this.entries) {
       if (this.sameIdentity(entry.scope, scope)) { this.entries.delete(key); entry.cancel.next(); }
     }

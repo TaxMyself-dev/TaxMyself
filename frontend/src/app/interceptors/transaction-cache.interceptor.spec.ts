@@ -148,6 +148,19 @@ describe('TransactionCacheInterceptor', () => {
     http.post(mutation, {}, { headers }).subscribe(); controller.expectOne(mutation).flush({});
     http.get(url, { headers }).subscribe(); controller.expectOne(url).flush([]);
   });
+  it('shares overlapping bank polls only inside one identity and releases them after completion', () => {
+    const status = environment.apiUrl + 'transactions/sync-status';
+    const replies = jasmine.createSpy();
+    http.get(status, { headers }).subscribe(replies);
+    http.get(status, { headers }).subscribe(replies);
+    const first = controller.expectOne(status);
+    http.get(status, { headers: headers.set('x-client-user-id','client') }).subscribe();
+    controller.expectOne(status).flush({});
+    first.flush({});
+    expect(replies).toHaveBeenCalledTimes(2);
+    http.get(status, { headers }).subscribe();
+    controller.expectOne(status).flush({});
+  });
   it('refreshes after a new terminal sync, but not for an old completed run on entry', () => {
     const syncUrl = environment.apiUrl + 'transactions/sync-status';
     const status = (runId: string) => {

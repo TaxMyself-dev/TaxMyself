@@ -1,7 +1,7 @@
 import { convertToParamMap } from '@angular/router';
 import { signal } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
-import { BehaviorSubject, ReplaySubject, Subject } from 'rxjs';
+import { BehaviorSubject, Subject } from 'rxjs';
 import { MyAccountPage } from './my-account.page';
 import { ModuleName } from '../../shared/access-control';
 
@@ -37,7 +37,7 @@ describe('new home cache check', () => {
       directNoticeActive: signal(true), hasOpenBanking: signal(true), canReadHomeOverview: signal(true),
       isDelegatedClientView: signal(false), authService: { isViewingAsClient: signal(false) },
       syncStatusService: { syncIfCacheEmpty: jasmine.createSpy().and.returnValue(result) },
-      startSyncStatusPolling: jasmine.createSpy(),
+      syncProcessStatus: signal(null), startSyncStatusPolling: jasmine.createSpy(),
     });
     return { page, result };
   }
@@ -146,18 +146,27 @@ describe('dashboard after document matching', () => {
 });
 
 describe('cached dashboard owner-profile refresh', () => {
-  function setup() {
+  function setup(initial: any = null) {
     const page = Object.create(MyAccountPage.prototype) as MyAccountPage;
-    const profile = new BehaviorSubject<any>(null);
+    const profile = new BehaviorSubject<any>(initial);
     let represented: string | null = null;
     const auth = { ownerProfileUpdates$: profile.asObservable(), isViewingAsClient: () => represented !== null,
       getCurrentAuthUser: () => ({ uid: 'owner' }), getUserDataFromLocalStorage: () => ({ firebaseId: represented ?? 'owner', hasOpenBanking: false }) };
     Object.assign(page as any, { authService: auth, route: { snapshot: { queryParamMap: convertToParamMap({}) } },
       setupCheck: signal('idle'), clientPanelService: { getSelectedClientId: () => represented },
       directNoticeActive: signal(false), directNoticeRefresh: signal(0), destroyRef: { onDestroy: () => () => {} }, hasOpenBanking: signal(true), userData: { firebaseId: 'owner', hasOpenBanking: true } });
+    const refresh = spyOn(page, 'refreshOverview');
     (page as any).observeOwnerProfile();
-    return { page, profile, represent: (id: string) => represented = id };
+    return { page, profile, refresh, represent: (id: string) => represented = id };
   }
+  it('uses the replayed profile for entry without evicting warm rows, then refreshes on a real update', () => {
+    const { page, profile, refresh } = setup({ firebaseId: 'owner', hasOpenBanking: false });
+    expect(page.hasOpenBanking()).toBeFalse();
+    expect(refresh).not.toHaveBeenCalled();
+    profile.next({firebaseId:'owner', hasOpenBanking:true});
+    expect(page.hasOpenBanking()).toBeTrue();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
   it('shows the disconnected banner predicate when a delayed authoritative profile arrives without remounting', () => {
     const { page, profile } = setup();
     expect(page.hasOpenBanking()).toBeTrue();
@@ -178,48 +187,11 @@ describe('cached dashboard owner-profile refresh', () => {
   });
 });
 
-describe('dashboard background cache refresh', () => {
-  it('keeps loading after an empty cached result until the refresh finishes', () => {
-    const page = Object.create(MyAccountPage.prototype) as MyAccountPage;
-    const rows = new Subject<any[]>();
-    Object.assign(page as any, { transactionService: { getTransToClassify: () => rows }, isLoadingDataTable: signal(false),
-      hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1), destroyRef: { onDestroy: () => () => {} } });
-    page.getTransToClassify(); expect(page.isLoadingDataTable()).toBeTrue();
-    const received: any[] = []; const subscription = page.transToClassify.subscribe(value => received.push(value));
-    rows.next([]); expect(page.isLoadingDataTable()).toBeTrue(); expect(received.length).toBe(1);
-    rows.next([]); expect(received.length).toBe(1);
-    rows.complete(); expect(page.isLoadingDataTable()).toBeFalse(); subscription.unsubscribe();
-  });
-});
-
-describe('dashboard stable rows during status-triggered refresh', () => {
-  it('does not replace the async-pipe source or drop existing rows while the next read is pending', () => {
-    const page = Object.create(MyAccountPage.prototype) as MyAccountPage;
-    const first = new Subject<any[]>(), next = new Subject<any[]>(); let requests = 0;
-    Object.assign(page as any, {
-      transactionService: { getTransToClassify: () => ++requests === 1 ? first : next },
-      isLoadingDataTable: signal(false), hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1),
-      destroyRef: { onDestroy: () => () => {} }, genericService: { addComma: String }, userData: {},
-    });
-    page.getTransToClassify(); const source = page.transToClassify; const received: any[] = [];
-    const subscription = source.subscribe(value => received.push(value));
-    first.next([{ id: 1, sum: 10 }]);
-    page.getTransToClassify(); expect(page.transToClassify).toBe(source);
-    expect(received.length).toBe(1); expect(received[0][0].id).toBe(1);
-    first.next([{ id: 99, sum: 10 }]); expect(received.length).toBe(1);
-    next.next([{ id: 1, sum: 10 }]); expect(received.length).toBe(1);
-    next.next([{ id: 2, sum: 20 }]); expect(received[1][0].id).toBe(2);
-    expect(page.isLoadingDataTable()).toBeFalse(); subscription.unsubscribe(); next.complete();
-  });
-});
-
 describe('dashboard sync loading on entry', () => {
   function setup() {
     const page = Object.create(MyAccountPage.prototype);
     const statuses = new Subject();
-    const firstRead = new Subject<any[]>();
-    const finalRead = new Subject<any[]>();
-    const read = jasmine.createSpy().and.returnValues(firstRead, finalRead);
+    const read = jasmine.createSpy();
     Object.assign(page, {
       traceBanking: () => {}, restartPolling$: new Subject<void>(),
       syncStatusService: { getSyncStageStream: () => statuses },
@@ -227,17 +199,15 @@ describe('dashboard sync loading on entry', () => {
       syncProcessStatus: signal(null), syncSourceResults: signal([]), syncRanThisSession: signal(false),
       bankingError: signal(null), feezbackDialogVisible: signal(false), feezbackDialogStatus: signal(null),
       transactionService: { getTransToClassify: read }, isLoadingDataTable: signal(false),
-      hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1),
+      hasOpenBanking: signal(true), betaRefresh: signal(0),
       genericService: { addComma: String }, userData: {},
     });
     page.startSyncStatusPolling(true);
-    firstRead.next([]);
-    firstRead.complete();
-    return { page, statuses, finalRead };
+    return { page, statuses, read };
   }
 
-  it('keeps a loading reason from the initial empty response through sync and the final read', fakeAsync(() => {
-    const { page, statuses, finalRead } = setup();
+  it('waits through scheduling and refreshes the overview once without fetching legacy rows', fakeAsync(() => {
+    const { page, statuses, read } = setup();
     const loading = () => page.waitingForSyncStart() || page.syncProcessStatus() === 'running' || page.isLoadingDataTable();
     expect(loading()).toBeTrue();
     statuses.next({ stageState: { processStatus: 'completed', finishedAt: new Date(0).toISOString() }, sourceResults: [] });
@@ -248,9 +218,8 @@ describe('dashboard sync loading on entry', () => {
     expect(loading()).toBeTrue();
     statuses.next({ stageState: { processStatus: 'completed' }, sourceResults: [] });
     expect(page.syncProcessStatus()).toBeNull();
-    expect(loading()).toBeTrue();
-    finalRead.next([{ id: 1, sum: 10 }]);
-    finalRead.complete();
+    expect(page.betaRefresh()).toBe(1);
+    expect(read).not.toHaveBeenCalled();
     expect(loading()).toBeFalse();
   }));
 
@@ -268,7 +237,7 @@ describe('dashboard classification event scope',()=>{
  it('refreshes only for the current owner and unsubscribes on destroy',()=>{
   const page=Object.create(MyAccountPage.prototype) as MyAccountPage,changes=new Subject<string>();let delegated=false;let destroyed:()=>void=()=>{};
   Object.assign(page as any,{transactionService:{classificationsChanged$:changes},authService:{isViewingAsClient:()=>delegated,getCurrentAuthUser:()=>({uid:'owner'})},isDelegatedClientView:()=>delegated,destroyRef:{onDestroy:(fn:()=>void)=>{destroyed=fn;return ()=>{};}}});
-  const refresh=spyOn(page,'getTransToClassify');(page as any).observeClassificationChanges();
+  const refresh=spyOn(page,'refreshOverview');(page as any).observeClassificationChanges();
   changes.next('other');expect(refresh).not.toHaveBeenCalled();changes.next('owner');expect(refresh).toHaveBeenCalledTimes(1);
   delegated=true;changes.next('owner');expect(refresh).toHaveBeenCalledTimes(1);delegated=false;destroyed();changes.next('owner');expect(refresh).toHaveBeenCalledTimes(1);
  });

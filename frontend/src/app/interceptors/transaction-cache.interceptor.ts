@@ -1,7 +1,7 @@
 import { Injectable, Injector } from '@angular/core';
 import { HttpContext, HttpEvent, HttpHandler, HttpInterceptor, HttpRequest, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { tap } from 'rxjs/operators';
+import { finalize, shareReplay, tap } from 'rxjs/operators';
 import { environment } from 'src/environments/environment';
 import { TransactionCacheService } from '../services/transaction-cache.service';
 import { AuthService } from '../services/auth.service';
@@ -12,6 +12,8 @@ import { TRANSACTION_REQUEST_IDENTITY } from '../shared/auth/transaction-request
 /** Warm reads precede Firebase token acquisition; misses still use the full auth/error chain. */
 @Injectable()
 export class TransactionCacheInterceptor implements HttpInterceptor {
+  private readonly inFlight = new Map<string, Observable<HttpEvent<unknown>>>();
+
   constructor(private cache: TransactionCacheService, private injector: Injector) {}
 
   intercept(req: HttpRequest<unknown>, next: HttpHandler): Observable<HttpEvent<unknown>> {
@@ -19,8 +21,9 @@ export class TransactionCacheInterceptor implements HttpInterceptor {
     const path = req.url.slice(environment.apiUrl.length).split('?')[0];
     const cacheRead = req.method === 'GET' && ['transactions/get-incomes', 'transactions/get-expenses', 'transactions/get-trans-to-classify'].includes(path);
     const syncRead = req.method === 'GET' && path === 'transactions/sync-status';
-    const mutation = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) &&
-      /^(transactions|expenses|reports|demo-data|feezback|business|documents)(\/|$)/.test(path);
+    const write = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method);
+    const mutation = path !== 'transactions/sync-if-cache-empty' && write &&
+      /^(transactions|expenses|reports|demo-data|feezback|business|documents|home-beta)(\/|$)/.test(path);
     if (!cacheRead && !syncRead && !mutation) return next.handle(req);
 
     // Resolve lazily only for financial requests, avoiding AuthService/HttpClient construction cycles.
@@ -45,10 +48,22 @@ export class TransactionCacheInterceptor implements HttpInterceptor {
       const params = req.params.keys().sort().map(key => [key, req.params.getAll(key)]);
       return this.cache.read(scope, JSON.stringify([req.url, params]), () => next.handle(scopedRequest));
     }
+    if (syncRead) {
+      const pending = this.inFlight.get(scope);
+      if (pending) return pending;
+      const poll = next.handle(scopedRequest).pipe(
+        tap(event => {
+          if (event instanceof HttpResponse) this.cache.observeSync(scope, (event.body as any)?.fullSync);
+        }),
+        finalize(() => this.inFlight.delete(scope)),
+        shareReplay({bufferSize: 1, refCount: true}),
+      );
+      this.inFlight.set(scope, poll);
+      return poll;
+    }
     return next.handle(scopedRequest).pipe(tap(event => {
       if (!(event instanceof HttpResponse)) return;
-      if (syncRead) this.cache.observeSync(scope, (event.body as any)?.fullSync);
-      else if (mutation) this.cache.invalidate(scope);
+      if (mutation) this.cache.invalidate(scope);
     }));
   }
 }

@@ -56,7 +56,8 @@ describe('Associate a payment method', () => {
         const filters = { month: 12 };
         const instance = fixture.componentInstance.page = Object.assign(Object.create(page.prototype), {
           visibleAccountAssociationDialog: signal(false), leftPanelData: signal(null), accountsList: signal(accounts),
-          filterData: signal(filters), getTransactions: refresh, getTransToClassify: refresh, visibleAddBill: signal(false),
+          filterData: signal(filters), getTransactions: refresh, refreshOverview: refresh, visibleAddBill: signal(false),
+          transactionService: {getAllBills: () => instance.accountsList.set(accounts)},
         });
         const sourceType = (count === 1) === (page === TransactionsPage) ? 'BANK_ACCOUNT' : 'CREDIT_CARD';
         const sourceName = sourceType === 'BANK_ACCOUNT' ? '00123456' : '0034';

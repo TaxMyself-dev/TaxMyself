@@ -232,10 +232,16 @@ export class ContinuationComponent implements OnInit, OnDestroy {
   private live() {
     return !this.destroyed && this.agent.context() === this.owner();
   }
+  private readonly onVisibility = () => {
+    if (document.hidden) clearTimeout(this.timer);
+    else if (!this.busy()) void this.refresh();
+  };
   ngOnInit() {
+    document.addEventListener('visibilitychange', this.onVisibility);
     void this.refresh();
   }
   ngOnDestroy() {
+    document.removeEventListener('visibilitychange', this.onVisibility);
     this.destroyed = true;
     clearTimeout(this.timer);
     clearTimeout(this.debounce);
@@ -285,7 +291,7 @@ export class ContinuationComponent implements OnInit, OnDestroy {
         else this.disconnected.set(true);
       }
     } finally {
-      if (this.live() && request === this.request)
+      if (!document.hidden && this.live() && request === this.request)
         this.timer = this.zone.runOutsideAngular(() =>
           setTimeout(
             () => this.zone.run(() => void this.refresh()),

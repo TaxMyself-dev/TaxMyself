@@ -1,6 +1,6 @@
 <app-direct-card-notice [active]="directNoticeActive() && !isDelegatedClientView()"
   [blocked]="feezbackDialogVisible() || syncProcessStatus() === 'running'" [refresh]="directNoticeRefresh()"
-  (preferenceSaved)="getTransToClassify()"></app-direct-card-notice>
+  (preferenceSaved)="refreshOverview()"></app-direct-card-notice>
 <app-open-banking-error [issue]="bankingError()" [fullSyncRetry]="bankingFullSyncRetry"></app-open-banking-error>
 
 <div class="page-wrapper page-wrapper--beta" [class.mobile-dashboard]="isMobile() && hasOpenBanking()" [class.page-wrapper--delegated]="isDelegatedClientView()">
@@ -610,4 +610,4 @@
 <input #expenseCameraInput type="file" accept="image/*" capture="environment" hidden
   (change)="onExpensePhotoCaptured($event)">
 
-<app-quick-classification [listLoading]="isLoadingDataTable" (changed)="getTransToClassify()" />
+<app-quick-classification [listLoading]="isLoadingDataTable" (changed)="refreshOverview()" />
