@@ -73,6 +73,16 @@ export const DOCUMENT_TYPE_LABELS: Record<string, string> = {
 const TRANSACTION_TYPE_VALUE = 'NO_DOCUMENT';
 const TRANSACTION_TYPE_LABEL = 'הוצאה';
 
+const archiveNumber = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 2 });
+
+function archiveAmount(item: ArchivedItem): string {
+  const currency = item.currency?.toUpperCase();
+  if (currency && currency !== 'ILS' && item.originalAmount != null) {
+    return `${archiveNumber.format(item.originalAmount)} ${currency}`;
+  }
+  return item.amount == null ? '—' : `${archiveNumber.format(item.amount)} ₪`;
+}
+
 @Component({
   selector: 'app-archived-documents',
   templateUrl: './archived-documents.page.html',
@@ -251,6 +261,7 @@ export class ArchivedDocumentsPage implements OnInit {
   readonly archivedDocsTableFields = computed<IColumnDataTable<string, string>[]>(() => [
     { name: 'name', value: 'שם המסמך / תנועה', type: FormTypes.TEXT },
     { name: 'documentTypeLabel', value: 'סוג מסמך', type: FormTypes.TEXT },
+    { name: 'amountLabel', value: 'סכום', type: FormTypes.TEXT },
     { name: 'statusLabel', value: 'סטטוס', type: FormTypes.TEXT, cellRenderer: ICellRenderer.STATUS_BADGE },
     { name: 'documentDate', value: 'תאריך מסמך', type: FormTypes.DATE },
     { name: 'uploadDate', value: 'תאריך העלאה', type: FormTypes.DATE },
@@ -262,6 +273,7 @@ export class ArchivedDocumentsPage implements OnInit {
     'routingNote',
     'name',
     'documentTypeLabel',
+    'amountLabel',
     'statusLabel',
     'statusDetail',
     'retryOriginalSearchText',
@@ -312,6 +324,7 @@ export class ArchivedDocumentsPage implements OnInit {
         const sourceIcon = RECORD_SOURCE_ICONS[item.source];
         return {
           ...item,
+          amountLabel: archiveAmount(item),
           retryInProgress,
           retryOriginalSearchText:retryInProgress ? 'ניתוח נכשל '+(pinned.find(row=>row.driveFileId===item.driveFileId)?.name || item.name) : '',
           canRetryProcessing:!retryInProgress && item.canRetryProcessing,

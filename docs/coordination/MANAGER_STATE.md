@@ -1221,3 +1221,7 @@ push approval are pending.
 Shmuel approved local integration of c750b7894 on 587012d2e.
 See [home cache](../tasks/active/home-live-cache.md). Manual main testing
 and separate push approval are pending.
+
+## Archive amount
+
+Shmuel approved local integration of 87cb1fd42 on ae8dd5d41. See [archive amount](../tasks/active/archive-amount.md). Manual testing and push approval pending.

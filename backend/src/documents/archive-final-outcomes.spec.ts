@@ -29,6 +29,21 @@ function fixture() {
   return { service, docs };
 }
 describe('unified final archive outcomes', () => {
+  it('projects amounts without treating missing OCR or FX as shekels', async () => {
+    const { service, docs } = fixture();
+    docs.push({ id: 1, status: ExtractedDocStatus.PENDING_REVIEW, amount: '0.00' },
+      { id: 2, status: ExtractedDocStatus.ARCHIVED, amount: '12.50', currency: 'USD' },
+      { id: 3, status: ExtractedDocStatus.ERROR, amount: '99' });
+    service.expenseRepo.find = async () => [{ id: 4, sum: '42.10' }];
+    const rows = await service.getArchivedForUser('owner', 'business');
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 1, amount: 0, currency: 'ILS' }),
+      expect.objectContaining({ id: 2, originalAmount: 12.5, amount: null, currency: 'USD' }),
+      expect.objectContaining({ id: 4, amount: 42.1 }),
+    ]));
+    expect(rows.find(row => row.id === 3).amount).toBeUndefined();
+  });
+
   it('does not publish a processing claim or duplicate row', async () => {
     const { service, docs } = fixture();
     docs.push(
